@@ -404,7 +404,10 @@ pub fn format_uninstall_outcome(outcome: &UninstallOutcome, styled: bool) -> Str
     let base = t!(
         key,
         binary = outcome.removed_binary.display().to_string(),
-        state = outcome.user_data_directory.display().to_string()
+        state = outcome.user_data_directory.display().to_string(),
+        cache = outcome.cache_directory.display().to_string(),
+        config = outcome.config_directory.display().to_string(),
+        logs = outcome.state_directory.display().to_string()
     )
     .to_string();
     let mut out = format_first_line_ok(&base, styled);

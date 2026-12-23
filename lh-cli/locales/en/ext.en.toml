@@ -13,10 +13,12 @@ Usage:
 
 Precedence (highest wins per extension name):
   1. Explicit paths (-e <path>)
-  2. Project overrides (.agents/extensions-overrides/<name>/)
-  3. Project installed (.agents/extensions/<name>/)
-  4. User overrides (~/.local/share/lh/extensions-overrides/<name>/)
-  5. User installed (~/.local/share/lh/extensions/<name>/)
+  2. Project overrides (<LH_DATA_DIR>/projects/<key>/extensions-overrides/<name>/)
+  3. Project installed (<LH_DATA_DIR>/projects/<key>/extensions/<name>/)
+  4. Legacy workspace read-only overrides (<workspace>/.agents/extensions-overrides/<name>/)
+  5. Legacy workspace read-only extensions (<workspace>/.agents/extensions/<name>/)
+  6. Global overrides (<LH_DATA_DIR>/global/extensions-overrides/<name>/)
+  7. Global installed (<LH_DATA_DIR>/global/extensions/<name>/)
 
 Creating new extensions:
   Ask lh in the TUI to create an extension (lh uses its built-in extension-authoring skill and self-verifies it), then run `/reload`.
@@ -32,7 +34,7 @@ Arguments:
   <source>  `official` (or `official:<name>` for openrouter/openai/anthropic/gemini/web_fetch/web_search), a git shorthand (`git:host/user/repo[@ref]`), explicit git URL (`https://`, `ssh://`, `git://`, `git@`, `file://`, optional `@ref`), or local directory path.
 
 Options:
-  -l, --local  Install into project scope (.agents/extensions/) instead of user scope (~/.local/share/lh/extensions/). Project extensions require one-time interactive trust and cannot declare [provider].
+  -l, --local  Install into project scope (<LH_DATA_DIR>/projects/<key>/extensions/) instead of global scope (<LH_DATA_DIR>/global/extensions/). Project extensions require one-time interactive trust and cannot declare [provider].
   -h, --help   Show this help message
 
 Behavior:
@@ -64,7 +66,7 @@ Arguments:
   <name|source>  Installed extension name, original source spec, or git repository URL.
 
 Options:
-  -l, --local  Remove from project scope (.agents/extensions/) and revoke its project trust entry. Defaults to user scope (~/.local/share/lh/extensions/).
+  -l, --local  Remove from project scope (<LH_DATA_DIR>/projects/<key>/extensions/) and revoke its project trust entry. Defaults to global scope (<LH_DATA_DIR>/global/extensions/).
   -h, --help   Show this help message
 
 Note:
@@ -76,7 +78,7 @@ Usage:
   lh ext new <name> [options]
 
 Options:
-  -l, --local   Create in the current project (.agents/extensions/) instead of user scope
+  -l, --local   Create in the current project scope (<LH_DATA_DIR>/projects/<key>/extensions/) instead of global scope
 
 The scaffold includes extension.toml and main.lua for a tool extension. Edit those files,
 then run /reload in the TUI or restart lh. Use `lh install <path>` for existing extensions.
@@ -95,7 +97,7 @@ Arguments:
   <name>  Name of an existing extension to copy.
 
 Options:
-  -l, --local        Place the copy in project scope (.agents/extensions-overrides/ or .agents/extensions/ with --as). Can copy from either project or user scope.
+  -l, --local        Place the copy in project scope (<LH_DATA_DIR>/projects/<key>/extensions-overrides/ or extensions/ with --as). Can copy from either project or global scope.
   --as <new-name>    Fork into a separate extension with a new name (rewrites `name` in extension.toml) instead of creating a same-name override.
   -h, --help         Show this help message
 
@@ -117,8 +119,8 @@ Arguments:
   [name]  Optional extension name or recorded source to sync. Omit to sync all provenance-tracked extensions in the chosen scope.
 
 Options:
-  -l, --local  Sync project-scoped extensions (.agents/extensions/) instead of user-scoped extensions (~/.local/share/lh/extensions/).
-  --official   Reconcile built-in official extensions in ~/.local/share/lh/extensions/ (preserves user removals and locally modified copies).
+  -l, --local  Sync project-scoped extensions (<LH_DATA_DIR>/projects/<key>/extensions/) instead of global extensions (<LH_DATA_DIR>/global/extensions/).
+  --official   Reconcile built-in official extensions in <LH_DATA_DIR>/global/extensions/ (preserves user removals and locally modified copies).
   -h, --help   Show this help message
 
 Behavior:
@@ -133,7 +135,7 @@ Arguments:
   <name>  Name of the overridden extension.
 
 Options:
-  -l, --local  Compare the project override (.agents/extensions-overrides/<name>/) against its base extension instead of user scope.
+  -l, --local  Compare the project override (<LH_DATA_DIR>/projects/<key>/extensions-overrides/<name>/) against its base extension instead of global scope.
   -h, --help   Show this help message
 
 Examples:
@@ -149,7 +151,7 @@ Arguments:
   <name>  Name of the overridden extension whose local override should be removed.
 
 Options:
-  -l, --local  Remove the project override (.agents/extensions-overrides/<name>/) and revoke its trust record instead of user scope.
+  -l, --local  Remove the project override (<LH_DATA_DIR>/projects/<key>/extensions-overrides/<name>/) and revoke its trust record instead of global scope.
   -h, --help   Show this help message"""
 "ext.verify_usage" = """
 lh ext verify - validate an extension directory and list its registrations
@@ -161,7 +163,7 @@ Arguments:
   <name|path>  Installed extension name (resolved through the normal precedence layers) or a direct extension directory path.
 
 Options:
-  -l, --local  Resolve the name in project scope (.agents/extensions/) and validate project-scope rules (no [provider] declaration).
+  -l, --local  Resolve the name in project scope (<LH_DATA_DIR>/projects/<key>/extensions/) and validate project-scope rules (no [provider] declaration).
   -h, --help   Show this help message
 
 Behavior:
@@ -181,7 +183,7 @@ Arguments:
   <name>  Installed extension name.
 
 Options:
-  -l, --local  Inspect the project-scoped extension (.agents/extensions/ or override) instead of user scope.
+  -l, --local  Inspect the project-scoped extension (<LH_DATA_DIR>/projects/<key>/extensions/ or override) instead of global scope.
   -h, --help   Show this help message
 
 Output:

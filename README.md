@@ -1,12 +1,12 @@
 # lh
 
-`lh` is a lightweight harness — a fast [Rust](https://www.rust-lang.org/) terminal agent with project-local `.agents/` storage, [Lua](https://www.lua.org/) extensions, an optional Linux microVM sandbox, and native [ACP](https://agentclientprotocol.com/) server mode.
+`lh` is a lightweight harness — a fast [Rust](https://www.rust-lang.org/) terminal agent with OS-standard isolated storage, [Lua](https://www.lua.org/) extensions, an optional Linux microVM sandbox, and native [ACP](https://agentclientprotocol.com/) server mode.
 
 ## Core specialties
 
-- **Project-first storage (`.agents/`)**: sessions, project memory, skills, and project-scoped extensions stay inside your workspace instead of scattering global state
+- **Zero-clutter OS-standard storage**: `lh` never writes to `<workspace>/.agents/`; global and per-project state live in isolated OS-standard user directories (`LH_DATA_DIR`, `LH_CONFIG_DIR`, `LH_CACHE_DIR`, `LH_STATE_DIR`) with read-only compatibility discovery for existing `.agents/` assets
 - **Everything-is-an-extension ([Lua](https://www.lua.org/) / [mlua](https://github.com/mlua-rs/mlua))**: model providers (Anthropic, OpenAI, Gemini, OpenRouter, or custom), web fetch, and web search are inspectable, overrideable Lua extensions that hot-reload with `/reload`
-- **Optional Linux microVM sandbox**: isolate shell commands inside a [microsandbox](https://github.com/microsandbox/microsandbox) microVM (`bundled` build) with `.agents/` read-only, no host credentials, and mediated egress
+- **Optional Linux microVM sandbox**: isolate shell commands inside a [microsandbox](https://github.com/microsandbox/microsandbox) microVM (`bundled` build) with harness state isolated outside the guest, no host credentials, and mediated egress
 - **[ACP](https://agentclientprotocol.com/) server mode**: serve Agent Client Protocol (v1 and v2) over stdio via `lh acp` so editors and multi-harness clients can drive `lh`
 - **Built in [Rust](https://www.rust-lang.org/)**: [Ratatui](https://ratatui.rs/) TUI + [Turso](https://turso.tech/) embedded SQLite ([Toasty](https://github.com/tokio-rs/toasty)) with branching history (`/tree`), built-in subagents (`/subtask`), Lua dynamic workflows (`/dynamic-workflow`), and deep research (`/deep-research`)
 
@@ -67,7 +67,7 @@ There is no `/setup` command: an unconfigured interactive launch opens onboardin
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
-Configuration groups model slots and per-model protocol overrides under Models, with project values overriding global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The flat Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed). Dynamic workflow scripts live in `.agents/dynamic_workflows/` or `~/.local/share/lh/dynamic_workflows/`, deep research data lives in `.agents/deep_research/`, and opening schema-v1 storage upgrades it forward-only to schema v2.
+Configuration groups model slots and per-model protocol overrides under Models, with project values overriding global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The flat Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed). All `lh`-owned state lives under `<LH_DATA_DIR>/global/` and `<LH_DATA_DIR>/projects/<slug>-<hash16>/` (with cache under `<LH_CACHE_DIR>` and logs under `<LH_STATE_DIR>`); opening schema-v1 or v2 storage upgrades it forward-only to schema v3.
 
 ## CLI commands
 

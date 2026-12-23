@@ -556,7 +556,7 @@ main() {
 
   printf 'Installed binary: %s\n' "$dest"
   printf 'Release: %s (%s)\n' "$TAG" "$VARIANT"
-  printf 'Preserved user state: %s\n' "$HOME/.local/share/lh"
+  printf 'Preserved user state: %s\n' "${LH_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/lh}"
   printf 'Initializing official extensions...\n'
   if ! official_out="$("$dest" install official 2>&1)"; then
     printf 'lh install: warning: `lh install official` failed (non-fatal):\n' >&2

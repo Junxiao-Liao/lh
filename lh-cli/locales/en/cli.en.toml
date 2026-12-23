@@ -47,7 +47,7 @@ Options:
   -h, --help     Show this help message
 
 Behavior:
-  On bundled Linux builds, installs the microsandbox runtime into ~/.local/share/lh/cache/sandbox (retrying transient download errors) and pulls the guest image with live progress so the first sandboxed shell command does not stall on downloads. On slim builds, reports that the binary runs directly on the host."""
+  On bundled Linux builds, installs the microsandbox runtime into the cache directory ($LH_CACHE_DIR, $XDG_CACHE_HOME/lh, or OS cache default) (retrying transient download errors) and pulls the guest image with live progress so the first sandboxed shell command does not stall on downloads. On slim builds, reports that the binary runs directly on the host."""
 "cli.update_usage" = """
 lh update - update lh in place for the installed release variant
 
@@ -65,21 +65,21 @@ Behavior:
 lh uninstall - remove the installed lh binary (and optionally user-space files)
 
 Usage:
-  lh uninstall [-y|--yes] [--remove-data]
+  lh uninstall [-y|--yes] [--purge|--remove-data]
 
 Options:
-  -y, --yes       Skip interactive confirmation prompts (preserves user data unless --remove-data is also passed)
-  --remove-data   Also remove user-space files (~/.local/share/lh: config, credentials, extensions and sandbox cache)
-  -h, --help      Show this help message
+  -y, --yes                Skip interactive confirmation prompts (preserves data, config and state dirs unless --purge is also passed)
+  --purge, --remove-data   Also remove user data, config, cache and state directories (LH_DATA_DIR, LH_CONFIG_DIR, LH_CACHE_DIR, LH_STATE_DIR)
+  -h, --help               Show this help message
 
 Behavior:
-  Removes the current lh executable. Interactively asks whether to also delete user-space files under ~/.local/share/lh/ (preserving them by default); project .agents/ directories are always left untouched."""
+  Removes the current lh executable and evictable cache directory (LH_CACHE_DIR). Interactively asks whether to also delete persistent data, config and state directories (preserving them by default); workspaces and any user-authored .agents/ files are always left untouched."""
 "update.check_up_to_date" = "lh %{current} (%{variant}) is up to date"
 "update.check_available" = "update available for %{variant}: %{current} -> %{target}"
 "update.up_to_date" = "lh %{current} (%{variant}) is already up to date"
 "update.updated" = "updated lh (%{variant}) %{current} -> %{target}\nbinary: %{path}\npreserved user state: %{state}"
-"update.uninstalled" = "removed binary: %{binary}\npreserved user state: %{state} (sessions, credentials, config, extensions and sandbox cache)"
-"update.uninstalled_purged" = "removed binary: %{binary}\nremoved user state: %{state}"
+"update.uninstalled" = "removed binary: %{binary}\nremoved cache: %{cache}\npreserved user data: %{state} (config: %{config}, state: %{logs})"
+"update.uninstalled_purged" = "removed binary: %{binary}\nremoved user data: %{state}\nremoved config: %{config}\nremoved cache: %{cache}\nremoved state: %{logs}"
 "update.error.unsupported_platform" = "self-update is not supported on platform %{detail}"
 "update.error.invalid_tag" = "invalid release tag %{tag}"
 "update.error.metadata" = "failed to fetch release metadata: %{detail}"
@@ -200,8 +200,8 @@ Options:
 "update.error.remove_data_failed" = "failed to remove user data directory %{path}: %{error}"
 "update.data_not_present" = "%{path} (not present)"
 "update.uninstall_remove_binary" = "remove binary   %{path}"
-"update.uninstall_data_kept" = "User data (%{status}) and project .agents/ directories are kept."
-"update.uninstall_remove_data_hint" = "Pass --remove-data to also delete config and sessions."
+"update.uninstall_data_kept" = "User data (%{status}), config and state directories are kept; cache directory will be removed."
+"update.uninstall_remove_data_hint" = "Pass --purge to also delete data, config and state directories."
 "update.uninstall_path_hint" = "If you added %{path} to PATH in your shell profile, you can remove the \"# >>> lh path >>>\" block."
 "cli.login.error" = "lh login: %{error}"
 "cli.login.no_providers" = "no authenticating providers are installed"

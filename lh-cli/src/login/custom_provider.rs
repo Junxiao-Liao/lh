@@ -227,9 +227,7 @@ pub fn plan_custom_provider(
     spec: &CustomProviderSpec,
 ) -> Result<CustomProviderPlan, String> {
     validate_provider_id(&spec.id)?;
-    let directory = lh_core::user_data_directory(home)
-        .join("extensions")
-        .join(&spec.id);
+    let directory = lh_core::user_extensions_directory(home).join(&spec.id);
     let mut toml = String::new();
     toml.push_str(&format!("name = \"{}\"\n", escape_toml(&spec.id)));
     toml.push_str("version = \"0.1.0\"\n");

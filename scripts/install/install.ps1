@@ -297,7 +297,8 @@ try {
 
     Write-Host "Installed binary: $dest"
     Write-Host "Release: $tag ($variant)"
-    Write-Host "Preserved user state: $(Join-Path $env:USERPROFILE '.local\share\lh')"
+    $dataDir = if ($env:LH_DATA_DIR) { $env:LH_DATA_DIR } elseif ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'lh\data' } else { Join-Path $env:USERPROFILE 'AppData\Local\lh\data' }
+    Write-Host "Preserved user state: $dataDir"
     Write-Host "Initializing official extensions..."
     try {
         $global:LASTEXITCODE = 0

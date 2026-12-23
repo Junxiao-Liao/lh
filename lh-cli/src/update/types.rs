@@ -72,7 +72,11 @@ pub struct UpdateOutcome {
 pub struct UninstallOutcome {
     pub removed_binary: PathBuf,
     pub user_data_directory: PathBuf,
+    pub config_directory: PathBuf,
+    pub cache_directory: PathBuf,
+    pub state_directory: PathBuf,
     pub removed_user_data: bool,
+    pub removed_cache: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

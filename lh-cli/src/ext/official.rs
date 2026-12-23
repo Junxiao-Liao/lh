@@ -50,9 +50,9 @@ struct OfficialExtensionRecord {
 }
 
 pub fn ensure_auto_installed(home: &Path) -> Result<OfficialSyncReport, String> {
-    let data_dir = lh_core::user_data_directory(home);
-    let sentinel = data_dir.join(".official-extensions-seeded");
-    let extensions_dir = data_dir.join("extensions");
+    let roots = lh_core::user_state_roots(home);
+    let sentinel = roots.official_extensions_state_file();
+    let extensions_dir = roots.global_extensions_dir();
     let version = crate::update::current_version();
     let (state, was_legacy_format, file_exists) = read_official_state(&sentinel);
     if file_exists
@@ -75,11 +75,15 @@ pub fn ensure_auto_installed(home: &Path) -> Result<OfficialSyncReport, String> 
 }
 
 pub fn reconcile_official_extensions(home: &Path) -> Result<OfficialSyncReport, String> {
-    let data_dir = lh_core::user_data_directory(home);
-    let sentinel = data_dir.join(".official-extensions-seeded");
-    let extensions_dir = data_dir.join("extensions");
+    let roots = lh_core::user_state_roots(home);
+    let global_dir = roots.global_dir();
+    let sentinel = roots.official_extensions_state_file();
+    let extensions_dir = roots.global_extensions_dir();
     fs::create_dir_all(&extensions_dir).map_err(|error| error.to_string())?;
-    let lock_path = data_dir.join(".official-extensions.lock");
+    let lock_path = roots.official_extensions_lock_file();
+    if let Some(parent) = lock_path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
     let lock_file = fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -181,7 +185,7 @@ pub fn reconcile_official_extensions(home: &Path) -> Result<OfficialSyncReport, 
     }
 
     if dirty {
-        write_official_state(&data_dir, &sentinel, &state)?;
+        write_official_state(&global_dir, &sentinel, &state)?;
     }
     Ok(report)
 }
@@ -254,8 +258,8 @@ pub fn install_official(
     name: Option<&str>,
 ) -> Result<String, String> {
     let target_root = match scope {
-        InstallScope::User => lh_core::user_data_directory(home).join("extensions"),
-        InstallScope::Project => workspace_root.join(".agents").join("extensions"),
+        InstallScope::User => lh_core::user_extensions_directory(home),
+        InstallScope::Project => lh_core::project_extensions_directory(workspace_root),
     };
     fs::create_dir_all(&target_root).map_err(|error| error.to_string())?;
     let selected: Vec<&OfficialExtension> = match name {
@@ -287,8 +291,9 @@ pub fn install_official(
         lines.push(cli_ui::format_ok(&line, styled));
     }
     if scope == InstallScope::User {
-        let data_dir = lh_core::user_data_directory(home);
-        let sentinel = data_dir.join(".official-extensions-seeded");
+        let roots = lh_core::user_state_roots(home);
+        let global_dir = roots.global_dir();
+        let sentinel = roots.official_extensions_state_file();
         let (mut state, _, _) = read_official_state(&sentinel);
         let version = crate::update::current_version().to_owned();
         let mut dirty = true;
@@ -304,7 +309,7 @@ pub fn install_official(
         if name.is_none() {
             state.synced_version = Some(version);
         }
-        write_official_state(&data_dir, &sentinel, &state)?;
+        write_official_state(&global_dir, &sentinel, &state)?;
     }
     Ok(lines.join("\n"))
 }
@@ -454,7 +459,7 @@ fn write_official_state(
     let mut json = serde_json::to_string_pretty(state).map_err(|error| error.to_string())?;
     json.push('\n');
     let temp = data_dir.join(format!(
-        ".official-extensions-seeded.{}.tmp",
+        ".official-extensions.{}.tmp",
         std::process::id()
     ));
     fs::write(&temp, json).map_err(|error| error.to_string())?;

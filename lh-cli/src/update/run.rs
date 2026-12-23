@@ -342,7 +342,11 @@ fn ensure_sandbox_after_update(
 
 pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, UpdateError> {
     let binary_path = resolve_target_executable()?;
-    let user_data_dir = user_data_directory(home);
+    let roots = lh_core::user_state_roots(home);
+    let user_data_dir = roots.data_dir().to_path_buf();
+    let config_dir = roots.config_dir().to_path_buf();
+    let cache_dir = roots.cache_dir().to_path_buf();
+    let state_dir = roots.state_dir().to_path_buf();
     let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     let stderr_styled = cli_ui::colors_enabled(std::io::stderr().is_terminal());
     let stdout_styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
@@ -365,7 +369,7 @@ pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, 
             return Ok(t!("update.uninstall_cancelled").to_string());
         }
     }
-    let remove_data = if options.remove_data {
+    let purge = if options.remove_data {
         true
     } else if !options.yes && interactive {
         match user_data_bytes {
@@ -383,15 +387,23 @@ pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, 
         false
     };
     remove_executable(&binary_path)?;
-    let removed_user_data = if remove_data {
-        remove_user_data_directory(&user_data_dir)?
+    let removed_cache = remove_user_data_directory(&cache_dir)?;
+    let removed_user_data = if purge {
+        let data_removed = remove_user_data_directory(&user_data_dir)?;
+        let config_removed = remove_user_data_directory(&config_dir)?;
+        let state_removed = remove_user_data_directory(&state_dir)?;
+        data_removed || config_removed || state_removed
     } else {
         false
     };
     let outcome = UninstallOutcome {
         removed_binary: binary_path,
         user_data_directory: user_data_dir,
+        config_directory: config_dir,
+        cache_directory: cache_dir,
+        state_directory: state_dir,
         removed_user_data,
+        removed_cache,
     };
     Ok(format_uninstall_outcome(&outcome, stdout_styled))
 }

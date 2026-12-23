@@ -13,10 +13,14 @@ Extensions are directories containing `extension.toml` and a Lua entry file (typ
 Discovery loads the highest-precedence valid copy per extension `name` (lower-priority copies with the same name are shadowed, never double-loaded):
 
 1. Explicit development paths (`lh -e <path>`)
-2. Project overrides (`.agents/extensions-overrides/<name>/`)
-3. Project installed (`.agents/extensions/<name>/`)
-4. User overrides (`~/.local/share/lh/extensions-overrides/<name>/`)
-5. User installed (`~/.local/share/lh/extensions/<name>/`)
+2. Project overrides (`<LH_DATA_DIR>/projects/<key>/extensions-overrides/<name>/`)
+3. Project installed (`<LH_DATA_DIR>/projects/<key>/extensions/<name>/`)
+4. Legacy workspace read-only overrides (`<workspace>/.agents/extensions-overrides/<name>/`)
+5. Legacy workspace read-only extensions (`<workspace>/.agents/extensions/<name>/`)
+6. Global overrides (`<LH_DATA_DIR>/global/extensions-overrides/<name>/`)
+7. Global installed (`<LH_DATA_DIR>/global/extensions/<name>/`)
+
+`lh` never creates or writes to `<workspace>/.agents/`. Any user-authored extensions under `<workspace>/.agents/` are discovered read-only with content-hashed SHA-256 trust stored in `<LH_DATA_DIR>/projects/<key>/config.db`.
 
 ## Modifying an existing extension (copy-and-edit process)
 
@@ -31,7 +35,7 @@ Instead:
 
 - Run `lh ext new <name>` via `bash` (add `-l` for project scope) to scaffold `extension.toml` + `main.lua`, or write the directory and files directly with the `write` tool.
 - To edit files in an existing extension, use the ordinary `read`, `edit`, and `write` tools on the extension directory path shown by `lh list` or `lh ext inspect <name>`.
-- Scope note: in KVM-sandboxed builds, `~/.local/share/lh/` (user scope) is outside the guest VM, so only project-scope extensions (`.agents/extensions/`) are directly writable by the agent; user-scope edits require host mode or manual CLI invocation by the user.
+- Scope note: in KVM-sandboxed builds, `<LH_DATA_DIR>` is outside the guest VM so harness state and extensions stay protected; use `lh ext` on the host to create or modify managed extensions.
 
 ## Manifest schema (`extension.toml`)
 
@@ -71,7 +75,7 @@ description = "API key for Example service"
 
 ### Optional `[provider]` declaration (USER SCOPE ONLY)
 
-Project extensions (`.agents/extensions/` and `.agents/extensions-overrides/`) are forbidden from declaring `[provider]`.
+Project extensions (`<LH_DATA_DIR>/projects/<key>/extensions*` and read-only `<workspace>/.agents/extensions*`) are forbidden from declaring `[provider]`.
 
 ```toml
 [provider]

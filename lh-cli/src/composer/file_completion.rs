@@ -92,7 +92,7 @@ pub fn complete_files(
             };
             let relative = relative_path.to_string_lossy().replace('\\', "/");
             let name = entry.file_name().to_string_lossy().to_string();
-            if pruned_name(&name) || pruned_harness_path(&relative) {
+            if pruned_name(&name) {
                 continue;
             }
             let Ok(file_type) = entry.file_type() else {
@@ -165,10 +165,6 @@ fn pruned_name(name: &str) -> bool {
     VCS_INTERNALS.contains(&name)
 }
 
-fn pruned_harness_path(relative: &str) -> bool {
-    relative == ".agents/sessions" || relative == ".agents/cache"
-}
-
 fn normalize_query(query: &str) -> String {
     let normalized = query.replace('\\', "/");
     normalized
@@ -199,16 +195,6 @@ fn probe_seed(workspace_root: &Path, query: &str) -> Option<PathBuf> {
     }
     if components.is_empty() {
         return None;
-    }
-    let mut probe_relative = String::new();
-    for component in &components {
-        if !probe_relative.is_empty() {
-            probe_relative.push('/');
-        }
-        probe_relative.push_str(component);
-        if pruned_harness_path(&probe_relative) {
-            return None;
-        }
     }
 
     let mut current = workspace_root.to_path_buf();

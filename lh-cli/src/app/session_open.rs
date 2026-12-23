@@ -323,7 +323,7 @@ pub async fn open_read_only_inner(
     id: &str,
 ) -> Result<(background::LoadedBranch, String), String> {
     let session_id = lh_core::SessionId::new(id).map_err(|error| error.to_string())?;
-    let sessions_dir = workspace_root.join(".agents").join("sessions");
+    let sessions_dir = lh_core::sessions_directory(workspace_root);
     let view = lh_core::bootstrap::open_read_only_session(&sessions_dir, &session_id)
         .await
         .map_err(|error| error.to_string())?;
