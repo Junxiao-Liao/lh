@@ -6,7 +6,7 @@ use std::{
 use rust_i18n::t;
 
 use crate::{
-    project_state::{session_output_directory, session_output_recorded_path},
+    project_state::{session_output_file, session_output_recorded_path},
     provider::ToolCall,
     tools::{
         Action, Decision, ExecutionLocation, PathWriteAction, Tool, ToolCallContext,
@@ -215,8 +215,7 @@ impl WriteTool {
         if bounded.omission.is_some() {
             let file_stem = format!("write-{}", context.call_entry.0);
             let file_name = format!("{file_stem}.diff");
-            let spool_path =
-                session_output_directory(&self.workspace_root, &self.session_id).join(&file_name);
+            let spool_path = session_output_file(&self.workspace_root, &self.session_id, &file_name);
             let recorded = session_output_recorded_path(&self.session_id, &file_name);
             match OutputFileId::new(&file_stem) {
                 Ok(id) => match crate::tools::results::save_spool(

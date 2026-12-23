@@ -110,14 +110,15 @@ pub(super) fn static_gate_outcome(
     }
 }
 
-pub(super) fn is_harness_state_write(action: &Action, workspace_root: &Path) -> bool {
-    if !cfg!(feature = "sandbox") {
-        return false;
-    }
+pub(super) fn is_harness_state_write(action: &Action) -> bool {
     match action {
         Action::PathWrite(write) => {
-            let agents = crate::project_state::project_agents_directory(workspace_root);
-            is_within(&agents, &write.path)
+            let roots = crate::project_state::current_user_state_roots();
+            let target = path_resolution::canonicalize_or_keep(&write.path);
+            roots
+                .protected_directories()
+                .iter()
+                .any(|protected| is_within(protected, &target))
         }
         _ => false,
     }
@@ -179,29 +180,46 @@ pub(super) fn headless_verdict_effect(
 }
 
 pub(super) fn is_credential_boundary(action: &Action, prepared: &PreparedAction) -> bool {
+    let roots = crate::project_state::current_user_state_roots();
+    let auth_db = path_resolution::canonicalize_or_keep(&roots.auth_db());
+    let data_dir = path_resolution::canonicalize_or_keep(roots.data_dir());
     let touches_auth_db = |path: &Path| {
+        let canonical = path_resolution::canonicalize_or_keep(path);
+        canonical == auth_db
+            || is_within(&auth_db, &canonical)
+            || canonical
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name == "auth.db" && is_within(&data_dir, &canonical))
+    };
+    match action {
+        Action::PathRead(read) => touches_auth_db(&read.path),
+        Action::PathWrite(write) => touches_auth_db(&write.path),
+        Action::Command(command) => match &prepared.grant_paths {
+            GrantPaths::Resolved(paths) => paths.iter().any(|path| touches_auth_db(path)),
+            GrantPaths::NotApplicable | GrantPaths::Unresolved => {
+                command_touches_credential_path(&command.command, &auth_db, &data_dir)
+            }
+        },
+        _ => false,
+    }
+}
+
+fn command_touches_credential_path(command: &str, auth_db: &Path, data_dir: &Path) -> bool {
+    let auth_text = auth_db.to_string_lossy();
+    let data_text = data_dir.to_string_lossy();
+    command.split_whitespace().any(|raw| {
+        let token = raw.trim_matches(|ch: char| matches!(ch, '"' | '\'' | ';' | ',' | ')' | '('));
+        if token.is_empty() {
+            return false;
+        }
+        if token == auth_text.as_ref() || token.starts_with(data_text.as_ref()) && token.ends_with("auth.db") {
+            return true;
+        }
+        let path = Path::new(token);
         path.file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| name == "auth.db")
-    };
-    match action {
-        Action::PathRead(read) => {
-            let path = path_resolution::canonicalize_or_keep(&read.path);
-            touches_auth_db(&path)
-        }
-        Action::PathWrite(write) => {
-            let path = path_resolution::canonicalize_or_keep(&write.path);
-            touches_auth_db(&path)
-        }
-        Action::Command(command) => {
-            let resolved_auth = match &prepared.grant_paths {
-                GrantPaths::Resolved(paths) => paths.iter().any(|path| touches_auth_db(path)),
-                GrantPaths::NotApplicable | GrantPaths::Unresolved => false,
-            };
-            resolved_auth
-                || command.command.contains("auth.db")
-                || command.command.contains(".lh/auth")
-        }
-        _ => false,
-    }
+            && (token == "auth.db" || is_within(data_dir, &path_resolution::canonicalize_or_keep(path)))
+    })
 }

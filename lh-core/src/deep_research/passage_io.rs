@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use crate::project_state::{deep_research_run_passages_directory, write_atomic};
+use crate::project_state::{
+    deep_research_run_passages_directory, project_state_directory, write_atomic,
+};
 
 use super::{
     database::open_existing_deep_research_database,
@@ -33,30 +35,8 @@ pub fn read_passage_text(
     workspace_root: &Path,
     record: &PassageRecord,
 ) -> Result<String, DeepResearchError> {
-    let path = workspace_root.join(&record.file_rel_path);
-    match std::fs::read_to_string(&path) {
-        Ok(text) => Ok(text),
-        Err(first) => {
-            if first.kind() != std::io::ErrorKind::NotFound {
-                return Err(DeepResearchError::Io {
-                    path,
-                    source: first,
-                });
-            }
-            let Ok(suffix) = Path::new(&record.file_rel_path).strip_prefix(".agents/deep_research")
-            else {
-                return Err(DeepResearchError::Io {
-                    path,
-                    source: first,
-                });
-            };
-            let legacy_path = workspace_root.join(".agents/research").join(suffix);
-            std::fs::read_to_string(&legacy_path).map_err(|source| DeepResearchError::Io {
-                path: legacy_path,
-                source,
-            })
-        }
-    }
+    let path = project_state_directory(workspace_root).join(&record.file_rel_path);
+    std::fs::read_to_string(&path).map_err(|source| DeepResearchError::Io { path, source })
 }
 
 pub async fn read_retained_passage(

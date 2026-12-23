@@ -69,10 +69,8 @@ pub(super) fn build_execution_backend(
     debug_log: &Arc<SessionDebugLog>,
     child: Option<&ChildContext>,
 ) -> ExecutionBackend {
-    use std::path::PathBuf;
-
     use crate::{
-        project_state::sandbox_cache_directory,
+        project_state::current_user_state_roots,
         sandbox::{GuestBashExecutor, SessionSandbox},
         tools::{HostFileAccess, SessionGrants},
     };
@@ -84,14 +82,12 @@ pub(super) fn build_execution_backend(
                 SessionGrants::new(database),
                 project_grants.clone(),
             ));
-            let home = std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| workspace_root.to_path_buf());
+            let cache_dir = current_user_state_roots().sandbox_cache_dir();
             Arc::new(
                 SessionSandbox::new(
                     workspace_root.to_path_buf(),
                     session_id.to_owned(),
-                    sandbox_cache_directory(&home),
+                    cache_dir,
                     configuration.clone(),
                     grants,
                 )

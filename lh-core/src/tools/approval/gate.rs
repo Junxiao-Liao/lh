@@ -177,7 +177,7 @@ impl ApprovalGate {
         if let PolicyDecision::Allow(basis) = policy::evaluate(prepared.gate_outcome, None, None) {
             return self.allow(call_entry, action, basis, None, now).await;
         }
-        let harness_state_write = prepare::is_harness_state_write(action, &self.workspace_root);
+        let harness_state_write = prepare::is_harness_state_write(action);
         let coverage = match self.policy {
             ToolPolicy::Headless { .. } => Coverage::ConsultGrants,
             _ => mode_transform::coverage(mode, action, harness_state_write),

@@ -1,25 +1,5 @@
 use std::path::{Component, Path, PathBuf, Prefix};
 
-pub fn normalize_lexically(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
-            Component::RootDir => normalized.push(component.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => match normalized.components().next_back() {
-                Some(Component::RootDir) | Some(Component::Prefix(_)) => {}
-                Some(Component::Normal(_)) => {
-                    normalized.pop();
-                }
-                _ => normalized.push(component.as_os_str()),
-            },
-            Component::Normal(part) => normalized.push(part),
-        }
-    }
-    normalized
-}
-
 pub fn is_within(scope: &Path, path: &Path) -> bool {
     let scope_components: Vec<Component<'_>> = scope.components().collect();
     let path_components: Vec<Component<'_>> = path.components().collect();

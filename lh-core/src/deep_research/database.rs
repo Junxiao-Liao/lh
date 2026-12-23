@@ -3,10 +3,7 @@ use std::path::{Path, PathBuf};
 use rust_i18n::t;
 
 use crate::{
-    project_state::{
-        deep_research_directory, deep_research_run_database, legacy_deep_research_run_database,
-        project_agents_directory,
-    },
+    project_state::{deep_research_directory, deep_research_run_database},
     store::{TimestampMs, connect, ensure_schema_version},
 };
 
@@ -49,7 +46,6 @@ pub async fn open_deep_research_database(
     workspace_root: &Path,
     run_id: &DeepResearchRunId,
 ) -> Result<DeepResearchDatabase, DeepResearchError> {
-    migrate_deep_research_directory(workspace_root)?;
     let dir = deep_research_directory(workspace_root);
     std::fs::create_dir_all(&dir).map_err(|source| DeepResearchError::Io {
         path: dir.clone(),
@@ -65,29 +61,13 @@ pub async fn open_existing_deep_research_database(
     workspace_root: &Path,
     run_id: &DeepResearchRunId,
 ) -> Result<Option<DeepResearchDatabase>, DeepResearchError> {
-    migrate_deep_research_directory(workspace_root)?;
-    let canonical = deep_research_run_database(workspace_root, run_id.as_str());
-    let legacy = legacy_deep_research_run_database(workspace_root, run_id.as_str());
-    let path = if canonical.is_file() {
-        canonical
-    } else if legacy.is_file() {
-        legacy
-    } else {
+    let path = deep_research_run_database(workspace_root, run_id.as_str());
+    if !path.is_file() {
         return Ok(None);
-    };
+    }
     let mut db = connect(&path, deep_research_models()).await?;
     ensure_schema(&mut db, &path).await?;
     Ok(Some(DeepResearchDatabase::new(db, path, run_id.clone())))
-}
-
-fn migrate_deep_research_directory(workspace_root: &Path) -> Result<(), DeepResearchError> {
-    let parent = project_agents_directory(workspace_root);
-    crate::project_state::migrate_directory(&parent, "research", "deep_research").map_err(
-        |source| DeepResearchError::Io {
-            path: parent.join("research"),
-            source,
-        },
-    )
 }
 
 async fn ensure_schema(db: &mut toasty::Db, path: &Path) -> Result<(), DeepResearchError> {

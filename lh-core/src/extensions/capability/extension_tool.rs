@@ -172,25 +172,24 @@ async fn result_from_value(
     let (bounded_output, omission, output_file, output_unavailable) = if bounded.omission.is_some()
     {
         let seq = TOOL_SPOOL_SEQ.fetch_add(1, Ordering::Relaxed);
-        let rel_path = format!(
-            ".agents/sessions/{session_id}/output/ext-tool-{}-{seq}.out",
-            context.call_entry.0
-        );
-        let abs_path = workspace_root.join(&rel_path);
-        let spool_result =
-            match OutputFileId::new(format!("ext-tool-{}-{seq}", context.call_entry.0)) {
-                Ok(id) => save_spool(
-                    &abs_path,
-                    raw_output.as_bytes(),
-                    context.output,
-                    &id,
-                    &rel_path,
-                    context.now,
-                )
-                .await
-                .ok(),
-                Err(_) => None,
-            };
+        let file_stem = format!("ext-tool-{}-{seq}", context.call_entry.0);
+        let file_name = format!("{file_stem}.out");
+        let rel_path = crate::project_state::session_output_recorded_path(session_id, &file_name);
+        let abs_path =
+            crate::project_state::session_output_file(workspace_root, session_id, &file_name);
+        let spool_result = match OutputFileId::new(file_stem) {
+            Ok(id) => save_spool(
+                &abs_path,
+                raw_output.as_bytes(),
+                context.output,
+                &id,
+                &rel_path,
+                context.now,
+            )
+            .await
+            .ok(),
+            Err(_) => None,
+        };
         let unavailable = spool_result.is_none();
         (
             bounded.text.or_else(|| Some(String::new())),

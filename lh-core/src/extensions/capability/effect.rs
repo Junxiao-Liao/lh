@@ -187,11 +187,11 @@ impl EffectDispatcher<'_> {
             location: ExecutionLocation::Host,
         });
         self.authorize(context, &action).await?;
-        let spool_path = crate::project_state::session_output_directory(
+        let spool_path = crate::project_state::session_output_file(
             &context.workspace_root,
             &context.session_id,
-        )
-        .join(format!("ext-exec-{}.log", context.call_entry.0));
+            &format!("ext-exec-{}.log", context.call_entry.0),
+        );
         let command = command.to_owned();
         let working_directory = context.workspace_root.clone();
         let interrupt = Arc::clone(&context.interrupt);

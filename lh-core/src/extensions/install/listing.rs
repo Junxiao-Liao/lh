@@ -12,6 +12,7 @@ use crate::{
         manifest::{self, TrustStore},
     },
     project_state::{
+        legacy_project_extensions_directory, legacy_project_extensions_overrides_directory,
         project_extensions_directory, project_extensions_overrides_directory,
         user_extensions_directory, user_extensions_overrides_directory,
     },
@@ -88,6 +89,16 @@ pub fn locate_extension(
                 InstallScope::Project,
                 false,
             ),
+            (
+                legacy_project_extensions_overrides_directory(workspace_root).join(&validated),
+                InstallScope::Project,
+                true,
+            ),
+            (
+                legacy_project_extensions_directory(workspace_root).join(&validated),
+                InstallScope::Project,
+                false,
+            ),
         ],
         Some(InstallScope::User) => vec![
             (
@@ -109,6 +120,16 @@ pub fn locate_extension(
             ),
             (
                 project_extensions_directory(workspace_root).join(&validated),
+                InstallScope::Project,
+                false,
+            ),
+            (
+                legacy_project_extensions_overrides_directory(workspace_root).join(&validated),
+                InstallScope::Project,
+                true,
+            ),
+            (
+                legacy_project_extensions_directory(workspace_root).join(&validated),
                 InstallScope::Project,
                 false,
             ),
@@ -149,6 +170,20 @@ fn scan_installed_extensions(
             false,
             t!(crate::extensions::strings::LAYER_PROJECT).to_string(),
             project_extensions_directory(workspace_root),
+            Some(project_records),
+        ),
+        (
+            InstallScope::Project,
+            true,
+            t!(crate::extensions::strings::LAYER_PROJECT_OVERRIDE).to_string(),
+            legacy_project_extensions_overrides_directory(workspace_root),
+            None,
+        ),
+        (
+            InstallScope::Project,
+            false,
+            t!(crate::extensions::strings::LAYER_PROJECT).to_string(),
+            legacy_project_extensions_directory(workspace_root),
             Some(project_records),
         ),
         (

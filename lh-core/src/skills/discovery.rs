@@ -5,8 +5,8 @@ use std::{
 };
 
 use crate::project_state::{
-    canonicalize_clean, project_skills_directory, user_agents_skills_directory,
-    user_skills_directory,
+    canonicalize_clean, legacy_project_skills_directory, project_skills_directory,
+    user_agents_skills_directory, user_skills_directory,
 };
 
 use super::{
@@ -26,20 +26,24 @@ pub fn discover(
     let mut scanned_dirs = HashSet::new();
 
     for directory in project_directories(workspace_root, current_dir, home) {
-        let root = project_skills_directory(&directory);
-        scan_deduplicated(
-            &root,
-            SkillSource::Project,
-            &mut scanned_dirs,
-            &mut seen,
-            &mut summaries,
-            &mut diagnostics,
-        );
+        for root in [
+            project_skills_directory(&directory),
+            legacy_project_skills_directory(&directory),
+        ] {
+            scan_deduplicated(
+                &root,
+                SkillSource::Project,
+                &mut scanned_dirs,
+                &mut seen,
+                &mut summaries,
+                &mut diagnostics,
+            );
+        }
     }
     if let Some(home) = home {
         for root in [
-            user_agents_skills_directory(home),
             user_skills_directory(home),
+            user_agents_skills_directory(home),
         ] {
             scan_deduplicated(
                 &root,

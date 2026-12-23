@@ -20,7 +20,7 @@
 "sandbox.settings_compact" = "ws+%{paths}p net+%{hosts}h"
 "sandbox.settings_compact_open" = "ws+%{paths}p net:open"
 "sandbox.settings_workspace" = "workspace: %{path} (read-write)"
-"sandbox.settings_harness" = "harness state: .agents/ (%{state})"
+"sandbox.settings_harness" = "harness state: isolated outside guest"
 "sandbox.settings_writable" = "writable"
 "sandbox.settings_read_only" = "read-only"
 "sandbox.settings_host_paths_none" = "host paths: none"

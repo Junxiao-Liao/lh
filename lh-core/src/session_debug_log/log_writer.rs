@@ -11,7 +11,7 @@ use std::{
 use rust_i18n::t;
 
 use crate::{
-    configuration::SharedConfiguration, project_state::session_output_directory, store::TimestampMs,
+    configuration::SharedConfiguration, project_state::session_directory, store::TimestampMs,
 };
 
 use super::{
@@ -46,7 +46,7 @@ impl SessionDebugLog {
         configuration: SharedConfiguration,
     ) -> Arc<Self> {
         let session_id = session_id.into();
-        let output_dir = session_output_directory(workspace_root, &session_id);
+        let output_dir = session_directory(workspace_root, &session_id);
         Arc::new(Self {
             session_id,
             output_dir: Some(output_dir),

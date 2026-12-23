@@ -35,7 +35,7 @@ impl ApprovalGate {
         };
         let scopes: &[GrantScope] = if grant_key.is_err() {
             &[GrantScope::Once]
-        } else if prepare::is_harness_state_write(action, &self.workspace_root) {
+        } else if prepare::is_harness_state_write(action) {
             &[GrantScope::Once, GrantScope::Session]
         } else if matches!(action, Action::DynamicWorkflowFanout(_)) {
             &[GrantScope::Once, GrantScope::Project]

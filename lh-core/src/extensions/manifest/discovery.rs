@@ -7,6 +7,7 @@ use std::{
 use crate::{
     extensions::{error::ExtensionError, manifest::Manifest},
     project_state::{
+        legacy_project_extensions_directory, legacy_project_extensions_overrides_directory,
         project_extensions_directory, project_extensions_overrides_directory,
         user_extensions_directory, user_extensions_overrides_directory,
     },
@@ -80,6 +81,14 @@ pub fn discover(
         push_one(directory, SourceKind::ProjectOverride);
     }
     for directory in extension_directories(&project_extensions_directory(workspace_root)) {
+        push_one(directory, SourceKind::Project);
+    }
+    for directory in
+        extension_directories(&legacy_project_extensions_overrides_directory(workspace_root))
+    {
+        push_one(directory, SourceKind::ProjectOverride);
+    }
+    for directory in extension_directories(&legacy_project_extensions_directory(workspace_root)) {
         push_one(directory, SourceKind::Project);
     }
     for directory in extension_directories(&user_extensions_overrides_directory(home)) {

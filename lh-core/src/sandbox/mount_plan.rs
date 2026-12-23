@@ -1,7 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use crate::project_state::project_agents_directory;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BindMount {
     pub host: PathBuf,
@@ -36,19 +34,11 @@ pub fn plan(
     memory_mb: u32,
     identity: GuestIdentity,
 ) -> MountPlan {
-    let agents = project_agents_directory(workspace_root);
-    let mut binds = vec![
-        BindMount {
-            host: workspace_root.to_path_buf(),
-            guest: workspace_root.to_path_buf(),
-            read_only: false,
-        },
-        BindMount {
-            host: agents.clone(),
-            guest: agents,
-            read_only: true,
-        },
-    ];
+    let mut binds = vec![BindMount {
+        host: workspace_root.to_path_buf(),
+        guest: workspace_root.to_path_buf(),
+        read_only: false,
+    }];
     let tmpfs = vec![
         TmpfsMount {
             guest: "/tmp".to_owned(),

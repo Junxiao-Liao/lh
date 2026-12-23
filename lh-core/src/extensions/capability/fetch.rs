@@ -146,11 +146,13 @@ pub async fn execute_fetch(
 
         let seq = FETCH_SPOOL_SEQ.fetch_add(1, Ordering::Relaxed);
         let spool_file_name = format!("ext-fetch-{}-{seq}.out", context.call_entry.0);
-        let spool_rel_path = format!(
-            ".agents/sessions/{}/output/{spool_file_name}",
-            context.session_id
+        let spool_rel_path =
+            crate::project_state::session_output_recorded_path(&context.session_id, &spool_file_name);
+        let spool_abs_path = crate::project_state::session_output_file(
+            &context.workspace_root,
+            &context.session_id,
+            &spool_file_name,
         );
-        let spool_abs_path = context.workspace_root.join(&spool_rel_path);
 
         let request_headers: Vec<(String, String)> = headers
             .iter()

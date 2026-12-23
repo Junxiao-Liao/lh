@@ -101,7 +101,6 @@ pub fn guest_config(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccessRange {
     pub workspace: PathBuf,
-    pub harness_writable: bool,
     pub host_paths: Vec<PathBuf>,
     pub egress: Vec<String>,
     pub cpus: u8,
@@ -114,17 +113,11 @@ impl AccessRange {
     pub fn from_config(config: &GuestConfig, workspace: &Path) -> Self {
         Self {
             workspace: workspace.to_path_buf(),
-            harness_writable: config
-                .mounts
-                .binds
-                .iter()
-                .find(|bind| bind.guest.ends_with(".agents"))
-                .is_some_and(|bind| !bind.read_only),
             host_paths: config
                 .mounts
                 .binds
                 .iter()
-                .filter(|bind| bind.read_only && !bind.guest.ends_with(".agents"))
+                .filter(|bind| bind.read_only)
                 .map(|bind| bind.guest.clone())
                 .collect(),
             egress: config.egress.clone(),
@@ -158,15 +151,7 @@ impl AccessRange {
                 path = self.workspace.display().to_string()
             )
             .to_string(),
-            t!(
-                crate::sandbox::strings::SETTINGS_HARNESS,
-                state = if self.harness_writable {
-                    t!(crate::sandbox::strings::SETTINGS_WRITABLE).to_string()
-                } else {
-                    t!(crate::sandbox::strings::SETTINGS_READ_ONLY).to_string()
-                }
-            )
-            .to_string(),
+            t!(crate::sandbox::strings::SETTINGS_HARNESS).to_string(),
         ];
         if self.host_paths.is_empty() {
             lines.push(t!(crate::sandbox::strings::SETTINGS_HOST_PATHS_NONE).to_string());

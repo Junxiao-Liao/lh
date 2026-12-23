@@ -11,7 +11,7 @@ use std::{
 use crate::{
     configuration::{ConfigurationKey, SharedConfiguration},
     input_admission::InputAdmission,
-    project_state::{session_output_directory, session_output_recorded_path},
+    project_state::{session_output_file, session_output_recorded_path},
     session_debug_log::{DebugEventKind, SessionDebugLog},
     session_events::{EventSink, TaskDisposition, TaskId, TaskState, TaskSummary},
     store::{SessionDatabase, TimestampMs},
@@ -172,8 +172,7 @@ impl TaskRegistry {
     pub(super) fn spool_paths(&self, task_id: &TaskId) -> (PathBuf, String, OutputFileId) {
         let stem = task_id.as_str().to_owned();
         let file_name = format!("{stem}.log");
-        let path =
-            session_output_directory(&self.workspace_root, &self.session_id).join(&file_name);
+        let path = session_output_file(&self.workspace_root, &self.session_id, &file_name);
         let recorded = session_output_recorded_path(&self.session_id, &file_name);
         (path, recorded, OutputFileId::trusted(stem))
     }
