@@ -6,7 +6,7 @@ use std::{
 use ignore::gitignore::GitignoreBuilder;
 use tokio_util::sync::CancellationToken;
 
-use crate::fuzzy::fuzzy_score;
+use crate::fuzzy::FuzzyMatcher;
 
 const MAX_VISITED: usize = 40_000;
 const VCS_INTERNALS: &[&str] = &[".git", ".hg", ".svn"];
@@ -262,12 +262,13 @@ fn rank_paths(
         paths.truncate(limit);
         return paths.into_iter().map(|path| path.relative).collect();
     }
+    let mut matcher = FuzzyMatcher::new(query);
     let mut scored = Vec::new();
     for path in paths {
         if cancellation.is_cancelled() {
             return Vec::new();
         }
-        if let Some(score) = fuzzy_score(query, &path.relative) {
+        if let Some(score) = matcher.score(&path.relative) {
             scored.push((path.relative, score + if path.low_priority { 0 } else { 6 }));
         }
     }

@@ -195,32 +195,5 @@ pub fn redact_text(input: &str, secrets: &[String]) -> String {
 }
 
 pub fn strip_ansi(input: &str) -> String {
-    let mut output = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(character) = chars.next() {
-        if character == '\x1b' {
-            if matches!(chars.peek(), Some('[')) {
-                chars.next();
-                for next in chars.by_ref() {
-                    if ('@'..='~').contains(&next) {
-                        break;
-                    }
-                }
-            } else if matches!(chars.peek(), Some(']')) {
-                chars.next();
-                while let Some(next) = chars.next() {
-                    if next == '\x07' {
-                        break;
-                    }
-                    if next == '\x1b' && matches!(chars.peek(), Some('\\')) {
-                        chars.next();
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-        output.push(character);
-    }
-    output
+    strip_ansi_escapes::strip_str(input)
 }

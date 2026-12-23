@@ -9,17 +9,22 @@ edition = "2024"
 [workspace.dependencies]
 async-trait = "0.1"
 base64 = "0.23"
+clap = { version = "4", features = ["derive"] }
+dirs = "7"
 flate2 = "1"
 fs4 = "0.13.1"
 futures-util = "0.3"
+hex = "0.4"
 lh-core = { path = "lh-core" }
 nix = { version = "0.31", default-features = false }
+nucleo-matcher = "0.3"
 process-wrap = { version = "10", default-features = false, features = ["std", "process-group", "job-object", "creation-flags"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "stream", "system-proxy"] }
 rust-i18n = "4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.10"
+strip-ansi-escapes = "0.2"
 tar = "0.4"
 tokio = "1"
 tokio-util = "0.7"

@@ -338,30 +338,7 @@ impl vt100::Callbacks for ClipboardCallbacks {
 
 #[allow(dead_code)]
 pub fn strip_ansi(text: &str) -> String {
-    let mut result = String::new();
-    let mut chars = text.chars().peekable();
-    while let Some(character) = chars.next() {
-        if character == '\x1b' {
-            if chars.peek() == Some(&'[') {
-                chars.next();
-                for next in chars.by_ref() {
-                    if next.is_ascii_alphabetic() {
-                        break;
-                    }
-                }
-            } else if chars.peek() == Some(&']') {
-                chars.next();
-                for next in chars.by_ref() {
-                    if next == '\x07' || next == '\\' {
-                        break;
-                    }
-                }
-            }
-        } else if character != '\r' {
-            result.push(character);
-        }
-    }
-    result
+    strip_ansi_escapes::strip_str(text).replace('\r', "")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
