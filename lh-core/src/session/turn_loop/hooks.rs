@@ -180,9 +180,16 @@ pub(super) async fn interrupted(engine: &SessionEngine) {
     if engine.child_prompt.is_some() {
         return;
     }
-    engine.sandbox.stop().await;
     if let Some(children) = &engine.children {
-        children.terminate_all(now).await;
+        children.terminate_foreground(now).await;
+    }
+    let has_background_tasks = engine.tasks.has_running_background();
+    let has_background_children = engine
+        .children
+        .as_ref()
+        .is_some_and(|children| children.has_live_children());
+    if !has_background_tasks && !has_background_children {
+        engine.sandbox.stop().await;
     }
 }
 
@@ -192,10 +199,10 @@ pub(super) async fn session_end(engine: &SessionEngine) {
     if engine.child_prompt.is_some() {
         return;
     }
-    engine.sandbox.stop().await;
     if let Some(children) = &engine.children {
         children.terminate_all(now).await;
     }
+    engine.sandbox.stop().await;
     if engine.owns_extensions
         && let Some(mcp_manager) = &engine.mcp_manager
     {

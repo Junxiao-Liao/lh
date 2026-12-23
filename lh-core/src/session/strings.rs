@@ -16,6 +16,11 @@ pub(crate) const CHILD_OPEN_ELSEWHERE: &str = "session.child_open_elsewhere";
 pub(crate) const UNKNOWN_AGENT: &str = "session.unknown_agent";
 pub(crate) const CHILD_COMPLETION_LOST: &str = "session.child_completion_lost";
 pub(crate) const CHILD_TASK_PANICKED: &str = "session.child_task_panicked";
+pub(crate) const CHILD_CANCELLED: &str = "session.child_cancelled";
+pub(crate) const CHILD_INTERRUPTED_ON_REOPEN: &str = "session.child_interrupted_on_reopen";
 pub(crate) const CHILD_REPORT_FAILED: &str = "session.child_report_failed";
 pub(crate) const FULL_REPORT_LINE: &str = "session.full_report_line";
 pub(crate) const CHILD_NOTIFICATION: &str = "session.child_notification";
+pub(crate) const CHILD_FAILURE_NOTIFICATION: &str = "session.child_failure_notification";
+pub(crate) const CHILD_INTERRUPTED_RECONCILE_NOTIFICATION: &str =
+    "session.child_interrupted_reconcile_notification";

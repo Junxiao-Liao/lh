@@ -119,6 +119,8 @@ pub(super) async fn run(
             effort: None,
             background: false,
             notify_parent: true,
+            cancel_scope: crate::agents::ChildCancelScope::CallerTurn,
+            resuming: false,
             child_id: None,
             new_child_id: None,
             cancel: engine.interrupt_signal.token(),

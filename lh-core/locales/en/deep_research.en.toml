@@ -48,6 +48,7 @@
 "deep_research.model_resolution_failed" = "deep research model resolution failed: %{detail}"
 "deep_research.notification_completed" = "Deep research %{run_id} completed (%{reason}, %{spent}/%{budget} tokens, %{passages} passages)."
 "deep_research.notification_interrupted" = "Deep research %{run_id} interrupted (%{spent}/%{budget} tokens, %{passages} passages retained). Resume with run_id %{resume_id}."
+"deep_research.notification_failed" = "Deep research %{run_id} failed: %{reason} (%{spent}/%{budget} tokens, %{passages} passages retained). Resume with run_id %{resume_id}."
 "deep_research.launch_question_empty" = "question must not be empty"
 "deep_research.semaphore_closed" = "scout concurrency semaphore closed"
 "deep_research.phase_gather" = "round %{round}: gather"

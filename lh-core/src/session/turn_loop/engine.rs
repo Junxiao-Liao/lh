@@ -13,7 +13,7 @@ use crate::{
     input_admission::InputAdmission,
     project_memory::ProjectMemory,
     provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, SwappableProvider},
-    session::{ChildDatabaseOpener, ChildRegistry, RequestUsages, Session, SessionOwnership},
+    session::{ChildDatabaseOpeners, ChildRegistry, RequestUsages, Session, SessionOwnership},
     session_debug_log::SessionDebugLog,
     session_events::EventSink,
     session_plan::{PlanWriter, SessionPlan},
@@ -158,7 +158,7 @@ impl SessionEngine {
         owns_extensions: bool,
         extension_credentials: Option<CredentialStore>,
         interrupt_state: Arc<AtomicBool>,
-        child_opener: ChildDatabaseOpener,
+        child_openers: ChildDatabaseOpeners,
     ) -> Self {
         Self::assemble_inner(
             workspace_root,
@@ -171,7 +171,7 @@ impl SessionEngine {
             extension_credentials,
             Arc::new(InterruptSignal::new(interrupt_state)),
             None,
-            Some(child_opener),
+            Some(child_openers),
             ToolPolicy::Normal,
         )
     }
@@ -187,7 +187,7 @@ impl SessionEngine {
         owns_extensions: bool,
         extension_credentials: Option<CredentialStore>,
         interrupt_state: Arc<AtomicBool>,
-        child_opener: ChildDatabaseOpener,
+        child_openers: ChildDatabaseOpeners,
         allow_mutations: bool,
     ) -> Self {
         Self::assemble_inner(
@@ -201,7 +201,7 @@ impl SessionEngine {
             extension_credentials,
             Arc::new(InterruptSignal::new(interrupt_state)),
             None,
-            Some(child_opener),
+            Some(child_openers),
             ToolPolicy::Headless { allow_mutations },
         )
     }
@@ -246,7 +246,7 @@ impl SessionEngine {
         extension_credentials: Option<CredentialStore>,
         interrupt_signal: Arc<InterruptSignal>,
         child: Option<ChildContext>,
-        child_opener: Option<ChildDatabaseOpener>,
+        child_openers: Option<ChildDatabaseOpeners>,
         policy: ToolPolicy,
     ) -> Self {
         let SessionCapabilities {
@@ -359,8 +359,8 @@ impl SessionEngine {
                 .with_debug_log(Arc::clone(&debug_log))
                 .with_policy(policy),
         );
-        let children = match (&child, &provider_factory, child_opener) {
-            (None, Some(factory), Some(opener)) => {
+        let children = match (&child, &provider_factory, child_openers) {
+            (None, Some(factory), Some(openers)) => {
                 let assembly = build_child_assembly(
                     &workspace_root,
                     &database,
@@ -373,7 +373,7 @@ impl SessionEngine {
                     &extensions.extensions,
                     &events,
                     thinking,
-                    opener,
+                    openers,
                     &backend.sandbox,
                 );
                 Some(Arc::new(ChildRegistry::with_debug_log(

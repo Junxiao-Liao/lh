@@ -51,6 +51,21 @@ impl OutputFiles {
         ))
     }
 
+    pub async fn latest(&self) -> Result<Option<OutputFile>, OutputFileError> {
+        let mut db = self.database.db();
+        let rows = OutputFileRow::all()
+            .exec(&mut db)
+            .await
+            .map_err(failure::<OutputFileError>(
+                self.database.path(),
+                t!(super::super::strings::OPERATION_READ_OUTPUT_FILE, id = "latest").to_string(),
+            ))?;
+        Ok(rows
+            .into_iter()
+            .max_by_key(|row| row.created_at_ms)
+            .map(Into::into))
+    }
+
     pub async fn update_byte_count(
         &self,
         id: &OutputFileId,

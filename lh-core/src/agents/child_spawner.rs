@@ -1,16 +1,23 @@
 use async_trait::async_trait;
 use rust_i18n::t;
+use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     entry_tree::EntryOrdinal,
     provider::{ModelReference, Usage},
-    session_events::{ChildSummary, TaskState},
+    session_events::{ChildDisposition, ChildSummary, TaskState},
     store::{SessionId, TimestampMs},
     tools::OutputFileReference,
 };
 
 use super::store::ChildRunRecord;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChildCancelScope {
+    CallerTurn,
+    SessionLifetime,
+}
 
 #[derive(Clone)]
 pub struct ChildSpawnRequest {
@@ -21,6 +28,8 @@ pub struct ChildSpawnRequest {
     pub effort: Option<f64>,
     pub background: bool,
     pub notify_parent: bool,
+    pub cancel_scope: ChildCancelScope,
+    pub resuming: bool,
     pub child_id: Option<SessionId>,
     pub new_child_id: Option<SessionId>,
     pub cancel: CancellationToken,
@@ -35,6 +44,32 @@ pub struct ChildRunResult {
     pub report: String,
     pub usage: Option<Usage>,
     pub output_file: Option<OutputFileReference>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ChildToolCallSnapshot {
+    pub call_id: String,
+    pub tool_name: String,
+    pub outcome: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ChildInspection {
+    pub child_id: SessionId,
+    pub agent: String,
+    pub label: String,
+    pub disposition: ChildDisposition,
+    pub state: TaskState,
+    pub model: String,
+    pub attempt: u32,
+    pub resumable: bool,
+    pub failure_reason: Option<String>,
+    pub created_at_ms: i64,
+    pub started_at_ms: Option<i64>,
+    pub ended_at_ms: Option<i64>,
+    pub last_assistant_summary: Option<String>,
+    pub recent_tool_calls: Vec<ChildToolCallSnapshot>,
+    pub output_spool_path: Option<String>,
 }
 
 #[derive(Debug)]
@@ -68,9 +103,27 @@ impl ChildCompletion {
 
 #[derive(Debug)]
 pub enum ChildSpawnError {
-    Running { child_id: SessionId },
-    NotAChild { child_id: SessionId },
-    Failed { reason: String },
+    Running {
+        child_id: SessionId,
+    },
+    NotAChild {
+        child_id: SessionId,
+    },
+    AgentMismatch {
+        child_id: SessionId,
+        requested: String,
+        actual: String,
+    },
+    LegacyBackend {
+        child_id: SessionId,
+    },
+    NotResumable {
+        child_id: SessionId,
+        state: TaskState,
+    },
+    Failed {
+        reason: String,
+    },
 }
 
 impl std::fmt::Display for ChildSpawnError {
@@ -89,6 +142,37 @@ impl std::fmt::Display for ChildSpawnError {
                 "{}",
                 t!(super::strings::NOT_A_CHILD, child_id = child_id.as_str())
             ),
+            Self::AgentMismatch {
+                child_id,
+                requested,
+                actual,
+            } => write!(
+                formatter,
+                "{}",
+                t!(
+                    super::strings::AGENT_MISMATCH,
+                    child_id = child_id.as_str(),
+                    requested = requested.as_str(),
+                    actual = actual.as_str()
+                )
+            ),
+            Self::LegacyBackend { child_id } => write!(
+                formatter,
+                "{}",
+                t!(
+                    super::strings::LEGACY_EXTERNAL_CHILD_REMOVED,
+                    child_id = child_id.as_str()
+                )
+            ),
+            Self::NotResumable { child_id, state } => write!(
+                formatter,
+                "{}",
+                t!(
+                    super::strings::NOT_RESUMABLE,
+                    child_id = child_id.as_str(),
+                    state = state.as_str()
+                )
+            ),
             Self::Failed { reason } => write!(formatter, "{reason}"),
         }
     }
@@ -105,7 +189,20 @@ pub trait ChildSpawner: Send + Sync {
 
     async fn active(&self) -> Vec<ChildSummary>;
 
+    async fn all_children(&self) -> Vec<ChildRunRecord>;
+
     fn interrupt_child(&self, child_id: &SessionId) -> bool;
+
+    async fn cancel_child(
+        &self,
+        child_id: &SessionId,
+        now: TimestampMs,
+    ) -> Result<ChildRunRecord, ChildSpawnError>;
+
+    async fn inspect_child(
+        &self,
+        child_id: &SessionId,
+    ) -> Result<ChildInspection, ChildSpawnError>;
 
     async fn child_record(&self, child_id: &SessionId) -> Option<ChildRunRecord>;
 }

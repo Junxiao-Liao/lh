@@ -23,6 +23,9 @@ pub struct ChildRunRecord {
     pub state: TaskState,
     pub model: String,
     pub native_session_id: Option<String>,
+    pub attempt: u32,
+    pub failure_reason: Option<String>,
+    pub resumable: bool,
     pub created_at: TimestampMs,
     pub started_at: Option<TimestampMs>,
     pub ended_at: Option<TimestampMs>,
@@ -37,6 +40,9 @@ impl ChildRunRecord {
             disposition: self.disposition,
             state: self.state,
             model: self.model.clone(),
+            attempt: self.attempt,
+            failure_reason: self.failure_reason.clone(),
+            resumable: self.resumable,
         }
     }
 }
@@ -64,6 +70,9 @@ impl ChildRuns {
             state: ChildTaskStateRow::from(record.state),
             model: record.model.as_str(),
             native_session_id: record.native_session_id.clone(),
+            attempt: i64::from(record.attempt.max(1)),
+            failure_reason: record.failure_reason.clone(),
+            resumable: record.resumable,
             created_at_ms: record.created_at,
             started_at_ms: record.started_at,
             ended_at_ms: record.ended_at,
@@ -89,6 +98,23 @@ impl ChildRuns {
             .into_iter()
             .next();
         row.map(TryInto::try_into).transpose()
+    }
+
+    pub async fn all(&self) -> Result<Vec<ChildRunRecord>, AgentsError> {
+        let mut db = self.database.db();
+        let rows = ChildRunRow::all()
+            .exec(&mut db)
+            .await
+            .map_err(failure::<AgentsError>(
+                self.database.path(),
+                t!(OPERATION_LIST_CHILDREN).to_string(),
+            ))?;
+        let mut records = Vec::with_capacity(rows.len());
+        for row in rows {
+            records.push(row.try_into()?);
+        }
+        records.sort_by_key(|record: &ChildRunRecord| std::cmp::Reverse(record.created_at));
+        Ok(records)
     }
 
     pub async fn active(&self) -> Result<Vec<ChildRunRecord>, AgentsError> {
@@ -123,17 +149,37 @@ impl ChildRuns {
         ended_at: Option<TimestampMs>,
     ) -> Result<(), AgentsError> {
         let mut db = self.database.db();
-        ChildRunRow::filter_by_child_id(child_id.as_str())
-            .update()
-            .state(ChildTaskStateRow::from(state))
-            .started_at_ms(started_at)
-            .ended_at_ms(ended_at)
-            .exec(&mut db)
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<AgentsError>(
+            self.database.path(),
+            t!(OPERATION_UPDATE_CHILD).to_string(),
+        ))?;
+        let existing = ChildRunRow::filter_by_child_id(child_id.as_str())
+            .exec(&mut tx)
             .await
             .map_err(failure::<AgentsError>(
                 self.database.path(),
                 t!(OPERATION_UPDATE_CHILD).to_string(),
-            ))?;
+            ))?
+            .into_iter()
+            .next();
+        if let Some(existing) = existing {
+            let effective_started_at = started_at.or(existing.started_at_ms);
+            ChildRunRow::filter_by_child_id(child_id.as_str())
+                .update()
+                .state(ChildTaskStateRow::from(state))
+                .started_at_ms(effective_started_at)
+                .ended_at_ms(ended_at)
+                .exec(&mut tx)
+                .await
+                .map_err(failure::<AgentsError>(
+                    self.database.path(),
+                    t!(OPERATION_UPDATE_CHILD).to_string(),
+                ))?;
+        }
+        tx.commit().await.map_err(failure::<AgentsError>(
+            self.database.path(),
+            t!(OPERATION_UPDATE_CHILD).to_string(),
+        ))?;
         Ok(())
     }
 
@@ -143,23 +189,47 @@ impl ChildRuns {
         label: &str,
         disposition: ChildDisposition,
         model: &str,
-    ) -> Result<(), AgentsError> {
+    ) -> Result<u32, AgentsError> {
         let mut db = self.database.db();
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<AgentsError>(
+            self.database.path(),
+            t!(OPERATION_UPDATE_CHILD).to_string(),
+        ))?;
+        let existing = ChildRunRow::filter_by_child_id(child_id.as_str())
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<AgentsError>(
+                self.database.path(),
+                t!(OPERATION_UPDATE_CHILD).to_string(),
+            ))?
+            .into_iter()
+            .next();
+        let next_attempt = existing
+            .as_ref()
+            .map(|row| row.attempt.max(1) + 1)
+            .unwrap_or(1);
         ChildRunRow::filter_by_child_id(child_id.as_str())
             .update()
             .label(label)
             .disposition(ChildDispositionRow::from(disposition))
             .model(model)
             .state(ChildTaskStateRow::Queued)
+            .attempt(next_attempt)
+            .failure_reason(None)
+            .resumable(false)
             .started_at_ms(None)
             .ended_at_ms(None)
-            .exec(&mut db)
+            .exec(&mut tx)
             .await
             .map_err(failure::<AgentsError>(
                 self.database.path(),
                 t!(OPERATION_UPDATE_CHILD).to_string(),
             ))?;
-        Ok(())
+        tx.commit().await.map_err(failure::<AgentsError>(
+            self.database.path(),
+            t!(OPERATION_UPDATE_CHILD).to_string(),
+        ))?;
+        Ok(next_attempt as u32)
     }
 
     pub async fn set_end(
@@ -168,12 +238,16 @@ impl ChildRuns {
         state: TaskState,
         disposition: ChildDisposition,
         ended_at: TimestampMs,
+        failure_reason: Option<&str>,
+        resumable: bool,
     ) -> Result<(), AgentsError> {
         let mut db = self.database.db();
         ChildRunRow::filter_by_child_id(child_id.as_str())
             .update()
             .state(ChildTaskStateRow::from(state))
             .disposition(ChildDispositionRow::from(disposition))
+            .failure_reason(failure_reason.map(str::to_owned))
+            .resumable(resumable)
             .ended_at_ms(Some(ended_at))
             .exec(&mut db)
             .await
@@ -184,7 +258,11 @@ impl ChildRuns {
         Ok(())
     }
 
-    pub async fn reconcile_interrupted(&self, now: TimestampMs) -> Result<usize, AgentsError> {
+    pub async fn reconcile_interrupted(
+        &self,
+        now: TimestampMs,
+        failure_reason: &str,
+    ) -> Result<Vec<ChildRunRecord>, AgentsError> {
         let mut db = self.database.db();
         let mut tx = begin_write_tx(&mut db).await.map_err(failure::<AgentsError>(
             self.database.path(),
@@ -210,12 +288,16 @@ impl ChildRuns {
                 self.database.path(),
                 t!(OPERATION_RECONCILE_CHILDREN).to_string(),
             ))?;
-            return Ok(0);
+            return Ok(Vec::new());
         }
-        for record in &active {
+        let mut reconciled = Vec::with_capacity(active.len());
+        for record in active {
+            let resumable = record.backend == super::BUILTIN_BACKEND;
             ChildRunRow::filter_by_child_id(record.child_id.as_str())
                 .update()
                 .state(ChildTaskStateRow::Interrupted)
+                .failure_reason(Some(failure_reason.to_owned()))
+                .resumable(resumable)
                 .ended_at_ms(Some(now))
                 .exec(&mut tx)
                 .await
@@ -223,12 +305,18 @@ impl ChildRuns {
                     self.database.path(),
                     t!(OPERATION_RECONCILE_CHILDREN).to_string(),
                 ))?;
+            let mut converted: ChildRunRecord = record.try_into()?;
+            converted.state = TaskState::Interrupted;
+            converted.failure_reason = Some(failure_reason.to_owned());
+            converted.resumable = resumable;
+            converted.ended_at = Some(now);
+            reconciled.push(converted);
         }
         tx.commit().await.map_err(failure::<AgentsError>(
             self.database.path(),
             t!(OPERATION_RECONCILE_CHILDREN).to_string(),
         ))?;
-        Ok(active.len())
+        Ok(reconciled)
     }
 }
 
@@ -245,6 +333,9 @@ impl TryFrom<ChildRunRow> for ChildRunRecord {
             state: row.state.into(),
             model: row.model,
             native_session_id: row.native_session_id,
+            attempt: row.attempt.max(1) as u32,
+            failure_reason: row.failure_reason,
+            resumable: row.resumable,
             created_at: row.created_at_ms,
             started_at: row.started_at_ms,
             ended_at: row.ended_at_ms,

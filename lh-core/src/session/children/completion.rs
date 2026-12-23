@@ -11,7 +11,7 @@ use crate::{
 };
 use rust_i18n::t;
 
-use super::{child_runner::ChildRunOutput, registry::Inner};
+use super::{child_runner::{self, ChildRunOutput}, registry::Inner};
 
 pub async fn finish(
     inner: &Inner,
@@ -37,6 +37,9 @@ pub async fn finish(
                 },
                 state: output.state,
                 model: request.model.as_str().to_owned(),
+                attempt: 1,
+                failure_reason: output.failure_reason.clone(),
+                resumable: output.resumable,
             },
             false,
         ),
@@ -46,7 +49,18 @@ pub async fn finish(
     } else {
         output.state
     };
+    let failure_reason = if state == TaskState::Completed {
+        None
+    } else {
+        output.failure_reason.clone().or_else(|| {
+            (state == TaskState::Interrupted)
+                .then(|| t!(crate::session::strings::CHILD_CANCELLED).to_string())
+        })
+    };
+    let resumable = output.resumable || request.resuming;
     summary.state = state;
+    summary.failure_reason = failure_reason.clone();
+    summary.resumable = resumable;
 
     let bounded = bound_head(&output.report, &DEFAULT_OUTPUT_LIMITS);
     let report = bounded.text.unwrap_or_default();
@@ -64,21 +78,52 @@ pub async fn finish(
     if owns_live {
         let _ = inner
             .runs
-            .set_end(child_id, state, summary.disposition, now)
+            .set_end(
+                child_id,
+                state,
+                summary.disposition,
+                now,
+                failure_reason.as_deref(),
+                resumable,
+            )
             .await;
     }
     let notification = if summary.disposition == ChildDisposition::Background
-        && state != TaskState::Interrupted
         && request.notify_parent
     {
-        child_notification(
-            &summary.agent,
-            &summary.label,
-            child_id.as_str(),
-            state,
-            &report,
-            output_file.as_ref().map(|file| file.path.as_str()),
-        )
+        match state {
+            TaskState::Failed => {
+                let last_step = match &output.database {
+                    Some(database) => child_runner::inspect_database(database)
+                        .await
+                        .last_completed_step
+                        .unwrap_or_else(|| "none".to_owned()),
+                    None => "none".to_owned(),
+                };
+                let reason = failure_reason
+                    .as_deref()
+                    .filter(|text| !text.is_empty())
+                    .unwrap_or_else(|| report.as_str());
+                t!(
+                    crate::session::strings::CHILD_FAILURE_NOTIFICATION,
+                    agent = summary.agent.as_str(),
+                    label = summary.label.as_str(),
+                    child_id = child_id.as_str(),
+                    reason = reason,
+                    last_step = last_step.as_str()
+                )
+                .to_string()
+            }
+            TaskState::Interrupted => String::new(),
+            _ => child_notification(
+                &summary.agent,
+                &summary.label,
+                child_id.as_str(),
+                state,
+                &report,
+                output_file.as_ref().map(|file| file.path.as_str()),
+            ),
+        }
     } else {
         String::new()
     };

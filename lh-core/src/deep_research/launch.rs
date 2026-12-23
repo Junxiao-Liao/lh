@@ -85,6 +85,7 @@ pub(super) async fn bootstrap_run(
             }
             existing.state = DeepResearchRunState::Running;
             existing.stop_reason = None;
+            existing.failure_reason = None;
             existing.updated_at = request.now;
             existing.ended_at = None;
             store.update_run(&existing).await?;
@@ -132,6 +133,7 @@ pub(super) async fn bootstrap_run(
                 max_failed_attempts: profile.max_failed_attempts,
                 state: DeepResearchRunState::Running,
                 stop_reason: None,
+                failure_reason: None,
                 current_round: 0,
                 consecutive_no_progress: 0,
                 consecutive_failures: 0,

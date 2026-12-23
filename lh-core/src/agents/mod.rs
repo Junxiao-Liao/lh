@@ -17,8 +17,8 @@ mod subtask_report;
 pub use backend::{BUILTIN_BACKEND, resolve_agent};
 pub use catalog::{AgentDefinition, CatalogEntry, builtin, catalog_entries};
 pub use child_spawner::{
-    ChildCompletion, ChildRunResult, ChildSpawnError, ChildSpawnOutcome, ChildSpawnRequest,
-    ChildSpawner,
+    ChildCancelScope, ChildCompletion, ChildInspection, ChildRunResult, ChildSpawnError,
+    ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, ChildToolCallSnapshot,
 };
 pub use error::AgentsError;
 pub use policy::tool_policy;

@@ -126,6 +126,7 @@ pub(super) async fn execute_child(
                             );
                             let continuation = ChildSpawnRequest {
                                 task: repair,
+                                resuming: true,
                                 child_id: Some(child_id.clone()),
                                 new_child_id: None,
                                 call_entry,

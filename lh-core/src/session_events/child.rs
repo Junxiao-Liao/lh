@@ -53,4 +53,7 @@ pub struct ChildSummary {
     pub disposition: ChildDisposition,
     pub state: TaskState,
     pub model: String,
+    pub attempt: u32,
+    pub failure_reason: Option<String>,
+    pub resumable: bool,
 }

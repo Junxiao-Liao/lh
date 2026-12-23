@@ -439,6 +439,22 @@ impl Tool for DeepResearchTool {
                             result.effect_outcome = EffectOutcome::Possible;
                             return result;
                         }
+                        if outcome.state == DeepResearchRunState::Failed {
+                            let mut result = self.base(
+                                call,
+                                ExecutionOutcome::Failed,
+                                format!(
+                                    "Deep research {} failed ({}/{} tokens, {} passages retained). Resume with resume=\"{}\".",
+                                    outcome.run_id.as_str(),
+                                    outcome.tokens_spent,
+                                    outcome.token_budget,
+                                    outcome.passages_retained,
+                                    outcome.run_id.as_str()
+                                ),
+                            );
+                            result.effect_outcome = EffectOutcome::Possible;
+                            return result;
+                        }
                         let bounded = bound_head(&outcome.report_markdown, &DEFAULT_OUTPUT_LIMITS);
                         let mut result = self.base(
                             call,

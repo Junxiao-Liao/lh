@@ -1,12 +1,20 @@
 use rust_i18n::t;
-use std::{num::NonZeroU16, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashMap,
+    num::NonZeroU16,
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use crate::{
     agents::{
-        AgentDefinition, ChildSpawnRequest, configured_effort_override, prompt_for, tool_policy,
+        AgentDefinition, ChildSpawnRequest, ChildToolCallSnapshot, configured_effort_override,
+        prompt_for, tool_policy,
     },
     configuration::{ConfigurationKey, SharedConfiguration},
-    entry_tree::{EntryKind, entry_text},
+    entry_tree::{EntryKind, EntryTree, entry_text, payload_partial_assistant},
     extensions::{LoadedExtension, LoadedExtensions},
     provider::{CatalogStore, ProviderFactory, ThinkingValue, Usage, keys::ThinkingKey},
     session::{
@@ -19,7 +27,9 @@ use crate::{
     session_events::TaskState,
     store::{SessionDatabase, SessionId, TimestampMs},
     tools::{
-        Answerer, ProjectGrantStore, QuestionAsker, Reviewer, ToolRegistry, UnavailableAsker,
+        Answerer, DEFAULT_OUTPUT_LIMITS, OutputFiles, ProjectGrantStore, QuestionAsker, Reviewer,
+        ToolRegistry, bound_head,
+        results::{payload_tool_call, payload_tool_result},
         tasks::current_timestamp,
     },
 };
@@ -38,9 +48,52 @@ pub type ChildDatabaseOpener = Arc<
         + Sync,
 >;
 
+pub type ChildReadOnlyOpener = Arc<
+    dyn Fn(
+            SessionId,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<
+                        Output = Result<Option<SessionDatabase>, crate::session::SessionError>,
+                    > + Send,
+            >,
+        > + Send
+        + Sync,
+>;
+
+#[derive(Clone)]
+pub struct ChildDatabaseOpeners {
+    pub open_writable: ChildDatabaseOpener,
+    pub open_read_only: ChildReadOnlyOpener,
+}
+
+#[derive(Clone)]
+pub struct ChildExecutionSlots {
+    pub runner: Arc<OnceLock<Arc<SessionRunner>>>,
+    pub database: Arc<Mutex<Option<SessionDatabase>>>,
+    pub ended: Arc<AtomicBool>,
+}
+
+impl ChildExecutionSlots {
+    pub fn new() -> Self {
+        Self {
+            runner: Arc::new(OnceLock::new()),
+            database: Arc::new(Mutex::new(None)),
+            ended: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn cached_database(&self) -> Option<SessionDatabase> {
+        self.database
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+}
+
 #[derive(Clone)]
 pub struct ChildAssembly {
-    pub workspace_root: PathBuf,
+    pub workspace_root: std::path::PathBuf,
     pub parent_id: SessionId,
     pub parent_database: SessionDatabase,
     pub configuration: SharedConfiguration,
@@ -52,7 +105,7 @@ pub struct ChildAssembly {
     pub extensions: Vec<LoadedExtension>,
     pub events: Arc<dyn crate::session_events::EventSink>,
     pub thinking: f64,
-    pub opener: ChildDatabaseOpener,
+    pub openers: ChildDatabaseOpeners,
     #[cfg(feature = "sandbox")]
     pub sandbox: Arc<crate::sandbox::SessionSandbox>,
 }
@@ -60,8 +113,17 @@ pub struct ChildAssembly {
 pub struct ChildRunOutput {
     pub state: TaskState,
     pub report: String,
+    pub failure_reason: Option<String>,
+    pub resumable: bool,
     pub usage: Option<Usage>,
     pub database: Option<SessionDatabase>,
+}
+
+pub struct ChildDatabaseInspection {
+    pub last_assistant_summary: Option<String>,
+    pub recent_tool_calls: Vec<ChildToolCallSnapshot>,
+    pub last_completed_step: Option<String>,
+    pub output_spool_path: Option<String>,
 }
 
 #[cfg(feature = "sandbox")]
@@ -90,18 +152,15 @@ pub async fn run(
     request: &ChildSpawnRequest,
     child_id: &SessionId,
     interrupt: Arc<InterruptSignal>,
+    slots: ChildExecutionSlots,
     now: TimestampMs,
 ) -> ChildRunOutput {
     let model = &request.model;
     let resolved = match assembly.provider_factory.resolve(model) {
         Ok(resolved) => resolved,
-        Err(error) => return failed(error.to_string(), None),
+        Err(error) => return failed(error.to_string(), None, request.resuming),
     };
     let sessions_directory = crate::project_state::sessions_directory(&assembly.workspace_root);
-    let database = match (assembly.opener)(child_id.clone(), now).await {
-        Ok(database) => database,
-        Err(error) => return failed(error.to_string(), None),
-    };
     let ownership = match crate::session::SessionOwnership::acquire(
         sessions_directory.join(format!("{}.db", child_id.as_str())),
     ) {
@@ -113,24 +172,35 @@ pub async fn run(
                     path = error.to_string()
                 )
                 .to_string(),
-                Some(database),
+                None,
+                request.resuming,
             );
         }
     };
+    let database = match (assembly.openers.open_writable)(child_id.clone(), now).await {
+        Ok(database) => database,
+        Err(error) => return failed(error.to_string(), None, request.resuming),
+    };
+    *slots
+        .database
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(database.clone());
     let session = Session::new(&database);
-    if let Err(error) = session.set_parent(&assembly.parent_id, now).await {
-        return failed(error.to_string(), Some(database));
-    }
-    let title: String = format!("{}: {}", request.agent, request.label)
-        .chars()
-        .take(TITLE_LIMIT)
-        .collect();
-    if let Err(error) = session.set_title(&title, now).await {
-        return failed(error.to_string(), Some(database));
+    if !request.resuming {
+        if let Err(error) = session.set_parent(&assembly.parent_id, now).await {
+            return failed(error.to_string(), Some(database), true);
+        }
+        let title: String = format!("{}: {}", request.agent, request.label)
+            .chars()
+            .take(TITLE_LIMIT)
+            .collect();
+        if let Err(error) = session.set_title(&title, now).await {
+            return failed(error.to_string(), Some(database), true);
+        }
     }
     let full_model = model.as_str().to_owned();
     if let Err(error) = session.set_model(&full_model, now).await {
-        return failed(error.to_string(), Some(database));
+        return failed(error.to_string(), Some(database), true);
     }
     let Some(agent) = crate::agents::builtin(&request.agent) else {
         return failed(
@@ -140,6 +210,7 @@ pub async fn run(
             )
             .to_string(),
             Some(database),
+            true,
         );
     };
     let config = assembly.configuration.get();
@@ -184,45 +255,130 @@ pub async fn run(
         Arc::clone(&interrupt),
         child,
     );
-    let runner = SessionRunner::new(engine);
+    let runner = Arc::new(SessionRunner::new(engine));
+    let _ = slots.runner.set(Arc::clone(&runner));
     let _ = runner.reconcile_background_tasks(now).await;
+    let _ = runner.reconcile_lost_results(now).await;
     if interrupt.is_requested() {
+        if !slots.ended.swap(true, Ordering::AcqRel) {
+            runner.end_session().await;
+        }
         return ChildRunOutput {
             state: TaskState::Interrupted,
             report: String::new(),
+            failure_reason: Some(t!(crate::session::strings::CHILD_CANCELLED).to_string()),
+            resumable: true,
             usage: None,
             database: Some(database),
         };
     }
     if let Err(error) = runner.submit(&request.task, now).await {
-        return failed(error.to_string(), Some(database));
+        if !slots.ended.swap(true, Ordering::AcqRel) {
+            runner.end_session().await;
+        }
+        return failed(error.to_string(), Some(database), true);
     }
     let drive = drive_turns(&runner, &interrupt).await;
-    runner.end_session().await;
+    if !slots.ended.swap(true, Ordering::AcqRel) {
+        runner.end_session().await;
+    }
     let report = last_assistant_text(&runner).await.unwrap_or_default();
     let usage = child_usage(&runner).await;
-    let (state, report) = match drive {
-        Ok(()) => (TaskState::Completed, report),
-        Err(TurnLoopError::Interrupted) => (TaskState::Interrupted, report),
-        Err(error) => (
-            TaskState::Failed,
-            if report.is_empty() {
-                error.to_string()
+    let (state, report, failure_reason) = match drive {
+        Ok(()) => (TaskState::Completed, report, None),
+        Err(TurnLoopError::Interrupted) => (
+            TaskState::Interrupted,
+            report,
+            Some(t!(crate::session::strings::CHILD_CANCELLED).to_string()),
+        ),
+        Err(error) => {
+            let reason = error.to_string();
+            let combined = if report.is_empty() {
+                reason.clone()
             } else {
                 t!(
                     crate::session::strings::CHILD_REPORT_FAILED,
                     report = report.as_str(),
-                    error = error.to_string()
+                    error = reason.as_str()
                 )
                 .to_string()
-            },
-        ),
+            };
+            (TaskState::Failed, combined, Some(reason))
+        }
     };
     ChildRunOutput {
         state,
         report,
+        failure_reason,
+        resumable: true,
         usage,
         database: Some(database),
+    }
+}
+
+pub async fn inspect_database(database: &SessionDatabase) -> ChildDatabaseInspection {
+    let tree = EntryTree::new(database);
+    let entries = match tree.active_leaf().await.ok().flatten() {
+        Some(leaf) => tree.branch_entries(leaf, None).await.unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let mut call_names: HashMap<String, String> = HashMap::new();
+    let mut tool_calls: Vec<ChildToolCallSnapshot> = Vec::new();
+    let mut last_assistant: Option<String> = None;
+    let mut last_completed_step: Option<String> = None;
+    for entry in &entries {
+        match entry.kind {
+            EntryKind::AssistantMessage => {
+                if let Ok(text) = entry_text(entry) {
+                    last_assistant = Some(text);
+                    last_completed_step = Some(format!("assistant message at entry #{}", entry.ordinal.0));
+                }
+            }
+            EntryKind::PartialAssistant => {
+                if let Ok(partial) = payload_partial_assistant(&entry.payload)
+                    && !partial.text.trim().is_empty()
+                {
+                    last_assistant = Some(format!("{}\n[interrupted]", partial.text));
+                }
+            }
+            EntryKind::ToolCall => {
+                if let Ok(call) = payload_tool_call(&entry.payload) {
+                    call_names.insert(call.call_id, call.tool_name);
+                }
+            }
+            EntryKind::ToolResult => {
+                if let Ok(result) = payload_tool_result(&entry.payload) {
+                    let tool_name = call_names
+                        .get(&result.call_id)
+                        .cloned()
+                        .unwrap_or_else(|| result.tool_name.clone());
+                    let outcome = format!("{:?}", result.execution_outcome).to_ascii_lowercase();
+                    last_completed_step = Some(format!("tool {tool_name} ({outcome})"));
+                    tool_calls.push(ChildToolCallSnapshot {
+                        call_id: result.call_id,
+                        tool_name,
+                        outcome,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    let keep = tool_calls.len().saturating_sub(10);
+    let recent_tool_calls = tool_calls.into_iter().skip(keep).collect();
+    let last_assistant_summary = last_assistant
+        .and_then(|text| bound_head(&text, &DEFAULT_OUTPUT_LIMITS).text);
+    let output_spool_path = OutputFiles::new(database)
+        .latest()
+        .await
+        .ok()
+        .flatten()
+        .map(|file| file.path);
+    ChildDatabaseInspection {
+        last_assistant_summary,
+        recent_tool_calls,
+        last_completed_step,
+        output_spool_path,
     }
 }
 
@@ -283,10 +439,12 @@ async fn child_usage(runner: &SessionRunner) -> Option<Usage> {
     })
 }
 
-fn failed(reason: String, database: Option<SessionDatabase>) -> ChildRunOutput {
+fn failed(reason: String, database: Option<SessionDatabase>, resumable: bool) -> ChildRunOutput {
     ChildRunOutput {
         state: TaskState::Failed,
-        report: reason,
+        report: reason.clone(),
+        failure_reason: Some(reason),
+        resumable,
         usage: None,
         database,
     }

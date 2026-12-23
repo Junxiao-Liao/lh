@@ -50,6 +50,7 @@ pub const ARG_UNKNOWN_KEYS: &str = "deep_research.arg_unknown_keys";
 
 pub(crate) const NOTIFICATION_COMPLETED: &str = "deep_research.notification_completed";
 pub(crate) const NOTIFICATION_INTERRUPTED: &str = "deep_research.notification_interrupted";
+pub(crate) const NOTIFICATION_FAILED: &str = "deep_research.notification_failed";
 pub(crate) const LAUNCH_QUESTION_EMPTY: &str = "deep_research.launch_question_empty";
 pub(crate) const SEMAPHORE_CLOSED: &str = "deep_research.semaphore_closed";
 pub(crate) const PHASE_GATHER: &str = "deep_research.phase_gather";

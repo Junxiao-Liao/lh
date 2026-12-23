@@ -4,7 +4,7 @@ use crate::{
     configuration::SharedConfiguration,
     extensions::LoadedExtension,
     provider::{CatalogStore, ProviderFactory},
-    session::{ChildAssembly, ChildDatabaseOpener},
+    session::{ChildAssembly, ChildDatabaseOpeners},
     session_debug_log::SessionDebugLog,
     session_events::EventSink,
     store::SessionDatabase,
@@ -141,7 +141,7 @@ pub(super) fn build_child_assembly(
     extensions: &[LoadedExtension],
     events: &Arc<dyn EventSink>,
     thinking: f64,
-    opener: ChildDatabaseOpener,
+    openers: ChildDatabaseOpeners,
     sandbox: &SandboxHandle,
 ) -> ChildAssembly {
     ChildAssembly {
@@ -157,7 +157,7 @@ pub(super) fn build_child_assembly(
         extensions: extensions.to_vec(),
         events: Arc::clone(events),
         thinking,
-        opener,
+        openers,
         sandbox: Arc::clone(&sandbox.0),
     }
 }
@@ -176,7 +176,7 @@ pub(super) fn build_child_assembly(
     extensions: &[LoadedExtension],
     events: &Arc<dyn EventSink>,
     thinking: f64,
-    opener: ChildDatabaseOpener,
+    openers: ChildDatabaseOpeners,
     _sandbox: &SandboxHandle,
 ) -> ChildAssembly {
     ChildAssembly {
@@ -192,6 +192,6 @@ pub(super) fn build_child_assembly(
         extensions: extensions.to_vec(),
         events: Arc::clone(events),
         thinking,
-        opener,
+        openers,
     }
 }

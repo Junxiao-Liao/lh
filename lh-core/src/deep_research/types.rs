@@ -271,6 +271,7 @@ pub struct DeepResearchRunRecord {
     pub max_failed_attempts: u32,
     pub state: DeepResearchRunState,
     pub stop_reason: Option<StopReason>,
+    pub failure_reason: Option<String>,
     pub current_round: u32,
     pub consecutive_no_progress: u32,
     pub consecutive_failures: u32,

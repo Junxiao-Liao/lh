@@ -45,6 +45,7 @@ pub(super) async fn create_run(
         max_failed_attempts: i64::from(record.max_failed_attempts),
         state: DeepResearchRunStateRow::from(record.state),
         stop_reason: record.stop_reason.map(StopReasonRow::from),
+        failure_reason: record.failure_reason.clone(),
         current_round: i64::from(record.current_round),
         consecutive_no_progress: i64::from(record.consecutive_no_progress),
         consecutive_failures: i64::from(record.consecutive_failures),
@@ -115,6 +116,7 @@ pub(super) async fn update_run(
         .update()
         .state(DeepResearchRunStateRow::from(record.state))
         .stop_reason(record.stop_reason.map(StopReasonRow::from))
+        .failure_reason(record.failure_reason.clone())
         .current_round(i64::from(record.current_round))
         .consecutive_no_progress(i64::from(record.consecutive_no_progress))
         .consecutive_failures(i64::from(record.consecutive_failures))

@@ -27,7 +27,7 @@ use super::{
     retention::load_retained_passages,
     stages::{StageContext, ensure_initial_plan, run_synthesize_step, run_verify_and_repair},
     store::DeepResearchStore,
-    telemetry::{build_summary, current_budget, emit_event, finish_interrupted},
+    telemetry::{build_summary, current_budget, emit_event, finish_failed, finish_interrupted},
     types::{
         DeepResearchLaunch, DeepResearchOutcome, DeepResearchRunRecord, DepthProfile, PassageRecord,
     },
@@ -105,7 +105,11 @@ pub async fn run(
             run_cancel.cancel();
             finish_interrupted(&request.events, &store, &mut run_record, request.now).await
         }
-        Err(error) => Err(error),
+        Err(error) => {
+            run_cancel.cancel();
+            finish_failed(&request.events, &store, &mut run_record, &error, request.now).await;
+            Err(error)
+        }
     }
 }
 

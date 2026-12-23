@@ -1,13 +1,17 @@
 description = """
-Delegate a self-contained brief (goal, paths, constraints, expected output). Children do
-not see parent history. Foreground calls run in order; wait for the report before assigning
-dependent work.
+Manage native lh child subagents. Use action="spawn" (default) to delegate a self-contained
+brief (goal, paths, constraints, expected output); children do not see parent history.
+Use action="resume" to continue a completed, failed, or interrupted child from its durable
+entry tree without re-running completed tool calls. Use action="cancel" to stop a running
+background child. Use action="inspect" to list all children of this session or inspect one
+child's status, last output or error, recent tool calls, and report spool.
 """
 
 [params]
-agent = "Required for a new child."
-task = "The full brief for the child; it sees none of this conversation."
+action = "Lifecycle action: spawn (default), resume, cancel, or inspect."
+agent = "Subagent profile. Required for spawn; optional for resume (must match the child's existing agent if provided)."
+task = "Full brief for spawn, or optional follow-up/recovery instruction for resume. Children see none of the parent conversation."
 description = "Short label identifying this subagent run."
-model = "Optional provider/model override."
-background = "Run concurrently and report by notification instead of blocking this call."
-child_id = "Continue an idle child of this session by its session id."
+model = "Optional provider/model override for spawn or resume."
+background = "Run concurrently and report by notification instead of blocking this call (spawn or resume)."
+child_id = "Target child session id for resume, cancel, or single-child inspect."

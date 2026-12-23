@@ -312,8 +312,109 @@ impl SessionRunner {
 
     pub async fn children(&self) -> Vec<crate::session_events::ChildSummary> {
         match &self.engine.children {
-            Some(children) => children.active().await,
+            Some(children) => children.visible_children().await,
             None => Vec::new(),
+        }
+    }
+
+    pub async fn resume_child(
+        &self,
+        child_id: &crate::store::SessionId,
+        task: Option<String>,
+        background: bool,
+        now: TimestampMs,
+    ) -> Result<crate::session_events::ChildSummary, TurnLoopError> {
+        let Some(children) = &self.engine.children else {
+            return Err(TurnLoopError::Agents(crate::agents::AgentsError::InvalidState {
+                value: rust_i18n::t!(crate::session::strings::DELEGATION_UNAVAILABLE).to_string(),
+            }));
+        };
+        let record = children
+            .child_record(child_id)
+            .await
+            .ok_or_else(|| {
+                TurnLoopError::Agents(crate::agents::AgentsError::InvalidState {
+                    value: crate::agents::ChildSpawnError::NotAChild {
+                        child_id: child_id.clone(),
+                    }
+                    .to_string(),
+                })
+            })?;
+        let prompt = match task {
+            Some(text) if !text.trim().is_empty() => text,
+            _ if matches!(
+                record.state,
+                crate::session_events::TaskState::Failed
+                    | crate::session_events::TaskState::Interrupted
+            ) =>
+            {
+                let reason = record
+                    .failure_reason
+                    .as_deref()
+                    .unwrap_or_else(|| record.state.as_str());
+                crate::prompts::render_template(
+                    crate::prompts::prompt_text(include_str!(
+                        "../../../prompts/agents/resume_recovery.md"
+                    )),
+                    &[("reason", reason)],
+                )
+            }
+            _ => {
+                return Err(TurnLoopError::EmptyInput);
+            }
+        };
+        let model = crate::provider::ModelReference::parse(&record.model).ok_or_else(|| {
+            TurnLoopError::Agents(crate::agents::AgentsError::InvalidState {
+                value: rust_i18n::t!(
+                    crate::session::strings::INVALID_MODEL_REFERENCE,
+                    model = record.model.as_str()
+                )
+                .to_string(),
+            })
+        })?;
+        let call_entry = self
+            .engine
+            .entry_tree
+            .active_leaf()
+            .await
+            .map_err(TurnLoopError::EntryTree)?
+            .unwrap_or(EntryOrdinal(0));
+        let (cancel_scope, cancel) = if background {
+            (
+                crate::agents::ChildCancelScope::SessionLifetime,
+                tokio_util::sync::CancellationToken::new(),
+            )
+        } else {
+            (
+                crate::agents::ChildCancelScope::CallerTurn,
+                self.engine.interrupt_signal.token(),
+            )
+        };
+        match children
+            .spawn(crate::agents::ChildSpawnRequest {
+                agent: record.agent,
+                task: prompt,
+                label: record.label,
+                model,
+                effort: None,
+                background,
+                notify_parent: true,
+                cancel_scope,
+                resuming: true,
+                child_id: Some(child_id.clone()),
+                new_child_id: None,
+                cancel,
+                call_entry,
+                now,
+            })
+            .await
+            .map_err(|error| {
+                TurnLoopError::Agents(crate::agents::AgentsError::InvalidState {
+                    value: error.to_string(),
+                })
+            })? {
+            crate::agents::ChildSpawnOutcome::Completed(result) => Ok(result.summary),
+            crate::agents::ChildSpawnOutcome::Running { summary, .. } => Ok(summary),
         }
     }
 
@@ -325,6 +426,14 @@ impl SessionRunner {
                 .map_err(TurnLoopError::Agents)?;
         }
         Ok(())
+    }
+
+    pub(crate) async fn reconcile_lost_results(
+        &self,
+        now: TimestampMs,
+    ) -> Result<(), TurnLoopError> {
+        let mut clock = || now;
+        reconcile_lost_results(&self.engine.entry_tree, &mut clock).await
     }
 
     pub(crate) async fn reconcile_dynamic_workflows(

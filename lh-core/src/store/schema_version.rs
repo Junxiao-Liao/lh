@@ -6,7 +6,7 @@ use super::{
     connect::{begin_write_tx, failure},
 };
 
-pub(crate) const SCHEMA_VERSION: i64 = 3;
+pub(crate) const SCHEMA_VERSION: i64 = 4;
 
 const CREATE_EXTENSION_STATE_SQL: &str = "CREATE TABLE IF NOT EXISTS extension_state (ext_name TEXT PRIMARY KEY NOT NULL, enabled INTEGER NOT NULL, source_kind TEXT NOT NULL, updated_at_ms INTEGER NOT NULL)";
 const CREATE_MCP_SERVERS_SQL: &str = "CREATE TABLE IF NOT EXISTS mcp_servers (name TEXT PRIMARY KEY NOT NULL, transport TEXT NOT NULL, command TEXT, args_json TEXT, env_json TEXT, cwd TEXT, url TEXT, headers_json TEXT, enabled INTEGER NOT NULL, idle_timeout_secs INTEGER NOT NULL, description TEXT, updated_at_ms INTEGER NOT NULL)";
@@ -157,7 +157,7 @@ async fn apply_migrations(
     from_version: i64,
     kind: DbSchemaKind,
 ) -> Result<(), DatabaseError> {
-    if !matches!(from_version, 1 | 2) {
+    if !matches!(from_version, 1 | 2 | 3) {
         return Err(DatabaseError::UnsupportedSchemaVersion {
             path: path.to_path_buf(),
             found: from_version,
@@ -171,7 +171,10 @@ async fn apply_migrations(
         if from_version == 1 {
             apply_v1_migration(&mut tx, kind).await?;
         }
-        apply_v2_migration(&mut tx, kind).await
+        if from_version <= 2 {
+            apply_v2_migration(&mut tx, kind).await?;
+        }
+        apply_v3_migration(&mut tx, kind).await
     }
     .await;
     if let Err(error) = result {
@@ -254,6 +257,54 @@ async fn apply_v2_migration(
         DbSchemaKind::Auth => {}
     }
     execute(tx, "PRAGMA user_version = 3").await?;
+    Ok(())
+}
+
+async fn apply_v3_migration(
+    tx: &mut toasty::Transaction<'_>,
+    kind: DbSchemaKind,
+) -> toasty::Result<()> {
+    match kind {
+        DbSchemaKind::Session => {
+            if table_exists(tx, "child_run").await? {
+                if !column_exists(tx, "child_run", "attempt").await? {
+                    execute(
+                        tx,
+                        "ALTER TABLE child_run ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1",
+                    )
+                    .await?;
+                }
+                if !column_exists(tx, "child_run", "failure_reason").await? {
+                    execute(tx, "ALTER TABLE child_run ADD COLUMN failure_reason TEXT").await?;
+                }
+                if !column_exists(tx, "child_run", "resumable").await? {
+                    execute(
+                        tx,
+                        "ALTER TABLE child_run ADD COLUMN resumable INTEGER NOT NULL DEFAULT 0",
+                    )
+                    .await?;
+                    execute(
+                        tx,
+                        "UPDATE child_run SET resumable = 1 WHERE backend = 'lh' AND state IN ('completed', 'failed', 'interrupted')",
+                    )
+                    .await?;
+                }
+            }
+        }
+        DbSchemaKind::DeepResearch => {
+            if table_exists(tx, "deep_research_run").await?
+                && !column_exists(tx, "deep_research_run", "failure_reason").await?
+            {
+                execute(
+                    tx,
+                    "ALTER TABLE deep_research_run ADD COLUMN failure_reason TEXT",
+                )
+                .await?;
+            }
+        }
+        DbSchemaKind::Project | DbSchemaKind::User | DbSchemaKind::Auth => {}
+    }
+    execute(tx, "PRAGMA user_version = 4").await?;
     Ok(())
 }
 
@@ -531,6 +582,17 @@ async fn rename_table_if_needed(
         execute(tx, &format!("ALTER TABLE {legacy} RENAME TO {current}")).await?;
     }
     Ok(())
+}
+
+async fn column_exists(
+    tx: &mut toasty::Transaction<'_>,
+    table: &str,
+    column: &str,
+) -> toasty::Result<bool> {
+    Ok(table_columns(tx, table)
+        .await?
+        .iter()
+        .any(|name| name == column))
 }
 
 async fn table_exists(tx: &mut toasty::Transaction<'_>, name: &str) -> toasty::Result<bool> {

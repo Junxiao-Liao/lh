@@ -291,6 +291,7 @@ pub(super) struct DeepResearchRunRow {
     pub(super) max_failed_attempts: i64,
     pub(super) state: DeepResearchRunStateRow,
     pub(super) stop_reason: Option<StopReasonRow>,
+    pub(super) failure_reason: Option<String>,
     pub(super) current_round: i64,
     pub(super) consecutive_no_progress: i64,
     pub(super) consecutive_failures: i64,

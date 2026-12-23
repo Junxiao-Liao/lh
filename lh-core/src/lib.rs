@@ -35,8 +35,9 @@ pub use agents::keys::{
     SubagentsModelsGeneralKey,
 };
 pub use agents::{
-    AgentsError, CatalogEntry, SubtaskReport, catalog_entries, configured_effort, configured_model,
-    payload_subtask_report, render_subtask_report,
+    AgentsError, CatalogEntry, ChildCancelScope, ChildInspection, ChildToolCallSnapshot,
+    SubtaskReport, catalog_entries, configured_effort, configured_model, payload_subtask_report,
+    render_subtask_report,
 };
 pub use compaction::{MaskPlan, plan_mask};
 pub use configuration::{

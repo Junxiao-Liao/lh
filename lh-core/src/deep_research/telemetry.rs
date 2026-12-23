@@ -141,6 +141,48 @@ pub(super) async fn finish_interrupted(
     })
 }
 
+pub(super) async fn finish_failed(
+    events: &Arc<dyn EventSink>,
+    store: &DeepResearchStore,
+    run_record: &mut DeepResearchRunRecord,
+    error: &DeepResearchError,
+    now: TimestampMs,
+) {
+    let reason = error.to_string();
+    run_record.state = DeepResearchRunState::Failed;
+    run_record.stop_reason = Some(StopReason::FailedAttempts);
+    run_record.failure_reason = Some(reason.clone());
+    run_record.updated_at = now;
+    run_record.ended_at = Some(now);
+    let _ = store.update_run(run_record).await;
+    let (tokens_spent, passages_retained) = match (
+        current_budget(store, run_record).await,
+        store.passages().await,
+    ) {
+        (Ok(budget), Ok(passages)) => (budget.tokens_spent, passages.len()),
+        _ => (0, 0),
+    };
+    let summary = build_summary(
+        run_record,
+        Some("failed"),
+        tokens_spent,
+        passages_retained,
+    );
+    events.emit(SessionEvent::DeepResearchCompleted {
+        deep_research: summary,
+        notification: t!(
+            crate::deep_research::strings::NOTIFICATION_FAILED,
+            run_id = run_record.run_id.as_str(),
+            reason = reason.as_str(),
+            spent = tokens_spent.to_string(),
+            budget = run_record.token_budget.to_string(),
+            passages = passages_retained.to_string(),
+            resume_id = run_record.run_id.as_str()
+        )
+        .to_string(),
+    });
+}
+
 pub(super) async fn build_completed_outcome(
     store: &DeepResearchStore,
     record: &DeepResearchRunRecord,

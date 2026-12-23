@@ -319,12 +319,30 @@ async fn assemble_and_reconcile(
     policy: ToolPolicy,
     now: TimestampMs,
 ) -> Result<turn_loop::SessionRunner, turn_loop::TurnLoopError> {
-    let child_opener: turn_loop::ChildDatabaseOpener = {
-        let sessions_dir = sessions_dir.to_path_buf();
-        Arc::new(move |id, now| {
-            let sessions_dir = sessions_dir.clone();
-            Box::pin(async move { open_session(&sessions_dir, &id, now).await })
-        })
+    let child_openers = turn_loop::ChildDatabaseOpeners {
+        open_writable: {
+            let sessions_dir = sessions_dir.to_path_buf();
+            Arc::new(move |id, now| {
+                let sessions_dir = sessions_dir.clone();
+                Box::pin(async move { open_session(&sessions_dir, &id, now).await })
+            })
+        },
+        open_read_only: {
+            let sessions_dir = sessions_dir.to_path_buf();
+            Arc::new(move |id| {
+                let sessions_dir = sessions_dir.clone();
+                Box::pin(async move {
+                    let path = sessions_dir.join(format!("{}.db", id.as_str()));
+                    if !path.is_file() {
+                        return Ok(None);
+                    }
+                    open_shared_session_database(&path, &id)
+                        .await
+                        .map(Some)
+                        .map_err(SessionError::Database)
+                })
+            })
+        },
     };
     let mut engine = match policy {
         ToolPolicy::Headless { allow_mutations } => turn_loop::SessionEngine::assemble_headless(
@@ -337,7 +355,7 @@ async fn assemble_and_reconcile(
             owns_extensions,
             extension_credentials,
             interrupt,
-            child_opener,
+            child_openers,
             allow_mutations,
         ),
         _ => turn_loop::SessionEngine::assemble(
@@ -350,7 +368,7 @@ async fn assemble_and_reconcile(
             owns_extensions,
             extension_credentials,
             interrupt,
-            child_opener,
+            child_openers,
         ),
     };
     engine.attach_mcp(mcp_manager, mcp_active);

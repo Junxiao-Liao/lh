@@ -33,6 +33,7 @@ pub(super) fn run_from_row(
         max_failed_attempts: row.max_failed_attempts.max(1) as u32,
         state: row.state.into(),
         stop_reason: row.stop_reason.map(Into::into),
+        failure_reason: row.failure_reason,
         current_round: row.current_round.max(0) as u32,
         consecutive_no_progress: row.consecutive_no_progress.max(0) as u32,
         consecutive_failures: row.consecutive_failures.max(0) as u32,

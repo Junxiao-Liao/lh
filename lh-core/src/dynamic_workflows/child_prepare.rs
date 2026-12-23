@@ -5,8 +5,8 @@ use serde_json::Value as Json;
 
 use crate::{
     agents::{
-        BUILTIN_BACKEND, ChildSpawnRequest, SpawnApprover, configured_effort_override,
-        keys::SubagentsDefaultModelKey, resolve_with_default,
+        BUILTIN_BACKEND, ChildCancelScope, ChildSpawnRequest, SpawnApprover,
+        configured_effort_override, keys::SubagentsDefaultModelKey, resolve_with_default,
     },
     entry_tree::EntryOrdinal,
     provider::{ModelReference, ThinkingValue, keys::ModelKey},
@@ -182,6 +182,8 @@ pub(super) async fn prepare_child(
             effort,
             background: true,
             notify_parent: false,
+            cancel_scope: ChildCancelScope::CallerTurn,
+            resuming: false,
             child_id: None,
             new_child_id: Some(child_id),
             cancel: state.cancel.clone(),
