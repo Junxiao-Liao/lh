@@ -1,7 +1,7 @@
 use std::{
+    fs,
     io::{IsTerminal, Write},
     path::Path,
-    time::{Duration, Instant},
 };
 
 use lh_core::user_data_directory;
@@ -19,20 +19,23 @@ use super::{
         validate_tag,
     },
     replace::{
-        directory_size_bytes, remove_executable, remove_user_data_directory,
+        directory_size_bytes, directory_stats, remove_directories_with_progress, remove_executable,
         replace_executable_from_staged, resolve_target_executable,
     },
     strings::{
-        CHECKING_LATEST, CHECKING_TAG, DOWNLOADING, DOWNLOADING_WITH_SIZE, ERR_NO_PARENT,
-        EXTENSION_REFRESH_SKIPPED, STAGE_REFRESH, STAGE_REPLACE, STAGE_VERIFY,
+        CHECKED_RELEASE, CHECKING_LATEST, CHECKING_TAG, DOWNLOADED, DOWNLOADED_WITH_SIZE,
+        DOWNLOADING, ERR_NO_PARENT, EXTENSION_REFRESH_SKIPPED, STAGE_REFRESH, STAGE_REFRESH_DONE,
+        STAGE_REFRESH_SKIPPED, STAGE_REPLACE, STAGE_REPLACE_DONE, STAGE_VERIFY, STAGE_VERIFY_DONE,
+        UNINSTALL_ITEM_PROGRESS, UNINSTALL_STAGE_BINARY, UNINSTALL_STAGE_BINARY_DONE,
+        UNINSTALL_STAGE_CACHE, UNINSTALL_STAGE_CACHE_ABSENT, UNINSTALL_STAGE_CACHE_DONE,
+        UNINSTALL_STAGE_DATA, UNINSTALL_STAGE_DATA_ABSENT, UNINSTALL_STAGE_DATA_DONE,
+        UNINSTALL_STAGE_FINALIZE_DONE,
     },
     types::{
         UninstallOptions, UninstallOutcome, UpdateError, UpdateOptions, UpdateOutcome,
         current_variant, current_version,
     },
 };
-
-const PROGRESS_REDRAW_INTERVAL: Duration = Duration::from_millis(50);
 
 pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, UpdateError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -51,9 +54,8 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
         std::env::var("LH_RELEASE_API_URL").ok().as_deref(),
         std::env::var("LH_RELEASE_DOWNLOAD_URL").ok().as_deref(),
     );
-    let stderr_is_tty = std::io::stderr().is_terminal();
-    let stderr_styled = cli_ui::colors_enabled(stderr_is_tty);
     let stdout_styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
+    let status = cli_ui::CliStatusBar::stderr();
 
     let requested_tag = match &options.version {
         Some(raw) => Some(validate_tag(raw)?),
@@ -70,26 +72,43 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
     } else {
         5
     };
-    eprintln!(
-        "{}",
-        cli_ui::format_stage(1, total_stages, &check_label, stderr_styled)
-    );
-    let metadata = match requested_tag.as_deref() {
+    status.start_spinner(1, total_stages, &check_label);
+    let metadata_result = match requested_tag.as_deref() {
         Some(tag) => {
             client
                 .fetch_tag_release_metadata(&endpoints.tag_metadata_url(tag))
-                .await?
+                .await
         }
         None => {
             client
                 .fetch_latest_release_metadata(&endpoints.releases_url())
-                .await?
+                .await
         }
     };
-    let target_tag = validate_tag(&metadata.tag_name)?;
+    let metadata = match metadata_result {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            status.finish_err(1, total_stages, &check_label);
+            return Err(error);
+        }
+    };
+    let target_tag = match validate_tag(&metadata.tag_name) {
+        Ok(tag) => tag,
+        Err(error) => {
+            status.finish_err(1, total_stages, &check_label);
+            return Err(error);
+        }
+    };
     let current_tag = current_version().to_owned();
-    let binary_path = resolve_target_executable()?;
+    let binary_path = match resolve_target_executable() {
+        Ok(path) => path,
+        Err(error) => {
+            status.finish_err(1, total_stages, &check_label);
+            return Err(error);
+        }
+    };
     let user_data_dir = user_data_directory(home);
+    let checked_label = t!(CHECKED_RELEASE, tag = target_tag.as_str()).to_string();
 
     let already_current = if requested_tag.is_some() {
         same_release(current_version(), &target_tag)
@@ -97,6 +116,7 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
         is_up_to_date(current_version(), &target_tag)
     };
     if options.check_only || already_current {
+        status.finish_ok(1, total_stages, &checked_label);
         let outcome = UpdateOutcome {
             current_tag,
             target_tag,
@@ -107,8 +127,10 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
         };
         let mut output = format_update_outcome(&outcome, &user_data_dir, stdout_styled);
         if !options.check_only {
+            status.start_spinner(0, 0, t!(STAGE_REFRESH).as_ref());
             match crate::ext::reconcile_official_extensions(home) {
                 Ok(report) => {
+                    status.finish_ok(0, 0, t!(STAGE_REFRESH_DONE).as_ref());
                     if let Some(summary) =
                         crate::ext::format_official_sync_summary(&report, stdout_styled, false)
                     {
@@ -117,17 +139,15 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
                     }
                 }
                 Err(error) => {
+                    status.finish_warn(0, 0, t!(STAGE_REFRESH_SKIPPED).as_ref());
                     let note = t!(EXTENSION_REFRESH_SKIPPED, error = error.as_str()).to_string();
                     output.push('\n');
                     output.push_str(&cli_ui::format_warn(&note, stdout_styled));
                 }
             }
-            if let Some(note) = ensure_sandbox_after_update(
-                &outcome.binary_path,
-                stdout_styled,
-                stderr_styled,
-                None,
-            ) {
+            if let Some(note) =
+                ensure_sandbox_after_update(&outcome.binary_path, stdout_styled, &status, None)
+            {
                 output.push('\n');
                 output.push_str(&note);
             }
@@ -136,115 +156,115 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
     }
 
     let asset = asset_name(variant, target);
-    let checksums_text = client
+    let checksums_text = match client
         .fetch_checksums(&endpoints.checksums_url(&target_tag))
-        .await?;
-    let expected_sha256 = find_expected_checksum(&checksums_text, &asset)?;
+        .await
+    {
+        Ok(text) => text,
+        Err(error) => {
+            status.finish_err(1, total_stages, &check_label);
+            return Err(error);
+        }
+    };
+    let expected_sha256 = match find_expected_checksum(&checksums_text, &asset) {
+        Ok(sum) => sum,
+        Err(error) => {
+            status.finish_err(1, total_stages, &check_label);
+            return Err(error);
+        }
+    };
+    status.finish_ok(1, total_stages, &checked_label);
 
     let parent = binary_path.parent().ok_or_else(|| {
         UpdateError::Replace(
             t!(ERR_NO_PARENT, path = binary_path.display().to_string()).to_string(),
         )
     })?;
-    std::fs::create_dir_all(parent).map_err(|error| UpdateError::Replace(error.to_string()))?;
+    fs::create_dir_all(parent).map_err(|error| UpdateError::Replace(error.to_string()))?;
     let archive_path = parent.join(format!(".lh.archive.{}.tmp", std::process::id()));
     let staged_path = parent.join(format!(".lh.update.{}.tmp", std::process::id()));
 
-    let mut announced = false;
-    let mut printed_progress = false;
-    let mut last_draw: Option<Instant> = None;
+    let download_label = t!(
+        DOWNLOADING,
+        tag = target_tag.as_str(),
+        variant = variant.as_str()
+    )
+    .to_string();
+    status.start_bytes(2, total_stages, &download_label, None);
+    let mut final_downloaded: u64 = 0;
+    let mut final_total: Option<u64> = None;
     let download_result = client
         .download_archive_to_file(
             &endpoints.asset_url(&target_tag, &asset),
             &archive_path,
             &mut |downloaded, total| {
-                if !announced {
-                    announced = true;
-                    let label = match total {
-                        Some(bytes) => t!(
-                            DOWNLOADING_WITH_SIZE,
-                            tag = target_tag.as_str(),
-                            variant = variant.as_str(),
-                            size = cli_ui::format_bytes(bytes)
-                        )
-                        .to_string(),
-                        None => t!(
-                            DOWNLOADING,
-                            tag = target_tag.as_str(),
-                            variant = variant.as_str()
-                        )
-                        .to_string(),
-                    };
-                    eprintln!(
-                        "{}",
-                        cli_ui::format_stage(2, total_stages, &label, stderr_styled)
-                    );
-                }
-                if !stderr_is_tty {
-                    return;
-                }
-                let finished = total.is_some_and(|total_bytes| downloaded >= total_bytes);
-                let due =
-                    last_draw.is_none_or(|previous| previous.elapsed() >= PROGRESS_REDRAW_INTERVAL);
-                if finished || due {
-                    let bar = cli_ui::format_progress_bar(downloaded, total, 24, stderr_styled);
-                    if stderr_styled {
-                        eprint!("\r\x1b[K  {bar}");
-                    } else {
-                        eprint!("\r  {bar}   ");
-                    }
-                    let _ = std::io::stderr().flush();
-                    printed_progress = true;
-                    last_draw = Some(Instant::now());
-                }
+                final_downloaded = downloaded;
+                final_total = total;
+                status.set_bytes(downloaded, total);
             },
         )
         .await;
-    if printed_progress {
-        eprintln!();
-    }
     let actual_sha256 = match download_result {
-        Ok(digest) => digest,
+        Ok(digest) => {
+            let size_bytes = final_total.unwrap_or(final_downloaded);
+            let done_label = if size_bytes > 0 {
+                t!(
+                    DOWNLOADED_WITH_SIZE,
+                    tag = target_tag.as_str(),
+                    variant = variant.as_str(),
+                    size = cli_ui::format_bytes(size_bytes)
+                )
+                .to_string()
+            } else {
+                t!(
+                    DOWNLOADED,
+                    tag = target_tag.as_str(),
+                    variant = variant.as_str()
+                )
+                .to_string()
+            };
+            status.finish_ok(2, total_stages, &done_label);
+            digest
+        }
         Err(error) => {
-            let _ = std::fs::remove_file(&archive_path);
+            let _ = fs::remove_file(&archive_path);
+            status.finish_err(2, total_stages, &download_label);
             return Err(error);
         }
     };
 
-    eprintln!(
-        "{}",
-        cli_ui::format_stage(3, total_stages, t!(STAGE_VERIFY).as_ref(), stderr_styled)
-    );
+    status.start_spinner(3, total_stages, t!(STAGE_VERIFY).as_ref());
     if actual_sha256 != expected_sha256.to_ascii_lowercase() {
-        let _ = std::fs::remove_file(&archive_path);
+        let _ = fs::remove_file(&archive_path);
+        status.finish_err(3, total_stages, t!(STAGE_VERIFY).as_ref());
         return Err(UpdateError::ChecksumMismatch {
             asset,
             expected: expected_sha256.to_ascii_lowercase(),
             actual: actual_sha256,
         });
     }
+    status.finish_ok(3, total_stages, t!(STAGE_VERIFY_DONE).as_ref());
 
-    eprintln!(
-        "{}",
-        cli_ui::format_stage(4, total_stages, t!(STAGE_REPLACE).as_ref(), stderr_styled)
-    );
+    status.start_spinner(4, total_stages, t!(STAGE_REPLACE).as_ref());
     let extract_result = extract_binary_to_file(
         &archive_path,
         target.format,
         target.binary_name,
         &staged_path,
     );
-    let _ = std::fs::remove_file(&archive_path);
+    let _ = fs::remove_file(&archive_path);
     if let Err(error) = extract_result {
-        let _ = std::fs::remove_file(&staged_path);
+        let _ = fs::remove_file(&staged_path);
+        status.finish_err(4, total_stages, t!(STAGE_REPLACE).as_ref());
         return Err(error);
     }
-    replace_executable_from_staged(&binary_path, &staged_path)?;
+    if let Err(error) = replace_executable_from_staged(&binary_path, &staged_path) {
+        status.finish_err(4, total_stages, t!(STAGE_REPLACE).as_ref());
+        return Err(error);
+    }
+    status.finish_ok(4, total_stages, t!(STAGE_REPLACE_DONE).as_ref());
 
-    eprintln!(
-        "{}",
-        cli_ui::format_stage(5, total_stages, t!(STAGE_REFRESH).as_ref(), stderr_styled)
-    );
+    status.start_spinner(5, total_stages, t!(STAGE_REFRESH).as_ref());
     let outcome = UpdateOutcome {
         current_tag,
         target_tag,
@@ -261,6 +281,7 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
     }
     match sync_command.output() {
         Ok(result) if result.status.success() => {
+            status.finish_ok(5, total_stages, t!(STAGE_REFRESH_DONE).as_ref());
             let sync_stdout = String::from_utf8_lossy(&result.stdout);
             let trimmed = sync_stdout.trim();
             if !trimmed.is_empty() {
@@ -269,6 +290,7 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
             }
         }
         Ok(_) | Err(_) => {
+            status.finish_warn(5, total_stages, t!(STAGE_REFRESH_SKIPPED).as_ref());
             output.push('\n');
             output.push_str(&cli_ui::format_note(
                 t!("update.extension_refresh_next_startup").as_ref(),
@@ -279,7 +301,7 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
     if let Some(note) = ensure_sandbox_after_update(
         &binary_path,
         stdout_styled,
-        stderr_styled,
+        &status,
         Some((6, total_stages)),
     ) {
         output.push('\n');
@@ -292,22 +314,14 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
 fn ensure_sandbox_after_update(
     binary_path: &Path,
     stdout_styled: bool,
-    stderr_styled: bool,
+    status: &cli_ui::CliStatusBar,
     stage: Option<(usize, usize)>,
 ) -> Option<String> {
     if std::env::var("LH_SKIP_SANDBOX_SETUP").ok().as_deref() == Some("1") {
         return None;
     }
     if let Some((step, total)) = stage {
-        eprintln!(
-            "{}",
-            cli_ui::format_stage(
-                step,
-                total,
-                t!("cli.sandbox_ensuring").as_ref(),
-                stderr_styled
-            )
-        );
+        status.announce_stage(step, total, t!("cli.sandbox_ensuring").as_ref());
     }
     let mut command = std::process::Command::new(binary_path);
     command
@@ -334,7 +348,7 @@ fn ensure_sandbox_after_update(
 fn ensure_sandbox_after_update(
     _binary_path: &Path,
     _stdout_styled: bool,
-    _stderr_styled: bool,
+    _status: &cli_ui::CliStatusBar,
     _stage: Option<(usize, usize)>,
 ) -> Option<String> {
     None
@@ -386,16 +400,51 @@ pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, 
     } else {
         false
     };
-    remove_executable(&binary_path)?;
-    let removed_cache = remove_user_data_directory(&cache_dir)?;
+
+    let status = cli_ui::CliStatusBar::stderr();
+    let total_stages = if purge { 4 } else { 3 };
+
+    status.start_spinner(1, total_stages, t!(UNINSTALL_STAGE_BINARY).as_ref());
+    if let Err(error) = remove_executable(&binary_path) {
+        status.finish_err(1, total_stages, t!(UNINSTALL_STAGE_BINARY).as_ref());
+        return Err(error);
+    }
+    status.finish_ok(1, total_stages, t!(UNINSTALL_STAGE_BINARY_DONE).as_ref());
+
+    let removed_cache = remove_dirs_stage(
+        &status,
+        2,
+        total_stages,
+        &[cache_dir.as_path()],
+        t!(UNINSTALL_STAGE_CACHE).as_ref(),
+        t!(UNINSTALL_STAGE_CACHE_DONE).as_ref(),
+        t!(UNINSTALL_STAGE_CACHE_ABSENT).as_ref(),
+    )?;
+
     let removed_user_data = if purge {
-        let data_removed = remove_user_data_directory(&user_data_dir)?;
-        let config_removed = remove_user_data_directory(&config_dir)?;
-        let state_removed = remove_user_data_directory(&state_dir)?;
-        data_removed || config_removed || state_removed
+        remove_dirs_stage(
+            &status,
+            3,
+            total_stages,
+            &[
+                user_data_dir.as_path(),
+                config_dir.as_path(),
+                state_dir.as_path(),
+            ],
+            t!(UNINSTALL_STAGE_DATA).as_ref(),
+            t!(UNINSTALL_STAGE_DATA_DONE).as_ref(),
+            t!(UNINSTALL_STAGE_DATA_ABSENT).as_ref(),
+        )?
     } else {
         false
     };
+
+    status.finish_ok(
+        total_stages,
+        total_stages,
+        t!(UNINSTALL_STAGE_FINALIZE_DONE).as_ref(),
+    );
+
     let outcome = UninstallOutcome {
         removed_binary: binary_path,
         user_data_directory: user_data_dir,
@@ -406,6 +455,43 @@ pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, 
         removed_cache,
     };
     Ok(format_uninstall_outcome(&outcome, stdout_styled))
+}
+
+fn remove_dirs_stage(
+    status: &cli_ui::CliStatusBar,
+    step: usize,
+    total_stages: usize,
+    paths: &[&Path],
+    active_label: &str,
+    done_label: &str,
+    absent_label: &str,
+) -> Result<bool, UpdateError> {
+    if !paths.iter().any(|path| fs::symlink_metadata(path).is_ok()) {
+        status.finish_ok(step, total_stages, absent_label);
+        return Ok(false);
+    }
+    let stats = directory_stats(paths);
+    status.start_items(step, total_stages, active_label, stats.files);
+    let result = remove_directories_with_progress(paths, &mut |removed| {
+        let detail = t!(
+            UNINSTALL_ITEM_PROGRESS,
+            current = removed.files.to_string(),
+            total = stats.files.to_string(),
+            size = cli_ui::format_bytes(removed.bytes)
+        )
+        .to_string();
+        status.set_item_progress(removed.files, stats.files, &detail);
+    });
+    match result {
+        Ok(removed_any) => {
+            status.finish_ok(step, total_stages, done_label);
+            Ok(removed_any)
+        }
+        Err(error) => {
+            status.finish_err(step, total_stages, active_label);
+            Err(error)
+        }
+    }
 }
 
 fn prompt_yes_no(prompt: &str) -> bool {

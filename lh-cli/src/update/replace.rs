@@ -60,43 +60,124 @@ fn is_current_executable(target: &Path) -> bool {
     canonical_target == current
 }
 
-pub fn remove_user_data_directory(directory: &Path) -> Result<bool, UpdateError> {
-    if !directory.exists() {
-        return Ok(false);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DirectoryStats {
+    pub files: u64,
+    pub bytes: u64,
+}
+
+pub fn directory_stats(paths: &[&Path]) -> DirectoryStats {
+    let mut stats = DirectoryStats::default();
+    for path in unique_paths(paths) {
+        accumulate_stats(path, &mut stats);
     }
-    fs::remove_dir_all(directory).map_err(|error| {
-        UpdateError::Uninstall(
-            t!(
-                ERR_REMOVE_DATA_FAILED,
-                path = directory.display().to_string(),
-                error = error.to_string()
-            )
-            .to_string(),
-        )
-    })?;
-    Ok(true)
+    stats
+}
+
+pub fn remove_directories_with_progress(
+    directories: &[&Path],
+    on_progress: &mut dyn FnMut(DirectoryStats),
+) -> Result<bool, UpdateError> {
+    let mut removed = DirectoryStats::default();
+    let mut removed_any = false;
+    for directory in unique_paths(directories) {
+        if fs::symlink_metadata(directory).is_err() {
+            continue;
+        }
+        remove_tree(directory, directory, &mut removed, on_progress)?;
+        removed_any = true;
+    }
+    Ok(removed_any)
 }
 
 pub fn directory_size_bytes(path: &Path) -> u64 {
+    let mut stats = DirectoryStats::default();
+    accumulate_stats(path, &mut stats);
+    stats.bytes
+}
+
+fn unique_paths<'a>(paths: &[&'a Path]) -> Vec<&'a Path> {
+    let mut unique = Vec::new();
+    for &path in paths {
+        if !unique.contains(&path) {
+            unique.push(path);
+        }
+    }
+    unique
+}
+
+fn accumulate_stats(path: &Path, stats: &mut DirectoryStats) {
     let Ok(meta) = fs::symlink_metadata(path) else {
-        return 0;
+        return;
     };
     if meta.file_type().is_symlink() {
-        return 0;
+        stats.files = stats.files.saturating_add(1);
+        return;
     }
     if meta.is_file() {
-        return file_allocated_bytes(&meta);
+        stats.files = stats.files.saturating_add(1);
+        stats.bytes = stats.bytes.saturating_add(file_allocated_bytes(&meta));
+        return;
     }
     if !meta.is_dir() {
-        return 0;
+        stats.files = stats.files.saturating_add(1);
+        return;
     }
     let Ok(entries) = fs::read_dir(path) else {
-        return 0;
+        return;
     };
-    entries
-        .filter_map(Result::ok)
-        .map(|entry| directory_size_bytes(&entry.path()))
-        .fold(0u64, u64::saturating_add)
+    for entry in entries.flatten() {
+        accumulate_stats(&entry.path(), stats);
+    }
+}
+
+fn remove_tree(
+    root: &Path,
+    path: &Path,
+    removed: &mut DirectoryStats,
+    on_progress: &mut dyn FnMut(DirectoryStats),
+) -> Result<(), UpdateError> {
+    let meta = fs::symlink_metadata(path).map_err(|error| remove_data_error(root, error))?;
+    if meta.file_type().is_symlink() {
+        fs::remove_file(path)
+            .or_else(|_| fs::remove_dir(path))
+            .map_err(|error| remove_data_error(root, error))?;
+        removed.files = removed.files.saturating_add(1);
+        on_progress(*removed);
+        return Ok(());
+    }
+    if meta.is_file() {
+        let bytes = file_allocated_bytes(&meta);
+        fs::remove_file(path).map_err(|error| remove_data_error(root, error))?;
+        removed.files = removed.files.saturating_add(1);
+        removed.bytes = removed.bytes.saturating_add(bytes);
+        on_progress(*removed);
+        return Ok(());
+    }
+    if meta.is_dir() {
+        let entries = fs::read_dir(path).map_err(|error| remove_data_error(root, error))?;
+        for entry in entries {
+            let entry = entry.map_err(|error| remove_data_error(root, error))?;
+            remove_tree(root, &entry.path(), removed, on_progress)?;
+        }
+        fs::remove_dir(path).map_err(|error| remove_data_error(root, error))?;
+        return Ok(());
+    }
+    fs::remove_file(path).map_err(|error| remove_data_error(root, error))?;
+    removed.files = removed.files.saturating_add(1);
+    on_progress(*removed);
+    Ok(())
+}
+
+fn remove_data_error(directory: &Path, error: std::io::Error) -> UpdateError {
+    UpdateError::Uninstall(
+        t!(
+            ERR_REMOVE_DATA_FAILED,
+            path = directory.display().to_string(),
+            error = error.to_string()
+        )
+        .to_string(),
+    )
 }
 
 #[cfg(unix)]
