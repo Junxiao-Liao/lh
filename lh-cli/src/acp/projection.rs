@@ -678,7 +678,11 @@ fn v2_subagent_update(
         TaskState::Interrupted => v2::schema::StateUpdate::Idle(
             v2::schema::IdleStateUpdate::new().stop_reason(v2::schema::StopReason::Cancelled),
         ),
-        TaskState::Failed | TaskState::Unknown => v2::schema::StateUpdate::Idle(
+        TaskState::Failed => v2::schema::StateUpdate::Idle(
+            v2::schema::IdleStateUpdate::new()
+                .stop_reason(v2::schema::StopReason::Error(v2::schema::ErrorStopReason::new())),
+        ),
+        TaskState::Unknown => v2::schema::StateUpdate::Idle(
             v2::schema::IdleStateUpdate::new().stop_reason(v2::schema::StopReason::EndTurn),
         ),
     };

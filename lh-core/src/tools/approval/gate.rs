@@ -52,6 +52,7 @@ pub struct ApprovalGate {
     pub(super) policy: ToolPolicy,
     pub(super) notices: Mutex<Vec<String>>,
     pub(super) debug_log: Arc<SessionDebugLog>,
+    mode_override: Mutex<Option<ApprovalMode>>,
     last_mode: Mutex<ApprovalMode>,
     shell: ShellKind,
 }
@@ -75,6 +76,7 @@ impl ApprovalGate {
             policy: ToolPolicy::Normal,
             notices: Mutex::new(Vec::new()),
             debug_log: SessionDebugLog::noop(),
+            mode_override: Mutex::new(None),
             last_mode: Mutex::new(ApprovalMode::Manual),
             shell: ShellKind::current(),
         }
@@ -128,8 +130,27 @@ impl ApprovalGate {
     }
 
     pub(crate) fn mode(&self) -> ApprovalMode {
-        ApprovalModeKey::resolve(&self.configuration.get())
+        let override_mode = *self
+            .mode_override
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        override_mode
+            .unwrap_or_else(|| ApprovalModeKey::resolve(&self.configuration.get()))
             .resolved_for_variant(cfg!(feature = "sandbox"))
+    }
+
+    pub fn set_mode_override(
+        &self,
+        mode: ApprovalMode,
+        source: &str,
+        now: TimestampMs,
+    ) -> ApprovalMode {
+        let resolved = mode.resolved_for_variant(cfg!(feature = "sandbox"));
+        *self
+            .mode_override
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(resolved);
+        self.observe_mode(source, now)
     }
 
     pub fn observe_mode(&self, source: &str, now: TimestampMs) -> ApprovalMode {

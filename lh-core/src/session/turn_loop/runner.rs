@@ -159,6 +159,16 @@ impl SessionRunner {
         self.engine.approval.mode()
     }
 
+    pub fn set_approval_mode_override(
+        &self,
+        mode: crate::tools::ApprovalMode,
+        now: TimestampMs,
+    ) {
+        self.engine
+            .approval
+            .set_mode_override(mode, "acp_session", now);
+    }
+
     pub async fn active_branch_entries(&self) -> Result<Vec<MessageEntry>, TurnLoopError> {
         let Some(leaf) = self.active_leaf().await? else {
             return Ok(Vec::new());

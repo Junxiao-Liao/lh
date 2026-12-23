@@ -85,8 +85,13 @@ pub(crate) fn selected_level(
 }
 
 pub(crate) fn classify_status(provider: &str, status: u16, body: &str) -> ProviderError {
-    let detail = error_detail(body);
-    if matches!(status, 400 | 413 | 422) && is_context_length_exceeded(body, &detail) {
+    let raw_detail = error_detail(body);
+    let detail = if raw_detail.trim().is_empty() {
+        format!("HTTP {status}")
+    } else {
+        format!("HTTP {status}: {raw_detail}")
+    };
+    if matches!(status, 400 | 413 | 422) && is_context_length_exceeded(body, &raw_detail) {
         return ProviderError::context_length_exceeded(provider, detail);
     }
     match status {

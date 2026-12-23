@@ -20,7 +20,7 @@ use super::{
     projection::{ReplayOptions, encode_v1_update, plan_to_domain, project_entries},
     question_answers::read_v1_answers,
     question_form::{build_v1_form, form_message},
-    runtime::{AcpHost, AcpSession, OpenedSession, PromptRunOutcome, PromptSlot},
+    runtime::{AcpHost, AcpSession, OpenedSession, PromptRunOutcome, PromptSlot, error_detail},
     system_prompt::{unsupported_mode_error, validate_sections},
 };
 
@@ -177,7 +177,10 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
         .on_receive_request(
             {
                 let host = Arc::clone(&host);
-                async move |req, responder, conn| handle_prompt(&host, req, responder, conn).await
+                let conn_state = Arc::clone(&conn_state);
+                async move |req, responder, conn| {
+                    handle_prompt(&host, &conn_state, req, responder, conn).await
+                }
             },
             agent_client_protocol::on_receive_request!(),
         )
@@ -571,10 +574,11 @@ async fn handle_set_mode(
         Ok(session) => session,
         Err(error) => return responder.respond_with_error(error),
     };
-    if let Err(error) = session.set_mode_id(request.mode_id.0.as_ref()).await {
-        return responder.respond_with_error(error);
-    }
-    let mode_id = request.mode_id.clone();
+    let mode = match session.set_mode_id(request.mode_id.0.as_ref()).await {
+        Ok(mode) => mode,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    let mode_id = mode.as_str().to_owned();
     let options = to_v1_config_options(&session.config_options().await);
     responder.respond(schema::SetSessionModeResponse::new())?;
     let _ = send_update(
@@ -611,14 +615,15 @@ async fn handle_set_config_option(
     };
     match request.config_id.0.as_ref() {
         CONFIG_MODE_ID => {
-            if let Err(error) = session.set_mode_id(value).await {
-                return responder.respond_with_error(error);
-            }
+            let mode = match session.set_mode_id(value).await {
+                Ok(mode) => mode,
+                Err(error) => return responder.respond_with_error(error),
+            };
             let _ = send_update(
                 &connection,
                 &session.id,
                 schema::SessionUpdate::CurrentModeUpdate(schema::CurrentModeUpdate::new(
-                    value.to_owned(),
+                    mode.as_str().to_owned(),
                 )),
             );
         }
@@ -714,6 +719,7 @@ async fn handle_steer(
 
 async fn handle_prompt(
     host: &AcpHost,
+    conn_state: &AsyncMutex<V1ConnectionState>,
     request: schema::PromptRequest,
     responder: Responder<schema::PromptResponse>,
     connection: ConnectionTo<Client>,
@@ -726,8 +732,11 @@ async fn handle_prompt(
         Ok(text) => text,
         Err(error) => return responder.respond_with_error(error),
     };
+    let notices_supported = conn_state.lock().await.notices_supported;
     match session.admit_prompt_slot() {
-        PromptSlot::Immediate => spawn_prompt_v1(session, prompt_text, responder, &connection),
+        PromptSlot::Immediate => {
+            spawn_prompt_v1(session, prompt_text, responder, &connection, notices_supported)
+        }
         PromptSlot::Held {
             ticket,
             cancel_epoch,
@@ -736,7 +745,13 @@ async fn handle_prompt(
             let _ = connection.spawn(async move {
                 match session.wait_for_turn_slot(ticket, cancel_epoch).await {
                     Ok(()) => {
-                        let _ = spawn_prompt_v1(session, prompt_text, responder, &held_conn);
+                        let _ = spawn_prompt_v1(
+                            session,
+                            prompt_text,
+                            responder,
+                            &held_conn,
+                            notices_supported,
+                        );
                     }
                     Err(error) => {
                         let _ = responder.respond_with_error(error);
@@ -754,6 +769,7 @@ fn spawn_prompt_v1(
     prompt_text: String,
     responder: Responder<schema::PromptResponse>,
     connection: &ConnectionTo<Client>,
+    notices_supported: bool,
 ) -> Result<()> {
     let prompt_conn = connection.clone();
     let spawn_session = Arc::clone(&session);
@@ -791,6 +807,16 @@ fn spawn_prompt_v1(
                 schema::StopReason::EndTurn
             }
             Err(error) => {
+                if notices_supported {
+                    let _ = send_update(
+                        &prompt_conn,
+                        &spawn_session.id,
+                        schema::SessionUpdate::Notice(schema::Notice::new(
+                            schema::NoticeSeverity::Error,
+                            error_detail(&error),
+                        )),
+                    );
+                }
                 spawn_session.finish_foreground_work();
                 let _ = responder.respond_with_error(error);
                 return Ok(());

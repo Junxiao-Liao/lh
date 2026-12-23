@@ -7,13 +7,13 @@ use std::{
     },
 };
 
-use agent_client_protocol::{Agent, ConnectTo, Error, Result, Stdio};
+use agent_client_protocol::{Agent, ConnectTo, Error, ErrorCode, Result, Stdio};
 use lh_core::{
-    ApplyModelKey, ApprovalMode, ApprovalModeKey, ConfigurationKey, EditModeKey, EventSink,
-    FailClosedTrust, MessageEntry, ModelKey, ModelReference, ModelRequest, ModelResponse,
-    ModelReviewer, PlanEntry, ProtocolKey, Provider, ProviderError, QuestionError,
-    ReviewerEffortKey, ReviewerModelKey, SessionCapabilities, SessionId, SessionListing,
-    SessionRunner, ThinkingKey, ToolRegistry, TurnLoopError, WriteScope, bootstrap,
+    ApplyModelKey, ApprovalMode, ConfigurationKey, EditModeKey, EventSink, FailClosedTrust,
+    MessageEntry, ModelKey, ModelReference, ModelRequest, ModelResponse, ModelReviewer, PlanEntry,
+    ProtocolKey, Provider, ProviderError, QuestionError, ReviewerEffortKey, ReviewerModelKey,
+    SessionCapabilities, SessionId, SessionListing, SessionRunner, ThinkingKey, ToolRegistry,
+    TurnLoopError, bootstrap,
 };
 use tokio::sync::{Mutex, Notify, RwLock, mpsc};
 
@@ -757,22 +757,9 @@ impl AcpSession {
             return Err(Error::invalid_params()
                 .data(rust_i18n::t!(strings::ERROR_UNKNOWN_MODE, mode = mode_id).to_string()));
         };
-        {
-            let mut runtime = self.workspace.runtime.write().await;
-            runtime
-                .configuration_mut()
-                .set(
-                    ApprovalModeKey::NAME,
-                    mode.as_str(),
-                    WriteScope::Project,
-                    now_ms(),
-                )
-                .await
-                .map_err(|error| Error::internal_error().data(error.to_string()))?;
-            runtime.sync_shared_configuration();
-        }
-        self.runner.observe_mode(now_ms());
-        Ok(mode)
+        let resolved = mode.resolved_for_variant(cfg!(feature = "bundled"));
+        self.runner.set_approval_mode_override(resolved, now_ms());
+        Ok(resolved)
     }
 
     pub async fn set_model_id(&self, model_id: &str) -> Result<()> {
@@ -838,20 +825,6 @@ impl AcpSession {
                 .to_string(),
             ));
         };
-        {
-            let mut runtime = self.workspace.runtime.write().await;
-            runtime
-                .configuration_mut()
-                .set(
-                    ThinkingKey::NAME,
-                    &thinking.to_string(),
-                    WriteScope::Project,
-                    now_ms(),
-                )
-                .await
-                .map_err(|error| Error::internal_error().data(error.to_string()))?;
-            runtime.sync_shared_configuration();
-        }
         self.runner.set_thinking(thinking);
         Ok(())
     }
@@ -990,13 +963,25 @@ impl AcpSession {
         self.runner
             .submit(prompt, now_ms())
             .await
-            .map_err(|error| Error::internal_error().data(error.to_string()))?;
+            .map_err(|error| internal_error_with_detail(error.to_string()))?;
         match self.runner.run_turns(&mut now_ms).await {
             Ok(_) => Ok(PromptRunOutcome::Completed),
             Err(TurnLoopError::Interrupted) => Ok(PromptRunOutcome::Cancelled),
-            Err(error) => Err(Error::internal_error().data(error.to_string())),
+            Err(error) => Err(internal_error_with_detail(error.to_string())),
         }
     }
+}
+
+pub(super) fn error_detail(error: &Error) -> String {
+    match &error.data {
+        Some(serde_json::Value::String(detail)) if !detail.trim().is_empty() => detail.clone(),
+        Some(data) if !data.is_null() => format!("{}: {data}", error.message),
+        _ => error.message.clone(),
+    }
+}
+
+fn internal_error_with_detail(detail: String) -> Error {
+    Error::new(i32::from(ErrorCode::InternalError), detail.clone()).data(detail)
 }
 
 async fn open_workspace_context(root: PathBuf) -> Result<WorkspaceContext> {

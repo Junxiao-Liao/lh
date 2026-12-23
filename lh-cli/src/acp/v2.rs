@@ -18,7 +18,7 @@ use super::{
     projection::{encode_v2_update, plan_to_domain, project_entries},
     question_answers::read_v2_answers,
     question_form::{build_v2_form, form_message},
-    runtime::{AcpHost, AcpSession, OpenedSession, PromptRunOutcome, PromptSlot},
+    runtime::{AcpHost, AcpSession, OpenedSession, PromptRunOutcome, PromptSlot, error_detail},
     system_prompt::{unsupported_mode_error, validate_sections},
 };
 
@@ -656,11 +656,13 @@ fn run_inserted_prompt_v2(
                     &spawn_session.id,
                     schema::SessionUpdate::Notice(schema::Notice::new(
                         schema::NoticeSeverity::Error,
-                        error.to_string(),
+                        error_detail(&error),
                     )),
                 );
                 spawn_session.finish_foreground_work();
-                schema::StopReason::Refusal
+                schema::StopReason::Error(
+                    schema::ErrorStopReason::new().error(schema::Error::from(error)),
+                )
             }
         };
         let _ = send_update(
