@@ -10,8 +10,8 @@ use crate::{
     project_state::sessions_directory,
     provider::CredentialStore,
     session::{
-        self, ReadOnlySession, SessionError, SessionOwnership, copy_open_session, initialize,
-        turn_loop,
+        self, ReadOnlySession, SessionError, SessionOwnership, SessionOwnershipError,
+        copy_open_session, initialize, turn_loop,
     },
     store::{
         DatabaseError, SessionDatabase, SessionDatabaseShared, SessionId, TimestampMs, connect,
@@ -178,8 +178,7 @@ pub(super) async fn open_runner_from_runtime(
     let workspace_root = runtime.workspace_root();
     let sessions_dir = sessions_directory(workspace_root);
     let database_path = sessions_dir.join(format!("{}.db", id.as_str()));
-    let ownership = SessionOwnership::acquire(database_path)
-        .map_err(|lock_file| turn_loop::TurnLoopError::Busy { lock_file })?;
+    let ownership = SessionOwnership::acquire(database_path).map_err(map_ownership_error)?;
     let database = open_session(&sessions_dir, id, now)
         .await
         .map_err(turn_loop::TurnLoopError::Session)?;
@@ -216,8 +215,7 @@ async fn open_runner_with_policy(
 ) -> Result<turn_loop::SessionRunner, turn_loop::TurnLoopError> {
     let sessions_dir = sessions_directory(workspace_root);
     let database_path = sessions_dir.join(format!("{}.db", id.as_str()));
-    let ownership = SessionOwnership::acquire(database_path)
-        .map_err(|lock_file| turn_loop::TurnLoopError::Busy { lock_file })?;
+    let ownership = SessionOwnership::acquire(database_path).map_err(map_ownership_error)?;
     let database = open_session(&sessions_dir, id, now)
         .await
         .map_err(turn_loop::TurnLoopError::Session)?;
@@ -281,6 +279,20 @@ async fn open_runner_with_policy(
         now,
     )
     .await
+}
+
+fn map_ownership_error(error: SessionOwnershipError) -> turn_loop::TurnLoopError {
+    match error {
+        SessionOwnershipError::InProcess { lock_file } => {
+            turn_loop::TurnLoopError::Busy { lock_file }
+        }
+        SessionOwnershipError::AnotherProcess { lock_file } => {
+            turn_loop::TurnLoopError::SessionLockedByAnotherProcess { lock_file }
+        }
+        SessionOwnershipError::Io { lock_file, source } => {
+            turn_loop::TurnLoopError::SessionLockIo { lock_file, source }
+        }
+    }
 }
 
 fn is_mcp_extension_enabled(extensions: &extensions::LoadedExtensions) -> bool {

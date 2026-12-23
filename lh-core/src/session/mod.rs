@@ -19,7 +19,7 @@ pub use decoded_entry::{EntryPayload, decode_entry};
 pub use error::SessionError;
 pub use list::list_sessions;
 pub use listing::SessionListing;
-pub use ownership::SessionOwnership;
+pub use ownership::{SessionOwnership, SessionOwnershipError};
 pub(crate) use ownership::wait_released;
 pub use read_only::ReadOnlySession;
 pub use store::{Session, SessionMetadata};

@@ -18,6 +18,8 @@
 "session_plan.operation.read_entries" = "read plan entries"
 "session_plan.operation.replace_entries" = "replace plan entries"
 "turn_loop.busy" = "session %{lock_file} is already open in this process"
+"turn_loop.session_locked_by_another_process" = "session %{lock_file} is locked by another lh process; close it there or open read-only"
+"turn_loop.session_lock_io" = "lock session %{lock_file}: %{source}"
 "turn_loop.empty_input" = "submitted input must not be empty"
 "turn_loop.interrupted" = "turn interrupted by the user; the session can resume"
 "turn_loop.payload_encode" = "encode tool result payload: %{source}"

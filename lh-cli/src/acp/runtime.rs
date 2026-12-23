@@ -369,6 +369,9 @@ impl AcpHost {
                         )
                         .to_string(),
                     ),
+                    other @ TurnLoopError::SessionLockedByAnotherProcess { .. } => {
+                        Error::invalid_params().data(other.to_string())
+                    }
                     other => Error::internal_error().data(other.to_string()),
                 })?;
             (runner, reviewer, reviewer_follows_main)

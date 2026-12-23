@@ -4,7 +4,10 @@ use rust_i18n::t;
 
 use super::{
     context::LiveContextError,
-    strings::{BUSY, EMPTY_INPUT, INTERRUPTED, PAYLOAD_ENCODE},
+    strings::{
+        BUSY, EMPTY_INPUT, INTERRUPTED, PAYLOAD_ENCODE, SESSION_LOCK_IO,
+        SESSION_LOCKED_BY_ANOTHER_PROCESS,
+    },
 };
 use crate::{
     agents::AgentsError, compaction::CompactionError, deep_research::DeepResearchError,
@@ -29,6 +32,11 @@ pub enum TurnLoopError {
     DynamicWorkflows(DynamicWorkflowsError),
     DeepResearch(DeepResearchError),
     Busy { lock_file: PathBuf },
+    SessionLockedByAnotherProcess { lock_file: PathBuf },
+    SessionLockIo {
+        lock_file: PathBuf,
+        source: std::io::Error,
+    },
     EmptyInput,
     Interrupted,
     PayloadEncode { source: serde_json::Error },
@@ -58,6 +66,27 @@ impl fmt::Display for TurnLoopError {
             Self::Busy { lock_file } => {
                 write!(f, "{}", t!(BUSY, lock_file = lock_file.display()))
             }
+            Self::SessionLockedByAnotherProcess { lock_file } => {
+                write!(
+                    f,
+                    "{}",
+                    t!(
+                        SESSION_LOCKED_BY_ANOTHER_PROCESS,
+                        lock_file = lock_file.display()
+                    )
+                )
+            }
+            Self::SessionLockIo { lock_file, source } => {
+                write!(
+                    f,
+                    "{}",
+                    t!(
+                        SESSION_LOCK_IO,
+                        lock_file = lock_file.display(),
+                        source = source
+                    )
+                )
+            }
             Self::EmptyInput => write!(f, "{}", t!(EMPTY_INPUT)),
             Self::Interrupted => write!(f, "{}", t!(INTERRUPTED)),
             Self::PayloadEncode { source } => {
@@ -82,6 +111,7 @@ impl Error for TurnLoopError {
             Self::Agents(source) => Some(source),
             Self::DynamicWorkflows(source) => Some(source),
             Self::DeepResearch(source) => Some(source),
+            Self::SessionLockIo { source, .. } => Some(source),
             Self::PayloadEncode { source } => Some(source),
             _ => None,
         }

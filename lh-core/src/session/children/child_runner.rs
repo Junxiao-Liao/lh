@@ -106,11 +106,11 @@ pub async fn run(
         sessions_directory.join(format!("{}.db", child_id.as_str())),
     ) {
         Ok(ownership) => ownership,
-        Err(lock_file) => {
+        Err(error) => {
             return failed(
                 t!(
                     crate::session::strings::CHILD_OPEN_ELSEWHERE,
-                    path = lock_file.display().to_string()
+                    path = error.to_string()
                 )
                 .to_string(),
                 Some(database),
