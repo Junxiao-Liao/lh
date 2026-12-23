@@ -209,7 +209,7 @@ jobs:
         run: cargo build --locked --profile ci -p lh-cli --no-default-features --features ${{ matrix.variant }}
       - name: lh-e2e nextest tests
         if: matrix.phase == 'verify' && matrix.variant == 'slim'
-        run: cargo nextest run --locked --cargo-profile ci -p lh-e2e --no-default-features --features ${{ matrix.variant }}
+        run: cargo nextest run --locked --cargo-profile ci -p lh-e2e --no-default-features --features ${{ matrix.variant }} --no-fail-fast
       - name: Set release version
         if: matrix.phase == 'build'
         shell: bash
