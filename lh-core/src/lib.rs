@@ -13,6 +13,7 @@ pub(crate) mod entry_tree;
 pub(crate) mod extensions;
 pub(crate) mod input_admission;
 pub(crate) mod lua;
+pub(crate) mod mcp;
 pub(crate) mod project_memory;
 pub(crate) mod project_state;
 pub(crate) mod prompts;
@@ -77,6 +78,14 @@ pub use extensions::{
     validate_config_field_value, validate_extension_config,
 };
 pub use input_admission::InputAdmissionError;
+pub use mcp::{
+    CachedServerCatalog, DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_MAX_SUB_CALLS, DEFAULT_SEARCH_LIMIT,
+    MAX_IDLE_TIMEOUT_SECS, MAX_OUTPUT_BYTES, MAX_SEARCH_LIMIT, MAX_SUB_CALLS_LIMIT, MAX_TIMEOUT_MS,
+    MCP_LUA_INSTRUCTION_BUDGET, MCP_LUA_MEMORY_LIMIT, McpCallContext, McpCallTool, McpCatalogCache,
+    McpClientManager, McpError, McpRunTool, McpSearchTool, McpServerConfig, McpServerStore,
+    McpServerSummary, McpToolCallResult, McpToolDescriptor, McpTransportKind,
+    parse_mcp_json_servers, search_catalog, validate_server_name,
+};
 pub use project_state::{
     ProjectStatePaths, StateError, UserStateRoots, current_user_state_roots, ensure_state_tree,
     global_themes_directory, project_extensions_directory, project_state_directory,
@@ -130,7 +139,8 @@ pub use tools::{
     DecisionReviewer, DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EditMode,
     EditModeKey, EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome,
     FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
-    MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction, PathWriteAction,
+    McpToolCallAction, MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction,
+    PathWriteAction,
     PlatformShellError, ProjectGrantError, ProjectGrantStore, QuestionAnswer, QuestionAsker,
     QuestionError, QuestionItem, QuestionOption, QuestionPrompt, ReviewError, ReviewRequest,
     Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,

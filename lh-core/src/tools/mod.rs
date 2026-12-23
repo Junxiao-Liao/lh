@@ -19,7 +19,7 @@ pub use approval::{
     ApprovalModeKey, ApprovalPrompt, Approver, CommandAction, Decision, DecisionReviewer,
     DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EgressAction, ExecutionLocation,
     FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
-    MemoryWriteAction, ModelReviewer, PathReadAction, PathWriteAction, ProjectGrantError,
+    McpToolCallAction, MemoryWriteAction, ModelReviewer, PathReadAction, PathWriteAction, ProjectGrantError,
     ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey,
     SessionGrants, StoredGrantScope, SubagentSpawnAction, SubagentWriteAction, ToolPolicy,
     UnavailableAnswerer, Verdict, VerdictKind,
@@ -36,7 +36,7 @@ pub use bash::HostBashExecutor;
 pub use bash::OutputCapture;
 pub use bash::{
     BashExecutor, BashRequest, BashTool, CommandEnvironment, CommandStart, DEFAULT_TIMEOUT_SECONDS,
-    OwnedBashRequest, PlatformShellError, RawExit, RawRun, TaskControl, run_command,
+    OwnedBashRequest, PlatformShellError, RawExit, RawRun, TaskControl, run_command, run_program,
     verify_platform_shell,
 };
 pub use edit::{

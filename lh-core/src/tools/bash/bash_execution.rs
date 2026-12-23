@@ -161,6 +161,58 @@ pub fn run_command(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn run_program(
+    program: &str,
+    args: &[String],
+    working_directory: &Path,
+    timeout: Duration,
+    interrupt: &AtomicBool,
+    spool_path: &Path,
+    limits: OutputLimits,
+    environment: CommandEnvironment,
+    progress: ProgressFn,
+) -> RawRun {
+    if interrupt.load(Ordering::Relaxed) {
+        return RawRun {
+            tail: OutputTail::new(limits),
+            exit: RawExit::Interrupted { started: false },
+            spool: None,
+            spool_failed: false,
+        };
+    }
+    let shell = PlatformShell::current();
+    let mut builder = Command::new(program);
+    builder
+        .args(args)
+        .current_dir(working_directory)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    environment.apply(&mut builder, shell);
+    let mut child = match spawn_in_process_tree(builder) {
+        Ok(child) => child,
+        Err(source) => {
+            return RawRun {
+                tail: OutputTail::new(limits),
+                exit: RawExit::SpawnFailed { source },
+                spool: None,
+                spool_failed: false,
+            };
+        }
+    };
+    let capture = Arc::new(Mutex::new(OutputCapture::new(limits)));
+    let pipes = spawn_readers(child.as_mut(), Arc::clone(&capture), spool_path, progress);
+    HostCommand {
+        child,
+        capture,
+        terminate: Arc::new(AtomicBool::new(false)),
+        limits,
+        pipes,
+    }
+    .wait(Some(timeout), interrupt)
+}
+
 fn spawn(
     command: &str,
     working_directory: &Path,

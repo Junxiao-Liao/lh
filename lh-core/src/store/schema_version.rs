@@ -6,6 +6,7 @@ use super::{DatabaseError, connect::failure};
 pub(crate) const SCHEMA_VERSION: i64 = 3;
 
 const CREATE_EXTENSION_STATE_SQL: &str = "CREATE TABLE IF NOT EXISTS extension_state (ext_name TEXT PRIMARY KEY NOT NULL, enabled INTEGER NOT NULL, source_kind TEXT NOT NULL, updated_at_ms INTEGER NOT NULL)";
+const CREATE_MCP_SERVERS_SQL: &str = "CREATE TABLE IF NOT EXISTS mcp_servers (name TEXT PRIMARY KEY NOT NULL, transport TEXT NOT NULL, command TEXT, args_json TEXT, env_json TEXT, cwd TEXT, url TEXT, headers_json TEXT, enabled INTEGER NOT NULL, idle_timeout_secs INTEGER NOT NULL, description TEXT, updated_at_ms INTEGER NOT NULL)";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DbSchemaKind {
@@ -65,6 +66,10 @@ pub(crate) async fn ensure_schema_version(
     if version == SCHEMA_VERSION {
         if matches!(kind, DbSchemaKind::Project | DbSchemaKind::User) {
             toasty::sql::query(CREATE_EXTENSION_STATE_SQL)
+                .exec(db)
+                .await
+                .map_err(failure::<DatabaseError>(path, operation))?;
+            toasty::sql::query(CREATE_MCP_SERVERS_SQL)
                 .exec(db)
                 .await
                 .map_err(failure::<DatabaseError>(path, operation))?;
@@ -182,6 +187,7 @@ async fn apply_v2_migration(
         }
         DbSchemaKind::Project | DbSchemaKind::User => {
             execute(tx, CREATE_EXTENSION_STATE_SQL).await?;
+            execute(tx, CREATE_MCP_SERVERS_SQL).await?;
         }
         DbSchemaKind::Auth => {}
     }

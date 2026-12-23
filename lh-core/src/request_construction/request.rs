@@ -17,6 +17,7 @@ use crate::{
 pub struct PrefixSections<'a> {
     pub extra_system_sections: &'a [String],
     pub skills: Option<&'a str>,
+    pub mcp: Option<&'a str>,
     pub memory: &'a MemoryIndex,
     pub plan: &'a [PlanEntry],
     pub agent_prompt: Option<&'a str>,
@@ -100,6 +101,9 @@ pub async fn build_from_entries(
         system.extend_from_slice(sections.extra_system_sections);
         if let Some(skills) = sections.skills {
             system.push(skills.to_owned());
+        }
+        if let Some(mcp) = sections.mcp {
+            system.push(mcp.to_owned());
         }
         if !sections.memory.is_empty() {
             system.push(render_memory_section(sections.memory));

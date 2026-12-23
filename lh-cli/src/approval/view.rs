@@ -7,11 +7,11 @@ use super::{
     answerer::ApprovalRequest,
     strings::{
         ACTION_CONNECT, ACTION_DYNAMIC_WORKFLOW_FANOUT, ACTION_DYNAMIC_WORKFLOW_SCRIPT,
-        ACTION_MEMORY_WRITE, ACTION_MEMORY_WRITE_TITLED, ACTION_READ, ACTION_SUBAGENT_SPAWN,
-        ACTION_SUBAGENT_WRITE, ACTION_WRITE, ALLOW_ONCE, ALLOW_PROJECT, ALLOW_SESSION, DENY,
-        NO_REASON, PANEL_COMMAND, PANEL_DYNAMIC_WORKFLOW, PANEL_EGRESS, PANEL_MEMORY_ENTRY,
-        PANEL_MEMORY_WRITE, PANEL_READ_PATH, PANEL_SCRIPT, PANEL_SUBAGENT, PANEL_WRITE_PATH,
-        RUNS_HOST, RUNS_SANDBOX, TITLE,
+        ACTION_MCP_TOOL_CALL, ACTION_MEMORY_WRITE, ACTION_MEMORY_WRITE_TITLED, ACTION_READ,
+        ACTION_SUBAGENT_SPAWN, ACTION_SUBAGENT_WRITE, ACTION_WRITE, ALLOW_ONCE, ALLOW_PROJECT,
+        ALLOW_SESSION, DENY, NO_REASON, PANEL_COMMAND, PANEL_DYNAMIC_WORKFLOW, PANEL_EGRESS,
+        PANEL_MCP_TOOL, PANEL_MEMORY_ENTRY, PANEL_MEMORY_WRITE, PANEL_READ_PATH, PANEL_SCRIPT,
+        PANEL_SUBAGENT, PANEL_WRITE_PATH, RUNS_HOST, RUNS_SANDBOX, TITLE,
     },
 };
 use crate::selection::Selection;
@@ -98,6 +98,7 @@ impl ApprovalView {
                 Some(t!(PANEL_SCRIPT).to_string()),
             ),
             Action::DynamicWorkflowFanout(_) => (t!(PANEL_DYNAMIC_WORKFLOW).to_string(), None),
+            Action::McpToolCall(_) => (t!(PANEL_MCP_TOOL).to_string(), None),
         };
         let working_directory = match &request.action {
             Action::Command(command) if command.working_directory != workspace_root => {
@@ -192,6 +193,12 @@ fn action_line(action: &Action) -> String {
             ACTION_DYNAMIC_WORKFLOW_FANOUT,
             name = fanout.name.clone(),
             count = fanout.child_count
+        )
+        .to_string(),
+        Action::McpToolCall(call) => t!(
+            ACTION_MCP_TOOL_CALL,
+            server = call.server.clone(),
+            tool = call.tool.clone()
         )
         .to_string(),
     }

@@ -90,7 +90,9 @@ pub(crate) async fn load(
     now: TimestampMs,
 ) -> LoadedExtensions {
     let trust_store = TrustStore::new(project_database.clone());
-    let state_store = ExtensionStateStore::new(project_database, user_database);
+    let state_store = ExtensionStateStore::new(project_database.clone(), user_database.clone());
+    let mcp_store = crate::mcp::McpServerStore::new(project_database, user_database);
+    let has_enabled_mcp_servers = mcp_store.has_enabled_servers().await.unwrap_or(false);
     let state_map = state_store.list_map().await.unwrap_or_default();
     let mut extensions = Vec::new();
     let mut errors = Vec::new();
@@ -106,6 +108,7 @@ pub(crate) async fn load(
         match load_one(
             &discovered,
             state_record,
+            has_enabled_mcp_servers,
             &trust_store,
             trust,
             Arc::clone(&interrupt),
@@ -123,6 +126,7 @@ pub(crate) async fn load(
 async fn load_one(
     discovered: &DiscoveredExtension,
     state_record: Option<&ExtensionStateRecord>,
+    has_enabled_mcp_servers: bool,
     trust_store: &TrustStore,
     trust: &dyn TrustDecider,
     interrupt: Arc<AtomicBool>,
@@ -139,7 +143,11 @@ async fn load_one(
         None => (manifest.default_enabled, None),
     };
 
-    if !enabled {
+    if !enabled
+        || (manifest.name == "mcp"
+            && manifest.primitives.contains(&Primitive::Mcp)
+            && !has_enabled_mcp_servers)
+    {
         return Ok(LoadedExtension {
             name,
             version: manifest.version.clone(),
@@ -147,7 +155,7 @@ async fn load_one(
             directory: discovered.directory.clone(),
             source: discovered.source,
             default_enabled: manifest.default_enabled,
-            enabled: false,
+            enabled,
             enabled_scope,
             role_priority: manifest.role_priority,
             scripted: None,

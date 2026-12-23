@@ -144,5 +144,11 @@ pub fn grant_label(columns: &GrantColumns) -> String {
         )
         .to_string(),
         GrantKind::DynamicWorkflowFanout => t!(super::strings::GRANT_WORKFLOW_FANOUT).to_string(),
+        GrantKind::McpToolCall => t!(
+            super::strings::GRANT_MCP_TOOL,
+            server = columns.host.as_deref().unwrap_or(""),
+            tool = columns.program.as_deref().unwrap_or("")
+        )
+        .to_string(),
     }
 }

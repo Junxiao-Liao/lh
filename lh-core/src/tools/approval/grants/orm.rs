@@ -19,6 +19,8 @@ pub(super) enum GrantKindRow {
     DynamicWorkflowScript,
     #[column(variant = "dynamic-workflow-fanout")]
     DynamicWorkflowFanout,
+    #[column(variant = "mcp-tool-call")]
+    McpToolCall,
 }
 
 #[derive(Debug, Model)]

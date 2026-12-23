@@ -1,6 +1,6 @@
 use crate::{
     agents, configuration, deep_research, dynamic_workflows, entry_tree, extensions,
-    input_admission, provider, session, session_debug_log, session_plan,
+    input_admission, mcp, provider, session, session_debug_log, session_plan,
     tools::{approval, edit, results, tasks},
 };
 
@@ -10,6 +10,7 @@ pub(super) fn project_models() -> toasty::ModelSet {
     provider::protocol::register(&mut models);
     approval::register_project(&mut models);
     extensions::register_project(&mut models);
+    mcp::register_project(&mut models);
     models
 }
 
@@ -19,6 +20,7 @@ pub(super) fn user_models() -> toasty::ModelSet {
     provider::protocol::register(&mut models);
     provider::catalog::register(&mut models);
     extensions::register_user(&mut models);
+    mcp::register_user(&mut models);
     models
 }
 

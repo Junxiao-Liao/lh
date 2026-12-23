@@ -154,6 +154,22 @@ pub fn dynamic_workflow_tool_definition() -> &'static ToolDefinition {
     })
 }
 
+pub fn mcp_search_tool_definition() -> &'static ToolDefinition {
+    static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
+    DEFINITION
+        .get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/mcp_search.toml")))
+}
+
+pub fn mcp_call_tool_definition() -> &'static ToolDefinition {
+    static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
+    DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/mcp_call.toml")))
+}
+
+pub fn mcp_run_tool_definition() -> &'static ToolDefinition {
+    static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
+    DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/mcp_run.toml")))
+}
+
 pub fn render_template(template: &str, values: &[(&str, &str)]) -> String {
     let mut rendered = String::with_capacity(template.len());
     let mut rest = template;

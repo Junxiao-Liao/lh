@@ -1,0 +1,203 @@
+use std::time::Duration;
+
+use serde_json::{Value as Json, json};
+use tokio_util::sync::CancellationToken;
+
+use super::types::{McpError, McpToolCallResult, McpToolDescriptor};
+
+pub const PROTOCOL_VERSION: &str = "2025-03-26";
+pub const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_TOOL_LIST_PAGES: usize = 20;
+pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+#[async_trait::async_trait]
+pub(super) trait McpTransport: Send + Sync {
+    async fn request(
+        &self,
+        method: &str,
+        params: Json,
+        timeout: Duration,
+        cancel: &CancellationToken,
+    ) -> Result<Json, McpError>;
+
+    async fn notify(&self, method: &str, params: Json) -> Result<(), McpError>;
+
+    fn is_alive(&self) -> bool;
+
+    async fn close(&self);
+}
+
+pub(super) async fn initialize_session(
+    transport: &dyn McpTransport,
+    cancel: &CancellationToken,
+) -> Result<(), McpError> {
+    let params = json!({
+        "protocolVersion": PROTOCOL_VERSION,
+        "capabilities": {},
+        "clientInfo": {
+            "name": "lh",
+            "version": env!("CARGO_PKG_VERSION"),
+        }
+    });
+    let _ = transport
+        .request("initialize", params, DEFAULT_REQUEST_TIMEOUT, cancel)
+        .await?;
+    let _ = transport.notify("notifications/initialized", json!({})).await;
+    Ok(())
+}
+
+pub(super) async fn list_all_tools(
+    server_name: &str,
+    transport: &dyn McpTransport,
+    cancel: &CancellationToken,
+) -> Result<Vec<McpToolDescriptor>, McpError> {
+    let mut tools = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..MAX_TOOL_LIST_PAGES {
+        let params = match &cursor {
+            Some(token) => json!({ "cursor": token }),
+            None => json!({}),
+        };
+        let result = transport
+            .request("tools/list", params, DEFAULT_REQUEST_TIMEOUT, cancel)
+            .await?;
+        let raw_tools = result
+            .get("tools")
+            .and_then(Json::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        for item in raw_tools {
+            let Some(name) = item.get("name").and_then(Json::as_str) else {
+                continue;
+            };
+            let description = item
+                .get("description")
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let input_schema = item
+                .get("inputSchema")
+                .cloned()
+                .unwrap_or_else(|| json!({ "type": "object" }));
+            let read_only_hint = item
+                .get("annotations")
+                .and_then(|annotations| annotations.get("readOnlyHint"))
+                .and_then(Json::as_bool)
+                .unwrap_or(false);
+            tools.push(McpToolDescriptor::from_raw(
+                server_name,
+                name.to_owned(),
+                description,
+                input_schema,
+                read_only_hint,
+            ));
+        }
+        cursor = result
+            .get("nextCursor")
+            .and_then(Json::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned);
+        if cursor.is_none() {
+            tools.sort_by(|left, right| left.tool.cmp(&right.tool));
+            return Ok(tools);
+        }
+    }
+    Err(McpError::PaginationLimit {
+        name: server_name.to_owned(),
+    })
+}
+
+pub(super) async fn call_remote_tool(
+    transport: &dyn McpTransport,
+    tool_name: &str,
+    arguments: Json,
+    timeout: Duration,
+    cancel: &CancellationToken,
+) -> Result<McpToolCallResult, McpError> {
+    let params = json!({
+        "name": tool_name,
+        "arguments": arguments,
+    });
+    let result = transport
+        .request("tools/call", params, timeout, cancel)
+        .await?;
+    let is_error = result
+        .get("isError")
+        .and_then(Json::as_bool)
+        .unwrap_or(false);
+    let text = extract_call_text(&result);
+    Ok(McpToolCallResult {
+        content: result,
+        text,
+        is_error,
+    })
+}
+
+pub(super) fn extract_call_text(result: &Json) -> String {
+    if let Some(items) = result.get("content").and_then(Json::as_array) {
+        let mut parts = Vec::new();
+        for item in items {
+            let kind = item.get("type").and_then(Json::as_str).unwrap_or("text");
+            if kind == "text"
+                && let Some(text) = item.get("text").and_then(Json::as_str)
+            {
+                parts.push(text.to_owned());
+            } else {
+                parts.push(item.to_string());
+            }
+        }
+        if !parts.is_empty() {
+            return parts.join("\n");
+        }
+    }
+    if let Some(structured) = result.get("structuredContent") {
+        return structured.to_string();
+    }
+    result.to_string()
+}
+
+pub(super) fn validate_tool_arguments(
+    server: &str,
+    tool: &str,
+    schema: &Json,
+    arguments: &Json,
+) -> Result<(), McpError> {
+    let validator = match jsonschema::validator_for(schema) {
+        Ok(validator) => validator,
+        Err(_) => return Ok(()),
+    };
+    let errors: Vec<String> = validator
+        .iter_errors(arguments)
+        .map(|error| error.to_string())
+        .collect();
+    if errors.is_empty() {
+        return Ok(());
+    }
+    let schema_text = serde_json::to_string(schema).unwrap_or_else(|_| "{}".to_owned());
+    Err(McpError::SchemaMismatch {
+        server: server.to_owned(),
+        tool: tool.to_owned(),
+        error: errors.join("; "),
+        schema: schema_text,
+    })
+}
+
+pub(super) fn extract_jsonrpc_result(server_name: &str, message: &Json) -> Result<Json, McpError> {
+    if let Some(error) = message.get("error") {
+        let detail = error
+            .get("message")
+            .and_then(Json::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| error.to_string());
+        return Err(McpError::Protocol {
+            name: server_name.to_owned(),
+            detail,
+        });
+    }
+    message
+        .get("result")
+        .cloned()
+        .ok_or_else(|| McpError::MissingResult {
+            name: server_name.to_owned(),
+        })
+}

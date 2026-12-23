@@ -143,7 +143,7 @@ pub(super) fn register_extension_tools(
     events: &Arc<dyn EventSink>,
 ) {
     for extension in &extensions.extensions {
-        if !extension.enabled {
+        if !extension.enabled || extension.name == "mcp" {
             continue;
         }
         if let Some(scripted) = &extension.scripted {
@@ -172,6 +172,33 @@ pub(super) fn register_extension_tools(
             message: error.to_string(),
         });
     }
+}
+
+pub(super) fn register_mcp_tools(
+    tools: &mut ToolRegistry,
+    manager: Arc<crate::mcp::McpClientManager>,
+    configuration: &SharedConfiguration,
+    trust: Arc<dyn crate::extensions::TrustDecider>,
+    workspace_root: &Path,
+    session_id: &str,
+) {
+    tools.register(Arc::new(crate::mcp::McpSearchTool::new(
+        Arc::clone(&manager),
+        configuration.clone(),
+        Arc::clone(&trust),
+    )));
+    tools.register(Arc::new(crate::mcp::McpCallTool::new(
+        Arc::clone(&manager),
+        configuration.clone(),
+        Arc::clone(&trust),
+        workspace_root.to_path_buf(),
+        session_id.to_owned(),
+    )));
+    tools.register(Arc::new(crate::mcp::McpRunTool::new(
+        manager,
+        configuration.clone(),
+        trust,
+    )));
 }
 
 #[allow(clippy::too_many_arguments)]

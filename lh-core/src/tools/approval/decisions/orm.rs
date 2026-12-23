@@ -23,6 +23,8 @@ pub(super) enum ActionKindRow {
     DynamicWorkflowFanout,
     #[column(variant = "external-permission")]
     ExternalPermission,
+    #[column(variant = "mcp-tool-call")]
+    McpToolCall,
 }
 
 #[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +85,7 @@ impl ActionKindRow {
             "dynamic-workflow-script" => Some(Self::DynamicWorkflowScript),
             "dynamic-workflow-fanout" => Some(Self::DynamicWorkflowFanout),
             "external-permission" => Some(Self::ExternalPermission),
+            "mcp-tool-call" => Some(Self::McpToolCall),
             _ => None,
         }
     }
@@ -99,6 +102,7 @@ impl ActionKindRow {
             Self::DynamicWorkflowScript => "dynamic-workflow-script",
             Self::DynamicWorkflowFanout => "dynamic-workflow-fanout",
             Self::ExternalPermission => "external-permission",
+            Self::McpToolCall => "mcp-tool-call",
         }
     }
 }

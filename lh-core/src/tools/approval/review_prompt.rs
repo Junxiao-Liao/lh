@@ -38,6 +38,12 @@ pub fn render_context(request: &ReviewRequest<'_>) -> String {
                 script.name, script.arguments, script.script
             )
         }
+        super::action::Action::McpToolCall(call) => {
+            format!(
+                "mcp-tool-call {}.{} (read_only={})",
+                call.server, call.tool, call.read_only_hint
+            )
+        }
         other => format!("{} {}", other.kind(), other.resource()),
     };
     let grants = request

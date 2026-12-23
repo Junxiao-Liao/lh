@@ -58,7 +58,7 @@ pub(super) fn verdict_effect(
             | Action::SubagentWrite(_)
             | Action::DynamicWorkflowScript(_)
             | Action::DynamicWorkflowFanout(_)
-    );
+    ) || matches!(action, Action::McpToolCall(call) if !call.read_only_hint);
     match mode {
         ApprovalMode::Yolo => VerdictEffect::Run,
         ApprovalMode::Manual if mutation => match verdict {

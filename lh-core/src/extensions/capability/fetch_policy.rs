@@ -12,6 +12,7 @@ pub(super) const MAX_REDIRECTS_CAP: usize = 10;
 pub(super) struct FetchOptions {
     pub(super) method: String,
     pub(super) headers: Vec<(String, String)>,
+    pub(super) optional_headers: Vec<(String, String)>,
     pub(super) body: Option<String>,
     pub(super) max_bytes: usize,
     pub(super) timeout_seconds: u64,
@@ -21,6 +22,7 @@ pub(super) struct FetchOptions {
 pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String> {
     let mut method = "GET".to_owned();
     let mut headers = Vec::new();
+    let mut optional_headers = Vec::new();
     let mut body = None;
     let mut max_bytes = DEFAULT_MAX_BYTES;
     let mut timeout_seconds = DEFAULT_TIMEOUT_SECONDS;
@@ -40,6 +42,18 @@ pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String
                     .to_string()
                 })?;
                 headers.push((k.clone(), text.to_owned()));
+            }
+        }
+        if let Some(Json::Object(hdrs)) = map.get("optional_headers") {
+            for (k, v) in hdrs {
+                let text = v.as_str().ok_or_else(|| {
+                    t!(
+                        crate::extensions::strings::FETCH_HEADER_TYPE,
+                        name = k.as_str()
+                    )
+                    .to_string()
+                })?;
+                optional_headers.push((k.clone(), text.to_owned()));
             }
         }
         if let Some(raw_body) = map.get("body").filter(|v| !v.is_null()) {
@@ -62,6 +76,7 @@ pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String
     Ok(FetchOptions {
         method,
         headers,
+        optional_headers,
         body,
         max_bytes,
         timeout_seconds,
@@ -146,11 +161,17 @@ pub fn default_secret_env_var(extension_name: &str, secret_name: &str) -> String
     )
 }
 
-pub(super) fn host_matches_allowlist(target_host: &str, allowed: &[String]) -> bool {
+pub(super) fn host_matches_allowlist(
+    target_host: &str,
+    allowed: &[String],
+    configured_base_host: Option<&str>,
+) -> bool {
     let target = target_host.to_ascii_lowercase();
     allowed.iter().any(|pattern| {
         let pattern = pattern.to_ascii_lowercase();
-        if let Some(suffix) = pattern.strip_prefix("*.") {
+        if pattern == "$base_url" {
+            configured_base_host.is_some_and(|base| base.eq_ignore_ascii_case(&target))
+        } else if let Some(suffix) = pattern.strip_prefix("*.") {
             target == suffix || target.ends_with(&format!(".{suffix}"))
         } else {
             target == pattern

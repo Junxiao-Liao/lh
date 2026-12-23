@@ -10,15 +10,30 @@ use super::fetch_policy::{
     default_secret_env_var, extension_secret_provider_id, host_matches_allowlist,
 };
 
+pub(super) enum SecretSubstitutionError {
+    Missing(String),
+    Fatal(String),
+}
+
+impl SecretSubstitutionError {
+    pub(super) fn into_message(self) -> String {
+        match self {
+            Self::Missing(message) | Self::Fatal(message) => message,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn substitute_secrets(
     extension_name: &str,
     target_host: &str,
+    configured_base_host: Option<&str>,
     input: &str,
     secrets: &[SecretDecl],
     credentials: Option<&CredentialStore>,
     cache: &mut HashMap<String, String>,
     redacted: &mut Vec<String>,
-) -> Result<(String, bool), String> {
+) -> Result<(String, bool), SecretSubstitutionError> {
     let mut result = String::with_capacity(input.len());
     let mut rest = input;
     let mut substituted = false;
@@ -27,27 +42,33 @@ pub(super) async fn substitute_secrets(
         result.push_str(&rest[..start]);
         let after_prefix = &rest[start + "{{secret:".len()..];
         let Some(end) = after_prefix.find("}}") else {
-            return Err(t!(crate::extensions::strings::SECRET_UNCLOSED_PLACEHOLDER).to_string());
+            return Err(SecretSubstitutionError::Fatal(
+                t!(crate::extensions::strings::SECRET_UNCLOSED_PLACEHOLDER).to_string(),
+            ));
         };
         let secret_name = after_prefix[..end].trim();
         let decl = secrets
             .iter()
             .find(|decl| decl.name == secret_name)
             .ok_or_else(|| {
-                t!(
-                    crate::extensions::strings::SECRET_UNDECLARED,
-                    extension = extension_name,
-                    secret = secret_name
+                SecretSubstitutionError::Fatal(
+                    t!(
+                        crate::extensions::strings::SECRET_UNDECLARED,
+                        extension = extension_name,
+                        secret = secret_name
+                    )
+                    .to_string(),
                 )
-                .to_string()
             })?;
-        if !host_matches_allowlist(target_host, &decl.hosts) {
-            return Err(t!(
-                crate::extensions::strings::SECRET_HOST_DENIED,
-                secret = secret_name,
-                host = target_host
-            )
-            .to_string());
+        if !host_matches_allowlist(target_host, &decl.hosts, configured_base_host) {
+            return Err(SecretSubstitutionError::Fatal(
+                t!(
+                    crate::extensions::strings::SECRET_HOST_DENIED,
+                    secret = secret_name,
+                    host = target_host
+                )
+                .to_string(),
+            ));
         }
         let secret_value = if let Some(cached) = cache.get(secret_name) {
             cached.clone()
@@ -71,7 +92,7 @@ async fn resolve_extension_secret(
     extension_name: &str,
     decl: &SecretDecl,
     credentials: Option<&CredentialStore>,
-) -> Result<String, String> {
+) -> Result<String, SecretSubstitutionError> {
     let store_provider = extension_secret_provider_id(extension_name);
     if let Some(store) = credentials
         && let Ok(Some(Credential::ApiKey { api_key })) =
@@ -88,11 +109,13 @@ async fn resolve_extension_secret(
     {
         return Ok(value);
     }
-    Err(t!(
-        crate::extensions::strings::SECRET_NOT_CONFIGURED,
-        secret = decl.name.as_str(),
-        extension = extension_name,
-        env = env_name.as_str()
-    )
-    .to_string())
+    Err(SecretSubstitutionError::Missing(
+        t!(
+            crate::extensions::strings::SECRET_NOT_CONFIGURED,
+            secret = decl.name.as_str(),
+            extension = extension_name,
+            env = env_name.as_str()
+        )
+        .to_string(),
+    ))
 }

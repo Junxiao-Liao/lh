@@ -170,5 +170,6 @@ pub(super) const GRANT_SUBAGENT_MODEL: &str = "config.grant_subagent_model";
 pub(super) const GRANT_SUBAGENT_WRITE: &str = "config.grant_subagent_write";
 pub(super) const GRANT_WORKFLOW_SCRIPT: &str = "config.grant_workflow_script";
 pub(super) const GRANT_WORKFLOW_FANOUT: &str = "config.grant_workflow_fanout";
+pub(super) const GRANT_MCP_TOOL: &str = "config.grant_mcp_tool";
 pub(super) const GRANT_NO_SESSION: &str = "config.grant_no_session";
 pub(super) const PROVIDER_FORMAT_UNKNOWN: &str = "config.provider_format_unknown";

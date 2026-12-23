@@ -35,6 +35,7 @@ pub enum Primitive {
     Log,
     Time,
     Fetch,
+    Mcp,
 }
 
 impl Primitive {
@@ -46,6 +47,7 @@ impl Primitive {
             Self::Log => "log",
             Self::Time => "time",
             Self::Fetch => "fetch",
+            Self::Mcp => "mcp",
         }
     }
 
@@ -57,6 +59,7 @@ impl Primitive {
             "log" => Some(Self::Log),
             "time" => Some(Self::Time),
             "fetch" => Some(Self::Fetch),
+            "mcp" => Some(Self::Mcp),
             _ => None,
         }
     }

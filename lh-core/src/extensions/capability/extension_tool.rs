@@ -40,6 +40,7 @@ pub struct ExtensionTool {
     write_locks: PathWriteLocks,
     configuration: Option<SharedConfiguration>,
     credentials: Option<CredentialStore>,
+    mcp_manager: Option<Arc<crate::mcp::McpClientManager>>,
 }
 
 impl ExtensionTool {
@@ -70,11 +71,17 @@ impl ExtensionTool {
             write_locks,
             configuration,
             credentials,
+            mcp_manager: None,
         }
     }
 
     pub fn with_role_priority(mut self, role_priority: i32) -> Self {
         self.role_priority = role_priority;
+        self
+    }
+
+    pub fn with_mcp_manager(mut self, mcp_manager: Option<Arc<crate::mcp::McpClientManager>>) -> Self {
+        self.mcp_manager = mcp_manager;
         self
     }
 }
@@ -133,6 +140,7 @@ impl Tool for ExtensionTool {
             write_locks: self.write_locks.clone(),
             configuration: self.configuration.clone(),
             credentials: self.credentials.clone(),
+            mcp_manager: self.mcp_manager.clone(),
         };
         let mut dispatcher = EffectDispatcher::new(self.declared.clone(), Some(effect_context))
             .with_metadata(

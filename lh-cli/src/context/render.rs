@@ -293,6 +293,7 @@ fn section_label(kind: ContextSectionKind) -> String {
     let key = match kind {
         ContextSectionKind::AcpSystemPrompt => strings::SECTION_ACP_SYSTEM_PROMPT,
         ContextSectionKind::Skills => strings::SECTION_SKILLS,
+        ContextSectionKind::Mcp => strings::SECTION_MCP,
         ContextSectionKind::MemoryIndex => strings::SECTION_MEMORY,
         ContextSectionKind::Plan => strings::SECTION_PLAN,
         ContextSectionKind::AgentPrompt => strings::SECTION_AGENT_PROMPT,

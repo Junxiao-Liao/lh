@@ -21,7 +21,7 @@ use crate::{
 use super::{
     effect::EffectContext,
     fetch_policy::{MAX_SPOOL_BYTES, extract_host, parse_options, redact, resolve_redirect},
-    fetch_secrets::substitute_secrets,
+    fetch_secrets::{SecretSubstitutionError, substitute_secrets},
 };
 
 pub use super::fetch_policy::{default_secret_env_var, extension_secret_provider_id};
@@ -74,33 +74,47 @@ pub async fn execute_fetch(
 
     let mut current_url = raw_url.trim().to_owned();
     let initial_host = extract_host(&current_url)?;
+    let configured_base_host = context.configuration.as_ref().and_then(|shared| {
+        let key = crate::extensions::config_keys::extension_config_key_name(
+            extension_name,
+            "base_url",
+        );
+        shared
+            .get()
+            .resolved_text(&key)
+            .and_then(|base_url| extract_host(base_url).ok())
+    });
     let mut secret_values: HashMap<String, String> = HashMap::new();
     let mut redacted_secrets: Vec<String> = Vec::new();
 
     current_url = substitute_secrets(
         extension_name,
         &initial_host,
+        configured_base_host.as_deref(),
         &current_url,
         secrets,
         credentials,
         &mut secret_values,
         &mut redacted_secrets,
     )
-    .await?
+    .await
+    .map_err(SecretSubstitutionError::into_message)?
     .0;
 
-    let mut headers = Vec::with_capacity(options.headers.len());
+    let mut headers = Vec::with_capacity(options.headers.len() + options.optional_headers.len());
     for (name, value) in options.headers {
         let (substituted, used_secret) = substitute_secrets(
             extension_name,
             &initial_host,
+            configured_base_host.as_deref(),
             &value,
             secrets,
             credentials,
             &mut secret_values,
             &mut redacted_secrets,
         )
-        .await?;
+        .await
+        .map_err(SecretSubstitutionError::into_message)?;
         let sensitive = used_secret
             || name.eq_ignore_ascii_case("authorization")
             || name.eq_ignore_ascii_case("proxy-authorization")
@@ -110,6 +124,34 @@ pub async fn execute_fetch(
             value: substituted,
             sensitive,
         });
+    }
+    for (name, value) in options.optional_headers {
+        match substitute_secrets(
+            extension_name,
+            &initial_host,
+            configured_base_host.as_deref(),
+            &value,
+            secrets,
+            credentials,
+            &mut secret_values,
+            &mut redacted_secrets,
+        )
+        .await
+        {
+            Ok((substituted, used_secret)) => {
+                let sensitive = used_secret
+                    || name.eq_ignore_ascii_case("authorization")
+                    || name.eq_ignore_ascii_case("proxy-authorization")
+                    || name.eq_ignore_ascii_case("cookie");
+                headers.push(HeaderEntry {
+                    name,
+                    value: substituted,
+                    sensitive,
+                });
+            }
+            Err(SecretSubstitutionError::Missing(_)) => {}
+            Err(SecretSubstitutionError::Fatal(message)) => return Err(message),
+        }
     }
 
     let mut method = options.method;

@@ -7,7 +7,7 @@ use crate::{
     provider::ModelRequest,
     request_construction::{
         ContextReport, PrefixSections, UsageBaseline, assemble_context_report, build_from_entries,
-        render_skills_section,
+        render_mcp_section, render_skills_section,
     },
     session_plan::PlanEntry,
     skills,
@@ -195,6 +195,15 @@ async fn cached_skills_section(engine: &SessionEngine) -> Option<String> {
     section
 }
 
+async fn cached_mcp_section(engine: &SessionEngine) -> Option<String> {
+    if engine.child_prompt.is_some() || !engine.mcp_active {
+        return None;
+    }
+    let manager = engine.mcp_manager.as_ref()?;
+    let (servers, tools) = manager.cached_catalog().await;
+    render_mcp_section(&servers, &tools)
+}
+
 pub(super) async fn assemble_request_from_entries(
     engine: &SessionEngine,
     entries: &[MessageEntry],
@@ -203,9 +212,11 @@ pub(super) async fn assemble_request_from_entries(
     let mask: MaskPlan = plan_mask(entries);
     let memory = cached_memory(engine).await;
     let skills_section = cached_skills_section(engine).await;
+    let mcp_section = cached_mcp_section(engine).await;
     let sections = PrefixSections {
         extra_system_sections: &engine.extra_system_sections,
         skills: skills_section.as_deref(),
+        mcp: mcp_section.as_deref(),
         memory: &memory,
         plan,
         agent_prompt: engine.child_prompt.as_deref(),
@@ -255,6 +266,7 @@ pub(super) async fn build_context_report(
     let memory = cached_memory(engine).await;
     let skills_section = cached_skills_section(engine).await;
     let skills_present = skills_section.is_some();
+    let mcp_present = cached_mcp_section(engine).await.is_some();
     let start = engine
         .live_contexts
         .open_live_context()
@@ -296,6 +308,7 @@ pub(super) async fn build_context_report(
         &request,
         engine.extra_system_sections.len(),
         skills_present,
+        mcp_present,
         engine.child_prompt.is_none() && !memory.is_empty(),
         engine.child_prompt.is_none() && !plan.is_empty(),
         engine.child_prompt.is_some(),

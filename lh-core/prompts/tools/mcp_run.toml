@@ -1,0 +1,10 @@
+description = """
+Execute a restricted Lua 5.4 script in an ephemeral 4 MiB sandbox to batch, filter, paginate,
+or join multiple MCP calls in a single round-trip. Globals exposed: json.encode, json.decode,
+mcp.servers(), mcp.search(query, opts), mcp.call(server, tool, args). Every nested mcp.call
+passes through the approval gate. No filesystem, process, network, io, os, or require access.
+"""
+
+[params]
+script = "Lua 5.4 script returning a JSON-serializable value."
+timeout_ms = "Optional wall-clock timeout in milliseconds (default 30000, max 120000)."

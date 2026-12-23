@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::{
-    extensions,
+    extensions, mcp,
     project_state::sessions_directory,
     provider::CredentialStore,
     session::{
@@ -184,6 +184,9 @@ pub(super) async fn open_runner_from_runtime(
         .await
         .map_err(turn_loop::TurnLoopError::Session)?;
     let interrupt = Arc::new(AtomicBool::new(false));
+    let mcp_manager = Arc::clone(runtime.mcp_manager());
+    let mcp_active = is_mcp_extension_enabled(runtime.extensions())
+        && mcp_manager.has_enabled_servers().await;
     assemble_and_reconcile(
         workspace_root,
         &sessions_dir,
@@ -194,6 +197,8 @@ pub(super) async fn open_runner_from_runtime(
         Arc::clone(runtime.extensions()),
         false,
         Some(runtime.credentials().clone()),
+        Some(mcp_manager),
+        mcp_active,
         interrupt,
         policy,
         now,
@@ -217,31 +222,47 @@ async fn open_runner_with_policy(
         .await
         .map_err(turn_loop::TurnLoopError::Session)?;
     let interrupt = Arc::new(AtomicBool::new(false));
-    let (extensions, owns_extensions, extension_credentials) = match &capabilities.extensions {
-        Some(request) => {
-            let user = open_user_database(&request.home);
-            let loaded = extensions::load(
-                workspace_root,
-                &request.home,
-                &request.explicit_paths,
-                project.database.clone(),
-                user.database,
-                request.trust.as_ref(),
-                Arc::clone(&interrupt),
-                now,
-            )
-            .await;
-            let credentials = open_credential_store(open_auth_database(&request.home));
-            (Arc::new(loaded), true, Some(credentials))
-        }
-        None => (
-            Arc::new(extensions::LoadedExtensions {
-                extensions: Vec::new(),
-                errors: Vec::new(),
-            }),
-            false,
-            None,
-        ),
+    let (extensions, owns_extensions, extension_credentials, mcp_manager) =
+        match &capabilities.extensions {
+            Some(request) => {
+                let user = open_user_database(&request.home);
+                let loaded = extensions::load(
+                    workspace_root,
+                    &request.home,
+                    &request.explicit_paths,
+                    project.database.clone(),
+                    user.database.clone(),
+                    request.trust.as_ref(),
+                    Arc::clone(&interrupt),
+                    now,
+                )
+                .await;
+                let credentials = open_credential_store(open_auth_database(&request.home));
+                let mcp_store = mcp::McpServerStore::new(project.database.clone(), user.database);
+                let trust_store =
+                    extensions::manifest::TrustStore::new(project.database.clone());
+                let manager = Arc::new(mcp::McpClientManager::new(
+                    workspace_root.to_path_buf(),
+                    request.home.clone(),
+                    mcp_store,
+                    credentials.clone(),
+                    trust_store,
+                ));
+                (Arc::new(loaded), true, Some(credentials), Some(manager))
+            }
+            None => (
+                Arc::new(extensions::LoadedExtensions {
+                    extensions: Vec::new(),
+                    errors: Vec::new(),
+                }),
+                false,
+                None,
+                None,
+            ),
+        };
+    let mcp_active = match &mcp_manager {
+        Some(manager) => is_mcp_extension_enabled(&extensions) && manager.has_enabled_servers().await,
+        None => false,
     };
     assemble_and_reconcile(
         workspace_root,
@@ -253,11 +274,20 @@ async fn open_runner_with_policy(
         extensions,
         owns_extensions,
         extension_credentials,
+        mcp_manager,
+        mcp_active,
         interrupt,
         policy,
         now,
     )
     .await
+}
+
+fn is_mcp_extension_enabled(extensions: &extensions::LoadedExtensions) -> bool {
+    extensions
+        .extensions
+        .iter()
+        .any(|ext| ext.name == "mcp" && ext.enabled)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -271,6 +301,8 @@ async fn assemble_and_reconcile(
     extensions: Arc<extensions::LoadedExtensions>,
     owns_extensions: bool,
     extension_credentials: Option<CredentialStore>,
+    mcp_manager: Option<Arc<mcp::McpClientManager>>,
+    mcp_active: bool,
     interrupt: Arc<AtomicBool>,
     policy: ToolPolicy,
     now: TimestampMs,
@@ -282,7 +314,7 @@ async fn assemble_and_reconcile(
             Box::pin(async move { open_session(&sessions_dir, &id, now).await })
         })
     };
-    let engine = match policy {
+    let mut engine = match policy {
         ToolPolicy::Headless { allow_mutations } => turn_loop::SessionEngine::assemble_headless(
             workspace_root.to_path_buf(),
             database,
@@ -309,6 +341,7 @@ async fn assemble_and_reconcile(
             child_opener,
         ),
     };
+    engine.attach_mcp(mcp_manager, mcp_active);
     let runner = turn_loop::SessionRunner::new(engine);
     runner.reconcile_background_tasks(now).await?;
     runner.reconcile_children(now).await?;

@@ -7,6 +7,7 @@ use crate::provider::{
 pub enum ContextSectionKind {
     AcpSystemPrompt,
     Skills,
+    Mcp,
     MemoryIndex,
     Plan,
     AgentPrompt,
@@ -47,6 +48,7 @@ pub fn assemble_context_report(
     request: &crate::provider::ModelRequest,
     acp_system_section_count: usize,
     skills_present: bool,
+    mcp_present: bool,
     memory_present: bool,
     plan_present: bool,
     agent_prompt_present: bool,
@@ -72,6 +74,7 @@ pub fn assemble_context_report(
     };
     let agent_prompt_tokens = next_tokens(agent_prompt_present);
     let skills_tokens = next_tokens(skills_present);
+    let mcp_tokens = next_tokens(mcp_present);
     let memory_tokens = next_tokens(memory_present);
     let plan_tokens = next_tokens(plan_present);
     let tool_tokens: u64 = request.tools.iter().map(estimate_tool_tokens).sum();
@@ -89,6 +92,11 @@ pub fn assemble_context_report(
             kind: ContextSectionKind::Skills,
             present: skills_present,
             estimated_tokens: skills_tokens,
+        },
+        ContextSection {
+            kind: ContextSectionKind::Mcp,
+            present: mcp_present,
+            estimated_tokens: mcp_tokens,
         },
         ContextSection {
             kind: ContextSectionKind::MemoryIndex,

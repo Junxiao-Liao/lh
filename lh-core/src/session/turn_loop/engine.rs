@@ -111,9 +111,34 @@ pub struct SessionEngine {
     pub(super) context_cache: SessionContextCache,
     pub(super) extra_system_sections: Vec<String>,
     pub(super) sandbox: SandboxHandle,
+    pub(super) mcp_manager: Option<Arc<crate::mcp::McpClientManager>>,
+    pub(super) mcp_active: bool,
+    pub(super) mcp_trust: Arc<dyn TrustDecider>,
 }
 
 impl SessionEngine {
+    pub(crate) fn attach_mcp(
+        &mut self,
+        manager: Option<Arc<crate::mcp::McpClientManager>>,
+        active: bool,
+    ) {
+        self.mcp_manager = manager.clone();
+        self.mcp_active = active && manager.is_some();
+        if self.child_prompt.is_none()
+            && self.mcp_active
+            && let Some(manager) = manager
+        {
+            super::tool_wiring::register_mcp_tools(
+                &mut self.tools,
+                manager,
+                &self.configuration,
+                Arc::clone(&self.mcp_trust),
+                &self.workspace_root,
+                &self.session_id,
+            );
+        }
+    }
+
     pub(super) fn thinking_value(&self) -> f64 {
         f64::from_bits(self.thinking.load(Ordering::Relaxed))
     }
@@ -241,6 +266,10 @@ impl SessionEngine {
             apply_model,
             provider_factory,
         } = capabilities;
+        let mcp_trust: Arc<dyn TrustDecider> = extension_request
+            .as_ref()
+            .map(|request| Arc::clone(&request.trust))
+            .unwrap_or_else(crate::mcp::default_trust_decider);
         let extension_home = extension_request
             .as_ref()
             .map(|request| request.home.clone());
@@ -424,6 +453,9 @@ impl SessionEngine {
             context_cache: SessionContextCache::new(),
             extra_system_sections: Vec::new(),
             sandbox: backend.sandbox,
+            mcp_manager: None,
+            mcp_active: false,
+            mcp_trust,
         }
     }
 }

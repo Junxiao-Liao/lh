@@ -15,6 +15,7 @@ pub enum GrantKind {
     SubagentWrite,
     DynamicWorkflowScript,
     DynamicWorkflowFanout,
+    McpToolCall,
 }
 
 impl GrantKind {
@@ -28,6 +29,7 @@ impl GrantKind {
             Self::SubagentWrite => "subagent-write",
             Self::DynamicWorkflowScript => "dynamic-workflow-script",
             Self::DynamicWorkflowFanout => "dynamic-workflow-fanout",
+            Self::McpToolCall => "mcp-tool-call",
         }
     }
 }
@@ -161,6 +163,20 @@ impl GrantColumns {
             digest: None,
         }
     }
+
+    pub fn mcp_tool(server: impl Into<String>, tool: impl Into<String>) -> Self {
+        Self {
+            kind: GrantKind::McpToolCall,
+            program: Some(tool.into()),
+            argument_prefix: None,
+            path_scope: None,
+            host: Some(server.into()),
+            agent: None,
+            model: None,
+            revision: None,
+            digest: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -181,6 +197,7 @@ impl From<GrantKind> for GrantKindRow {
             GrantKind::SubagentWrite => Self::SubagentWrite,
             GrantKind::DynamicWorkflowScript => Self::DynamicWorkflowScript,
             GrantKind::DynamicWorkflowFanout => Self::DynamicWorkflowFanout,
+            GrantKind::McpToolCall => Self::McpToolCall,
         }
     }
 }
@@ -196,6 +213,7 @@ impl From<GrantKindRow> for GrantKind {
             GrantKindRow::SubagentWrite => Self::SubagentWrite,
             GrantKindRow::DynamicWorkflowScript => Self::DynamicWorkflowScript,
             GrantKindRow::DynamicWorkflowFanout => Self::DynamicWorkflowFanout,
+            GrantKindRow::McpToolCall => Self::McpToolCall,
         }
     }
 }

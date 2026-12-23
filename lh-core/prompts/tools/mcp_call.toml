@@ -1,0 +1,9 @@
+description = """
+Invoke a tool on a configured MCP server. Validates arguments against the cached JSON input
+schema, checks the approval gate, and returns bounded output.
+"""
+
+[params]
+server = "Name of the configured MCP server."
+tool = "Exact tool name on that MCP server."
+arguments = "JSON object matching the tool input schema."

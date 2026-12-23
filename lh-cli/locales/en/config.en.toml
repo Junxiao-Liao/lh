@@ -188,6 +188,7 @@
 "config.grant_subagent_write" = "subagent write: %{agent} (policy %{revision})"
 "config.grant_workflow_script" = "dynamic workflow script: %{digest}"
 "config.grant_workflow_fanout" = "dynamic workflow fan-out: always allowed"
+"config.grant_mcp_tool" = "MCP tool: %{server}.%{tool}"
 "config.grant_no_session" = "no active session for session grants"
 "config.provider_format_unknown" = "unknown"
 "theme.not_readable" = "theme %{name} is not built in and %{path} cannot be read: %{error}"

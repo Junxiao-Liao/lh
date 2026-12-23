@@ -26,7 +26,7 @@ use crate::{
     tools::{
         Action, Approver, CommandAction, CommandEnvironment, DEFAULT_OUTPUT_LIMITS,
         DEFAULT_TIMEOUT_SECONDS, Decision, ExecutionLocation, OutputRecorder, PathReadAction,
-        PathWriteAction, PathWriteLocks, RawExit, run_command,
+        PathWriteAction, PathWriteLocks, RawExit, run_command, run_program,
     },
 };
 
@@ -45,6 +45,7 @@ pub struct EffectContext<'a> {
     pub write_locks: PathWriteLocks,
     pub configuration: Option<SharedConfiguration>,
     pub credentials: Option<CredentialStore>,
+    pub mcp_manager: Option<Arc<crate::mcp::McpClientManager>>,
 }
 
 pub struct EffectDispatcher<'a> {
@@ -131,11 +132,12 @@ impl EffectHandler for EffectDispatcher<'_> {
                 )
                 .await
             }
+            Primitive::Mcp => self.mcp(context, items).await,
         };
         if result.is_ok()
             && matches!(
                 parsed,
-                Primitive::Exec | Primitive::WriteFile | Primitive::Fetch
+                Primitive::Exec | Primitive::WriteFile | Primitive::Fetch | Primitive::Mcp
             )
         {
             self.side_effect_ran = true;
@@ -176,42 +178,143 @@ impl EffectDispatcher<'_> {
         })
     }
 
-    async fn exec(&self, context: &EffectContext<'_>, items: &[Json]) -> Result<Json, String> {
-        let command = items
+    async fn mcp(&self, context: &EffectContext<'_>, items: &[Json]) -> Result<Json, String> {
+        let manager = context
+            .mcp_manager
+            .as_ref()
+            .ok_or_else(|| t!(EFFECT_UNAVAILABLE, name = "mcp").to_string())?;
+        let spec = items
             .first()
-            .and_then(Json::as_str)
-            .ok_or_else(|| t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string())?;
-        let action = Action::Command(CommandAction {
-            command: command.to_owned(),
-            working_directory: context.workspace_root.clone(),
-            location: ExecutionLocation::Host,
-        });
-        self.authorize(context, &action).await?;
+            .ok_or_else(|| t!(EFFECT_UNAVAILABLE, name = "mcp").to_string())?;
+        let max_sub_calls = context
+            .configuration
+            .as_ref()
+            .and_then(|shared| {
+                let key = extension_config_key_name(&self.extension_name, "max_sub_calls");
+                shared
+                    .get()
+                    .resolved_text(&key)
+                    .and_then(|text| text.trim().parse::<usize>().ok())
+            })
+            .map(|limit| limit.clamp(1, crate::mcp::MAX_SUB_CALLS_LIMIT))
+            .unwrap_or(crate::mcp::DEFAULT_MAX_SUB_CALLS);
+        let trust = crate::mcp::default_trust_decider();
+        let mcp_ctx = crate::mcp::McpCallContext {
+            approver: context.approver,
+            trust: trust.as_ref(),
+            call_entry: context.call_entry,
+            now: context.now,
+            cancel: &context.cancel,
+            idle_timeout_override: None,
+        };
+        manager
+            .dispatch_primitive(spec, max_sub_calls, &mcp_ctx)
+            .await
+    }
+
+    async fn exec(&self, context: &EffectContext<'_>, items: &[Json]) -> Result<Json, String> {
         let spool_path = crate::project_state::session_output_file(
             &context.workspace_root,
             &context.session_id,
             &format!("ext-exec-{}.log", context.call_entry.0),
         );
-        let command = command.to_owned();
-        let working_directory = context.workspace_root.clone();
         let interrupt = Arc::clone(&context.interrupt);
         let progress = context.progress.clone();
-        let run = tokio::task::spawn_blocking(move || {
-            run_command(
-                &command,
-                &working_directory,
-                Duration::from_secs(DEFAULT_TIMEOUT_SECONDS),
-                &interrupt,
-                &spool_path,
-                DEFAULT_OUTPUT_LIMITS,
-                CommandEnvironment::Minimal,
-                Arc::new(move |tail: &str| progress.progress(tail)),
-            )
-        })
-        .await
-        .map_err(|error| {
-            t!(EFFECT_FAILED, name = "exec", detail = error.to_string()).to_string()
-        })?;
+        let run = match items.first() {
+            Some(Json::String(command)) => {
+                let action = Action::Command(CommandAction {
+                    command: command.clone(),
+                    working_directory: context.workspace_root.clone(),
+                    location: ExecutionLocation::Host,
+                });
+                self.authorize(context, &action).await?;
+                let command = command.clone();
+                let working_directory = context.workspace_root.clone();
+                tokio::task::spawn_blocking(move || {
+                    run_command(
+                        &command,
+                        &working_directory,
+                        Duration::from_secs(DEFAULT_TIMEOUT_SECONDS),
+                        &interrupt,
+                        &spool_path,
+                        DEFAULT_OUTPUT_LIMITS,
+                        CommandEnvironment::Minimal,
+                        Arc::new(move |tail: &str| progress.progress(tail)),
+                    )
+                })
+                .await
+                .map_err(|error| {
+                    t!(EFFECT_FAILED, name = "exec", detail = error.to_string()).to_string()
+                })?
+            }
+            Some(Json::Object(spec)) => {
+                let program = spec
+                    .get("program")
+                    .and_then(Json::as_str)
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+                    .ok_or_else(|| t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string())?
+                    .to_owned();
+                let args: Vec<String> = match spec.get("args") {
+                    None | Some(Json::Null) => Vec::new(),
+                    Some(Json::Array(list)) => list
+                        .iter()
+                        .map(|item| {
+                            item.as_str().map(str::to_owned).ok_or_else(|| {
+                                t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string()
+                            })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?,
+                    Some(_) => {
+                        return Err(t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string());
+                    }
+                };
+                let timeout_secs = spec
+                    .get("timeout_secs")
+                    .or_else(|| spec.get("timeout_seconds"))
+                    .and_then(Json::as_u64)
+                    .map(|secs| secs.clamp(1, 120))
+                    .unwrap_or(DEFAULT_TIMEOUT_SECONDS);
+                let working_directory = spec
+                    .get("cwd")
+                    .and_then(Json::as_str)
+                    .map(PathBuf::from)
+                    .map(|path| {
+                        if path.is_absolute() {
+                            path
+                        } else {
+                            context.workspace_root.join(path)
+                        }
+                    })
+                    .unwrap_or_else(|| context.workspace_root.clone());
+                let action = Action::Command(CommandAction {
+                    command: display_argv(&program, &args),
+                    working_directory: working_directory.clone(),
+                    location: ExecutionLocation::Host,
+                });
+                self.authorize(context, &action).await?;
+                tokio::task::spawn_blocking(move || {
+                    run_program(
+                        &program,
+                        &args,
+                        &working_directory,
+                        Duration::from_secs(timeout_secs),
+                        &interrupt,
+                        &spool_path,
+                        DEFAULT_OUTPUT_LIMITS,
+                        CommandEnvironment::Minimal,
+                        Arc::new(move |tail: &str| progress.progress(tail)),
+                    )
+                })
+                .await
+                .map_err(|error| {
+                    t!(EFFECT_FAILED, name = "exec", detail = error.to_string()).to_string()
+                })?
+            }
+            _ => {
+                return Err(t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string());
+            }
+        };
         let exit_code = match run.exit {
             RawExit::Exited { code } => code,
             _ => -1,
@@ -297,4 +400,24 @@ fn resolve_path(workspace_root: &Path, items: &[Json]) -> Result<PathBuf, String
     } else {
         workspace_root.join(path)
     })
+}
+
+fn display_argv(program: &str, args: &[String]) -> String {
+    let mut parts = Vec::with_capacity(args.len() + 1);
+    parts.push(quote_display_token(program));
+    for arg in args {
+        parts.push(quote_display_token(arg));
+    }
+    parts.join(" ")
+}
+
+fn quote_display_token(token: &str) -> String {
+    if !token.is_empty()
+        && token
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'/' | b':' | b'=' | b'@'))
+    {
+        return token.to_owned();
+    }
+    format!("'{}'", token.replace('\'', "'\"'\"'"))
 }

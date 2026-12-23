@@ -39,6 +39,10 @@ pub enum GrantKey {
         digest: String,
     },
     DynamicWorkflowFanout,
+    McpTool {
+        server: String,
+        tool: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,6 +137,15 @@ impl GrantKey {
                 })
             }
             Action::DynamicWorkflowFanout(_) => Ok(Self::DynamicWorkflowFanout),
+            Action::McpToolCall(call) => {
+                if call.server.is_empty() || call.tool.is_empty() {
+                    return Err(GrantKeyError::InvalidResource);
+                }
+                Ok(Self::McpTool {
+                    server: call.server.clone(),
+                    tool: call.tool.clone(),
+                })
+            }
         }
     }
 
@@ -160,6 +173,7 @@ impl GrantKey {
                 GrantColumns::dynamic_workflow_script(digest.clone())
             }
             Self::DynamicWorkflowFanout => GrantColumns::dynamic_workflow_fanout(),
+            Self::McpTool { server, tool } => GrantColumns::mcp_tool(server.clone(), tool.clone()),
         }
     }
 
@@ -266,6 +280,18 @@ impl GrantKey {
                 Self::DynamicWorkflowScript { digest }
             }
             GrantKind::DynamicWorkflowFanout => Self::DynamicWorkflowFanout,
+            GrantKind::McpToolCall => {
+                let server = row.columns.host.clone().ok_or(GrantKeyError::InvalidRow)?;
+                let tool = row
+                    .columns
+                    .program
+                    .clone()
+                    .ok_or(GrantKeyError::InvalidRow)?;
+                if server.is_empty() || tool.is_empty() {
+                    return Err(GrantKeyError::InvalidRow);
+                }
+                Self::McpTool { server, tool }
+            }
         };
         Ok(GrantRecord {
             id: row.id,

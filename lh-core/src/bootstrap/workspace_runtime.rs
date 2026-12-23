@@ -5,7 +5,7 @@ use std::{
 
 use crate::{
     configuration::{ConfigurationError, ConfigurationWriter, KeyEntry, SharedConfiguration},
-    extensions,
+    extensions, mcp,
     project_state::{project_config_database, user_auth_database, user_config_database},
     provider::{
         self, CatalogFetcher, CatalogStore, CredentialStore, DecisionProvider, DeclaredProvider,
@@ -55,6 +55,8 @@ pub struct WorkspaceRuntime {
     project_grants: approval::ProjectGrantStore,
     trust_store: extensions::manifest::TrustStore,
     extension_state: extensions::ExtensionStateStore,
+    mcp_servers: mcp::McpServerStore,
+    mcp_manager: Arc<mcp::McpClientManager>,
     extensions: Arc<extensions::LoadedExtensions>,
     providers: ProviderSet,
     provider_errors: Vec<ProviderError>,
@@ -87,6 +89,14 @@ impl WorkspaceRuntime {
         let project_grants = open_project_grants(project.clone());
         let trust_store = open_trust_store(project.clone());
         let extension_state = open_extension_state_store(&project, &user);
+        let mcp_servers = open_mcp_server_store(&project, &user);
+        let mcp_manager = Arc::new(mcp::McpClientManager::new(
+            workspace_root.clone(),
+            home.clone(),
+            mcp_servers.clone(),
+            credentials.clone(),
+            trust_store.clone(),
+        ));
         let extensions = Arc::new(
             load_extensions(
                 &workspace_root,
@@ -131,6 +141,8 @@ impl WorkspaceRuntime {
             project_grants,
             trust_store,
             extension_state,
+            mcp_servers,
+            mcp_manager,
             extensions,
             providers,
             provider_errors,
@@ -197,6 +209,14 @@ impl WorkspaceRuntime {
 
     pub fn extension_state(&self) -> &extensions::ExtensionStateStore {
         &self.extension_state
+    }
+
+    pub fn mcp_servers(&self) -> &mcp::McpServerStore {
+        &self.mcp_servers
+    }
+
+    pub fn mcp_manager(&self) -> &Arc<mcp::McpClientManager> {
+        &self.mcp_manager
     }
 
     pub fn extensions(&self) -> &Arc<extensions::LoadedExtensions> {
@@ -284,6 +304,7 @@ impl WorkspaceRuntime {
     }
 
     pub async fn close_extensions(&self) {
+        self.mcp_manager.close_all().await;
         for extension in &self.extensions.extensions {
             if let Some(scripted) = &extension.scripted {
                 scripted.runtime.close().await;
@@ -540,6 +561,13 @@ pub fn open_extension_state_store(
     user: &UserDatabase,
 ) -> extensions::ExtensionStateStore {
     extensions::ExtensionStateStore::new(project.database.clone(), user.database.clone())
+}
+
+pub fn open_mcp_server_store(
+    project: &ProjectDatabase,
+    user: &UserDatabase,
+) -> mcp::McpServerStore {
+    mcp::McpServerStore::new(project.database.clone(), user.database.clone())
 }
 
 pub fn open_user_install_store(user: &UserDatabase) -> extensions::InstallStore {

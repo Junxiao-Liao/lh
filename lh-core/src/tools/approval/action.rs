@@ -11,6 +11,7 @@ pub enum Action {
     SubagentWrite(SubagentWriteAction),
     DynamicWorkflowScript(DynamicWorkflowScriptAction),
     DynamicWorkflowFanout(DynamicWorkflowFanoutAction),
+    McpToolCall(McpToolCallAction),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,6 +74,13 @@ pub struct DynamicWorkflowFanoutAction {
     pub child_count: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpToolCallAction {
+    pub server: String,
+    pub tool: String,
+    pub read_only_hint: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ExecutionLocation {
@@ -98,7 +106,8 @@ impl Action {
             | Self::SubagentSpawn(_)
             | Self::SubagentWrite(_)
             | Self::DynamicWorkflowScript(_)
-            | Self::DynamicWorkflowFanout(_) => ExecutionLocation::Host,
+            | Self::DynamicWorkflowFanout(_)
+            | Self::McpToolCall(_) => ExecutionLocation::Host,
         }
     }
 
@@ -113,6 +122,7 @@ impl Action {
             Self::SubagentWrite(_) => "subagent-write",
             Self::DynamicWorkflowScript(_) => "dynamic-workflow-script",
             Self::DynamicWorkflowFanout(_) => "dynamic-workflow-fanout",
+            Self::McpToolCall(_) => "mcp-tool-call",
         }
     }
 
@@ -127,6 +137,7 @@ impl Action {
             Self::SubagentWrite(write) => write.agent.clone(),
             Self::DynamicWorkflowScript(script) => format!("{} {}", script.name, script.digest),
             Self::DynamicWorkflowFanout(fanout) => fanout.name.clone(),
+            Self::McpToolCall(call) => format!("{}.{}", call.server, call.tool),
         }
     }
 }

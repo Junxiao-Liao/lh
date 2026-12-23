@@ -39,5 +39,12 @@ pub(crate) fn denial(
         | Action::DynamicWorkflowScript(_)
         | Action::DynamicWorkflowFanout(_) => Some(CHILD_POLICY_DELEGATION),
         Action::PathRead(_) | Action::Egress(_) => None,
+        Action::McpToolCall(call) => {
+            if call.read_only_hint {
+                None
+            } else {
+                Some(CHILD_POLICY_DELEGATION)
+            }
+        }
     }
 }
