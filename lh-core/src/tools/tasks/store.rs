@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     session_events::{TaskDisposition, TaskId, TaskState, TaskSummary},
-    store::{SessionDatabase, TimestampMs, failure},
+    store::{SessionDatabase, TimestampMs, begin_write_tx, failure},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,18 +160,35 @@ impl TaskStore {
         &self,
         now: TimestampMs,
     ) -> Result<usize, BackgroundTaskError> {
-        let active = self.active().await?;
-        if active.is_empty() {
-            return Ok(0);
-        }
         let mut db = self.database.db();
-        let mut tx = db
-            .transaction()
+        let mut tx = begin_write_tx(&mut db)
             .await
             .map_err(failure::<BackgroundTaskError>(
                 self.database.path(),
                 t!(OPERATION_RECONCILE_TASKS).to_string(),
             ))?;
+        let queued = BackgroundTaskRow::filter_by_state(TaskStateRow::Queued)
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<BackgroundTaskError>(
+                self.database.path(),
+                t!(OPERATION_RECONCILE_TASKS).to_string(),
+            ))?;
+        let running = BackgroundTaskRow::filter_by_state(TaskStateRow::Running)
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<BackgroundTaskError>(
+                self.database.path(),
+                t!(OPERATION_RECONCILE_TASKS).to_string(),
+            ))?;
+        let active: Vec<BackgroundTaskRow> = queued.into_iter().chain(running).collect();
+        if active.is_empty() {
+            tx.commit().await.map_err(failure::<BackgroundTaskError>(
+                self.database.path(),
+                t!(OPERATION_RECONCILE_TASKS).to_string(),
+            ))?;
+            return Ok(0);
+        }
         for record in &active {
             BackgroundTaskRow::filter_by_task_id(record.task_id.as_str())
                 .update()

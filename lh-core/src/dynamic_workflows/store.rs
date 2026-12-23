@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     session_events::{DynamicWorkflowRunId, DynamicWorkflowRunState},
-    store::{SessionDatabase, SessionId, TimestampMs, failure},
+    store::{SessionDatabase, SessionId, TimestampMs, begin_write_tx, failure},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,8 +127,7 @@ impl DynamicWorkflowStore {
         record: &DynamicWorkflowChildRecord,
     ) -> Result<(), DynamicWorkflowsError> {
         let mut db = self.database.db();
-        let mut tx = db
-            .transaction()
+        let mut tx = begin_write_tx(&mut db)
             .await
             .map_err(failure::<DynamicWorkflowsError>(
                 self.database.path(),
@@ -213,23 +212,26 @@ impl DynamicWorkflowStore {
         now: TimestampMs,
     ) -> Result<usize, DynamicWorkflowsError> {
         let mut db = self.database.db();
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<DynamicWorkflowsError>(
+                self.database.path(),
+                t!(OPERATION_RECONCILE_RUNS).to_string(),
+            ))?;
         let rows = DynamicWorkflowRunRow::filter_by_state(DynamicWorkflowRunStateRow::Running)
-            .exec(&mut db)
+            .exec(&mut tx)
             .await
             .map_err(failure::<DynamicWorkflowsError>(
                 self.database.path(),
                 t!(OPERATION_RECONCILE_RUNS).to_string(),
             ))?;
         if rows.is_empty() {
-            return Ok(0);
-        }
-        let mut tx = db
-            .transaction()
-            .await
-            .map_err(failure::<DynamicWorkflowsError>(
+            tx.commit().await.map_err(failure::<DynamicWorkflowsError>(
                 self.database.path(),
                 t!(OPERATION_RECONCILE_RUNS).to_string(),
             ))?;
+            return Ok(0);
+        }
         let mut count = 0;
         for row in rows {
             DynamicWorkflowRunRow::filter_by_run_id(row.run_id.as_str())

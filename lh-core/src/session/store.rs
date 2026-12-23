@@ -13,8 +13,8 @@ use super::{
 use crate::{
     entry_tree::create_in_tx,
     store::{
-        DbSchemaKind, SCHEMA_VERSION, SessionDatabase, SessionId, TimestampMs,
-        ensure_schema_version, failure, read_user_version, set_user_version,
+        DbSchemaKind, SCHEMA_VERSION, SessionDatabase, SessionId, TimestampMs, begin_write_tx,
+        ensure_initial_schema_tables, ensure_schema_version, failure, read_user_version,
     },
 };
 
@@ -109,29 +109,36 @@ pub(crate) async fn initialize(
         .into());
     }
     if version == 0 {
-        db.push_schema()
+        ensure_initial_schema_tables(db, path, &operation).await?;
+        let mut tx = begin_write_tx(db)
             .await
             .map_err(failure::<SessionError>(path, operation.clone()))?;
-        let mut tx = db
-            .transaction()
-            .await
-            .map_err(failure::<SessionError>(path, operation.clone()))?;
-        toasty::create!(SessionMetadataRow {
-            session_id: id.as_str(),
-            parent_session_id: None,
-            created_at_ms: now,
-            updated_at_ms: now,
-        })
-        .exec(&mut tx)
-        .await
-        .map_err(failure::<SessionError>(path, operation.clone()))?;
-        create_in_tx(&mut tx, id, now)
-            .await
-            .map_err(failure::<SessionError>(path, operation.clone()))?;
+        let result = async {
+            let existing = SessionMetadataRow::all().exec(&mut tx).await?;
+            if existing.is_empty() {
+                toasty::create!(SessionMetadataRow {
+                    session_id: id.as_str(),
+                    parent_session_id: None,
+                    created_at_ms: now,
+                    updated_at_ms: now,
+                })
+                .exec(&mut tx)
+                .await?;
+                create_in_tx(&mut tx, id, now).await?;
+            }
+            toasty::sql::query(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
+                .exec(&mut tx)
+                .await?;
+            Ok::<(), toasty::Error>(())
+        }
+        .await;
+        if let Err(error) = result {
+            let _ = tx.rollback().await;
+            return Err(failure::<SessionError>(path, operation)(error));
+        }
         tx.commit()
             .await
-            .map_err(failure::<SessionError>(path, operation.clone()))?;
-        set_user_version(db, path, &operation, SCHEMA_VERSION).await?;
+            .map_err(failure::<SessionError>(path, operation))?;
         return Ok(());
     }
     ensure_schema_version(db, path, &operation, DbSchemaKind::Session).await?;

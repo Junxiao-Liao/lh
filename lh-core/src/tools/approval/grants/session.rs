@@ -7,7 +7,7 @@ use super::{
     types::{GrantColumns, GrantId, GrantRow},
 };
 use crate::{
-    store::{SessionDatabase, TimestampMs, failure},
+    store::{SessionDatabase, TimestampMs, begin_write_tx, failure},
     tools::approval::{
         error::ApprovalError,
         strings::{OPERATION_LIST_GRANTS, OPERATION_RECORD_GRANT, OPERATION_REVOKE_GRANT},
@@ -72,7 +72,7 @@ async fn insert(
     columns: &GrantColumns,
     now: TimestampMs,
 ) -> toasty::Result<GrantRow> {
-    let mut tx = db.transaction().await?;
+    let mut tx = begin_write_tx(db).await?;
     let existing = SessionGrantRow::all().exec(&mut tx).await?;
     let mut matched = None;
     for row in existing {

@@ -36,3 +36,4 @@
 "store.lock_held" = "database access lock is held by another process"
 "store.lock_timeout" = "timed out waiting for database access lock"
 "store.missing_migration_ddl" = "missing sqlite DDL for migration table %{table}"
+"store.incomplete_schema" = "database %{path} has an incomplete schema: missing table %{table}"

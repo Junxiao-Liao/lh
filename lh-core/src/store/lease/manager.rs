@@ -1,7 +1,7 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex as StdMutex, Weak};
+use std::time::{Duration, Instant, SystemTime};
 
 use tokio::sync::Notify;
 
@@ -15,6 +15,24 @@ pub(crate) struct LeaseManager {
     inner: Arc<ManagerInner>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DbFileIdentity {
+    len: u64,
+    created: Option<SystemTime>,
+    modified: Option<SystemTime>,
+}
+
+impl DbFileIdentity {
+    fn read(path: &Path) -> Option<Self> {
+        let metadata = std::fs::metadata(path).ok()?;
+        Some(Self {
+            len: metadata.len(),
+            created: metadata.created().ok(),
+            modified: metadata.modified().ok(),
+        })
+    }
+}
+
 pub(crate) struct ManagerInner {
     pub(crate) path: PathBuf,
     pub(crate) policy: LeasePolicy,
@@ -22,11 +40,17 @@ pub(crate) struct ManagerInner {
     pub(crate) schema_kind: DbSchemaKind,
     state: StdMutex<ManagerState>,
     state_changed: Notify,
-    supervisor_wake: Notify,
+    supervisor_wake: Arc<Notify>,
     supervisor_running: AtomicBool,
     next_generation: AtomicU64,
-    schema_ready: AtomicBool,
+    schema_ready: StdMutex<Option<DbFileIdentity>>,
     unsupported_schema_version: StdMutex<Option<(i64, i64)>>,
+}
+
+impl Drop for ManagerInner {
+    fn drop(&mut self) {
+        self.supervisor_wake.notify_one();
+    }
 }
 
 struct Generation {
@@ -163,10 +187,10 @@ impl LeaseManager {
                 want_open: false,
             }),
             state_changed: Notify::new(),
-            supervisor_wake: Notify::new(),
+            supervisor_wake: Arc::new(Notify::new()),
             supervisor_running: AtomicBool::new(false),
             next_generation: AtomicU64::new(1),
-            schema_ready: AtomicBool::new(false),
+            schema_ready: StdMutex::new(None),
             unsupported_schema_version: StdMutex::new(None),
         });
         registry.insert(key, Arc::downgrade(&inner));
@@ -243,9 +267,10 @@ impl LeaseManager {
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
         {
-            let inner = Arc::clone(&self.inner);
+            let weak = Arc::downgrade(&self.inner);
+            let wake = Arc::clone(&self.inner.supervisor_wake);
             tokio::spawn(async move {
-                supervisor_loop(inner).await;
+                supervisor_loop(weak, wake).await;
             });
         }
     }
@@ -288,9 +313,14 @@ async fn close_generation(inner: Arc<ManagerInner>, generation: Generation, max_
     let db = generation.db;
     let signal = generation.drop_signal;
     tokio::task::spawn_blocking(move || drop(db)).await.ok();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while signal.strong_count() > 0 && Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(3)).await;
+    let started = Instant::now();
+    while signal.strong_count() > 0 {
+        let pause = if started.elapsed() >= Duration::from_secs(5) {
+            Duration::from_millis(10)
+        } else {
+            Duration::from_millis(3)
+        };
+        tokio::time::sleep(pause).await;
     }
     {
         let mut state = lock_state(&inner);
@@ -312,8 +342,11 @@ async fn close_generation(inner: Arc<ManagerInner>, generation: Generation, max_
     inner.supervisor_wake.notify_one();
 }
 
-async fn supervisor_loop(inner: Arc<ManagerInner>) {
+async fn supervisor_loop(weak: Weak<ManagerInner>, wake: Arc<Notify>) {
     loop {
+        let Some(inner) = weak.upgrade() else {
+            return;
+        };
         let mut wait = Duration::from_millis(50);
         let mut spawn_open = false;
         let mut close_now: Option<(Generation, bool)> = None;
@@ -407,8 +440,9 @@ async fn supervisor_loop(inner: Arc<ManagerInner>) {
                 close_task(task_inner, generation, max_lifetime).await;
             });
         }
+        drop(inner);
         tokio::select! {
-            _ = inner.supervisor_wake.notified() => {}
+            _ = wake.notified() => {}
             _ = tokio::time::sleep(wait) => {}
         }
     }
@@ -431,7 +465,17 @@ async fn open_generation(inner: Arc<ManagerInner>) -> Result<Generation, Databas
     };
     let signal = DriverDropSignal::new();
     let weak = Arc::downgrade(&signal);
-    let initialize_schema = !inner.schema_ready.load(Ordering::Acquire);
+    let current_identity = DbFileIdentity::read(&inner.path);
+    let initialize_schema = {
+        let ready = inner
+            .schema_ready
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match (*ready, current_identity) {
+            (Some(recorded), Some(current)) => recorded != current,
+            _ => true,
+        }
+    };
     let db = open_database(
         &inner.path,
         inner.models.clone(),
@@ -441,7 +485,13 @@ async fn open_generation(inner: Arc<ManagerInner>) -> Result<Generation, Databas
         inner.schema_kind,
     )
     .await?;
-    inner.schema_ready.store(true, Ordering::Release);
+    {
+        let mut ready = inner
+            .schema_ready
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *ready = DbFileIdentity::read(&inner.path);
+    }
     let id = inner.next_generation.fetch_add(1, Ordering::AcqRel);
     let now = Instant::now();
     Ok(Generation {

@@ -13,7 +13,7 @@ use super::{
     },
     types::{EntryKind, EntryOrdinal, MessageEntry},
 };
-use crate::store::{SessionDatabase, SessionId, TimestampMs, ensure_payload, failure};
+use crate::store::{SessionDatabase, SessionId, TimestampMs, begin_write_tx, ensure_payload, failure};
 
 #[derive(Clone, Debug)]
 pub(crate) struct ImportedEntries {
@@ -43,10 +43,7 @@ impl EntryTree {
         let id = self.database.id().clone();
         let operation = t!(OPERATION_APPEND_ENTRY, kind = format!("{kind:?}")).to_string();
         let mut db = self.database.db();
-        let mut tx = db
-            .transaction_builder()
-            .mode(toasty_core::driver::operation::TransactionMode::Immediate)
-            .begin()
+        let mut tx = begin_write_tx(&mut db)
             .await
             .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
         let entry = append_in_tx(&mut tx, &id, kind, payload, now)
@@ -198,8 +195,7 @@ impl EntryTree {
         let path = self.database.path().to_path_buf();
         let operation = t!(OPERATION_APPEND_ENTRY, kind = "copy").to_string();
         let mut db = self.database.db();
-        let mut tx = db
-            .transaction()
+        let mut tx = begin_write_tx(&mut db)
             .await
             .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
         let mut ordinals = BTreeMap::new();

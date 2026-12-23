@@ -5,7 +5,7 @@ use serde_json::Value as Json;
 
 use crate::{
     configuration::WriteScope,
-    store::{LazyDatabase, TimestampMs, failure},
+    store::{LazyDatabase, TimestampMs, begin_write_tx, failure},
 };
 
 use super::{
@@ -131,12 +131,32 @@ impl McpServerStore {
         now: TimestampMs,
     ) -> Result<bool, McpError> {
         let target = self.target(scope);
-        let Some(existing) = read_one(target, scope, name).await? else {
+        let Some(mut db) = target.existing().await? else {
             return Ok(false);
         };
-        let mut updated = existing;
-        updated.enabled = enabled;
-        self.put(scope, &updated, now).await?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<McpError>(target.path(), t!(STORE_WRITE).to_string()))?;
+        let existing = McpServerRow::filter_by_name(name.to_owned())
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<McpError>(target.path(), t!(STORE_READ).to_string()))?;
+        if existing.is_empty() {
+            tx.commit()
+                .await
+                .map_err(failure::<McpError>(target.path(), t!(STORE_WRITE).to_string()))?;
+            return Ok(false);
+        }
+        McpServerRow::filter_by_name(name.to_owned())
+            .update()
+            .enabled(enabled)
+            .updated_at_ms(now)
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<McpError>(target.path(), t!(STORE_WRITE).to_string()))?;
+        tx.commit()
+            .await
+            .map_err(failure::<McpError>(target.path(), t!(STORE_WRITE).to_string()))?;
         Ok(true)
     }
 
@@ -145,21 +165,35 @@ impl McpServerStore {
         let Some(mut db) = target.existing().await? else {
             return Ok(false);
         };
-        let existing = McpServerRow::filter_by_name(name.to_owned())
-            .exec(&mut *db)
-            .await
-            .map_err(failure::<McpError>(target.path(), t!(STORE_READ).to_string()))?;
-        if existing.is_empty() {
-            return Ok(false);
-        }
-        McpServerRow::filter_by_name(name.to_owned())
-            .delete()
-            .exec(&mut *db)
+        let mut tx = begin_write_tx(&mut db)
             .await
             .map_err(failure::<McpError>(
                 target.path(),
                 t!(STORE_DELETE).to_string(),
             ))?;
+        let existing = McpServerRow::filter_by_name(name.to_owned())
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<McpError>(target.path(), t!(STORE_READ).to_string()))?;
+        if existing.is_empty() {
+            tx.commit().await.map_err(failure::<McpError>(
+                target.path(),
+                t!(STORE_DELETE).to_string(),
+            ))?;
+            return Ok(false);
+        }
+        McpServerRow::filter_by_name(name.to_owned())
+            .delete()
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<McpError>(
+                target.path(),
+                t!(STORE_DELETE).to_string(),
+            ))?;
+        tx.commit().await.map_err(failure::<McpError>(
+            target.path(),
+            t!(STORE_DELETE).to_string(),
+        ))?;
         Ok(true)
     }
 

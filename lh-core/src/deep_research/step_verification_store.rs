@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use rust_i18n::t;
 
-use crate::store::failure;
+use crate::store::{begin_write_tx, failure};
 
 use super::{
     citation_check::ATTRIBUTION_NOTE,
@@ -57,8 +57,7 @@ pub(super) async fn record_step(
     step: &StepRecord,
 ) -> Result<(), DeepResearchError> {
     let mut db = database.db();
-    let mut tx = db
-        .transaction()
+    let mut tx = begin_write_tx(&mut db)
         .await
         .map_err(failure::<DeepResearchError>(
             database.path(),
@@ -91,8 +90,7 @@ pub(super) async fn record_verifications(
     report: &VerificationReport,
 ) -> Result<(), DeepResearchError> {
     let mut db = database.db();
-    let mut tx = db
-        .transaction()
+    let mut tx = begin_write_tx(&mut db)
         .await
         .map_err(failure::<DeepResearchError>(
             database.path(),

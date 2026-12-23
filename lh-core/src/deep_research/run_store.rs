@@ -1,6 +1,6 @@
 use rust_i18n::t;
 
-use crate::store::failure;
+use crate::store::{begin_write_tx, failure};
 
 use super::{
     database::DeepResearchDatabase,
@@ -19,8 +19,7 @@ pub(super) async fn create_run(
     record: &DeepResearchRunRecord,
 ) -> Result<(), DeepResearchError> {
     let mut db = database.db();
-    let mut tx = db
-        .transaction()
+    let mut tx = begin_write_tx(&mut db)
         .await
         .map_err(failure::<DeepResearchError>(
             database.path(),
@@ -106,8 +105,7 @@ pub(super) async fn update_run(
     record: &DeepResearchRunRecord,
 ) -> Result<(), DeepResearchError> {
     let mut db = database.db();
-    let mut tx = db
-        .transaction()
+    let mut tx = begin_write_tx(&mut db)
         .await
         .map_err(failure::<DeepResearchError>(
             database.path(),

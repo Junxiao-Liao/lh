@@ -10,3 +10,4 @@ pub(crate) const LEASE_TIMEOUT: &str = "store.lease_timeout";
 pub(crate) const LOCK_HELD: &str = "store.lock_held";
 pub(crate) const LOCK_TIMEOUT: &str = "store.lock_timeout";
 pub(crate) const MISSING_MIGRATION_DDL: &str = "store.missing_migration_ddl";
+pub(crate) const INCOMPLETE_SCHEMA: &str = "store.incomplete_schema";

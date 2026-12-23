@@ -8,7 +8,7 @@ use crate::{
     provider::strings::{
         CREDENTIAL_DELETE, CREDENTIAL_READ, CREDENTIAL_WRITE, HOST_ID_READ, HOST_ID_WRITE,
     },
-    store::{DatabaseError, LazyDatabase, TimestampMs, failure},
+    store::{DatabaseError, LazyDatabase, TimestampMs, begin_write_tx, failure},
 };
 
 const HOST_ROW_KEY: &str = "host";
@@ -124,7 +124,7 @@ impl CredentialStore {
             .await
             .map_err(CredentialError::Database)?;
         let (row, scopes) = row_from_credential(provider_id, auth_method, credential, now);
-        let mut tx = db.transaction().await.map_err(failure::<CredentialError>(
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<CredentialError>(
             self.database.path(),
             t!(CREDENTIAL_WRITE),
         ))?;
@@ -192,7 +192,7 @@ impl CredentialStore {
         else {
             return Ok(());
         };
-        let mut tx = db.transaction().await.map_err(failure::<CredentialError>(
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<CredentialError>(
             self.database.path(),
             t!(CREDENTIAL_DELETE),
         ))?;
@@ -234,7 +234,7 @@ impl CredentialStore {
         else {
             return Ok(());
         };
-        let mut tx = db.transaction().await.map_err(failure::<CredentialError>(
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<CredentialError>(
             self.database.path(),
             t!(CREDENTIAL_DELETE),
         ))?;

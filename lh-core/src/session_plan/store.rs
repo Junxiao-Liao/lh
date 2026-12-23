@@ -7,7 +7,7 @@ use super::{
     strings::{OPERATION_READ_ENTRIES, OPERATION_REPLACE_ENTRIES},
     writer::PlanWriter,
 };
-use crate::store::{SessionDatabase, TimestampMs, failure};
+use crate::store::{SessionDatabase, TimestampMs, begin_write_tx, failure};
 
 #[derive(Clone)]
 pub struct SessionPlan {
@@ -43,8 +43,7 @@ impl SessionPlan {
         let path = self.database.path().to_path_buf();
         let operation = t!(OPERATION_REPLACE_ENTRIES).to_string();
         let mut db = self.database.db();
-        let mut tx = db
-            .transaction()
+        let mut tx = begin_write_tx(&mut db)
             .await
             .map_err(failure::<SessionPlanError>(&path, operation.clone()))?;
         PlanEntryRow::all()

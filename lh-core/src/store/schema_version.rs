@@ -1,7 +1,10 @@
 use rust_i18n::t;
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
-use super::{DatabaseError, connect::failure};
+use super::{
+    DatabaseError,
+    connect::{begin_write_tx, failure},
+};
 
 pub(crate) const SCHEMA_VERSION: i64 = 3;
 
@@ -35,20 +38,6 @@ pub(crate) async fn read_user_version(
     Ok(version)
 }
 
-pub(crate) async fn set_user_version(
-    db: &mut toasty::Db,
-    path: &Path,
-    operation: &str,
-    version: i64,
-) -> Result<(), DatabaseError> {
-    let statement = format!("PRAGMA user_version = {version}");
-    toasty::sql::query(&statement)
-        .exec(db)
-        .await
-        .map_err(failure::<DatabaseError>(path, operation))?;
-    Ok(())
-}
-
 pub(crate) async fn ensure_schema_version(
     db: &mut toasty::Db,
     path: &Path,
@@ -65,26 +54,100 @@ pub(crate) async fn ensure_schema_version(
     }
     if version == SCHEMA_VERSION {
         if matches!(kind, DbSchemaKind::Project | DbSchemaKind::User) {
-            toasty::sql::query(CREATE_EXTENSION_STATE_SQL)
-                .exec(db)
+            let mut tx = begin_write_tx(db)
                 .await
                 .map_err(failure::<DatabaseError>(path, operation))?;
-            toasty::sql::query(CREATE_MCP_SERVERS_SQL)
-                .exec(db)
+            let result = async {
+                if !table_exists(&mut tx, "extension_state").await? {
+                    execute(&mut tx, CREATE_EXTENSION_STATE_SQL).await?;
+                }
+                if !table_exists(&mut tx, "mcp_servers").await? {
+                    execute(&mut tx, CREATE_MCP_SERVERS_SQL).await?;
+                }
+                Ok::<(), toasty::Error>(())
+            }
+            .await;
+            if let Err(error) = result {
+                let _ = tx.rollback().await;
+                return Err(failure::<DatabaseError>(path, operation)(error));
+            }
+            tx.commit()
                 .await
                 .map_err(failure::<DatabaseError>(path, operation))?;
         }
         return Ok(false);
     }
     if version == 0 {
-        db.push_schema()
+        ensure_initial_schema_tables(db, path, operation).await?;
+        let mut tx = begin_write_tx(db)
             .await
             .map_err(failure::<DatabaseError>(path, operation))?;
-        set_user_version(db, path, operation, SCHEMA_VERSION).await?;
+        let result = async {
+            if matches!(kind, DbSchemaKind::Project | DbSchemaKind::User) {
+                execute(&mut tx, CREATE_EXTENSION_STATE_SQL).await?;
+                execute(&mut tx, CREATE_MCP_SERVERS_SQL).await?;
+            }
+            execute(&mut tx, &format!("PRAGMA user_version = {SCHEMA_VERSION}")).await
+        }
+        .await;
+        if let Err(error) = result {
+            let _ = tx.rollback().await;
+            return Err(failure::<DatabaseError>(path, operation)(error));
+        }
+        tx.commit()
+            .await
+            .map_err(failure::<DatabaseError>(path, operation))?;
         return Ok(true);
     }
     apply_migrations(db, path, operation, version, kind).await?;
     Ok(false)
+}
+
+pub(crate) async fn ensure_initial_schema_tables(
+    db: &mut toasty::Db,
+    path: &Path,
+    operation: &str,
+) -> Result<(), DatabaseError> {
+    let rows = toasty::sql::query("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .exec(db)
+        .await
+        .map_err(failure::<DatabaseError>(path, operation))?;
+    let existing: HashSet<String> = rows
+        .iter()
+        .filter_map(|row| row.as_record())
+        .filter_map(|record| record.fields.first())
+        .filter_map(value_as_string)
+        .filter(|name| !name.starts_with("sqlite_") && !name.starts_with("__toasty_"))
+        .collect();
+    if existing.is_empty() {
+        db.push_schema()
+            .await
+            .map_err(failure::<DatabaseError>(path, operation))?;
+        return Ok(());
+    }
+    let expected: Vec<String> = db
+        .schema()
+        .db
+        .tables
+        .iter()
+        .map(|table| table.name.clone())
+        .collect();
+    for table in expected {
+        if !existing.contains(&table) {
+            let message = t!(
+                super::strings::INCOMPLETE_SCHEMA,
+                path = path.display().to_string(),
+                table = table.as_str()
+            )
+            .to_string();
+            return Err(DatabaseError::Database {
+                path: path.to_path_buf(),
+                operation: operation.to_owned(),
+                source: toasty::Error::from_args(format_args!("{message}")),
+            });
+        }
+    }
+    Ok(())
 }
 
 async fn apply_migrations(
@@ -101,8 +164,7 @@ async fn apply_migrations(
             supported: SCHEMA_VERSION,
         });
     }
-    let mut tx = db
-        .transaction()
+    let mut tx = begin_write_tx(db)
         .await
         .map_err(failure::<DatabaseError>(path, operation))?;
     let result = async {

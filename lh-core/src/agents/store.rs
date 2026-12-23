@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     session_events::{ChildDisposition, ChildSummary, TaskState},
-    store::{SessionDatabase, SessionId, TimestampMs, failure},
+    store::{SessionDatabase, SessionId, TimestampMs, begin_write_tx, failure},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -185,15 +185,33 @@ impl ChildRuns {
     }
 
     pub async fn reconcile_interrupted(&self, now: TimestampMs) -> Result<usize, AgentsError> {
-        let active = self.active().await?;
-        if active.is_empty() {
-            return Ok(0);
-        }
         let mut db = self.database.db();
-        let mut tx = db.transaction().await.map_err(failure::<AgentsError>(
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<AgentsError>(
             self.database.path(),
             t!(OPERATION_RECONCILE_CHILDREN).to_string(),
         ))?;
+        let queued = ChildRunRow::filter_by_state(ChildTaskStateRow::Queued)
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<AgentsError>(
+                self.database.path(),
+                t!(OPERATION_RECONCILE_CHILDREN).to_string(),
+            ))?;
+        let running = ChildRunRow::filter_by_state(ChildTaskStateRow::Running)
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<AgentsError>(
+                self.database.path(),
+                t!(OPERATION_RECONCILE_CHILDREN).to_string(),
+            ))?;
+        let active: Vec<ChildRunRow> = queued.into_iter().chain(running).collect();
+        if active.is_empty() {
+            tx.commit().await.map_err(failure::<AgentsError>(
+                self.database.path(),
+                t!(OPERATION_RECONCILE_CHILDREN).to_string(),
+            ))?;
+            return Ok(0);
+        }
         for record in &active {
             ChildRunRow::filter_by_child_id(record.child_id.as_str())
                 .update()

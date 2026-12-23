@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     entry_tree::{EntryOrdinal, EntryTree},
-    store::{SessionDatabase, TimestampMs, failure},
+    store::{SessionDatabase, TimestampMs, begin_write_tx, failure},
 };
 
 #[derive(Clone)]
@@ -105,8 +105,7 @@ impl LiveContexts {
         )
         .to_string();
         let mut db = self.database.db();
-        let mut tx = db
-            .transaction()
+        let mut tx = begin_write_tx(&mut db)
             .await
             .map_err(failure::<LiveContextError>(&path, operation.clone()))?;
         for context in contexts {
@@ -159,11 +158,7 @@ async fn complete(
     sequence: ContextSeq,
     now: TimestampMs,
 ) -> toasty::Result<Option<LiveContext>> {
-    let mut tx = db
-        .transaction_builder()
-        .mode(toasty_core::driver::operation::TransactionMode::Immediate)
-        .begin()
-        .await?;
+    let mut tx = begin_write_tx(db).await?;
     let row = LiveContextRow::filter_by_context_seq(sequence.0)
         .exec(&mut tx)
         .await?

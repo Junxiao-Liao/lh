@@ -4,7 +4,7 @@ use crate::{
     extensions::strings::{
         INSTALL_OPERATION_LIST, INSTALL_OPERATION_RECORD, INSTALL_OPERATION_REMOVE,
     },
-    store::{LazyDatabase, failure},
+    store::{LazyDatabase, begin_write_tx, failure},
 };
 
 use super::{
@@ -56,7 +56,7 @@ impl InstallStore {
             .writable()
             .await
             .map_err(InstallError::Database)?;
-        let mut tx = db.transaction().await.map_err(failure::<InstallError>(
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<InstallError>(
             self.database.path(),
             t!(INSTALL_OPERATION_RECORD),
         ))?;
@@ -112,7 +112,7 @@ impl InstallStore {
         else {
             return Ok(false);
         };
-        let mut tx = db.transaction().await.map_err(failure::<InstallError>(
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<InstallError>(
             self.database.path(),
             t!(INSTALL_OPERATION_REMOVE),
         ))?;

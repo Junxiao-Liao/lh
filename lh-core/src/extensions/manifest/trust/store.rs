@@ -3,7 +3,7 @@ use rust_i18n::t;
 use super::orm::ExtensionTrustRow;
 use crate::{
     extensions::strings::{TRUST_LIST, TRUST_RECORD, TRUST_REVOKE},
-    store::{DatabaseError, LazyDatabase, TimestampMs, failure},
+    store::{DatabaseError, LazyDatabase, TimestampMs, begin_write_tx, failure},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,7 +77,7 @@ impl TrustStore {
             .writable()
             .await
             .map_err(TrustError::Database)?;
-        let mut tx = db.transaction().await.map_err(failure::<TrustError>(
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<TrustError>(
             self.database.path(),
             t!(TRUST_RECORD),
         ))?;
@@ -140,24 +140,36 @@ impl TrustStore {
         else {
             return Ok(false);
         };
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<TrustError>(
+            self.database.path(),
+            t!(TRUST_REVOKE),
+        ))?;
         let existing = ExtensionTrustRow::filter_by_extension_name(name.to_owned())
-            .exec(&mut *db)
+            .exec(&mut tx)
             .await
             .map_err(failure::<TrustError>(
                 self.database.path(),
                 t!(TRUST_REVOKE),
             ))?;
         if existing.is_empty() {
+            tx.commit().await.map_err(failure::<TrustError>(
+                self.database.path(),
+                t!(TRUST_REVOKE),
+            ))?;
             return Ok(false);
         }
         ExtensionTrustRow::filter_by_extension_name(name.to_owned())
             .delete()
-            .exec(&mut *db)
+            .exec(&mut tx)
             .await
             .map_err(failure::<TrustError>(
                 self.database.path(),
                 t!(TRUST_REVOKE),
             ))?;
+        tx.commit().await.map_err(failure::<TrustError>(
+            self.database.path(),
+            t!(TRUST_REVOKE),
+        ))?;
         Ok(true)
     }
 }

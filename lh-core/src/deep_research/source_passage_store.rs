@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use rust_i18n::t;
 
-use crate::store::failure;
+use crate::store::{begin_write_tx, failure};
 
 use super::{
     database::DeepResearchDatabase,
@@ -52,8 +52,7 @@ pub(super) async fn upsert_source(
     source: &SourceRecord,
 ) -> Result<(), DeepResearchError> {
     let mut db = database.db();
-    let mut tx = db
-        .transaction()
+    let mut tx = begin_write_tx(&mut db)
         .await
         .map_err(failure::<DeepResearchError>(
             database.path(),
@@ -87,8 +86,7 @@ pub(super) async fn record_passage(
     passage: &PassageRecord,
 ) -> Result<bool, DeepResearchError> {
     let mut db = database.db();
-    let mut tx = db
-        .transaction()
+    let mut tx = begin_write_tx(&mut db)
         .await
         .map_err(failure::<DeepResearchError>(
             database.path(),

@@ -8,7 +8,7 @@ use crate::{
         ModelEntry,
         strings::{CATALOG_DROP, CATALOG_READ, CATALOG_WRITE},
     },
-    store::{DatabaseError, LazyDatabase, TimestampMs, failure},
+    store::{DatabaseError, LazyDatabase, TimestampMs, begin_write_tx, failure},
 };
 
 #[derive(Debug)]
@@ -121,7 +121,7 @@ impl CatalogStore {
             .writable()
             .await
             .map_err(CatalogError::Database)?;
-        let mut tx = db.transaction().await.map_err(failure::<CatalogError>(
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<CatalogError>(
             self.database.path(),
             t!(CATALOG_WRITE),
         ))?;
@@ -208,7 +208,7 @@ impl CatalogStore {
         else {
             return Ok(());
         };
-        let mut tx = db.transaction().await.map_err(failure::<CatalogError>(
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<CatalogError>(
             self.database.path(),
             t!(CATALOG_DROP),
         ))?;

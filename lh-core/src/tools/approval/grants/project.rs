@@ -5,7 +5,7 @@ use super::{
     types::{GrantColumns, GrantId, GrantRow},
 };
 use crate::{
-    store::{LazyDatabase, TimestampMs, failure},
+    store::{LazyDatabase, TimestampMs, begin_write_tx, failure},
     tools::approval::{
         error::ProjectGrantError,
         strings::{
@@ -81,7 +81,7 @@ async fn insert(
     columns: &GrantColumns,
     now: TimestampMs,
 ) -> toasty::Result<GrantRow> {
-    let mut tx = db.transaction().await?;
+    let mut tx = begin_write_tx(db).await?;
     let existing = ProjectGrantRow::all().exec(&mut tx).await?;
     let mut matched = None;
     for row in existing {

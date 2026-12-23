@@ -204,8 +204,7 @@ pub(crate) async fn open_database(
         if initialize_schema {
             toasty::sql::query("PRAGMA journal_mode = WAL")
                 .exec(&mut db)
-                .await
-                .ok();
+                .await?;
         }
         toasty::sql::query("SELECT 1").exec(&mut db).await?;
         Ok(db)
@@ -266,6 +265,15 @@ fn transient_connect_error(error: &toasty::Error) -> bool {
 fn retry_delay(attempt: u32) -> Duration {
     let jitter = u64::from(rand::random::<u8>() % 17);
     Duration::from_millis(u64::from(attempt.min(8)) * 15 + jitter)
+}
+
+pub(crate) async fn begin_write_tx<'a>(
+    db: &'a mut toasty::Db,
+) -> toasty::Result<toasty::Transaction<'a>> {
+    db.transaction_builder()
+        .mode(toasty_core::driver::operation::TransactionMode::Immediate)
+        .begin()
+        .await
 }
 
 pub(crate) fn failure<E: From<DatabaseError>>(

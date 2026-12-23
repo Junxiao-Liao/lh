@@ -141,10 +141,7 @@ impl InputAdmission {
         let id = self.database.id().clone();
         let operation = t!(OPERATION_CLAIM_PENDING_INPUTS).to_string();
         let mut db = self.database.db();
-        let mut tx = db
-            .transaction_builder()
-            .mode(toasty_core::driver::operation::TransactionMode::Immediate)
-            .begin()
+        let mut tx = crate::store::begin_write_tx(&mut db)
             .await
             .map_err(failure::<InputAdmissionError>(&path, operation.clone()))?;
         let pending = DurableInputRow::filter(DurableInputRow::fields().delivered_to().is_none())
