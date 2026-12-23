@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod cli_progress;
 mod install_sh;
 mod official_refresh;
 mod version_update;

@@ -2,3 +2,7 @@
 
 mod cli_help;
 mod cli_manage;
+mod enable_apply;
+mod fetch_search;
+mod mcp_lazy;
+mod mcp_lua_codemode;

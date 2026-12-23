@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod commands;
+mod interop;
 mod models;
 mod steering;
 mod system_prompt;

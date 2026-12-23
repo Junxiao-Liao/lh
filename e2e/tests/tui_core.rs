@@ -6,6 +6,7 @@ mod config_overlay;
 mod config_split;
 mod fork_clone;
 mod keys;
+mod live_ux;
 mod models;
 mod selection;
 mod smoke;
