@@ -153,7 +153,7 @@ fn deep_research_warns_when_no_web_tools_are_installed() {
 #[test]
 fn btw_login_resume_and_export_work() {
     let fixture = TestFixture::new("export-btw-resume");
-    let server = MockChatServer::start(vec!["EXPORT_FIRST_REPLY", "EXPORT_SKILL_REPLY"]);
+    let server = MockChatServer::start(vec!["BTW_REPLY", "EXPORT_FIRST_REPLY", "EXPORT_SKILL_REPLY"]);
     fixture.configured_mock_server(&server.base_url());
     let skill_dir = fixture.root.join(".agents/skills/export-skill");
     std::fs::create_dir_all(&skill_dir).unwrap();
@@ -184,6 +184,7 @@ fn btw_login_resume_and_export_work() {
     let resume = wait_for_screen(&mut pty, |s| visible(s).contains("msgs") && visible(s).contains("open"), "resume metadata");
     assert!(visible(&resume).contains("now") || visible(&resume).contains("mago"));
     pty.write("\x1b").unwrap();
+    wait_for_screen(&mut pty, |s| !s.contains("type to filter sessions"), "close resume");
     pty.write("/export\r").unwrap();
     let exported = wait_for_exported_transcript(&mut pty, &fixture.exports_dir());
     let markdown = std::fs::read_to_string(exported).unwrap();

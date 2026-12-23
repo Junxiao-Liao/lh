@@ -104,10 +104,12 @@ fn typing_brief_mode_and_setup_removal_contracts_hold() {
     let mut pty = fixture.open_workspace();
     assert!(!pty.screen_text().contains("/setup"));
     pty.write("/").unwrap();
-    let completion = wait_for(&mut pty, "/config");
+    let completion = wait_for_screen(&mut pty, |s| s.contains("/config") && s.contains("enter run"), "slash completion");
     assert!(!completion.contains("/setup"));
-    assert!(completion.contains("search and select the session model") && completion.contains("enter run"));
-    pty.write("\x1b\x7f/help\r").unwrap();
+    pty.write("mod").unwrap();
+    let model_completion = wait_for_screen(&mut pty, |s| s.contains("/model") && s.contains("search and select the session model"), "model completion");
+    assert!(model_completion.contains("enter run"));
+    pty.write("\x1b\x7f\x7f\x7f\x7f/help\r").unwrap();
     assert!(!wait_for(&mut pty, "/login").contains("/setup"));
     pty.write("\x1b").unwrap();
 

@@ -27,7 +27,7 @@ fn subagent_resume_continues_completed_child_and_rejects_agent_mismatch() {
         .to_owned();
     let session_db = fixture.sessions_dir().join(format!("{session_id}.db"));
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let child_id = rt.block_on(query_strings(&session_db, "SELECT child_session_id FROM child_run"))[0].clone();
+    let child_id = rt.block_on(query_strings(&session_db, "SELECT child_id FROM child_run"))[0].clone();
 
     let resume_server = MockLlmServer::start(
         vec![
@@ -54,6 +54,6 @@ fn subagent_resume_continues_completed_child_and_rejects_agent_mismatch() {
     let resume_out = tool_output(&resume_server, "resume-ok");
     assert!(resume_out.contains("RESUMED_CHILD_ZETA42"), "resume out: {resume_out}");
     assert!(resume_server.captured_requests().iter().any(|body| body.contains("ZETA42") && body.contains("repeat the token")));
-    let attempts = rt.block_on(query_i64s(&session_db, &format!("SELECT attempt FROM child_run WHERE child_session_id = '{child_id}'")));
+    let attempts = rt.block_on(query_i64s(&session_db, &format!("SELECT attempt FROM child_run WHERE child_id = '{child_id}'")));
     assert!(attempts[0] >= 2, "expected incremented attempt after resume: {attempts:?}");
 }

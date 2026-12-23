@@ -206,9 +206,10 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
     assert_eq!(fs::read_to_string(fixture.root.join("v1.txt")).unwrap(), "blue\n");
     assert!(!fixture.root.join("v1-denied.txt").exists());
 
-    client
+    let set_mode = client
         .call("session/set_mode", json!({ "sessionId": session_id, "modeId": "allow_edits" }), |_, _| json!({}))
         .await;
+    assert!(set_mode.get("error").is_none());
     let mut perm_count = 0usize;
     let second_resp = client
         .call(
@@ -225,6 +226,10 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         .await;
     assert_eq!(second_resp["result"]["stopReason"], "end_turn");
     assert_eq!(perm_count, 1);
+    assert!(client.notifications.iter().any(|u| {
+        u["params"]["update"]["sessionUpdate"] == "current_mode_update"
+            && u["params"]["update"]["currentModeId"] == "allow_edits"
+    }));
     assert!(fixture.root.join("flag").exists());
 
     let listed = client.call("session/list", json!({ "cwd": fixture.root }), |_, _| json!({})).await;
@@ -242,7 +247,7 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
     let loaded = reattached
         .call("session/load", json!({ "sessionId": session_id, "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
         .await;
-    assert_eq!(loaded["result"]["modes"]["currentModeId"], "allow_edits");
+    assert_eq!(loaded["result"]["modes"]["currentModeId"], "manual");
     assert!(reattached.notifications.iter().any(|u| u["params"]["update"]["sessionUpdate"] == "plan"));
     assert!(reattached.notifications.iter().any(|u| u["params"]["update"]["sessionUpdate"] == "agent_message_chunk"));
 

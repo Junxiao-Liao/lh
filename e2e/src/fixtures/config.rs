@@ -17,18 +17,60 @@ pub struct SessionSnapshot {
     pub metadata: lh_core::api::session::SessionMetadata,
 }
 
+fn block_on_fixture<F, T>(future: F) -> T
+where
+    F: std::future::Future<Output = T> + Send,
+    T: Send,
+{
+    if tokio::runtime::Handle::try_current().is_ok() {
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let runtime = tokio::runtime::Runtime::new()
+                        .unwrap_or_else(|error| panic!("failed to create fixture runtime: {error}"));
+                    runtime.block_on(future)
+                })
+                .join()
+                .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
+        })
+    } else {
+        let runtime = tokio::runtime::Runtime::new()
+            .unwrap_or_else(|error| panic!("failed to create fixture runtime: {error}"));
+        runtime.block_on(future)
+    }
+}
+
 impl TestFixture {
+    pub async fn ensure_databases_initialized_async(&self) {
+        let project_db = self.project_config_db();
+        if !project_db.is_file() {
+            lh_core::bootstrap::initialize_config_database(&project_db, WriteScope::Project)
+                .await
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "failed to initialize project config db {}: {error}",
+                        project_db.display()
+                    )
+                });
+        }
+        let global_db = self.global_config_db();
+        if !global_db.is_file() {
+            lh_core::bootstrap::initialize_config_database(&global_db, WriteScope::Global)
+                .await
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "failed to initialize global config db {}: {error}",
+                        global_db.display()
+                    )
+                });
+        }
+    }
+
     pub fn ensure_databases_initialized(&self) {
         if self.project_config_db().is_file() && self.global_config_db().is_file() {
             return;
         }
-        let output = self.run_lh(&["ext", "list"]);
-        assert!(
-            output.status.success(),
-            "lh ext list failed to initialize fixture databases: stdout={} stderr={}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        block_on_fixture(self.ensure_databases_initialized_async());
     }
 
     pub async fn configure_model(&self, model: &str) {
@@ -49,7 +91,7 @@ impl TestFixture {
     }
 
     pub async fn configure_scoped_async(&self, key: &str, value: &str, scope: WriteScope) {
-        self.ensure_databases_initialized();
+        self.ensure_databases_initialized_async().await;
         let db_path = match scope {
             WriteScope::Project => self.project_config_db(),
             WriteScope::Global => self.global_config_db(),
@@ -63,15 +105,11 @@ impl TestFixture {
     }
 
     pub fn configure_key(&self, key: &str, value: &str) {
-        let runtime = tokio::runtime::Runtime::new()
-            .unwrap_or_else(|error| panic!("failed to create fixture runtime: {error}"));
-        runtime.block_on(self.configure_key_async(key, value));
+        block_on_fixture(self.configure_key_async(key, value));
     }
 
     pub fn configure_scoped_value(&self, key: &str, value: &str, scope: WriteScope) {
-        let runtime = tokio::runtime::Runtime::new()
-            .unwrap_or_else(|error| panic!("failed to create fixture runtime: {error}"));
-        runtime.block_on(self.configure_scoped_async(key, value, scope));
+        block_on_fixture(self.configure_scoped_async(key, value, scope));
     }
 
     pub fn configure_model_blocking(&self, model: &str) {
@@ -79,9 +117,7 @@ impl TestFixture {
     }
 
     pub fn project_config_value(&self, key: &str) -> Option<String> {
-        let runtime = tokio::runtime::Runtime::new()
-            .unwrap_or_else(|error| panic!("failed to create fixture runtime: {error}"));
-        runtime.block_on(async {
+        block_on_fixture(async {
             if self.project_config_db().is_file() {
                 let rows = query_strings(
                     &self.project_config_db(),
@@ -119,9 +155,7 @@ impl TestFixture {
             escape_sql(model_ref),
             escape_sql(protocol)
         );
-        let runtime = tokio::runtime::Runtime::new()
-            .unwrap_or_else(|error| panic!("failed to create fixture runtime: {error}"));
-        runtime.block_on(execute_statements(&db_path, &[&statement]));
+        block_on_fixture(execute_statements(&db_path, &[&statement]));
     }
 
     pub fn seed_model_protocol_scoped(&self, scope: WriteScope, model_ref: &str, protocol: &str) {
@@ -135,18 +169,14 @@ impl TestFixture {
             escape_sql(model_ref),
             escape_sql(protocol)
         );
-        let runtime = tokio::runtime::Runtime::new()
-            .unwrap_or_else(|error| panic!("failed to create fixture runtime: {error}"));
-        runtime.block_on(execute_statements(&db_path, &[&statement]));
+        block_on_fixture(execute_statements(&db_path, &[&statement]));
     }
 
     pub fn read_model_protocol(&self, model_ref: &str) -> Option<String> {
         if !self.project_config_db().is_file() {
             return None;
         }
-        let runtime = tokio::runtime::Runtime::new()
-            .unwrap_or_else(|error| panic!("failed to create fixture runtime: {error}"));
-        runtime.block_on(async {
+        block_on_fixture(async {
             query_strings(
                 &self.project_config_db(),
                 &format!(
@@ -190,8 +220,7 @@ impl TestFixture {
     pub fn try_snapshot_session(&self, id: &str) -> Result<SessionSnapshot, String> {
         let sessions_dir = self.sessions_dir();
         let id = id.to_owned();
-        let runtime = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
-        runtime.block_on(async move {
+        block_on_fixture(async move {
             let session_id =
                 lh_core::api::storage::SessionId::new(id).map_err(|error| error.to_string())?;
             let view = lh_core::bootstrap::open_read_only_session(&sessions_dir, &session_id)
@@ -228,9 +257,7 @@ impl TestFixture {
     pub fn session_grant_count(&self, id: &str) -> usize {
         let sessions_dir = self.sessions_dir();
         let id = id.to_owned();
-        let runtime = tokio::runtime::Runtime::new()
-            .unwrap_or_else(|error| panic!("failed to create runtime: {error}"));
-        runtime.block_on(async move {
+        block_on_fixture(async move {
             let session_id = lh_core::api::storage::SessionId::new(id)
                 .unwrap_or_else(|error| panic!("invalid session id: {error}"));
             let database = lh_core::bootstrap::open_session(
@@ -251,9 +278,7 @@ impl TestFixture {
     pub fn record_session_grant(&self, id: &str) {
         let sessions_dir = self.sessions_dir();
         let id = id.to_owned();
-        let runtime = tokio::runtime::Runtime::new()
-            .unwrap_or_else(|error| panic!("failed to create runtime: {error}"));
-        runtime.block_on(async move {
+        block_on_fixture(async move {
             let session_id = lh_core::api::storage::SessionId::new(id)
                 .unwrap_or_else(|error| panic!("invalid session id: {error}"));
             let database = lh_core::bootstrap::open_session(

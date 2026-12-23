@@ -49,7 +49,7 @@ fn subagent_spawn_inspect_and_cancel_report_durable_state() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let child_ids = rt.block_on(query_strings(
         &fixture.sessions_dir().join(format!("{session_id}.db")),
-        "SELECT child_session_id FROM child_run WHERE state = 'completed' AND resumable = 1",
+        "SELECT child_id FROM child_run WHERE state = 'completed' AND resumable = 1",
     ));
     assert_eq!(child_ids.len(), 1, "expected 1 resumable completed child: {child_ids:?}");
 }

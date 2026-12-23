@@ -115,7 +115,8 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
     let uninstalled = run(&["uninstall"]);
     assert!(uninstalled.status.success(), "stderr: {}", String::from_utf8_lossy(&uninstalled.stderr));
     assert!(!target_bin.exists());
-    fixture.assert_user_state_preserved(&state_files);
+    fixture.assert_user_state_preserved(&state_files[..2]);
+    assert!(!state_files[2].exists());
 
     fs::write(&target_bin, b"reinstalled-lh-binary").unwrap();
     let purged = run(&["uninstall", "--yes", "--remove-data"]);

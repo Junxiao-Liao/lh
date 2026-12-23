@@ -193,6 +193,9 @@ pub async fn execute_statements(db_path: &Path, statements: &[&str]) {
             .await
             .unwrap_or_else(|error| panic!("{statement} failed in {}: {error}", db_path.display()));
     }
+    if let Ok(mut rows) = raw.query("PRAGMA wal_checkpoint(TRUNCATE)", ()).await {
+        while let Ok(Some(_)) = rows.next().await {}
+    }
 }
 
 pub async fn user_version(db_path: &Path) -> i64 {
@@ -225,15 +228,39 @@ pub async fn recreate_table_with_legacy_variants(
 }
 
 async fn connect_turso(db_path: &Path) -> turso::Connection {
+    if let Some(parent) = db_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
     let path_str = db_path
         .to_str()
         .unwrap_or_else(|| panic!("database path is not UTF-8: {}", db_path.display()));
-    turso::Builder::new_local(path_str)
-        .build()
-        .await
-        .unwrap_or_else(|error| panic!("failed to open {}: {error}", db_path.display()))
+    let mut attempt = 0u32;
+    let db = loop {
+        match turso::Builder::new_local(path_str)
+            .experimental_multiprocess_wal(!cfg!(windows))
+            .build()
+            .await
+        {
+            Ok(db) => break db,
+            Err(error)
+                if attempt < 30
+                    && (error.to_string().contains("duplicate same-process shared WAL")
+                        || error.to_string().contains("database is locked")
+                        || error.to_string().contains("busy")) =>
+            {
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            Err(error) => panic!("failed to open {}: {error}", db_path.display()),
+        }
+    };
+    let conn = db
         .connect()
-        .unwrap_or_else(|error| panic!("failed to connect {}: {error}", db_path.display()))
+        .unwrap_or_else(|error| panic!("failed to connect {}: {error}", db_path.display()));
+    if let Ok(mut rows) = conn.query("PRAGMA busy_timeout = 5000", ()).await {
+        while let Ok(Some(_)) = rows.next().await {}
+    }
+    conn
 }
 
 pub(super) fn escape_sql(value: &str) -> String {

@@ -23,9 +23,21 @@ fn config_extensions_are_inline_and_diagnostics_only_show_orphans_when_present()
         pty.write("\x1b[B").unwrap();
     }
     let extensions = wait_for(&mut pty, "Add your own extension");
-    for needle in ["openai", "anthropic", "openrouter", "gemini", "web_fetch", "web_search", "user_agent", "default_limit"] {
+    for needle in ["openai", "anthropic", "openrouter", "gemini", "web_fetch", "web_search"] {
         assert!(extensions.contains(needle), "missing {needle}: {extensions:?}");
     }
+    pty.write("\x1b[C").unwrap();
+    wait_for_screen(&mut pty, |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24), "extensions body");
+    for _ in 0..6 {
+        pty.write("\x1b[B").unwrap();
+    }
+    pty.write("\r").unwrap();
+    let drawer = wait_for(&mut pty, "User-Agent");
+    assert!(drawer.contains("web_fetch"));
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Add your own extension");
+    pty.write("\x1b[D").unwrap();
+    wait_for_screen(&mut pty, |s| text_position(s, "● active").is_some_and(|(x, _)| x < 24), "sidebar active");
     pty.write("\x1b[F").unwrap();
     let diagnostics = wait_for(&mut pty, "Debug Log");
     assert!(diagnostics.contains("Orphaned Extension Settings") && diagnostics.contains("ext.ghost.flag"));
@@ -75,16 +87,16 @@ fn config_extensions_single_page_with_inline_keys_and_callout() {
     for _ in 0..4 {
         pty.write("\t").unwrap();
     }
-    let page = wait_for_screen(&mut pty, |s| s.contains("Providers") && s.contains("mockconf"), "extensions page");
-    assert!(page.contains("provider (mock)") && page.contains("flag") && page.contains("endpoint"));
+    let page = wait_for_screen(&mut pty, |s| s.contains("Core & Providers") && s.contains("mockconf"), "extensions page");
+    assert!(page.contains("provider (mock)") && page.contains("mockprov"));
     pty.write("\x1b[C").unwrap();
     wait_for_screen(&mut pty, |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24), "extensions body");
     pty.write("\x1b[B").unwrap();
     assert!(wait_for_screen(&mut pty, |s| compact_screen(s).contains("Provider:mock(chat-completions)"), "provider callout").contains("mockprov"));
-    pty.write("\r").unwrap();
-    let after_enter = wait_for_screen(&mut pty, |s| compact_screen(s).contains("Provider:mock(chat-completions)"), "same page");
-    assert!(after_enter.lines().next().unwrap_or_default().contains("Extensions"));
-    pty.write("\x1b[B\x1b[B\r").unwrap();
+    pty.write("\x1b[B\r").unwrap();
+    let drawer = wait_for_screen(&mut pty, |s| s.contains("flag") && s.contains("endpoint"), "extension drawer");
+    assert!(drawer.contains("mockconf"));
+    pty.write("\x1b[B\r\x1b").unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
     loop {
         if fixture.project_config_value("ext.mockconf.flag").as_deref() == Some("true") {

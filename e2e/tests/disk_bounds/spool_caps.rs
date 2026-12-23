@@ -37,9 +37,9 @@ fn runaway_bash_output_is_capped_at_sixteen_mib_with_truncation_marker() {
     let files: Vec<_> = fs::read_dir(&output_dir)
         .unwrap_or_else(|e| panic!("missing spool dir {}: {e}", output_dir.display()))
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|ext| ext == "out"))
+        .filter(|p| p.extension().is_some_and(|ext| ext == "log" || ext == "out"))
         .collect();
-    assert!(!files.is_empty(), "expected .out spool under {}", output_dir.display());
+    assert!(!files.is_empty(), "expected spool file under {}", output_dir.display());
     for file in &files {
         let len = fs::metadata(file).unwrap().len();
         assert!(

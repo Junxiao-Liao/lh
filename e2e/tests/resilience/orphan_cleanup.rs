@@ -35,6 +35,7 @@ fn sigkill_mid_tool_reconciles_session_and_leaves_no_orphan_bash_children() {
     let mut command = fixture.command(&["exec", "--json", "--allow-mutations", "spawn sleep tool"]);
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = ChildGuard::spawn(command).unwrap();
+    server.wait_for_requests(1, Duration::from_secs(5));
     let descendants = wait_for_descendants(child.id(), Duration::from_secs(8));
     assert!(!descendants.is_empty(), "bash descendant never spawned");
     child.kill().unwrap();

@@ -37,8 +37,8 @@ fn v3_to_v4_migration_preserves_mcp_servers_and_grants_and_adds_v4_columns() {
         execute_statements(
             &session_db,
             &[
-                "CREATE TABLE child_run_v3 (child_session_id TEXT PRIMARY KEY, agent TEXT NOT NULL, label TEXT, prompt_digest TEXT NOT NULL, backend TEXT NOT NULL, model TEXT, state TEXT NOT NULL, disposition TEXT NOT NULL, report TEXT, created_at_ms INTEGER NOT NULL, ended_at_ms INTEGER)",
-                "INSERT INTO child_run_v3 VALUES ('legacy-child-1', 'explore', 'old child', 'dig', 'lh', 'mock/m1', 'completed', 'foreground', 'done', 10, 20)",
+                "CREATE TABLE child_run_v3 (child_id TEXT PRIMARY KEY, backend TEXT NOT NULL, agent TEXT NOT NULL, label TEXT NOT NULL, disposition TEXT NOT NULL, state TEXT NOT NULL, model TEXT NOT NULL, native_session_id TEXT, created_at_ms INTEGER NOT NULL, started_at_ms INTEGER, ended_at_ms INTEGER)",
+                "INSERT INTO child_run_v3 VALUES ('legacy-child-1', 'lh', 'explore', 'old child', 'foreground', 'completed', 'mock/m1', NULL, 10, 11, 20)",
                 "DROP TABLE child_run",
                 "ALTER TABLE child_run_v3 RENAME TO child_run",
                 "PRAGMA user_version = 3",
@@ -59,6 +59,6 @@ fn v3_to_v4_migration_preserves_mcp_servers_and_grants_and_adds_v4_columns() {
         for expected in ["attempt", "failure_reason", "resumable"] {
             assert!(child_cols.iter().any(|c| c == expected), "missing {expected}: {child_cols:?}");
         }
-        assert_eq!(query_i64s(&session_db, "SELECT resumable FROM child_run WHERE child_session_id = 'legacy-child-1'").await, vec![1]);
+        assert_eq!(query_i64s(&session_db, "SELECT resumable FROM child_run WHERE child_id = 'legacy-child-1'").await, vec![1]);
     });
 }

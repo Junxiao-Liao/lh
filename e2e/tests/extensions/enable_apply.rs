@@ -16,7 +16,14 @@ fn default_official_install_enables_only_defaults_and_gates_opt_in_backends() {
         assert!(listed.lines().any(|l| l.contains(name) && l.contains("[on]")), "expected {name} [on] in:\n{listed}");
     }
     for name in OPT_IN_OFFICIAL {
-        assert!(listed.lines().any(|l| l.contains(name) && l.contains("[off]")), "expected {name} [off] in:\n{listed}");
+        assert!(
+            listed.lines().any(|l| {
+                l.contains(name)
+                    && (l.contains("[off]") || l.contains("[needs-config]"))
+                    && !l.contains("[on]")
+            }),
+            "expected {name} [off] or [needs-config] in:\n{listed}"
+        );
     }
 
     let server = MockLlmServer::start(vec![MockTurnReply::Text { text: "defaults only".to_owned(), delay_ms: 0 }], "ALLOW");

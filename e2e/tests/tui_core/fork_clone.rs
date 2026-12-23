@@ -140,7 +140,7 @@ fn clone_isolates_grants_handles_empty_and_child_sessions() {
     let child_before = wait_for_session_snapshot(&child_fx, &child_id, |s| s.all.iter().any(|e| matches!(lh_core::api::session::decode_entry(e), lh_core::api::session::EntryPayload::AssistantMessage(t) if t.contains("CHILD_REPLY"))), "child reply");
     wait_for_screen(&mut cp, |s| s.contains("explore") && s.contains("completed") && !status_line(s).contains("running"), "child done");
     cp.write("\x1b[B").unwrap();
-    wait_for(&mut cp, "enter expand");
+    wait_for(&mut cp, "enter inspect");
     cp.write("\r").unwrap();
     wait_for_screen(&mut cp, |s| s.contains("[read-only]") && s.contains("CHILD_REPLY"), "child ro view");
     let before = child_fx.session_ids();

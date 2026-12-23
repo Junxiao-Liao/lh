@@ -34,7 +34,8 @@ fn separate_workspaces_isolate_project_state_under_projects_key() {
     assert_eq!(run_b.status.code(), Some(0), "stderr={}", String::from_utf8_lossy(&run_b.stderr));
 
     assert!(paths_a.config_database().is_file());
-    assert!(paths_b.config_database().is_file());
+    assert!(paths_a.workspace_metadata_file().is_file());
+    assert!(paths_b.workspace_metadata_file().is_file());
     assert!(paths_a.sessions_directory().is_dir());
     assert!(paths_b.sessions_directory().is_dir());
     assert_ne!(paths_a.sessions_directory(), paths_b.sessions_directory());
