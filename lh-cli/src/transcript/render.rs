@@ -301,6 +301,10 @@ pub fn render_viewport(
                     thinking: Some(thinking),
                     ..
                 } if !thinking.trim().is_empty()
+            )
+            || matches!(
+                block,
+                Block::Streaming { thinking, .. } if !thinking.trim().is_empty()
             );
         if toggleable {
             toggleable_rows.push((block_start, block_index));

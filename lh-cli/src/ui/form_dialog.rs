@@ -151,7 +151,7 @@ impl FormDialog {
                     self.clear_error(index);
                     FormOutcome::Consumed
                 }
-                Key::CtrlBackspace | Key::AltBackspace => {
+                Key::CtrlBackspace | Key::AltBackspace | Key::Ctrl('w') | Key::Ctrl('h') => {
                     editor.delete_word_backward();
                     self.clear_error(index);
                     FormOutcome::Consumed
@@ -161,7 +161,7 @@ impl FormDialog {
                     self.clear_error(index);
                     FormOutcome::Consumed
                 }
-                Key::CtrlDelete | Key::AltDelete => {
+                Key::CtrlDelete | Key::AltDelete | Key::Alt('d') | Key::Alt('D') => {
                     editor.delete_word_forward();
                     self.clear_error(index);
                     FormOutcome::Consumed

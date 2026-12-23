@@ -51,7 +51,20 @@ pub(super) fn handle_config(
                 ModelEffortKeyOutcome::SkipAutoMode => {}
                 ModelEffortKeyOutcome::Consumed => {
                     surface.target_scope = picker.scope;
-                    if matches!(key, Key::Char(_) | Key::Backspace) {
+                    if matches!(
+                        key,
+                        Key::Char(_)
+                            | Key::Backspace
+                            | Key::Delete
+                            | Key::CtrlBackspace
+                            | Key::AltBackspace
+                            | Key::CtrlDelete
+                            | Key::AltDelete
+                            | Key::Ctrl('w')
+                            | Key::Ctrl('h')
+                            | Key::Alt('d')
+                            | Key::Alt('D')
+                    ) {
                         surface.model_list_scroll = None;
                         surface.editor_scroll = None;
                     }
@@ -84,6 +97,7 @@ pub(super) fn handle_config(
             if let Some(editor) = surface.active_editor_mut()
                 && handle_inline_editor_key(editor, key, action)
             {
+                surface.editor_scroll = None;
                 state.push_overlay(Overlay::Config(Box::new(surface)));
                 return Vec::new();
             }

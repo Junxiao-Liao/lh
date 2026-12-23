@@ -63,7 +63,10 @@ impl Transcript {
     }
 
     pub fn push(&mut self, block: Block) {
-        let id = next_block_id();
+        self.push_with_id(block, next_block_id());
+    }
+
+    fn push_with_id(&mut self, block: Block, id: BlockId) {
         self.blocks.push(block);
         self.ids.push(id);
         self.versions.push(0);
@@ -78,12 +81,16 @@ impl Transcript {
     }
 
     fn pop_last(&mut self) -> Option<Block> {
-        let block = self.blocks.pop()?;
-        if let Some(id) = self.ids.pop() {
-            self.fold_overrides.remove(&id);
-        }
-        self.versions.pop();
+        let (block, id) = self.pop_last_with_id()?;
+        self.fold_overrides.remove(&id);
         Some(block)
+    }
+
+    fn pop_last_with_id(&mut self) -> Option<(Block, BlockId)> {
+        let block = self.blocks.pop()?;
+        let id = self.ids.pop()?;
+        self.versions.pop();
+        Some((block, id))
     }
 
     fn bump_version(&mut self, index: usize) {
@@ -166,29 +173,48 @@ impl Transcript {
         if !matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
             return;
         }
-        if let Some(Block::Streaming { thinking, text }) = self.pop_last()
-            && (!thinking.trim().is_empty() || !text.trim().is_empty())
-        {
-            let kept_thinking = (!thinking.trim().is_empty()).then_some(thinking);
-            self.push(Block::Assistant {
-                thinking: kept_thinking,
-                text,
-            });
+        if let Some((Block::Streaming { thinking, text }, id)) = self.pop_last_with_id() {
+            if !thinking.trim().is_empty() || !text.trim().is_empty() {
+                let kept_thinking = (!thinking.trim().is_empty()).then_some(thinking);
+                let preserved_id = if kept_thinking.is_some() {
+                    id
+                } else {
+                    self.fold_overrides.remove(&id);
+                    next_block_id()
+                };
+                self.push_with_id(
+                    Block::Assistant {
+                        thinking: kept_thinking,
+                        text,
+                    },
+                    preserved_id,
+                );
+            } else {
+                self.fold_overrides.remove(&id);
+            }
         }
     }
 
     pub fn commit_assistant_message(&mut self, text: String) {
-        let thinking = if matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
-            match self.pop_last() {
-                Some(Block::Streaming { thinking, .. }) if !thinking.trim().is_empty() => {
-                    Some(thinking)
+        let (thinking, preserved_id) =
+            if matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
+                match self.pop_last_with_id() {
+                    Some((Block::Streaming { thinking, .. }, id))
+                        if !thinking.trim().is_empty() =>
+                    {
+                        (Some(thinking), Some(id))
+                    }
+                    Some((_, id)) => {
+                        self.fold_overrides.remove(&id);
+                        (None, None)
+                    }
+                    None => (None, None),
                 }
-                _ => None,
-            }
-        } else {
-            None
-        };
-        self.push(Block::Assistant { thinking, text });
+            } else {
+                (None, None)
+            };
+        let id = preserved_id.unwrap_or_else(next_block_id);
+        self.push_with_id(Block::Assistant { thinking, text }, id);
     }
 
     pub fn tool_started(&mut self, call_id: &str, tool_name: &str, operation: &str) {

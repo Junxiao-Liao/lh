@@ -12,8 +12,10 @@ pub fn apply_editing_key(editor: &mut Editor, key: Key, action: Option<Action>) 
         (_, Some(Action::CursorWordRight)) => editor.move_word_right(),
         (_, Some(Action::CursorBufferStart)) => editor.move_buffer_start(),
         (_, Some(Action::CursorBufferEnd)) => editor.move_buffer_end(),
-        (_, Some(Action::DeleteWordBackward)) => editor.delete_word_backward(),
-        (_, Some(Action::DeleteWordForward)) => editor.delete_word_forward(),
+        (Key::CtrlBackspace | Key::AltBackspace | Key::Ctrl('w') | Key::Ctrl('h'), _)
+        | (_, Some(Action::DeleteWordBackward)) => editor.delete_word_backward(),
+        (Key::CtrlDelete | Key::AltDelete | Key::Alt('d') | Key::Alt('D'), _)
+        | (_, Some(Action::DeleteWordForward)) => editor.delete_word_forward(),
         (_, Some(Action::Undo)) => editor.undo(),
         (_, Some(Action::Redo)) => editor.redo(),
         _ => return false,

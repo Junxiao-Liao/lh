@@ -133,6 +133,7 @@ impl ConfigSurface {
                     self.reset_scroll_offsets();
                     self.rebuild_items(0);
                 } else {
+                    self.body_scroll = None;
                     self.sync_hub_selection_to_rail();
                 }
             }
@@ -167,6 +168,7 @@ impl ConfigSurface {
                     self.reset_scroll_offsets();
                     self.rebuild_items(0);
                 } else {
+                    self.body_scroll = None;
                     self.sync_hub_selection_to_rail();
                 }
             }
@@ -197,6 +199,7 @@ impl ConfigSurface {
                     self.reset_scroll_offsets();
                     self.rebuild_items(0);
                 } else {
+                    self.body_scroll = None;
                     self.sync_hub_selection_to_rail();
                 }
             }
@@ -227,6 +230,7 @@ impl ConfigSurface {
                     self.reset_scroll_offsets();
                     self.rebuild_items(0);
                 } else {
+                    self.body_scroll = None;
                     self.sync_hub_selection_to_rail();
                 }
             }
@@ -254,6 +258,7 @@ impl ConfigSurface {
                 self.reset_scroll_offsets();
                 self.rebuild_items(0);
             } else {
+                self.body_scroll = None;
                 self.sync_hub_selection_to_rail();
             }
         } else {
@@ -279,6 +284,7 @@ impl ConfigSurface {
                 self.reset_scroll_offsets();
                 self.rebuild_items(0);
             } else {
+                self.body_scroll = None;
                 self.sync_hub_selection_to_rail();
             }
         } else {
