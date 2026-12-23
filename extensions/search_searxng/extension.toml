@@ -1,0 +1,62 @@
+name = "search_searxng"
+version = "0.1.0"
+description = "Self-hosted SearXNG JSON API web search backend"
+entry = "main.lua"
+default_enabled = false
+role_priority = 50
+primitives = ["fetch"]
+kinds = ["tool"]
+
+[[config]]
+name = "base_url"
+label = "SearXNG base URL"
+type = "url"
+required = true
+placeholder = "http://localhost:8080"
+description = "Base URL of your self-hosted SearXNG instance"
+
+[[config]]
+name = "engines"
+label = "Engines"
+type = "string"
+default = ""
+description = "Optional comma-separated SearXNG engine list"
+
+[[config]]
+name = "categories"
+label = "Categories"
+type = "string"
+default = "general"
+description = "Comma-separated SearXNG categories"
+
+[[config]]
+name = "language"
+label = "Language"
+type = "string"
+default = "auto"
+description = "SearXNG language code"
+
+[[config]]
+name = "default_limit"
+label = "Default limit"
+type = "integer"
+default = "10"
+min = 1
+max = 50
+description = "Default maximum number of search results to return"
+
+[[config]]
+name = "timeout_secs"
+label = "Timeout (s)"
+type = "integer"
+default = "20"
+min = 1
+max = 120
+description = "HTTP request timeout in seconds"
+
+[[secrets]]
+name = "auth_header"
+label = "Authorization header"
+required = false
+hosts = ["localhost", "127.0.0.1", "::1", "$base_url"]
+description = "Optional Authorization header value sent to your SearXNG instance"

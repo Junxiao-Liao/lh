@@ -1,0 +1,40 @@
+name = "fetch_crawl4ai"
+version = "0.1.0"
+description = "Self-hosted Crawl4AI REST API fetcher with JS rendering and native markdown"
+entry = "main.lua"
+default_enabled = false
+role_priority = 60
+primitives = ["fetch"]
+kinds = ["tool"]
+
+[[config]]
+name = "base_url"
+label = "Crawl4AI base URL"
+type = "url"
+required = true
+placeholder = "http://localhost:11235"
+description = "Base URL of your self-hosted Crawl4AI server"
+
+[[config]]
+name = "cache_mode"
+label = "Cache mode"
+type = "enum"
+options = ["enabled", "bypass", "disabled"]
+default = "enabled"
+description = "Crawl4AI cache mode"
+
+[[config]]
+name = "timeout_secs"
+label = "Timeout (s)"
+type = "integer"
+default = "45"
+min = 1
+max = 120
+description = "HTTP request timeout in seconds"
+
+[[secrets]]
+name = "api_token"
+label = "API token"
+required = false
+hosts = ["localhost", "127.0.0.1", "::1", "$base_url"]
+description = "Optional bearer API token for Crawl4AI"

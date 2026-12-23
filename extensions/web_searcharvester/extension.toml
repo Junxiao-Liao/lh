@@ -1,0 +1,41 @@
+name = "web_searcharvester"
+version = "0.1.0"
+description = "Self-hosted Searcharvester Tavily-compatible search and extraction API"
+entry = "main.lua"
+default_enabled = false
+role_priority = 55
+primitives = ["fetch"]
+kinds = ["tool"]
+
+[[config]]
+name = "base_url"
+label = "Searcharvester base URL"
+type = "url"
+required = true
+placeholder = "http://localhost:8085"
+description = "Base URL of your self-hosted Searcharvester server"
+
+[[config]]
+name = "default_limit"
+label = "Default limit"
+type = "integer"
+default = "8"
+min = 1
+max = 50
+description = "Default maximum number of search results to return"
+
+[[config]]
+name = "timeout_secs"
+label = "Timeout (s)"
+type = "integer"
+default = "30"
+min = 1
+max = 120
+description = "HTTP request timeout in seconds"
+
+[[secrets]]
+name = "secret_key"
+label = "Secret key"
+required = false
+hosts = ["localhost", "127.0.0.1", "::1", "$base_url"]
+description = "Optional API secret key for Searcharvester"

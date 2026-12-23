@@ -76,6 +76,51 @@ pub const OFFICIAL_EXTENSIONS: &[OfficialExtension] = &[
         manifest: include_str!("../../../extensions/web_search/extension.toml"),
         entry: Some(include_str!("../../../extensions/web_search/main.lua")),
     },
+    OfficialExtension {
+        name: "search_searxng",
+        manifest: include_str!("../../../extensions/search_searxng/extension.toml"),
+        entry: Some(include_str!("../../../extensions/search_searxng/main.lua")),
+    },
+    OfficialExtension {
+        name: "search_openserp",
+        manifest: include_str!("../../../extensions/search_openserp/extension.toml"),
+        entry: Some(include_str!("../../../extensions/search_openserp/main.lua")),
+    },
+    OfficialExtension {
+        name: "search_ddgs",
+        manifest: include_str!("../../../extensions/search_ddgs/extension.toml"),
+        entry: Some(include_str!("../../../extensions/search_ddgs/main.lua")),
+    },
+    OfficialExtension {
+        name: "fetch_trafilatura",
+        manifest: include_str!("../../../extensions/fetch_trafilatura/extension.toml"),
+        entry: Some(include_str!("../../../extensions/fetch_trafilatura/main.lua")),
+    },
+    OfficialExtension {
+        name: "fetch_scrapling",
+        manifest: include_str!("../../../extensions/fetch_scrapling/extension.toml"),
+        entry: Some(include_str!("../../../extensions/fetch_scrapling/main.lua")),
+    },
+    OfficialExtension {
+        name: "fetch_crawl4ai",
+        manifest: include_str!("../../../extensions/fetch_crawl4ai/extension.toml"),
+        entry: Some(include_str!("../../../extensions/fetch_crawl4ai/main.lua")),
+    },
+    OfficialExtension {
+        name: "fetch_firecrawl",
+        manifest: include_str!("../../../extensions/fetch_firecrawl/extension.toml"),
+        entry: Some(include_str!("../../../extensions/fetch_firecrawl/main.lua")),
+    },
+    OfficialExtension {
+        name: "web_searxncrawl",
+        manifest: include_str!("../../../extensions/web_searxncrawl/extension.toml"),
+        entry: Some(include_str!("../../../extensions/web_searxncrawl/main.lua")),
+    },
+    OfficialExtension {
+        name: "web_searcharvester",
+        manifest: include_str!("../../../extensions/web_searcharvester/extension.toml"),
+        entry: Some(include_str!("../../../extensions/web_searcharvester/main.lua")),
+    },
 ];
 
 pub fn is_official_extension(name: &str) -> bool {

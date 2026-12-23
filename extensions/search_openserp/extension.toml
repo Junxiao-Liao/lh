@@ -1,0 +1,49 @@
+name = "search_openserp"
+version = "0.1.0"
+description = "Self-hosted OpenSERP REST API web search with optional markdown extraction"
+entry = "main.lua"
+default_enabled = false
+role_priority = 45
+primitives = ["fetch"]
+kinds = ["tool"]
+
+[[config]]
+name = "base_url"
+label = "OpenSERP base URL"
+type = "url"
+required = true
+placeholder = "http://localhost:7000"
+description = "Base URL of your self-hosted OpenSERP server"
+
+[[config]]
+name = "engine"
+label = "Engine"
+type = "enum"
+options = ["google", "bing", "duckduckgo", "yandex", "baidu", "ecosia"]
+default = "google"
+description = "Default search engine routed through OpenSERP"
+
+[[config]]
+name = "default_limit"
+label = "Default limit"
+type = "integer"
+default = "10"
+min = 1
+max = 50
+description = "Default maximum number of search results to return"
+
+[[config]]
+name = "extract_markdown"
+label = "Extract markdown"
+type = "boolean"
+default = "false"
+description = "Ask OpenSERP to include extracted markdown content when available"
+
+[[config]]
+name = "timeout_secs"
+label = "Timeout (s)"
+type = "integer"
+default = "30"
+min = 1
+max = 120
+description = "HTTP request timeout in seconds"

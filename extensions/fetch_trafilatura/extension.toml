@@ -1,0 +1,47 @@
+name = "fetch_trafilatura"
+version = "0.1.0"
+description = "Local Trafilatura CLI article and documentation extraction without a browser"
+entry = "main.lua"
+default_enabled = false
+role_priority = 35
+primitives = ["exec"]
+kinds = ["tool"]
+
+[[config]]
+name = "command"
+label = "Command"
+type = "command"
+required = true
+default = "uvx trafilatura"
+description = "Executable and base arguments used to invoke trafilatura (for example uvx trafilatura)"
+
+[[config]]
+name = "output_format"
+label = "Output format"
+type = "enum"
+options = ["markdown", "txt", "json"]
+default = "markdown"
+description = "Output format requested from trafilatura"
+
+[[config]]
+name = "include_links"
+label = "Include links"
+type = "boolean"
+default = "true"
+description = "Keep hyperlinks in extracted content"
+
+[[config]]
+name = "include_tables"
+label = "Include tables"
+type = "boolean"
+default = "true"
+description = "Keep tables in extracted content"
+
+[[config]]
+name = "timeout_secs"
+label = "Timeout (s)"
+type = "integer"
+default = "25"
+min = 1
+max = 120
+description = "Command execution timeout in seconds"

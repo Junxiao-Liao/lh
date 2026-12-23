@@ -1,18 +1,40 @@
 name = "web_fetch"
-version = "0.1.0"
-description = "Fetch a web page or text document and convert HTML into readable markdown/text"
+version = "0.2.0"
+description = "Fetch a web page or text document and extract readable markdown with zero external setup"
 entry = "main.lua"
+default_enabled = true
+role_priority = 10
 primitives = ["fetch"]
 kinds = ["tool"]
 
 [[config]]
 name = "user_agent"
+label = "User-Agent"
 type = "string"
-default = "lh-web-fetch/0.1 (+https://github.com/Junxiao-Liao/lh)"
+default = "lh/0.7"
 description = "User-Agent header sent on HTTP requests"
 
 [[config]]
 name = "max_bytes"
+label = "Max bytes"
 type = "integer"
-default = "262144"
+default = "524288"
+min = 1024
+max = 1048576
 description = "Maximum response body bytes read in memory per fetch"
+
+[[config]]
+name = "timeout_secs"
+label = "Timeout (s)"
+type = "integer"
+default = "20"
+min = 1
+max = 120
+description = "HTTP request timeout in seconds"
+
+[[config]]
+name = "extract_markdown"
+label = "Extract markdown"
+type = "boolean"
+default = "true"
+description = "Extract main article content and convert HTML responses into markdown"

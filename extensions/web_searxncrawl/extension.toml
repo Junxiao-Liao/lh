@@ -1,0 +1,41 @@
+name = "web_searxncrawl"
+version = "0.1.0"
+description = "Self-hosted searxNcrawl/SearCrawl unified search and JS-rendered markdown fetch"
+entry = "main.lua"
+default_enabled = false
+role_priority = 55
+primitives = ["fetch"]
+kinds = ["tool"]
+
+[[config]]
+name = "base_url"
+label = "searxNcrawl base URL"
+type = "url"
+required = true
+placeholder = "http://localhost:8000"
+description = "Base URL of your self-hosted searxNcrawl or SearCrawl server"
+
+[[config]]
+name = "default_limit"
+label = "Default limit"
+type = "integer"
+default = "8"
+min = 1
+max = 50
+description = "Default maximum number of search results to return"
+
+[[config]]
+name = "timeout_secs"
+label = "Timeout (s)"
+type = "integer"
+default = "45"
+min = 1
+max = 120
+description = "HTTP request timeout in seconds"
+
+[[secrets]]
+name = "api_key"
+label = "API key"
+required = false
+hosts = ["localhost", "127.0.0.1", "::1", "$base_url"]
+description = "Optional bearer API key for searxNcrawl"

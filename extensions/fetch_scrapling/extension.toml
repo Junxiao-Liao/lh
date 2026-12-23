@@ -1,0 +1,40 @@
+name = "fetch_scrapling"
+version = "0.1.0"
+description = "Local Scrapling CLI fetcher with optional headless browser rendering"
+entry = "main.lua"
+default_enabled = false
+role_priority = 55
+primitives = ["exec"]
+kinds = ["tool"]
+
+[[config]]
+name = "command"
+label = "Command"
+type = "command"
+required = true
+default = "uvx --from scrapling scrapling"
+description = "Executable and base arguments used to invoke scrapling"
+
+[[config]]
+name = "mode"
+label = "Fetch mode"
+type = "enum"
+options = ["get", "fetch", "stealthy-fetch"]
+default = "get"
+description = "Scrapling extraction mode"
+
+[[config]]
+name = "headless"
+label = "Headless"
+type = "boolean"
+default = "true"
+description = "Run browser-backed fetch modes headlessly"
+
+[[config]]
+name = "timeout_secs"
+label = "Timeout (s)"
+type = "integer"
+default = "45"
+min = 1
+max = 120
+description = "Command execution timeout in seconds"

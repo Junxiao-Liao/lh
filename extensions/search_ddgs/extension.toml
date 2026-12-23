@@ -1,0 +1,56 @@
+name = "search_ddgs"
+version = "0.1.0"
+description = "Local Python ddgs CLI web search executed directly without a shell"
+entry = "main.lua"
+default_enabled = false
+role_priority = 30
+primitives = ["exec"]
+kinds = ["tool"]
+
+[[config]]
+name = "command"
+label = "Command"
+type = "command"
+required = true
+default = "uvx ddgs"
+description = "Executable and base arguments used to invoke ddgs (for example uvx ddgs)"
+
+[[config]]
+name = "backend"
+label = "Backend"
+type = "string"
+default = "auto"
+description = "DDGS backend selector"
+
+[[config]]
+name = "region"
+label = "Region"
+type = "string"
+default = "wt-wt"
+description = "Search region code"
+
+[[config]]
+name = "safesearch"
+label = "Safe search"
+type = "enum"
+options = ["on", "moderate", "off"]
+default = "moderate"
+description = "Safe search filtering level"
+
+[[config]]
+name = "default_limit"
+label = "Default limit"
+type = "integer"
+default = "10"
+min = 1
+max = 50
+description = "Default maximum number of search results to return"
+
+[[config]]
+name = "timeout_secs"
+label = "Timeout (s)"
+type = "integer"
+default = "20"
+min = 1
+max = 120
+description = "Command execution timeout in seconds"

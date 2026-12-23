@@ -36,7 +36,7 @@ Usage:
   lh install <source> [-l|--local]
 
 Arguments:
-  <source>  `official` (or `official:<name>` for openrouter/openai/anthropic/gemini/web_fetch/web_search), a git shorthand (`git:host/user/repo[@ref]`), explicit git URL (`https://`, `ssh://`, `git://`, `git@`, `file://`, optional `@ref`), or local directory path.
+  <source>  `official` (or `official:<name>` for openrouter/openai/anthropic/gemini/mcp/web_fetch/web_search/search_searxng/search_openserp/search_ddgs/fetch_trafilatura/fetch_scrapling/fetch_crawl4ai/fetch_firecrawl/web_searxncrawl/web_searcharvester), a git shorthand (`git:host/user/repo[@ref]`), explicit git URL (`https://`, `ssh://`, `git://`, `git@`, `file://`, optional `@ref`), or local directory path.
 
 Options:
   -l, --local  Install into project scope (<LH_DATA_DIR>/projects/<key>/extensions/) instead of global scope (<LH_DATA_DIR>/global/extensions/). Project extensions require one-time interactive trust and cannot declare [provider].

@@ -1,0 +1,46 @@
+name = "fetch_firecrawl"
+version = "0.1.0"
+description = "Self-hosted Firecrawl or Crawlit-compatible API scraper with optional search"
+entry = "main.lua"
+default_enabled = false
+role_priority = 65
+primitives = ["fetch"]
+kinds = ["tool"]
+
+[[config]]
+name = "base_url"
+label = "Firecrawl base URL"
+type = "url"
+required = true
+placeholder = "http://localhost:3002"
+description = "Base URL of your self-hosted Firecrawl or Crawlit-compatible server"
+
+[[config]]
+name = "only_main_content"
+label = "Only main content"
+type = "boolean"
+default = "true"
+description = "Request main article content only when scraping"
+
+[[config]]
+name = "enable_search"
+label = "Enable search tool"
+type = "boolean"
+default = "false"
+description = "Allow firecrawl_search calls against /v1/search"
+
+[[config]]
+name = "timeout_secs"
+label = "Timeout (s)"
+type = "integer"
+default = "45"
+min = 1
+max = 120
+description = "HTTP request timeout in seconds"
+
+[[secrets]]
+name = "api_key"
+label = "API key"
+required = false
+hosts = ["localhost", "127.0.0.1", "::1", "$base_url"]
+description = "Optional bearer API key for Firecrawl-compatible servers"
