@@ -1,6 +1,6 @@
 mod config;
 mod queries;
-mod util;
+mod resolve;
 
 use std::{io::IsTerminal, path::Path};
 
@@ -10,7 +10,7 @@ use rust_i18n::t;
 use self::{
     config::{run_config, run_disable, run_enable},
     queries::run_list,
-    util::{list_extension_files, read_manifest, resolve_verify_target, workspace_for_scope},
+    resolve::{list_extension_files, read_manifest, resolve_verify_target, workspace_for_scope},
 };
 use crate::{
     cli::CliCommand,

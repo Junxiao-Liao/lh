@@ -94,10 +94,7 @@ pub(super) async fn export_session_markdown(
     }
     let write_target = target.clone();
     match tokio::task::spawn_blocking(move || {
-        if let Some(parent) = write_target.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&write_target, markdown)
+        lh_core::api::project_state::write_atomic(&write_target, markdown.as_bytes())
     })
     .await
     {

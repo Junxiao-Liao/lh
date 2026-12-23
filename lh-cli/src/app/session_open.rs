@@ -354,13 +354,7 @@ async fn export_transcript_inner(request: ExportTranscriptRequest) -> Result<Pat
     };
     let write_path = path.clone();
     tokio::task::spawn_blocking(move || {
-        if let Some(parent) = write_path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&write_path, markdown)
+        lh_core::api::project_state::write_atomic(&write_path, markdown.as_bytes())
     })
     .await
     .map_err(|error| error.to_string())?

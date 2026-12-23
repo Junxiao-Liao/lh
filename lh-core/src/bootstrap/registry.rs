@@ -66,7 +66,6 @@ pub(super) fn configuration_keys() -> Vec<configuration::KeyEntry> {
     keys.extend(edit::config_keys());
     keys.extend(tasks::config_keys());
     keys.extend(session_debug_log::config_keys());
-    keys.extend(crate::store::storage_config_keys());
     keys.extend(sandbox_config_keys());
     keys
 }

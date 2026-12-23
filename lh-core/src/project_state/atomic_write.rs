@@ -25,7 +25,16 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         if let Some(permissions) = existing_mode {
             fs::set_permissions(&temp, permissions)?;
         }
-        fs::rename(&temp, path)
+        match fs::rename(&temp, path) {
+            Ok(()) => Ok(()),
+            Err(first_error) => {
+                if path.exists() && fs::remove_file(path).is_ok() {
+                    fs::rename(&temp, path)
+                } else {
+                    Err(first_error)
+                }
+            }
+        }
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temp);

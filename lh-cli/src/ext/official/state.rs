@@ -82,17 +82,6 @@ pub(super) fn write_official_state(
     fs::create_dir_all(data_dir).map_err(|error| error.to_string())?;
     let mut json = serde_json::to_string_pretty(state).map_err(|error| error.to_string())?;
     json.push('\n');
-    let temp = data_dir.join(format!(".official-extensions.{}.tmp", std::process::id()));
-    fs::write(&temp, json).map_err(|error| error.to_string())?;
-    if let Err(first_error) = fs::rename(&temp, sentinel) {
-        if sentinel.exists()
-            && fs::remove_file(sentinel).is_ok()
-            && fs::rename(&temp, sentinel).is_ok()
-        {
-            return Ok(());
-        }
-        let _ = fs::remove_file(&temp);
-        return Err(first_error.to_string());
-    }
-    Ok(())
+    lh_core::api::project_state::write_atomic(sentinel, json.as_bytes())
+        .map_err(|error| error.to_string())
 }

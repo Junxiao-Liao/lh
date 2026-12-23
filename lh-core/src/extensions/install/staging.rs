@@ -163,10 +163,12 @@ pub(super) fn rewrite_manifest_name(directory: &Path, new_name: &str) -> Result<
             detail: error.to_string(),
         })?
     };
-    fs::write(&manifest_path, updated).map_err(|error| InstallError::Io {
-        operation: t!(crate::extensions::strings::INSTALL_OP_UPDATE_MANIFEST_NAME),
-        path: manifest_path,
-        detail: error.to_string(),
+    crate::project_state::write_atomic(&manifest_path, updated.as_bytes()).map_err(|error| {
+        InstallError::Io {
+            operation: t!(crate::extensions::strings::INSTALL_OP_UPDATE_MANIFEST_NAME),
+            path: manifest_path,
+            detail: error.to_string(),
+        }
     })
 }
 

@@ -11,7 +11,7 @@ use lh_core::api::extensions::{
 use lh_core::bootstrap;
 use rust_i18n::t;
 
-use super::util::{list_source_tag, read_manifest};
+use super::resolve::{list_source_tag, read_manifest};
 use crate::ext::{
     output::{ExtensionListStatus, format_listed_with_status},
     strings::CONFIG_UNKNOWN_KEY,

@@ -15,6 +15,8 @@ const APPROVED_FS_WRITE_FILES: &[&str] = &[
     "lh-core/src/store/maintenance/inspect.rs",
     "lh-cli/src/ext/official/mod.rs",
     "lh-cli/src/terminal/crash_log.rs",
+    "lh-cli/src/update/archive.rs",
+    "lh-cli/src/update/fetch.rs",
 ];
 
 const APPROVED_FILE_FLUSH_FILES: &[&str] = &[
@@ -23,6 +25,8 @@ const APPROVED_FILE_FLUSH_FILES: &[&str] = &[
     "lh-core/src/store/bounded_spool.rs",
     "lh-core/src/store/connect.rs",
     "lh-cli/src/terminal/crash_log.rs",
+    "lh-cli/src/update/archive.rs",
+    "lh-cli/src/update/fetch.rs",
 ];
 
 const APPROVED_TEMP_DIR_FILES: &[&str] = &["lh-core/src/project_state/staging.rs"];

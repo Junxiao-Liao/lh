@@ -10,7 +10,7 @@ use rust_i18n::t;
 
 use super::{
     queries::{read_manifest_config_values, resolve_configured_secrets, validate_requested_sets},
-    util::{
+    resolve::{
         activation_source_for, list_source_tag, read_manifest, workspace_for_scope,
         write_to_install_scope,
     },

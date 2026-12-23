@@ -142,7 +142,7 @@ pub mod api {
             session_output_directory, session_output_file, session_output_recorded_path,
             sessions_directory, sweep_stale_staging, user_crash_log_path, user_data_directory,
             user_exports_directory, user_extensions_directory, user_staging_directory,
-            user_state_roots, workspace_key,
+            user_state_roots, workspace_key, write_atomic,
         };
     }
 
@@ -193,6 +193,10 @@ pub mod api {
     }
 
     pub mod storage {
+        pub use crate::configuration::{
+            StorageMaxDeepResearchRunsPerProjectKey, StorageMaxProjectBytesKey,
+            StorageMaxSessionAgeDaysKey, StorageMaxSessionsPerProjectKey, resolve_storage_policy,
+        };
         pub use crate::store::{
             BASH_ROLLING_TAIL_BYTES, BoundedSpool, BoundedWriteSummary, CacheStorageStatus,
             DEFAULT_EXTERNAL_SPOOL_BYTES, DEFAULT_MAX_DEEP_RESEARCH_RUNS_PER_PROJECT,
@@ -200,12 +204,9 @@ pub mod api {
             DEFAULT_MAX_SESSIONS_PER_PROJECT, DatabaseError, GC_INTERVAL_MS, MAX_BASH_SPOOL_BYTES,
             MAX_EXTERNAL_SPOOL_BYTES, MAX_PASSAGE_BYTES, MAX_RUN_PASSAGES_BYTES,
             MAX_SESSION_SPOOL_BYTES, MAX_TOOL_REPORT_SPOOL_BYTES, ProjectStorageStatus,
-            PruneOptions, PruneReport, SessionDatabase, SessionId, SpoolCap,
-            StorageMaxDeepResearchRunsPerProjectKey, StorageMaxProjectBytesKey,
-            StorageMaxSessionAgeDaysKey, StorageMaxSessionsPerProjectKey, StoragePolicy,
+            PruneOptions, PruneReport, SessionDatabase, SessionId, SpoolCap, StoragePolicy,
             StorageStatus, TimestampMs, enforce_directory_budget, maybe_run_throttled_gc,
-            prune_project, prune_storage, resolve_storage_policy, storage_status,
-            write_bounded_file,
+            prune_project, prune_storage, storage_status, write_bounded_file,
         };
     }
 

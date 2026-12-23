@@ -152,10 +152,17 @@ pub(super) fn replace_extension_directory(
 
     let write_result = (|| -> Result<(), String> {
         fs::create_dir_all(&staging).map_err(|error| error.to_string())?;
-        fs::write(staging.join("extension.toml"), extension.manifest)
-            .map_err(|error| error.to_string())?;
+        lh_core::api::project_state::write_atomic(
+            &staging.join("extension.toml"),
+            extension.manifest.as_bytes(),
+        )
+        .map_err(|error| error.to_string())?;
         if let Some(entry) = extension.entry {
-            fs::write(staging.join("main.lua"), entry).map_err(|error| error.to_string())?;
+            lh_core::api::project_state::write_atomic(
+                &staging.join("main.lua"),
+                entry.as_bytes(),
+            )
+            .map_err(|error| error.to_string())?;
         }
         Ok(())
     })();

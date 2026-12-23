@@ -12,22 +12,25 @@ pub fn write_custom_provider(plan: &CustomProviderPlan) -> Result<PathBuf, Strin
         .to_string()
     })?;
     let manifest_path = plan.directory.join("extension.toml");
-    fs::write(&manifest_path, &plan.manifest_toml).map_err(|error| {
-        rust_i18n::t!(
-            "login.error_write_file",
-            path = manifest_path.display().to_string(),
-            error = error.to_string()
-        )
-        .to_string()
-    })?;
+    lh_core::api::project_state::write_atomic(&manifest_path, plan.manifest_toml.as_bytes())
+        .map_err(|error| {
+            rust_i18n::t!(
+                "login.error_write_file",
+                path = manifest_path.display().to_string(),
+                error = error.to_string()
+            )
+            .to_string()
+        })?;
     let entry_path = plan.directory.join("main.lua");
-    fs::write(&entry_path, &plan.entry_lua).map_err(|error| {
-        rust_i18n::t!(
-            "login.error_write_file",
-            path = entry_path.display().to_string(),
-            error = error.to_string()
-        )
-        .to_string()
-    })?;
+    lh_core::api::project_state::write_atomic(&entry_path, plan.entry_lua.as_bytes()).map_err(
+        |error| {
+            rust_i18n::t!(
+                "login.error_write_file",
+                path = entry_path.display().to_string(),
+                error = error.to_string()
+            )
+            .to_string()
+        },
+    )?;
     Ok(plan.directory.clone())
 }

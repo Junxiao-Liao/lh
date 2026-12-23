@@ -14,10 +14,12 @@ pub fn write_scaffold(plan: &ScaffoldPlan) -> Result<(), InstallError> {
     })?;
     for file in &plan.files {
         let path = plan.directory.join(file.relative_path);
-        fs::write(&path, &file.contents).map_err(|error| InstallError::Io {
-            operation: t!(crate::extensions::strings::INSTALL_OP_WRITE_SCAFFOLD_FILE),
-            path,
-            detail: error.to_string(),
+        crate::project_state::write_atomic(&path, file.contents.as_bytes()).map_err(|error| {
+            InstallError::Io {
+                operation: t!(crate::extensions::strings::INSTALL_OP_WRITE_SCAFFOLD_FILE),
+                path,
+                detail: error.to_string(),
+            }
         })?;
     }
     Ok(())

@@ -9,9 +9,9 @@ use super::{
 fn lh_core_tier(module: &str) -> Option<u8> {
     match module {
         "prompts" | "project_state" | "store" | "configuration" | "lua" | "skills"
-        | "extension_trust" | "session_events" | "session_plan" | "entry_tree"
-        | "project_memory" | "session_debug_log" | "input_admission" => Some(0),
-        "provider" => Some(1),
+        | "extension_trust" | "session_plan" | "entry_tree" | "project_memory"
+        | "input_admission" => Some(0),
+        "provider" | "session_events" | "session_debug_log" => Some(1),
         "tools" | "sandbox" | "mcp" | "extensions" | "agents" | "compaction"
         | "request_construction" | "deep_research" | "dynamic_workflows" => Some(2),
         "session" => Some(3),

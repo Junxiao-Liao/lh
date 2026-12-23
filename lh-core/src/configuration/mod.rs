@@ -4,6 +4,7 @@ mod registration;
 mod resolution;
 mod shared_configuration;
 mod snapshot;
+mod storage_keys;
 mod store;
 mod strings;
 mod types;
@@ -12,7 +13,7 @@ mod writer;
 pub use error::ConfigurationError;
 
 pub fn config_keys() -> Vec<KeyEntry> {
-    Vec::new()
+    storage_keys::config_keys()
 }
 
 pub fn config_families() -> Vec<KeyFamily> {
@@ -25,6 +26,10 @@ pub fn extension_config_key_name(extension_name: &str, key_name: &str) -> String
 pub use registration::{ConfigurationKey, FamilyField, KeyEntry, KeyFamily};
 pub use shared_configuration::SharedConfiguration;
 pub use snapshot::Configuration;
+pub use storage_keys::{
+    StorageMaxDeepResearchRunsPerProjectKey, StorageMaxProjectBytesKey,
+    StorageMaxSessionAgeDaysKey, StorageMaxSessionsPerProjectKey, resolve_storage_policy,
+};
 pub use types::WriteScope;
 pub use writer::ConfigurationWriter;
 

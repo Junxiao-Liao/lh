@@ -26,10 +26,8 @@ pub(crate) use lazy_database::LazyDatabase;
 pub use maintenance::{
     CacheStorageStatus, DEFAULT_MAX_DEEP_RESEARCH_RUNS_PER_PROJECT, DEFAULT_MAX_PROJECT_BYTES,
     DEFAULT_MAX_SESSION_AGE_DAYS, DEFAULT_MAX_SESSIONS_PER_PROJECT, GC_INTERVAL_MS,
-    ProjectStorageStatus, PruneOptions, PruneReport, StorageMaxDeepResearchRunsPerProjectKey,
-    StorageMaxProjectBytesKey, StorageMaxSessionAgeDaysKey, StorageMaxSessionsPerProjectKey,
-    StoragePolicy, StorageStatus, config_keys as storage_config_keys, maybe_run_throttled_gc,
-    prune_project, prune_storage, resolve_policy as resolve_storage_policy, storage_status,
+    ProjectStorageStatus, PruneOptions, PruneReport, StoragePolicy, StorageStatus,
+    maybe_run_throttled_gc, prune_project, prune_storage, storage_status,
 };
 pub(crate) use schema_version::{
     DbSchemaKind, SCHEMA_VERSION, ensure_initial_schema_tables, ensure_schema_version,
