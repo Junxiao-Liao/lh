@@ -21,7 +21,7 @@ use crate::{
         strings::{EFFECT_DENIED, EFFECT_FAILED, EFFECT_UNAVAILABLE, EFFECT_UNDECLARED},
     },
     provider::CredentialStore,
-    session_events::ToolProgress,
+    session_events::{EventSink, SessionEvent, ToolProgress},
     store::TimestampMs,
     tools::{
         Action, Approver, CommandAction, CommandEnvironment, DEFAULT_OUTPUT_LIMITS,
@@ -46,6 +46,7 @@ pub struct EffectContext<'a> {
     pub configuration: Option<SharedConfiguration>,
     pub credentials: Option<CredentialStore>,
     pub mcp_manager: Option<Arc<crate::mcp::McpClientManager>>,
+    pub events: Option<Arc<dyn EventSink>>,
 }
 
 pub struct EffectDispatcher<'a> {
@@ -54,6 +55,8 @@ pub struct EffectDispatcher<'a> {
     config_keys: Vec<ConfigKeyDecl>,
     secrets: Vec<SecretDecl>,
     context: Option<EffectContext<'a>>,
+    hook_configuration: Option<SharedConfiguration>,
+    hook_events: Option<Arc<dyn EventSink>>,
     side_effect_ran: bool,
 }
 
@@ -65,6 +68,30 @@ impl<'a> EffectDispatcher<'a> {
             config_keys: Vec::new(),
             secrets: Vec::new(),
             context,
+            hook_configuration: None,
+            hook_events: None,
+            side_effect_ran: false,
+        }
+    }
+
+    pub fn new_for_hook(
+        extension_name: String,
+        declared: Vec<Primitive>,
+        config_keys: Vec<ConfigKeyDecl>,
+        configuration: SharedConfiguration,
+        events: Arc<dyn EventSink>,
+    ) -> Self {
+        Self {
+            extension_name,
+            declared: declared
+                .into_iter()
+                .filter(|primitive| matches!(primitive, Primitive::Log))
+                .collect(),
+            config_keys,
+            secrets: Vec::new(),
+            context: None,
+            hook_configuration: Some(configuration),
+            hook_events: Some(events),
             side_effect_ran: false,
         }
     }
@@ -89,7 +116,7 @@ impl<'a> EffectDispatcher<'a> {
         let decision = tokio::select! {
             biased;
             _ = context.cancel.cancelled() => return Err("interrupted".to_owned()),
-            decision = context.approver.authorize(action, context.call_entry, context.now) => decision,
+            decision = context.approver.authorize(action, context.call_entry, context.now, &context.cancel) => decision,
         };
         match decision {
             Decision::Allowed { .. } => Ok(()),
@@ -111,16 +138,19 @@ impl EffectHandler for EffectDispatcher<'_> {
         if !self.declared.contains(&parsed) {
             return Err(t!(EFFECT_UNDECLARED, name = primitive).to_string());
         }
+        let items = arguments.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        if parsed == Primitive::Log {
+            return self.log(items);
+        }
         let context = self
             .context
             .as_ref()
             .ok_or_else(|| t!(EFFECT_UNAVAILABLE, name = primitive).to_string())?;
-        let items = arguments.as_array().map(Vec::as_slice).unwrap_or(&[]);
         let result = match parsed {
             Primitive::Exec => self.exec(context, items).await,
             Primitive::ReadFile => self.read_file(context, items).await,
             Primitive::WriteFile => self.write_file(context, items).await,
-            Primitive::Log => log(items),
+            Primitive::Log => unreachable!("log handled above"),
             Primitive::Time => Ok(json!(context.now.0)),
             Primitive::Fetch => {
                 execute_fetch(
@@ -170,6 +200,7 @@ impl EffectDispatcher<'_> {
             .context
             .as_ref()
             .and_then(|ctx| ctx.configuration.as_ref())
+            .or(self.hook_configuration.as_ref())
             .and_then(|shared| shared.get().resolved_text(&full_name).map(str::to_owned))
             .or_else(|| decl.default.clone());
         Ok(match value_text {
@@ -378,15 +409,29 @@ impl EffectDispatcher<'_> {
         })?;
         Ok(Json::Bool(true))
     }
-}
-
-fn log(items: &[Json]) -> Result<Json, String> {
-    let message = items
-        .first()
-        .and_then(Json::as_str)
-        .ok_or_else(|| t!(crate::extensions::strings::EFFECT_LOG_MESSAGE).to_string())?;
-    eprintln!("[extension] {message}");
-    Ok(Json::Bool(true))
+    fn log(&self, items: &[Json]) -> Result<Json, String> {
+        let message = items
+            .first()
+            .and_then(Json::as_str)
+            .ok_or_else(|| t!(crate::extensions::strings::EFFECT_LOG_MESSAGE).to_string())?;
+        let sink = self
+            .context
+            .as_ref()
+            .and_then(|context| context.events.as_ref())
+            .or(self.hook_events.as_ref());
+        if let Some(sink) = sink {
+            let source = if self.extension_name.is_empty() {
+                "extension".to_owned()
+            } else {
+                format!("extension:{}", self.extension_name)
+            };
+            sink.emit(SessionEvent::Diagnostic {
+                source,
+                message: message.to_owned(),
+            });
+        }
+        Ok(Json::Bool(true))
+    }
 }
 
 fn resolve_path(workspace_root: &Path, items: &[Json]) -> Result<PathBuf, String> {

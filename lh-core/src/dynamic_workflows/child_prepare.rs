@@ -150,7 +150,7 @@ pub(super) async fn prepare_child(
         let decision = tokio::select! {
             biased;
             _ = state.cancel.cancelled() => return Err(DynamicWorkflowsError::Interrupted),
-            decision = approver.approver.authorize(&action, call_entry, now) => decision,
+            decision = approver.approver.authorize(&action, call_entry, now, &state.cancel) => decision,
         };
         match decision {
             Decision::Allowed { .. } => state.lock().fanout_approved = true,

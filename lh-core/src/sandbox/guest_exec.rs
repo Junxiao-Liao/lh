@@ -59,7 +59,7 @@ impl BashExecutor for GuestBashExecutor {
             });
             match request
                 .approval
-                .authorize(&action, request.call_entry, request.now)
+                .authorize(&action, request.call_entry, request.now, &request.cancel)
                 .await
             {
                 Decision::Denied { reason } => return Some(reason),

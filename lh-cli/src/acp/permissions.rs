@@ -8,6 +8,7 @@ use lh_core::{
     Answer, AnswerError, Answerer, ApprovalPrompt, ExecutionLocation, GrantScope, StoredGrantScope,
 };
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use super::capabilities::{
     OPTION_ALLOW_ONCE, OPTION_ALLOW_PROJECT, OPTION_ALLOW_SESSION, OPTION_REJECT_ONCE,
@@ -121,8 +122,12 @@ impl AcpAnswerer {
 
 #[async_trait::async_trait]
 impl Answerer for AcpAnswerer {
-    async fn decide(&self, prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
-        if self.closed.load(Ordering::Relaxed) {
+    async fn decide(
+        &self,
+        prompt: &ApprovalPrompt<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<Answer, AnswerError> {
+        if self.closed.load(Ordering::Relaxed) || cancel.is_cancelled() {
             return Err(AnswerError::new(
                 rust_i18n::t!(super::strings::ERROR_CONNECTION_CLOSED).as_ref(),
             ));
@@ -187,8 +192,14 @@ impl Answerer for AcpAnswerer {
                 rust_i18n::t!(super::strings::ERROR_PERMISSION_HANDLER_CLOSED).as_ref(),
             )
         })?;
-        answer_rx.await.map_err(|_| {
-            AnswerError::new(rust_i18n::t!(super::strings::ERROR_PERMISSION_DROPPED).as_ref())
-        })?
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(AnswerError::new(
+                rust_i18n::t!(super::strings::ERROR_PERMISSION_DROPPED).as_ref(),
+            )),
+            result = answer_rx => result.map_err(|_| {
+                AnswerError::new(rust_i18n::t!(super::strings::ERROR_PERMISSION_DROPPED).as_ref())
+            })?,
+        }
     }
 }

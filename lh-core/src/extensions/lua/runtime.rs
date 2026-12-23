@@ -7,6 +7,7 @@ use mlua::{Function, Lua, Value};
 use rust_i18n::t;
 use serde_json::Value as Json;
 use tokio::sync::{Mutex, mpsc};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     extensions::{
@@ -139,8 +140,16 @@ impl ExtensionRuntime {
         event: &str,
         payload: Json,
         effects: &mut dyn EffectHandler,
+        cancel: &CancellationToken,
     ) -> Result<Json, RuntimeError> {
-        let mut guard = self.inner.lock().await;
+        if cancel.is_cancelled() {
+            return Err(RuntimeError::Cancelled);
+        }
+        let mut guard = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(RuntimeError::Cancelled),
+            guard = self.inner.lock() => guard,
+        };
         if self.disabled.load(Ordering::SeqCst) {
             return Err(RuntimeError::Disabled);
         }
@@ -151,8 +160,16 @@ impl ExtensionRuntime {
             .effect_slot
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sender);
-        let result =
-            Self::dispatch_inner(inner, &self.budget, event, payload, effects, &mut receiver).await;
+        let result = Self::dispatch_inner(
+            inner,
+            &self.budget,
+            event,
+            payload,
+            effects,
+            &mut receiver,
+            cancel,
+        )
+        .await;
         *self
             .effect_slot
             .lock()
@@ -160,7 +177,7 @@ impl ExtensionRuntime {
         match result {
             Ok(value) => Ok(value),
             Err(error) => {
-                if !matches!(error, RuntimeError::Handler(_)) {
+                if matches!(error, RuntimeError::Memory | RuntimeError::Crashed) {
                     self.disabled.store(true, Ordering::SeqCst);
                 }
                 Err(error)
@@ -175,6 +192,7 @@ impl ExtensionRuntime {
         payload: Json,
         effects: &mut dyn EffectHandler,
         receiver: &mut mpsc::UnboundedReceiver<EffectRequest>,
+        cancel: &CancellationToken,
     ) -> Result<Json, RuntimeError> {
         let (key, argument) = {
             let handlers = inner
@@ -224,6 +242,8 @@ impl ExtensionRuntime {
         let mut call = Box::pin(function.call_async::<Value>(argument));
         loop {
             tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(RuntimeError::Cancelled),
                 result = &mut call => {
                     return match result {
                         Ok(value) => from_lua(value)

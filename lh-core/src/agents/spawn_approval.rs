@@ -118,7 +118,7 @@ impl SpawnApprover<'_> {
         let decision = tokio::select! {
             biased;
             _ = self.cancel.cancelled() => return Err(SpawnFailure::Interrupted),
-            decision = self.approver.authorize(action, self.call_entry, self.now) => decision,
+            decision = self.approver.authorize(action, self.call_entry, self.now, &self.cancel) => decision,
         };
         match decision {
             Decision::Allowed { .. } => Ok(()),

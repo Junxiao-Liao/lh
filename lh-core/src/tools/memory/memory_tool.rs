@@ -180,7 +180,7 @@ impl MemoryTool {
             _ = context.cancel.cancelled() => {
                 return crate::tools::interrupted_tool_result(call, crate::tools::ExecutionLocation::Host);
             }
-            decision = context.approval.authorize(&review, context.call_entry, context.now) => decision,
+            decision = context.approval.authorize(&review, context.call_entry, context.now, &context.cancel) => decision,
         };
         if let Decision::Denied { reason } = decision {
             return memory_result::rejected(call, "remember".to_owned(), reason);
@@ -255,7 +255,7 @@ impl MemoryTool {
             _ = context.cancel.cancelled() => {
                 return Some(crate::tools::interrupted_tool_result(call, crate::tools::ExecutionLocation::Host));
             }
-            decision = context.approval.authorize(&review, context.call_entry, context.now) => decision,
+            decision = context.approval.authorize(&review, context.call_entry, context.now, &context.cancel) => decision,
         };
         match decision {
             Decision::Denied { reason } => {

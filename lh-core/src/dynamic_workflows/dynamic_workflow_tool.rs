@@ -223,7 +223,7 @@ impl Tool for DynamicWorkflowTool {
                 _ = context.cancel.cancelled() => {
                     return crate::tools::interrupted_tool_result(call, ExecutionLocation::Host);
                 }
-                decision = context.approval.authorize(&action, context.call_entry, context.now) => decision,
+                decision = context.approval.authorize(&action, context.call_entry, context.now, &context.cancel) => decision,
             };
             match decision {
                 Decision::Allowed { .. } => {}

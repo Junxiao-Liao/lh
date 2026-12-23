@@ -67,7 +67,12 @@ impl RunState {
 pub fn bind(lua: &Lua, state: Arc<RunState>) -> Result<(), LuaError> {
     let log_state = Arc::clone(&state);
     let log = lua.create_function(move |_, line: String| {
-        eprintln!("[dynamic-workflow {}] {line}", log_state.run_name);
+        log_state
+            .events
+            .emit(crate::session_events::SessionEvent::Diagnostic {
+                source: format!("dynamic-workflow:{}", log_state.run_name),
+                message: line,
+            });
         Ok(true)
     })?;
     lua.globals().set("log", log)?;

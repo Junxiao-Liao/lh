@@ -1,3 +1,5 @@
+use tokio_util::sync::CancellationToken;
+
 use crate::{entry_tree::EntryOrdinal, store::TimestampMs};
 
 use super::{action::Action, gate::ApprovalGate, verdict::Decision};
@@ -17,7 +19,8 @@ impl<'a> Approver<'a> {
         action: &Action,
         call_entry: EntryOrdinal,
         now: TimestampMs,
+        cancel: &CancellationToken,
     ) -> Decision {
-        self.gate.authorize(action, call_entry, now).await
+        self.gate.authorize(action, call_entry, now, cancel).await
     }
 }

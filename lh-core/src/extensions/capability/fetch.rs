@@ -172,7 +172,7 @@ pub async fn execute_fetch(
         let decision = tokio::select! {
             biased;
             _ = context.cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
-            decision = context.approver.authorize(&action, context.call_entry, context.now) => decision,
+            decision = context.approver.authorize(&action, context.call_entry, context.now, &context.cancel) => decision,
         };
         match decision {
             Decision::Allowed { .. } => {}

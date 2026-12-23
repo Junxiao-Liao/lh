@@ -109,7 +109,7 @@ impl EditTool {
                 _ = context.cancel.cancelled() => {
                     return crate::tools::interrupted_tool_result(call, self.file_access.location());
                 }
-                decision = context.approval.authorize(&action, context.call_entry, context.now) => decision,
+                decision = context.approval.authorize(&action, context.call_entry, context.now, &context.cancel) => decision,
             };
             if let Decision::Denied { reason } = decision {
                 return edit_result::rejected(call, operation, reason);

@@ -1,5 +1,6 @@
 use rust_i18n::t;
 use std::{error::Error, fmt};
+use tokio_util::sync::CancellationToken;
 
 use super::{
     action::{Action, ExecutionLocation},
@@ -45,14 +46,22 @@ pub enum Answer {
 
 #[async_trait::async_trait]
 pub trait Answerer: Send + Sync {
-    async fn decide(&self, prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError>;
+    async fn decide(
+        &self,
+        prompt: &ApprovalPrompt<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<Answer, AnswerError>;
 }
 
 pub struct UnavailableAnswerer;
 
 #[async_trait::async_trait]
 impl Answerer for UnavailableAnswerer {
-    async fn decide(&self, _prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
+    async fn decide(
+        &self,
+        _prompt: &ApprovalPrompt<'_>,
+        _cancel: &CancellationToken,
+    ) -> Result<Answer, AnswerError> {
         Err(AnswerError::new(
             t!(super::strings::NO_USER_ANSWER).as_ref(),
         ))

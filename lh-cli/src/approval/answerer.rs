@@ -3,6 +3,7 @@ use lh_core::{
 };
 use rust_i18n::t;
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use super::strings::{CANCELLED, SURFACE_UNAVAILABLE};
 
@@ -42,7 +43,14 @@ impl InteractiveAnswerer {
 
 #[async_trait::async_trait]
 impl Answerer for InteractiveAnswerer {
-    async fn decide(&self, prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
+    async fn decide(
+        &self,
+        prompt: &ApprovalPrompt<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<Answer, AnswerError> {
+        if cancel.is_cancelled() {
+            return Err(AnswerError::new(t!(CANCELLED).as_ref()));
+        }
         let request = ApprovalRequest::from_prompt(prompt);
         let (answer_tx, answer_rx) = oneshot::channel();
         self.requests
@@ -51,8 +59,10 @@ impl Answerer for InteractiveAnswerer {
                 answer: answer_tx,
             })
             .map_err(|_| AnswerError::new(t!(SURFACE_UNAVAILABLE).as_ref()))?;
-        answer_rx
-            .await
-            .map_err(|_| AnswerError::new(t!(CANCELLED).as_ref()))
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(AnswerError::new(t!(CANCELLED).as_ref())),
+            result = answer_rx => result.map_err(|_| AnswerError::new(t!(CANCELLED).as_ref())),
+        }
     }
 }

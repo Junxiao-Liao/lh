@@ -1,15 +1,34 @@
 use serde_json::{Value as Json, json};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     extensions::{
-        ScriptedExtension,
+        LoadedExtension, ScriptedExtension,
         capability::{HookKind, effect::EffectDispatcher},
         lua::RuntimeError,
     },
     session::turn_loop::engine::SessionEngine,
-    session_debug_log::{DebugEventKind, SessionDebugLog},
+    session_debug_log::DebugEventKind,
+    session_events::SessionEvent,
     tools::ToolResult,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TurnEndStatus {
+    Completed,
+    Interrupted,
+    Failed,
+}
+
+impl TurnEndStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Completed => "completed",
+            Self::Interrupted => "interrupted",
+            Self::Failed => "failed",
+        }
+    }
+}
 
 pub(super) async fn session_start(engine: &SessionEngine) {
     if engine.child_prompt.is_some() {
@@ -33,11 +52,12 @@ pub(super) async fn session_start(engine: &SessionEngine) {
             "workspace_root": engine.workspace_root.display().to_string(),
         });
         dispatch(
-            &extension.name,
+            extension,
             scripted,
             "session-start",
             payload,
-            &engine.debug_log,
+            engine,
+            &engine.interrupt_signal.token(),
         )
         .await;
     }
@@ -55,23 +75,25 @@ pub(super) async fn turn_start(engine: &SessionEngine, turn_index: usize) {
         if !scripted.hooks.contains(&HookKind::TurnStart) {
             continue;
         }
-        let payload = turn_payload(engine, turn_index);
+        let payload = turn_payload(engine, turn_index, None);
         dispatch(
-            &extension.name,
+            extension,
             scripted,
             "turn-start",
             payload,
-            &engine.debug_log,
+            engine,
+            &engine.interrupt_signal.token(),
         )
         .await;
     }
 }
 
-pub(super) async fn turn_end(engine: &SessionEngine, turn_index: usize) {
+pub(super) async fn turn_end(engine: &SessionEngine, turn_index: usize, status: TurnEndStatus) {
     if engine.child_prompt.is_some() {
         return;
     }
     engine.sandbox.end_turn().await;
+    let cancel = CancellationToken::new();
     for extension in &engine.extensions.extensions {
         let Some(scripted) = &extension.scripted else {
             continue;
@@ -79,15 +101,8 @@ pub(super) async fn turn_end(engine: &SessionEngine, turn_index: usize) {
         if !scripted.hooks.contains(&HookKind::TurnEnd) {
             continue;
         }
-        let payload = turn_payload(engine, turn_index);
-        dispatch(
-            &extension.name,
-            scripted,
-            "turn-end",
-            payload,
-            &engine.debug_log,
-        )
-        .await;
+        let payload = turn_payload(engine, turn_index, Some(status));
+        dispatch(extension, scripted, "turn-end", payload, engine, &cancel).await;
     }
 }
 
@@ -113,11 +128,12 @@ pub(super) async fn before_tool_call(
             "mode": engine.approval.mode().as_str(),
         });
         if let Some(Json::String(reason)) = dispatch(
-            &extension.name,
+            extension,
             scripted,
             "before-tool-call",
             payload,
-            &engine.debug_log,
+            engine,
+            &engine.interrupt_signal.token(),
         )
         .await
         {
@@ -147,11 +163,12 @@ pub(super) async fn after_tool_result(
             "outcome": format!("{:?}", result.execution_outcome).to_lowercase(),
         });
         dispatch(
-            &extension.name,
+            extension,
             scripted,
             "after-tool-result",
             payload,
-            &engine.debug_log,
+            engine,
+            &engine.interrupt_signal.token(),
         )
         .await;
     }
@@ -179,20 +196,19 @@ pub(super) async fn session_end(engine: &SessionEngine) {
     if let Some(children) = &engine.children {
         children.terminate_all(now).await;
     }
+    if engine.owns_extensions
+        && let Some(mcp_manager) = &engine.mcp_manager
+    {
+        mcp_manager.close_all().await;
+    }
+    let cancel = CancellationToken::new();
     for extension in &engine.extensions.extensions {
         let Some(scripted) = &extension.scripted else {
             continue;
         };
         if scripted.hooks.contains(&HookKind::SessionEnd) {
             let payload = json!({"session_id": engine.session_id});
-            dispatch(
-                &extension.name,
-                scripted,
-                "session-end",
-                payload,
-                &engine.debug_log,
-            )
-            .await;
+            dispatch(extension, scripted, "session-end", payload, engine, &cancel).await;
         }
         if engine.owns_extensions {
             scripted.runtime.close().await;
@@ -201,22 +217,30 @@ pub(super) async fn session_end(engine: &SessionEngine) {
 }
 
 async fn dispatch(
-    extension_name: &str,
+    extension: &LoadedExtension,
     scripted: &ScriptedExtension,
     event: &str,
     payload: Json,
-    debug_log: &SessionDebugLog,
+    engine: &SessionEngine,
+    cancel: &CancellationToken,
 ) -> Option<Json> {
-    let mut effects = EffectDispatcher::new(vec![], None);
+    let extension_name = extension.name.as_str();
+    let mut effects = EffectDispatcher::new_for_hook(
+        extension.name.clone(),
+        scripted.declared.clone(),
+        extension.config_keys.clone(),
+        engine.configuration.clone(),
+        std::sync::Arc::clone(&engine.events),
+    );
     match scripted
         .runtime
-        .dispatch(event, payload, &mut effects)
+        .dispatch(event, payload, &mut effects, cancel)
         .await
     {
         Ok(value) => Some(value),
-        Err(RuntimeError::Disabled) => None,
+        Err(RuntimeError::Disabled | RuntimeError::Cancelled) => None,
         Err(RuntimeError::Handler(message)) => {
-            debug_log.record(
+            engine.debug_log.record(
                 crate::tools::tasks::current_timestamp(),
                 DebugEventKind::Error {
                     operation: "extension_hook".to_owned(),
@@ -224,12 +248,15 @@ async fn dispatch(
                     message: message.clone(),
                 },
             );
-            eprintln!("[extension] {extension_name} {event} failed: {message}");
+            engine.events.emit(SessionEvent::Diagnostic {
+                source: format!("extension:{extension_name}"),
+                message: format!("{event} failed: {message}"),
+            });
             None
         }
         Err(error) => {
             let message = error.to_string();
-            debug_log.record(
+            engine.debug_log.record(
                 crate::tools::tasks::current_timestamp(),
                 DebugEventKind::Error {
                     operation: "extension_hook".to_owned(),
@@ -237,16 +264,28 @@ async fn dispatch(
                     message: message.clone(),
                 },
             );
-            eprintln!("[extension] {extension_name} {event} failed: {message}");
-            scripted.runtime.close().await;
+            engine.events.emit(SessionEvent::Diagnostic {
+                source: format!("extension:{extension_name}"),
+                message: format!("{event} failed: {message}"),
+            });
+            if matches!(error, RuntimeError::Memory | RuntimeError::Crashed) {
+                scripted.runtime.close().await;
+            }
             None
         }
     }
 }
 
-fn turn_payload(engine: &SessionEngine, turn_index: usize) -> Json {
-    json!({
-        "session_id": engine.session_id,
-        "turn_index": turn_index,
-    })
+fn turn_payload(engine: &SessionEngine, turn_index: usize, status: Option<TurnEndStatus>) -> Json {
+    match status {
+        Some(status) => json!({
+            "session_id": engine.session_id,
+            "turn_index": turn_index,
+            "status": status.as_str(),
+        }),
+        None => json!({
+            "session_id": engine.session_id,
+            "turn_index": turn_index,
+        }),
+    }
 }

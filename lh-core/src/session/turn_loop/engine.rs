@@ -275,6 +275,7 @@ impl SessionEngine {
             .map(|request| request.home.clone());
         let session_id = database.id().as_str().to_owned();
         let debug_log = SessionDebugLog::new(&workspace_root, &session_id, configuration.clone());
+        debug_log.set_event_sink(Arc::clone(&events));
         let plan = SessionPlan::new(&database);
         let plan_writer: Arc<dyn PlanWriter> =
             Arc::new(PlanUpdates::new(plan.clone(), Arc::clone(&events)));

@@ -19,6 +19,7 @@ use crate::{
         manifest::{ConfigKeyDecl, Primitive, SecretDecl},
     },
     provider::{CredentialStore, ToolCall},
+    session_events::EventSink,
     tools::{
         DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionLocation, ExecutionOutcome, OutputFileId,
         PathWriteLocks, Tool, ToolCallContext, ToolResult, ToolRole, bound_head, save_spool,
@@ -41,6 +42,7 @@ pub struct ExtensionTool {
     configuration: Option<SharedConfiguration>,
     credentials: Option<CredentialStore>,
     mcp_manager: Option<Arc<crate::mcp::McpClientManager>>,
+    events: Option<Arc<dyn EventSink>>,
 }
 
 impl ExtensionTool {
@@ -72,11 +74,17 @@ impl ExtensionTool {
             configuration,
             credentials,
             mcp_manager: None,
+            events: None,
         }
     }
 
     pub fn with_role_priority(mut self, role_priority: i32) -> Self {
         self.role_priority = role_priority;
+        self
+    }
+
+    pub fn with_events(mut self, events: Arc<dyn EventSink>) -> Self {
+        self.events = Some(events);
         self
     }
 
@@ -141,7 +149,9 @@ impl Tool for ExtensionTool {
             configuration: self.configuration.clone(),
             credentials: self.credentials.clone(),
             mcp_manager: self.mcp_manager.clone(),
+            events: self.events.clone(),
         };
+        let cancel = context.cancel.clone();
         let mut dispatcher = EffectDispatcher::new(self.declared.clone(), Some(effect_context))
             .with_metadata(
                 self.extension_name.clone(),
@@ -150,7 +160,7 @@ impl Tool for ExtensionTool {
             );
         match self
             .runtime
-            .dispatch("tool-call", payload, &mut dispatcher)
+            .dispatch("tool-call", payload, &mut dispatcher, &cancel)
             .await
         {
             Ok(value) => {

@@ -25,6 +25,7 @@ use crate::{
 const PARTIAL_FLUSH_INTERVAL: Duration = Duration::from_secs(1);
 const PARTIAL_FLUSH_BYTES: usize = 4 * 1024;
 const STREAM_CANCEL_GRACE: Duration = Duration::from_millis(500);
+const TOOL_CANCEL_GRACE: Duration = Duration::from_secs(2);
 
 struct DraftState {
     ordinal: Option<EntryOrdinal>,
@@ -682,21 +683,18 @@ async fn execute_tool_batch(
                     output: &engine.output_recorder,
                     progress,
                 };
-                let result = if matches!(
-                    call.tool_name.as_str(),
-                    "bash" | "subagent" | "dynamic_workflow" | "deep_research"
-                ) {
-                    engine.tools.execute(&call, &context).await
-                } else {
-                    tokio::select! {
-                        biased;
-                        _ = cancel.cancelled() => {
-                            interrupted_tool_result(
+                let mut exec_fut = Box::pin(engine.tools.execute(&call, &context));
+                let result = tokio::select! {
+                    biased;
+                    result = &mut exec_fut => result,
+                    _ = cancel.cancelled() => {
+                        match tokio::time::timeout(TOOL_CANCEL_GRACE, &mut exec_fut).await {
+                            Ok(result) => result,
+                            Err(_) => interrupted_tool_result(
                                 &call,
                                 engine.tools.execution_location(&call.tool_name),
-                            )
+                            ),
                         }
-                        result = engine.tools.execute(&call, &context) => result,
                     }
                 };
                 if !matches!(result.termination, Some(Termination::Interrupted)) {

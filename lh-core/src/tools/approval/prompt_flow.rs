@@ -1,4 +1,5 @@
 use rust_i18n::t;
+use tokio_util::sync::CancellationToken;
 
 use crate::{entry_tree::EntryOrdinal, store::TimestampMs};
 
@@ -23,6 +24,7 @@ impl ApprovalGate {
         verdict: &Verdict,
         call_entry: EntryOrdinal,
         now: TimestampMs,
+        cancel: &CancellationToken,
     ) -> Decision {
         let grant_key = match &prepared.grant_paths {
             GrantPaths::Unresolved => Err(GrantKeyError::UnresolvedPath),
@@ -49,7 +51,14 @@ impl ApprovalGate {
             scopes,
             grant_key: grant_key.as_ref().ok(),
         };
-        let answer = match self.answerer.decide(&prompt).await {
+        let answer = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(super::answerer::AnswerError::new(
+                t!(ANSWER_UNAVAILABLE).as_ref(),
+            )),
+            answer = self.answerer.decide(&prompt, cancel) => answer,
+        };
+        let answer = match answer {
             Ok(answer) => answer,
             Err(_) => {
                 return self

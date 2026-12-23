@@ -11,7 +11,10 @@ use std::{
 use rust_i18n::t;
 
 use crate::{
-    configuration::SharedConfiguration, project_state::session_directory, store::TimestampMs,
+    configuration::SharedConfiguration,
+    project_state::session_directory,
+    session_events::{EventSink, SessionEvent},
+    store::TimestampMs,
 };
 
 use super::{
@@ -36,6 +39,7 @@ pub struct SessionDebugLog {
     configuration: Option<SharedConfiguration>,
     fallback_bounds: RotationBounds,
     state: Mutex<WriterState>,
+    event_sink: Mutex<Option<Arc<dyn EventSink>>>,
     failure_reported: AtomicBool,
 }
 
@@ -60,6 +64,7 @@ impl SessionDebugLog {
                 writer: None,
                 current_bytes: 0,
             }),
+            event_sink: Mutex::new(None),
             failure_reported: AtomicBool::new(false),
         })
     }
@@ -79,6 +84,7 @@ impl SessionDebugLog {
                 writer: None,
                 current_bytes: 0,
             }),
+            event_sink: Mutex::new(None),
             failure_reported: AtomicBool::new(false),
         })
     }
@@ -97,8 +103,16 @@ impl SessionDebugLog {
                 writer: None,
                 current_bytes: 0,
             }),
+            event_sink: Mutex::new(None),
             failure_reported: AtomicBool::new(false),
         })
+    }
+
+    pub fn set_event_sink(&self, sink: Arc<dyn EventSink>) {
+        *self
+            .event_sink
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sink);
     }
 
     pub fn record(&self, timestamp: TimestampMs, kind: DebugEventKind) {
@@ -121,15 +135,22 @@ impl SessionDebugLog {
         if let Err(error) = append_line(output_dir, &mut state, &line, bounds) {
             state.writer = None;
             state.dir_created = false;
-            if !self.failure_reported.swap(true, Ordering::Relaxed) {
-                eprintln!(
-                    "{}",
-                    t!(
+            if !self.failure_reported.swap(true, Ordering::Relaxed)
+                && let Some(sink) = self
+                    .event_sink
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone()
+            {
+                sink.emit(SessionEvent::Diagnostic {
+                    source: "debug_log".to_owned(),
+                    message: t!(
                         WRITE_FAILED,
                         path = active_log_path(output_dir).display(),
                         error = error
                     )
-                );
+                    .to_string(),
+                });
             }
         }
     }

@@ -162,7 +162,8 @@ pub(super) fn register_extension_tools(
                         Some(configuration.clone()),
                         extension_credentials.cloned(),
                     )
-                    .with_role_priority(extension.role_priority.unwrap_or(0)),
+                    .with_role_priority(extension.role_priority.unwrap_or(0))
+                    .with_events(Arc::clone(events)),
                 ));
             }
         }

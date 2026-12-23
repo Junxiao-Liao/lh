@@ -30,6 +30,7 @@ pub struct BashRequest<'a> {
     pub approval: Approver<'a>,
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
+    pub cancel: CancellationToken,
 }
 
 pub struct OwnedBashRequest {
@@ -134,7 +135,7 @@ impl BashExecutor for HostBashExecutor {
     }
 
     async fn spawn(&self, request: OwnedBashRequest) -> CommandStart {
-        if request.interrupt.load(Ordering::Relaxed) {
+        if request.interrupt.load(Ordering::Relaxed) || request.cancel.is_cancelled() {
             return CommandStart::Failed(RawRun {
                 tail: crate::tools::results::OutputTail::new(request.limits),
                 exit: RawExit::Interrupted { started: false },
@@ -147,7 +148,7 @@ impl BashExecutor for HostBashExecutor {
             working_directory,
             timeout,
             interrupt,
-            cancel: _,
+            cancel,
             spool_path,
             limits,
             environment,
@@ -177,7 +178,7 @@ impl BashExecutor for HostBashExecutor {
             TaskControl::with_terminate(host.capture(), host.terminate_flag(), spool_path);
         let (tx, rx) = oneshot::channel();
         tokio::task::spawn_blocking(move || {
-            let run = host.wait(timeout, &interrupt);
+            let run = host.wait_with_cancel(timeout, &interrupt, &cancel);
             let _ = tx.send(run);
         });
         CommandStart::Running {

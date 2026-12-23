@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use lh_core::{Answer, AnswerError, Answerer, ApprovalPrompt};
+use tokio_util::sync::CancellationToken;
 
 use super::output::{PendingApproval, redact_text};
 
@@ -28,7 +29,11 @@ impl HeadlessAnswerer {
 
 #[async_trait::async_trait]
 impl Answerer for HeadlessAnswerer {
-    async fn decide(&self, prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
+    async fn decide(
+        &self,
+        prompt: &ApprovalPrompt<'_>,
+        _cancel: &CancellationToken,
+    ) -> Result<Answer, AnswerError> {
         let recorded = PendingApproval {
             action_kind: prompt.action.kind().to_owned(),
             resource: redact_text(&prompt.action.resource(), &self.secrets),

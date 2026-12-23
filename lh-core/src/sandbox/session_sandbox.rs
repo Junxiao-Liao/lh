@@ -1,8 +1,11 @@
 use std::{
-    path::PathBuf,
+    fs::{self, File, OpenOptions},
+    path::{Path, PathBuf},
     sync::{Arc, RwLock},
+    time::Duration,
 };
 
+use fs4::fs_std::FileExt;
 use microsandbox::{NetworkPolicy, Sandbox};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -26,6 +29,61 @@ struct GuestState {
     sandbox: Sandbox,
     base: GuestConfig,
     full: GuestConfig,
+    _lock: SandboxInstanceLock,
+}
+
+pub(super) struct SandboxInstanceLock {
+    path: PathBuf,
+    file: Option<File>,
+}
+
+impl SandboxInstanceLock {
+    pub(super) fn try_acquire(cache_dir: &Path, name: &str) -> Option<Self> {
+        let dir = active_sandboxes_dir(cache_dir);
+        fs::create_dir_all(&dir).ok()?;
+        let path = dir.join(format!("{name}.lock"));
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .ok()?;
+        match file.try_lock_exclusive() {
+            Ok(true) => Some(Self {
+                path,
+                file: Some(file),
+            }),
+            _ => None,
+        }
+    }
+}
+
+impl Drop for SandboxInstanceLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+        if let Some(file) = self.file.take() {
+            let _ = file.unlock();
+        }
+    }
+}
+
+pub(super) fn active_sandboxes_dir(cache_dir: &Path) -> PathBuf {
+    cache_dir.join("active-sandboxes")
+}
+
+pub(super) fn remove_sandbox_lock_file(cache_dir: &Path, name: &str) {
+    let _ = fs::remove_file(active_sandboxes_dir(cache_dir).join(format!("{name}.lock")));
+}
+
+pub(super) fn is_pid_tagged_sandbox_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("lh-") else {
+        return false;
+    };
+    let Some((pid, tail)) = rest.split_once('-') else {
+        return false;
+    };
+    !pid.is_empty() && pid.bytes().all(|byte| byte.is_ascii_digit()) && !tail.is_empty()
 }
 
 pub struct SessionSandbox {
@@ -85,6 +143,12 @@ impl SessionSandbox {
 
     pub async fn end_turn(&self) {
         *self.turn_settings.lock().await = None;
+    }
+
+    pub fn end_turn_best_effort(&self) {
+        if let Ok(mut guard) = self.turn_settings.try_lock() {
+            *guard = None;
+        }
     }
 
     async fn settings(&self) -> SandboxSettings {
@@ -174,7 +238,7 @@ impl SessionSandbox {
                 },
             );
         }
-        let sandbox = match start_guest(
+        let (sandbox, instance_lock) = match start_guest(
             &self.cache_dir,
             &self.session_id,
             &config,
@@ -184,7 +248,7 @@ impl SessionSandbox {
         )
         .await
         {
-            Ok(sandbox) => sandbox,
+            Ok(started) => started,
             Err(SandboxError::Interrupted) => {
                 self.debug_log.record(
                     current_timestamp(),
@@ -232,6 +296,7 @@ impl SessionSandbox {
             sandbox: sandbox.clone(),
             base,
             full: applied_full,
+            _lock: instance_lock,
         });
         self.set_range(&config);
         self.debug_log.record(
@@ -327,6 +392,20 @@ impl SessionSandbox {
     }
 }
 
+impl Drop for SessionSandbox {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.state.try_lock()
+            && let Some(current) = state.take()
+            && let Ok(handle) = tokio::runtime::Handle::try_current()
+        {
+            handle.spawn(async move {
+                let _ = current.sandbox.destroy().await;
+                drop(current._lock);
+            });
+        }
+    }
+}
+
 async fn start_guest(
     cache_dir: &std::path::Path,
     session_id: &str,
@@ -334,19 +413,29 @@ async fn start_guest(
     settings: &SandboxSettings,
     cancel: &CancellationToken,
     on_progress: &(dyn Fn(&str) + Send + Sync),
-) -> Result<Sandbox, SandboxError> {
+) -> Result<(Sandbox, SandboxInstanceLock), SandboxError> {
     super::runtime::ensure_backend(cache_dir, cancel, on_progress).await?;
-    let sandbox = build_sandbox(&sandbox_name(session_id), config, cancel, on_progress).await?;
+    let name = sandbox_name(session_id);
+    let instance_lock = SandboxInstanceLock::try_acquire(cache_dir, &name).ok_or_else(|| {
+        SandboxError::BootFailed {
+            detail: format!("sandbox lock busy for {name}"),
+        }
+    })?;
+    let sandbox = build_sandbox(&name, config, cancel, on_progress).await?;
     if let Err(error) = guest_boot::seed(&sandbox, &config.mounts.identity, settings, cancel).await
     {
         let _ = sandbox.destroy().await;
         return Err(error);
     }
-    Ok(sandbox)
+    Ok((sandbox, instance_lock))
 }
 
 fn sandbox_name(session_id: &str) -> String {
-    let mut name = format!("lh-{}", session_id.to_ascii_lowercase().replace('_', "-"));
+    let pid = std::process::id();
+    let mut name = format!(
+        "lh-{pid}-{}",
+        session_id.to_ascii_lowercase().replace('_', "-")
+    );
     name.retain(|c| c.is_ascii_alphanumeric() || c == '-');
     name.truncate(60);
     while name.ends_with('-') {
@@ -434,7 +523,15 @@ pub(super) async fn create_with_cancellation(
         tokio::select! {
             biased;
             _ = cancel.cancelled() => {
-                task.abort();
+                match tokio::time::timeout(Duration::from_secs(5), &mut task).await {
+                    Ok(Ok(Ok(sandbox))) => {
+                        let _ = sandbox.destroy().await;
+                    }
+                    Ok(_) => {}
+                    Err(_) => {
+                        task.abort();
+                    }
+                }
                 return Err(SandboxError::Interrupted);
             }
             event = progress.recv(), if progress_open => {

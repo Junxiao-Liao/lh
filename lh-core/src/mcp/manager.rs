@@ -244,7 +244,7 @@ impl McpClientManager {
         let decision = tokio::select! {
             biased;
             _ = context.cancel.cancelled() => return Err(McpError::Interrupted),
-            decision = context.approver.authorize(&action, context.call_entry, context.now) => decision,
+            decision = context.approver.authorize(&action, context.call_entry, context.now, context.cancel) => decision,
         };
         if let Decision::Denied { reason } = decision {
             return Err(McpError::ApprovalDenied { reason });

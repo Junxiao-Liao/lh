@@ -220,10 +220,12 @@ impl SessionRunner {
                 return Ok(completed);
             }
             hooks::turn_start(&self.engine, turn_index).await;
+            let mut turn_guard = TurnGuard::new(&self.engine, turn_index);
             self.engine.approval.observe_mode("turn_start", now());
             let turn = match turn_step::run_turn(&self.engine, claimed, now).await {
                 Ok(turn) => turn,
                 Err(error) => {
+                    turn_guard.finish(hooks::TurnEndStatus::Failed).await;
                     self.engine.debug_log.record(
                         now(),
                         DebugEventKind::Error {
@@ -237,7 +239,12 @@ impl SessionRunner {
             };
             match turn {
                 Some(turn) => {
-                    hooks::turn_end(&self.engine, turn_index).await;
+                    let status = if self.engine.interrupt_signal.is_requested() {
+                        hooks::TurnEndStatus::Interrupted
+                    } else {
+                        hooks::TurnEndStatus::Completed
+                    };
+                    turn_guard.finish(status).await;
                     turn_index += 1;
                     completed.push(turn);
                     if self.engine.interrupt_signal.is_requested() {
@@ -246,6 +253,7 @@ impl SessionRunner {
                     }
                 }
                 None => {
+                    turn_guard.finish(hooks::TurnEndStatus::Interrupted).await;
                     hooks::interrupted(&self.engine).await;
                     return Err(TurnLoopError::Interrupted);
                 }
@@ -473,5 +481,37 @@ struct TurnActiveGuard(Arc<std::sync::atomic::AtomicBool>);
 impl Drop for TurnActiveGuard {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Relaxed);
+    }
+}
+
+struct TurnGuard<'a> {
+    engine: &'a SessionEngine,
+    turn_index: usize,
+    finished: bool,
+}
+
+impl<'a> TurnGuard<'a> {
+    fn new(engine: &'a SessionEngine, turn_index: usize) -> Self {
+        Self {
+            engine,
+            turn_index,
+            finished: false,
+        }
+    }
+
+    async fn finish(&mut self, status: hooks::TurnEndStatus) {
+        if self.finished {
+            return;
+        }
+        self.finished = true;
+        hooks::turn_end(self.engine, self.turn_index, status).await;
+    }
+}
+
+impl Drop for TurnGuard<'_> {
+    fn drop(&mut self) {
+        if !self.finished && self.engine.child_prompt.is_none() {
+            self.engine.sandbox.end_turn_best_effort();
+        }
     }
 }

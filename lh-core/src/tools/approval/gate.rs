@@ -5,6 +5,7 @@ use std::{
 
 use rust_i18n::t;
 use tokio::sync::RwLock;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     configuration::{Configuration, SharedConfiguration},
@@ -160,7 +161,19 @@ impl ApprovalGate {
         action: &Action,
         call_entry: EntryOrdinal,
         now: TimestampMs,
+        cancel: &CancellationToken,
     ) -> Decision {
+        if cancel.is_cancelled() {
+            return self
+                .deny(
+                    call_entry,
+                    action,
+                    AuditVerdict::Unavailable,
+                    t!(super::strings::ANSWER_UNAVAILABLE).to_string(),
+                    now,
+                )
+                .await;
+        }
         let mode = self.observe_mode("approval_gate", now);
         let prepared = prepare::prepare(action, &self.workspace_root, self.shell);
         if let Some(reason_key) = child_policy::denial(self.policy, action, prepared.gate_outcome) {
@@ -251,15 +264,28 @@ impl ApprovalGate {
             recent_paths: &[],
             recent_hosts: &[],
         };
-        let Some(verdict) = review_loop::review_with_retries(
-            self.reviewer.as_ref(),
-            &self.configuration,
-            &self.debug_log,
-            &request,
-            now,
-        )
-        .await
-        else {
+        let review_outcome = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {
+                return self
+                    .deny(
+                        call_entry,
+                        action,
+                        AuditVerdict::Unavailable,
+                        t!(super::strings::ANSWER_UNAVAILABLE).to_string(),
+                        now,
+                    )
+                    .await;
+            }
+            verdict = review_loop::review_with_retries(
+                self.reviewer.as_ref(),
+                &self.configuration,
+                &self.debug_log,
+                &request,
+                now,
+            ) => verdict,
+        };
+        let Some(verdict) = review_outcome else {
             return self
                 .deny(
                     call_entry,
@@ -300,11 +326,12 @@ impl ApprovalGate {
                     &Verdict::ask(verdict.reason()),
                     call_entry,
                     now,
+                    cancel,
                 )
                 .await
             }
             VerdictEffect::AskUser => {
-                self.ask_user(action, &prepared, &verdict, call_entry, now)
+                self.ask_user(action, &prepared, &verdict, call_entry, now, cancel)
                     .await
             }
         }

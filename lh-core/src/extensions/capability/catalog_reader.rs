@@ -27,9 +27,10 @@ impl CatalogReader for ExtensionCatalogReader {
     async fn read(&self, body: &str) -> Result<CatalogRead, String> {
         let payload = json!({"name": self.name, "body": body});
         let mut effects = ReaderEffects;
+        let cancel = tokio_util::sync::CancellationToken::new();
         let result = self
             .runtime
-            .dispatch("read-catalog", payload, &mut effects)
+            .dispatch("read-catalog", payload, &mut effects, &cancel)
             .await
             .map_err(|error| error.to_string())?;
         parse_entries(&result)

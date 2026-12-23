@@ -37,7 +37,7 @@ pub async fn ensure_backend(
         tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err(SandboxError::Interrupted),
-            _ = cleanup_stopped_sandboxes() => {}
+            _ = cleanup_stopped_sandboxes(cache_dir) => {}
         }
         Ok::<(), SandboxError>(())
     })
@@ -104,9 +104,10 @@ async fn install_runtime_with_retries(
     })
 }
 
-async fn cleanup_stopped_sandboxes() {
+async fn cleanup_stopped_sandboxes(cache_dir: &Path) {
     let mut cursor: Option<String> = None;
     let mut stale = Vec::new();
+    let mut orphaned_running = Vec::new();
     loop {
         let result = Sandbox::list_with(|query| {
             let query = query.limit(100);
@@ -120,13 +121,19 @@ async fn cleanup_stopped_sandboxes() {
             break;
         };
         for handle in page.sandboxes {
-            if handle.name().starts_with("lh-")
-                && matches!(
-                    handle.status_snapshot(),
-                    SandboxStatus::Created | SandboxStatus::Stopped | SandboxStatus::Crashed
-                )
-            {
+            if !handle.name().starts_with("lh-") {
+                continue;
+            }
+            if matches!(
+                handle.status_snapshot(),
+                SandboxStatus::Created | SandboxStatus::Stopped | SandboxStatus::Crashed
+            ) {
                 stale.push(handle);
+            } else if super::session_sandbox::is_pid_tagged_sandbox_name(handle.name())
+                && let Some(lock) =
+                    super::session_sandbox::SandboxInstanceLock::try_acquire(cache_dir, handle.name())
+            {
+                orphaned_running.push((handle, lock));
             }
         }
         match page.next_cursor {
@@ -135,6 +142,12 @@ async fn cleanup_stopped_sandboxes() {
         }
     }
     for handle in stale {
+        let name = handle.name().to_owned();
         let _ = handle.remove().await;
+        super::session_sandbox::remove_sandbox_lock_file(cache_dir, &name);
+    }
+    for (handle, lock) in orphaned_running {
+        let _ = handle.destroy().await;
+        drop(lock);
     }
 }

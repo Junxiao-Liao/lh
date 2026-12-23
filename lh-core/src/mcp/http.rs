@@ -83,7 +83,7 @@ impl HttpMcpTransport {
             let decision = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => return Err(McpError::Interrupted),
-                decision = approver.authorize(&action, call_entry, now) => decision,
+                decision = approver.authorize(&action, call_entry, now, cancel) => decision,
             };
             if let Decision::Denied { reason } = decision {
                 return Err(McpError::EgressDenied { host, reason });

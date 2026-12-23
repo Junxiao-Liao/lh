@@ -138,7 +138,7 @@ impl BashTool {
             _ = context.cancel.cancelled() => {
                 return crate::tools::interrupted_tool_result(call, self.registry.location());
             }
-            decision = context.approval.authorize(&action, context.call_entry, context.now) => {
+            decision = context.approval.authorize(&action, context.call_entry, context.now, &context.cancel) => {
                 decision
             }
         };
@@ -151,6 +151,7 @@ impl BashTool {
             approval: context.approval,
             call_entry: context.call_entry,
             now: context.now,
+            cancel: context.cancel.clone(),
         };
         let review_denial = tokio::select! {
             biased;
@@ -309,7 +310,48 @@ impl BashTool {
                     return result;
                 }
                 Some(Err(TryRecvError::Empty)) | None => {
-                    tokio::time::sleep(DETACH_POLL).await;
+                    tokio::select! {
+                        biased;
+                        _ = context.cancel.cancelled() => {
+                            if let Some(control) = &handle.control {
+                                control.kill();
+                            }
+                            if let Some(receiver) = completion.take()
+                                && let Ok(Ok(mut run)) = tokio::time::timeout(
+                                    Duration::from_secs(2),
+                                    receiver,
+                                )
+                                .await
+                            {
+                                let output_file = self
+                                    .registry
+                                    .release_foreground(&task_id, &mut run, context.now)
+                                    .await;
+                                let bounded = bound_output(
+                                    run.tail.window(),
+                                    run.tail.window_starts_mid_line(),
+                                    run.tail.total_bytes(),
+                                    run.tail.total_lines(),
+                                    &DEFAULT_OUTPUT_LIMITS,
+                                );
+                                let mut result = bash_result::from_run(
+                                    call,
+                                    arguments,
+                                    run,
+                                    bounded,
+                                    output_file,
+                                );
+                                result.execution_location = self.registry.location();
+                                return result;
+                            }
+                            self.registry.take_live(&task_id);
+                            return crate::tools::interrupted_tool_result(
+                                call,
+                                self.registry.location(),
+                            );
+                        }
+                        _ = tokio::time::sleep(DETACH_POLL) => {}
+                    }
                 }
             }
         }

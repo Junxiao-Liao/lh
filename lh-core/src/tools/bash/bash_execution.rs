@@ -11,6 +11,7 @@ use std::{
 };
 
 use process_wrap::std::ChildWrapper;
+use tokio_util::sync::CancellationToken;
 
 use super::super::results::{OutputLimits, OutputSpool, OutputTail};
 use super::{
@@ -66,11 +67,20 @@ pub struct RawRun {
 pub type ProgressFn = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub struct HostCommand {
-    child: Box<dyn ChildWrapper>,
+    child: Option<Box<dyn ChildWrapper>>,
     capture: Arc<Mutex<OutputCapture>>,
     terminate: Arc<AtomicBool>,
     limits: OutputLimits,
     pipes: u8,
+}
+
+impl Drop for HostCommand {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.start_kill();
+            let _ = child.wait();
+        }
+    }
 }
 
 impl HostCommand {
@@ -84,8 +94,22 @@ impl HostCommand {
         Arc::clone(&self.terminate)
     }
 
-    pub fn wait(mut self, timeout: Option<Duration>, interrupt: &AtomicBool) -> RawRun {
-        let exit = wait_for_exit(self.child.as_mut(), timeout, interrupt, &self.terminate);
+    pub fn wait(self, timeout: Option<Duration>, interrupt: &AtomicBool) -> RawRun {
+        let cancel = CancellationToken::new();
+        self.wait_with_cancel(timeout, interrupt, &cancel)
+    }
+
+    pub fn wait_with_cancel(
+        mut self,
+        timeout: Option<Duration>,
+        interrupt: &AtomicBool,
+        cancel: &CancellationToken,
+    ) -> RawRun {
+        let exit = match self.child.as_mut() {
+            Some(child) => wait_for_exit(child.as_mut(), timeout, interrupt, &self.terminate, cancel),
+            None => RawExit::Unobserved,
+        };
+        self.child = None;
         drain_readers(&self.capture, self.pipes);
         let mut capture = lock(&self.capture);
         let (tail, spool, spool_failed) = capture.finish(self.limits);
@@ -115,7 +139,7 @@ pub fn spawn_command(
     }));
     let pipes = spawn_readers(child.as_mut(), Arc::clone(&capture), spool_path, progress);
     Ok(HostCommand {
-        child,
+        child: Some(child),
         capture,
         terminate: Arc::new(AtomicBool::new(false)),
         limits,
@@ -204,7 +228,7 @@ pub fn run_program(
     let capture = Arc::new(Mutex::new(OutputCapture::new(limits)));
     let pipes = spawn_readers(child.as_mut(), Arc::clone(&capture), spool_path, progress);
     HostCommand {
-        child,
+        child: Some(child),
         capture,
         terminate: Arc::new(AtomicBool::new(false)),
         limits,
@@ -300,6 +324,7 @@ fn wait_for_exit(
     timeout: Option<Duration>,
     interrupt: &AtomicBool,
     terminate: &AtomicBool,
+    cancel: &CancellationToken,
 ) -> RawExit {
     let deadline = timeout.map(|timeout| Instant::now() + timeout);
     loop {
@@ -312,7 +337,10 @@ fn wait_for_exit(
                 return RawExit::Unobserved;
             }
         }
-        if interrupt.load(Ordering::Relaxed) || terminate.load(Ordering::Relaxed) {
+        if interrupt.load(Ordering::Relaxed)
+            || terminate.load(Ordering::Relaxed)
+            || cancel.is_cancelled()
+        {
             let _ = child.start_kill();
             let _ = child.wait();
             return RawExit::Interrupted { started: true };

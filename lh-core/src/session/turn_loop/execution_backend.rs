@@ -31,6 +31,10 @@ impl SandboxHandle {
         self.0.end_turn().await;
     }
 
+    pub(super) fn end_turn_best_effort(&self) {
+        self.0.end_turn_best_effort();
+    }
+
     pub(super) async fn stop(&self) {
         self.0.stop().await;
     }
@@ -49,6 +53,8 @@ impl SandboxHandle {
     pub(super) async fn begin_turn(&self) {}
 
     pub(super) async fn end_turn(&self) {}
+
+    pub(super) fn end_turn_best_effort(&self) {}
 
     pub(super) async fn stop(&self) {}
 }
