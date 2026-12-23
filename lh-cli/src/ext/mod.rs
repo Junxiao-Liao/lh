@@ -10,6 +10,7 @@ pub use mcp::McpSubcommand;
 pub use official::{
     OfficialSyncReport, ensure_auto_installed, format_official_sync_summary, install_official,
     parse_official_spec, reconcile_official_extensions,
+    reconcile_official_extensions_with_progress,
 };
 pub use official_catalog::{OFFICIAL_EXTENSIONS, is_official_extension};
 pub use output::{

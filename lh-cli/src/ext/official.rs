@@ -12,7 +12,9 @@ use crate::cli_ui;
 use super::strings::{
     ERROR_NO_PARENT, ERROR_NOT_DIRECTORY, ERROR_SYMLINK, ERROR_UNSUPPORTED_FILE_TYPE,
     OFFICIAL_INSTALLED_MANY, OFFICIAL_INSTALLED_ONE, OFFICIAL_SKIPPED_MODIFIED, OFFICIAL_UNKNOWN,
-    OFFICIAL_UP_TO_DATE, OFFICIAL_UPDATED_MANY,
+    OFFICIAL_UP_TO_DATE, OFFICIAL_UPDATED_MANY, PROGRESS_INSTALLED_OFFICIAL,
+    PROGRESS_INSTALLED_OFFICIAL_ONE, PROGRESS_INSTALLING_OFFICIAL,
+    PROGRESS_INSTALLING_OFFICIAL_ONE, PROGRESS_OFFICIAL_ITEM,
 };
 
 use super::official_catalog::{
@@ -75,6 +77,13 @@ pub fn ensure_auto_installed(home: &Path) -> Result<OfficialSyncReport, String> 
 }
 
 pub fn reconcile_official_extensions(home: &Path) -> Result<OfficialSyncReport, String> {
+    reconcile_official_extensions_with_progress(home, &mut |_, _, _| {})
+}
+
+pub fn reconcile_official_extensions_with_progress(
+    home: &Path,
+    on_progress: &mut dyn FnMut(usize, usize, &str),
+) -> Result<OfficialSyncReport, String> {
     let roots = lh_core::user_state_roots(home);
     let global_dir = roots.global_dir();
     let sentinel = roots.official_extensions_state_file();
@@ -103,7 +112,9 @@ pub fn reconcile_official_extensions(home: &Path) -> Result<OfficialSyncReport, 
     state.synced_version = Some(version.clone());
     let mut report = OfficialSyncReport::default();
 
-    for extension in OFFICIAL_EXTENSIONS {
+    let total = OFFICIAL_EXTENSIONS.len();
+    for (index, extension) in OFFICIAL_EXTENSIONS.iter().enumerate() {
+        on_progress(index + 1, total, extension.name);
         let embedded_hash = official_content_hash(extension);
         let target = extensions_dir.join(extension.name);
         let target_exists = fs::symlink_metadata(&target).is_ok();
@@ -278,10 +289,36 @@ pub fn install_official(
         }
     };
     let styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
+    let status = cli_ui::CliStatusBar::stderr();
+    let total = selected.len();
+    if total == 1 {
+        let label = t!(PROGRESS_INSTALLING_OFFICIAL_ONE, name = selected[0].name).to_string();
+        status.start_spinner(1, 1, &label);
+    } else {
+        status.start_items(1, 1, t!(PROGRESS_INSTALLING_OFFICIAL).as_ref(), total as u64);
+    }
     let mut lines = Vec::new();
-    for extension in &selected {
+    for (index, extension) in selected.iter().enumerate() {
+        if total > 1 {
+            let detail = t!(
+                PROGRESS_OFFICIAL_ITEM,
+                current = (index + 1).to_string(),
+                total = total.to_string(),
+                name = extension.name
+            )
+            .to_string();
+            status.set_item_progress((index + 1) as u64, total as u64, &detail);
+        }
         let dir = target_root.join(extension.name);
-        replace_extension_directory(&dir, extension)?;
+        if let Err(error) = replace_extension_directory(&dir, extension) {
+            let fail_label = if total == 1 {
+                t!(PROGRESS_INSTALLING_OFFICIAL_ONE, name = extension.name).to_string()
+            } else {
+                t!(PROGRESS_INSTALLING_OFFICIAL).to_string()
+            };
+            status.finish_err(1, 1, &fail_label);
+            return Err(error);
+        }
         let line = t!(
             OFFICIAL_INSTALLED_ONE,
             name = extension.name,
@@ -309,7 +346,22 @@ pub fn install_official(
         if name.is_none() {
             state.synced_version = Some(version);
         }
-        write_official_state(&global_dir, &sentinel, &state)?;
+        if let Err(error) = write_official_state(&global_dir, &sentinel, &state) {
+            let fail_label = if total == 1 {
+                t!(PROGRESS_INSTALLING_OFFICIAL_ONE, name = selected[0].name).to_string()
+            } else {
+                t!(PROGRESS_INSTALLING_OFFICIAL).to_string()
+            };
+            status.finish_err(1, 1, &fail_label);
+            return Err(error);
+        }
+    }
+    if total == 1 {
+        let done_label = t!(PROGRESS_INSTALLED_OFFICIAL_ONE, name = selected[0].name).to_string();
+        status.finish_ok(1, 1, &done_label);
+    } else {
+        let done_label = t!(PROGRESS_INSTALLED_OFFICIAL, count = total.to_string()).to_string();
+        status.finish_ok(1, 1, &done_label);
     }
     Ok(lines.join("\n"))
 }

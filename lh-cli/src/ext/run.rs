@@ -20,7 +20,13 @@ use super::{
         format_enabled, format_inspected, format_installed, format_listed_with_status,
         format_removed, format_reverted, format_synced, format_verified,
     },
-    strings::{CONFIG_INVALID_FOR_ENABLE, CONFIG_UNKNOWN_KEY, NOT_INSTALLED},
+    strings::{
+        CONFIG_INVALID_FOR_ENABLE, CONFIG_UNKNOWN_KEY, NOT_INSTALLED, PROGRESS_INSTALL_FAILED,
+        PROGRESS_INSTALLED, PROGRESS_INSTALLING, PROGRESS_OFFICIAL_ITEM, PROGRESS_REMOVE_FAILED,
+        PROGRESS_REMOVED, PROGRESS_REMOVING, PROGRESS_SYNC_FAILED, PROGRESS_SYNCED,
+        PROGRESS_SYNCED_OFFICIAL, PROGRESS_SYNCING_ALL, PROGRESS_SYNCING_OFFICIAL,
+        PROGRESS_SYNCING_ONE,
+    },
 };
 
 pub fn try_run_sync_cli_command(
@@ -55,7 +61,32 @@ pub fn try_run_sync_cli_command(
             Ok(format_copied(&result))
         })()),
         CliCommand::ExtSync { official: true, .. } => Some((|| {
-            let report = super::official::reconcile_official_extensions(home)?;
+            let status = crate::cli_ui::CliStatusBar::stderr();
+            let total = super::OFFICIAL_EXTENSIONS.len() as u64;
+            status.start_items(1, 1, t!(PROGRESS_SYNCING_OFFICIAL).as_ref(), total);
+            let result = super::official::reconcile_official_extensions_with_progress(
+                home,
+                &mut |current, total_count, name| {
+                    let detail = t!(
+                        PROGRESS_OFFICIAL_ITEM,
+                        current = current.to_string(),
+                        total = total_count.to_string(),
+                        name = name
+                    )
+                    .to_string();
+                    status.set_item_progress(current as u64, total_count as u64, &detail);
+                },
+            );
+            let report = match result {
+                Ok(report) => {
+                    status.finish_ok(1, 1, t!(PROGRESS_SYNCED_OFFICIAL).as_ref());
+                    report
+                }
+                Err(error) => {
+                    status.finish_err(1, 1, t!(PROGRESS_SYNCING_OFFICIAL).as_ref());
+                    return Err(error);
+                }
+            };
             let styled = crate::cli_ui::colors_enabled(std::io::stdout().is_terminal());
             Ok(
                 super::official::format_official_sync_summary(&report, styled, true)
@@ -85,7 +116,10 @@ pub async fn run_cli_command(
             let workspace_root = workspace_for_scope(cwd, scope)?;
             let user = bootstrap::open_user_database(home);
             let project = bootstrap::open_project_database(&workspace_root);
-            let record = bootstrap::install_extension(
+            let status = crate::cli_ui::CliStatusBar::stderr();
+            let active_label = t!(PROGRESS_INSTALLING, source = source.as_str()).to_string();
+            status.start_spinner(1, 1, &active_label);
+            let record = match bootstrap::install_extension(
                 &workspace_root,
                 home,
                 cwd,
@@ -96,7 +130,20 @@ pub async fn run_cli_command(
                 now_ms(),
             )
             .await
-            .map_err(|error| error.to_string())?;
+            {
+                Ok(record) => {
+                    let done_label =
+                        t!(PROGRESS_INSTALLED, name = record.extension_name.as_str()).to_string();
+                    status.finish_ok(1, 1, &done_label);
+                    record
+                }
+                Err(error) => {
+                    let fail_label =
+                        t!(PROGRESS_INSTALL_FAILED, source = source.as_str()).to_string();
+                    status.finish_err(1, 1, &fail_label);
+                    return Err(error.to_string());
+                }
+            };
             Ok(format_installed(&record))
         }
         CliCommand::List | CliCommand::ExtList => run_list(cwd, home).await,
@@ -115,17 +162,46 @@ pub async fn run_cli_command(
             let workspace_root = workspace_for_scope(cwd, scope)?;
             let user = bootstrap::open_user_database(home);
             let project = bootstrap::open_project_database(&workspace_root);
-            let name =
-                bootstrap::remove_extension(&workspace_root, home, scope, &target, &user, &project)
-                    .await
-                    .map_err(|error| error.to_string())?;
+            let status = crate::cli_ui::CliStatusBar::stderr();
+            let active_label = t!(PROGRESS_REMOVING, target = target.as_str()).to_string();
+            status.start_spinner(1, 1, &active_label);
+            let name = match bootstrap::remove_extension(
+                &workspace_root,
+                home,
+                scope,
+                &target,
+                &user,
+                &project,
+            )
+            .await
+            {
+                Ok(name) => {
+                    let done_label = t!(PROGRESS_REMOVED, name = name.as_str()).to_string();
+                    status.finish_ok(1, 1, &done_label);
+                    name
+                }
+                Err(error) => {
+                    let fail_label =
+                        t!(PROGRESS_REMOVE_FAILED, target = target.as_str()).to_string();
+                    status.finish_err(1, 1, &fail_label);
+                    return Err(error.to_string());
+                }
+            };
             Ok(format_removed(&name, scope))
         }
         CliCommand::ExtSync { name, scope, .. } => {
             let workspace_root = workspace_for_scope(cwd, scope)?;
             let user = bootstrap::open_user_database(home);
             let project = bootstrap::open_project_database(&workspace_root);
-            let entries = bootstrap::sync_extensions(
+            let status = crate::cli_ui::CliStatusBar::stderr();
+            let active_label = match name.as_deref() {
+                Some(ext_name) => {
+                    t!(PROGRESS_SYNCING_ONE, name = ext_name, scope = scope.as_str()).to_string()
+                }
+                None => t!(PROGRESS_SYNCING_ALL, scope = scope.as_str()).to_string(),
+            };
+            status.start_spinner(1, 1, &active_label);
+            let entries = match bootstrap::sync_extensions(
                 &workspace_root,
                 home,
                 scope,
@@ -135,7 +211,23 @@ pub async fn run_cli_command(
                 now_ms(),
             )
             .await
-            .map_err(|error| error.to_string())?;
+            {
+                Ok(entries) => {
+                    let done_label = t!(
+                        PROGRESS_SYNCED,
+                        count = entries.len().to_string(),
+                        scope = scope.as_str()
+                    )
+                    .to_string();
+                    status.finish_ok(1, 1, &done_label);
+                    entries
+                }
+                Err(error) => {
+                    let fail_label = t!(PROGRESS_SYNC_FAILED, scope = scope.as_str()).to_string();
+                    status.finish_err(1, 1, &fail_label);
+                    return Err(error.to_string());
+                }
+            };
             Ok(format_synced(&entries, scope))
         }
         CliCommand::ExtRevert { name, scope } => {

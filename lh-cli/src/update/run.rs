@@ -127,8 +127,21 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
         };
         let mut output = format_update_outcome(&outcome, &user_data_dir, stdout_styled);
         if !options.check_only {
-            status.start_spinner(0, 0, t!(STAGE_REFRESH).as_ref());
-            match crate::ext::reconcile_official_extensions(home) {
+            let official_total = crate::ext::OFFICIAL_EXTENSIONS.len() as u64;
+            status.start_items(0, 0, t!(STAGE_REFRESH).as_ref(), official_total);
+            match crate::ext::reconcile_official_extensions_with_progress(
+                home,
+                &mut |current, total_count, name| {
+                    let detail = t!(
+                        crate::ext::strings::PROGRESS_OFFICIAL_ITEM,
+                        current = current.to_string(),
+                        total = total_count.to_string(),
+                        name = name
+                    )
+                    .to_string();
+                    status.set_item_progress(current as u64, total_count as u64, &detail);
+                },
+            ) {
                 Ok(report) => {
                     status.finish_ok(0, 0, t!(STAGE_REFRESH_DONE).as_ref());
                     if let Some(summary) =
