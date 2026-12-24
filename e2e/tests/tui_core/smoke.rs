@@ -223,7 +223,11 @@ fn btw_login_resume_and_export_work() {
     wait_for(&mut pty, "Quick Start");
 
     pty.write("/btw hello\r").unwrap();
-    wait_for(&mut pty, "Answer ·");
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Answer ·") && screen.contains("BTW_REPLY"),
+        "side question answer",
+    );
     pty.write("\r").unwrap();
     pty.read_for(Duration::from_millis(250));
     assert!(pty.screen_text().contains("Answer ·"));

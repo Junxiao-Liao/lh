@@ -274,7 +274,12 @@ fn typing_brief_mode_and_setup_removal_contracts_hold() {
     );
     assert!(model_completion.contains("enter run"));
     pty.write("\x1b\x7f\x7f\x7f\x7f/help\r").unwrap();
-    assert!(!wait_for(&mut pty, "/login").contains("/setup"));
+    let help = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("keys & commands") && screen.contains("/login"),
+        "help overlay opens",
+    );
+    assert!(!help.contains("/setup"));
     pty.write("\x1b").unwrap();
     let closed = wait_for_screen(
         &mut pty,
