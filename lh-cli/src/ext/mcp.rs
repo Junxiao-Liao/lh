@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, path::Path};
 
 use lh_core::api::config::WriteScope;
 use lh_core::api::mcp::{
-    DEFAULT_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, parse_mcp_json_servers,
+    INHERITED_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, parse_mcp_json_servers,
 };
 use lh_core::bootstrap;
 use rust_i18n::t;
@@ -28,7 +28,7 @@ pub enum McpSubcommand {
         url: Option<String>,
         headers: BTreeMap<String, String>,
         enabled: bool,
-        idle_timeout_secs: u64,
+        idle_timeout_secs: Option<u64>,
         description: Option<String>,
     },
     Remove {
@@ -181,11 +181,7 @@ async fn run_mcp_add(
         url,
         headers,
         enabled,
-        idle_timeout_secs: if idle_timeout_secs == 0 {
-            DEFAULT_IDLE_TIMEOUT_SECS
-        } else {
-            idle_timeout_secs
-        },
+        idle_timeout_secs: idle_timeout_secs.unwrap_or(INHERITED_IDLE_TIMEOUT_SECS),
         description,
         scope,
         updated_at_ms: now_ms(),

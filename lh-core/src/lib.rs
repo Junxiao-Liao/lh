@@ -106,8 +106,9 @@ pub mod api {
     pub mod mcp {
         pub use crate::mcp::{
             CachedServerCatalog, DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_MAX_SUB_CALLS,
-            DEFAULT_SEARCH_LIMIT, MAX_IDLE_TIMEOUT_SECS, MAX_OUTPUT_BYTES, MAX_SEARCH_LIMIT,
-            MAX_SUB_CALLS_LIMIT, MAX_TIMEOUT_MS, MCP_LUA_INSTRUCTION_BUDGET, MCP_LUA_MEMORY_LIMIT,
+            DEFAULT_SEARCH_LIMIT, INHERITED_IDLE_TIMEOUT_SECS, MAX_IDLE_TIMEOUT_SECS,
+            MAX_OUTPUT_BYTES, MAX_SEARCH_LIMIT, MAX_SUB_CALLS_LIMIT, MAX_TIMEOUT_MS,
+            MCP_LUA_INSTRUCTION_BUDGET, MCP_LUA_MEMORY_LIMIT, MIN_IDLE_TIMEOUT_SECS,
             McpCallContext, McpCallTool, McpCatalogCache, McpClientManager, McpError, McpRunTool,
             McpSearchTool, McpServerConfig, McpServerStore, McpServerSummary, McpToolCallResult,
             McpToolDescriptor, McpTransportKind, parse_mcp_json_servers, search_catalog,

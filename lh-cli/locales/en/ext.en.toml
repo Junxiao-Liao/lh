@@ -320,6 +320,7 @@ Usage:
 Options:
   -l, --local, --project  Store server definition in project scope instead of global scope
   --global                Store server definition in global scope (default)
+  --idle-timeout <secs>   Close this server after 10-3600 idle seconds (default: idle_timeout_secs of the mcp extension)
   -h, --help              Show this help message
 
 Notes:

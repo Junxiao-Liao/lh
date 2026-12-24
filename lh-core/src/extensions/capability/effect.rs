@@ -237,7 +237,10 @@ impl EffectDispatcher<'_> {
             call_entry: context.call_entry,
             now: context.now,
             cancel: &context.cancel,
-            idle_timeout_override: None,
+            default_idle_timeout: context.configuration.as_ref().map_or(
+                Duration::from_secs(crate::mcp::DEFAULT_IDLE_TIMEOUT_SECS),
+                crate::mcp::configured_idle_timeout,
+            ),
         };
         Box::pin(manager.dispatch_primitive(spec, max_sub_calls, &mcp_ctx)).await
     }

@@ -16,11 +16,11 @@ use crate::{
     extension_trust::{TrustDecider, TrustStore},
     mcp::{
         catalog::{McpCatalogCache, search_catalog},
-        protocol::{call_remote_tool, validate_tool_arguments},
+        protocol::{TOOL_CALL_TIMEOUT, call_remote_tool, validate_tool_arguments},
         strings::{UNAVAILABLE, UNKNOWN_ACTION},
         types::{
-            DEFAULT_IDLE_TIMEOUT_SECS, McpError, McpServerConfig, McpServerSummary,
-            McpToolCallResult, McpToolDescriptor, McpTransportKind,
+            McpError, McpServerConfig, McpServerSummary, McpToolCallResult, McpToolDescriptor,
+            McpTransportKind,
         },
     },
     provider::CredentialStore,
@@ -36,7 +36,7 @@ pub struct McpCallContext<'a> {
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
     pub cancel: &'a CancellationToken,
-    pub idle_timeout_override: Option<Duration>,
+    pub default_idle_timeout: Duration,
 }
 
 pub(super) struct McpToolSearch<'a> {
@@ -196,17 +196,11 @@ impl McpClientManager {
         if let Decision::Denied { reason } = decision {
             return Err(McpError::ApprovalDenied { reason });
         }
-        let timeout = Duration::from_secs(
-            server
-                .idle_timeout_secs
-                .clamp(10, DEFAULT_IDLE_TIMEOUT_SECS)
-                .max(30),
-        );
         match call_remote_tool(
             transport.as_ref(),
             tool_name,
             arguments.clone(),
-            timeout,
+            TOOL_CALL_TIMEOUT,
             context.cancel,
         )
         .await
@@ -226,7 +220,7 @@ impl McpClientManager {
                     reconnected.as_ref(),
                     tool_name,
                     arguments,
-                    timeout,
+                    TOOL_CALL_TIMEOUT,
                     context.cancel,
                 )
                 .await?;

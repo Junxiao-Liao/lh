@@ -90,7 +90,7 @@ impl Tool for McpCallTool {
             call_entry: context.call_entry,
             now: context.now,
             cancel: &context.cancel,
-            idle_timeout_override: configured_idle_timeout(&self.configuration),
+            default_idle_timeout: configured_idle_timeout(&self.configuration),
         };
         match Box::pin(self.manager.call_tool(&server, &tool, arguments, &mcp_ctx)).await {
             Ok(outcome) => self.build_success_result(call, context, outcome).await,

@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use rust_i18n::t;
 
@@ -50,9 +50,7 @@ impl McpClientManager {
     ) -> Result<ConnectedServer, McpError> {
         server.validate()?;
         let hash = server.trust_hash();
-        let idle_timeout = context
-            .idle_timeout_override
-            .unwrap_or_else(|| Duration::from_secs(server.idle_timeout_secs));
+        let idle_timeout = server.idle_timeout(context.default_idle_timeout);
         if let Some(connected) = self
             .connections
             .reuse(&server.name, &hash, idle_timeout)

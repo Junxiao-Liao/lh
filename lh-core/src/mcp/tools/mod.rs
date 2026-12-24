@@ -14,7 +14,7 @@ use crate::{
         strings::INVALID_ARGUMENTS,
         types::{
             DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_MAX_SUB_CALLS, MAX_IDLE_TIMEOUT_SECS,
-            MAX_SUB_CALLS_LIMIT,
+            MAX_SUB_CALLS_LIMIT, MIN_IDLE_TIMEOUT_SECS,
         },
     },
     provider::ToolCall,
@@ -23,14 +23,16 @@ use crate::{
 
 pub use self::{call_tool::McpCallTool, run_tool::McpRunTool, search_tool::McpSearchTool};
 
-pub(super) fn configured_idle_timeout(configuration: &SharedConfiguration) -> Option<Duration> {
+pub(crate) fn configured_idle_timeout(configuration: &SharedConfiguration) -> Duration {
     let key = extension_config_key_name("mcp", "idle_timeout_secs");
-    configuration
+    let secs = configuration
         .get()
         .resolved_text(&key)
         .and_then(|text| text.trim().parse::<u64>().ok())
-        .map(|secs| Duration::from_secs(secs.clamp(10, MAX_IDLE_TIMEOUT_SECS)))
-        .or(Some(Duration::from_secs(DEFAULT_IDLE_TIMEOUT_SECS)))
+        .map_or(DEFAULT_IDLE_TIMEOUT_SECS, |secs| {
+            secs.clamp(MIN_IDLE_TIMEOUT_SECS, MAX_IDLE_TIMEOUT_SECS)
+        });
+    Duration::from_secs(secs)
 }
 
 pub(super) fn configured_max_sub_calls(configuration: &SharedConfiguration) -> usize {

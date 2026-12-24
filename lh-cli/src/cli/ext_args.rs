@@ -1,11 +1,7 @@
 use std::collections::BTreeMap;
 
 use clap::{Args, Subcommand};
-use lh_core::api::{
-    config::WriteScope,
-    extensions::InstallScope,
-    mcp::{DEFAULT_IDLE_TIMEOUT_SECS, McpTransportKind},
-};
+use lh_core::api::{config::WriteScope, extensions::InstallScope, mcp::McpTransportKind};
 use rust_i18n::t;
 
 use super::{
@@ -152,8 +148,8 @@ struct ExtMcpAddArgs {
     url: Option<String>,
     #[arg(long = "header")]
     headers: Vec<String>,
-    #[arg(long = "idle-timeout", default_value_t = DEFAULT_IDLE_TIMEOUT_SECS)]
-    idle_timeout_secs: u64,
+    #[arg(long = "idle-timeout")]
+    idle_timeout_secs: Option<u64>,
     #[arg(long)]
     description: Option<String>,
     name: Option<String>,

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,8 @@ use super::strings::{
 };
 
 pub const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 300;
+pub const INHERITED_IDLE_TIMEOUT_SECS: u64 = 0;
+pub const MIN_IDLE_TIMEOUT_SECS: u64 = 10;
 pub const MAX_IDLE_TIMEOUT_SECS: u64 = 3600;
 pub const DEFAULT_MAX_SUB_CALLS: usize = 32;
 pub const MAX_SUB_CALLS_LIMIT: usize = 128;
@@ -110,6 +112,13 @@ impl McpServerConfig {
                 || t!(super::strings::DEFAULT_SERVER_SUMMARY).to_string(),
                 |url| truncate_chars(url, 80),
             ),
+        }
+    }
+
+    pub fn idle_timeout(&self, extension_default: Duration) -> Duration {
+        match self.idle_timeout_secs {
+            INHERITED_IDLE_TIMEOUT_SECS => extension_default,
+            secs => Duration::from_secs(bounded_idle_timeout_secs(secs)),
         }
     }
 
@@ -458,6 +467,13 @@ pub fn validate_server_name(name: &str) -> Result<(), McpError> {
         });
     }
     Ok(())
+}
+
+pub(super) fn bounded_idle_timeout_secs(secs: u64) -> u64 {
+    match secs {
+        INHERITED_IDLE_TIMEOUT_SECS => INHERITED_IDLE_TIMEOUT_SECS,
+        _ => secs.clamp(MIN_IDLE_TIMEOUT_SECS, MAX_IDLE_TIMEOUT_SECS),
+    }
 }
 
 pub(super) fn is_valid_http_url(text: &str) -> bool {
