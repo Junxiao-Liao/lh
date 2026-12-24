@@ -37,7 +37,8 @@ impl TaskRegistry {
             path: path.clone(),
         });
         let spool_path = record.output_path.as_ref().map(|path| {
-            crate::project_state::project_state_directory(&self.workspace_root).join(path)
+            crate::project_state::project_state_paths(&self.workspace_root)
+                .resolve_recorded_path(path)
         });
         let spool_slice = match spool_path {
             Some(path) => {

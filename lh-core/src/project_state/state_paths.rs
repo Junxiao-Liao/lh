@@ -2,11 +2,8 @@ use std::path::{Path, PathBuf};
 
 use super::roots::{ProjectStatePaths, current_user_state_roots};
 
-pub fn project_state_directory(workspace_root: &Path) -> PathBuf {
-    current_user_state_roots()
-        .project(workspace_root)
-        .root()
-        .to_path_buf()
+pub fn project_state_paths(workspace_root: &Path) -> ProjectStatePaths {
+    current_user_state_roots().project(workspace_root)
 }
 
 pub fn sessions_directory(workspace_root: &Path) -> PathBuf {

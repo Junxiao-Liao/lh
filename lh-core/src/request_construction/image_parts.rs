@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use crate::{
+    project_state::project_state_paths,
     provider::ImagePart,
     tools::results::{OutputFiles, ToolResult},
 };
@@ -16,7 +17,7 @@ pub(super) async fn load_images(
     let Ok(Some(record)) = output_files.output_file(&reference.output_file_id).await else {
         return Vec::new();
     };
-    let path = workspace_root.join(&record.path);
+    let path = project_state_paths(workspace_root).resolve_recorded_path(&record.path);
     let loaded = tokio::task::spawn_blocking(move || std::fs::read(&path)).await;
     match loaded {
         Ok(Ok(bytes)) => vec![ImagePart {

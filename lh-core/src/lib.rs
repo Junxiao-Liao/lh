@@ -136,7 +136,7 @@ pub mod api {
             ProjectStatePaths, StagingDirectory, StateError, UserStateRoots,
             current_user_state_roots, ensure_state_tree, global_themes_directory,
             migrate_user_state_if_needed, move_dir_or_copy, move_file_or_copy,
-            project_extensions_directory, project_state_directory, project_themes_directory,
+            project_extensions_directory, project_state_paths, project_themes_directory,
             read_only_project_themes_directory, resolve_user_state_roots, resolve_workspace_root,
             sandbox_cache_directory, session_directory, session_output_directory,
             session_output_file, session_output_recorded_path, sessions_directory,

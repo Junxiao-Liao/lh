@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::{
-    project_state::{deep_research_run_passages_directory, project_state_directory},
+    project_state::{deep_research_run_passages_directory, project_state_paths},
     store::{SpoolCap, write_bounded_file},
 };
 
@@ -36,7 +36,7 @@ pub(crate) fn read_passage_text(
     workspace_root: &Path,
     record: &PassageRecord,
 ) -> Result<String, DeepResearchError> {
-    let path = project_state_directory(workspace_root).join(&record.file_rel_path);
+    let path = project_state_paths(workspace_root).resolve_recorded_path(&record.file_rel_path);
     std::fs::read_to_string(&path).map_err(|source| DeepResearchError::Io { path, source })
 }
 

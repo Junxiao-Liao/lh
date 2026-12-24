@@ -226,6 +226,10 @@ impl ProjectStatePaths {
         self.session_output_directory(id).join(file_name)
     }
 
+    pub fn resolve_recorded_path(&self, recorded_path: &str) -> PathBuf {
+        self.root.join(recorded_path).components().collect()
+    }
+
     pub fn session_output_recorded_path(id: &str, file_name: &str) -> String {
         format!("{SESSIONS_DIR}/{id}/{OUTPUT_DIR}/{file_name}")
     }

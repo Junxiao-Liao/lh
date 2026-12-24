@@ -39,8 +39,8 @@ pub(crate) use state_paths::{
     project_memory_directory, project_skills_directory,
 };
 pub use state_paths::{
-    project_extensions_directory, project_state_directory, project_themes_directory,
-    session_directory, session_output_directory, session_output_file, session_output_recorded_path,
+    project_extensions_directory, project_state_paths, project_themes_directory, session_directory,
+    session_output_directory, session_output_file, session_output_recorded_path,
     sessions_directory,
 };
 pub(crate) use user_paths::{
