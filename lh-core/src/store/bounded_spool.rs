@@ -138,17 +138,21 @@ impl BoundedSpool {
         let to_write = (bytes.len() as u64).min(remaining) as usize;
         if to_write > 0 {
             self.maybe_enforce_streaming_budget(to_write as u64);
-            if let Some(file) = self.file.as_mut() {
-                file.write_all(&bytes[..to_write])?;
+            if let Some(file) = self.file.as_mut()
+                && let Some(chunk) = bytes.get(..to_write)
+            {
+                file.write_all(chunk)?;
             }
             self.bytes_written = self.bytes_written.saturating_add(to_write as u64);
             self.bytes_since_budget_check = self
                 .bytes_since_budget_check
                 .saturating_add(to_write as u64);
         }
-        if to_write < bytes.len() {
+        if let Some(tail) = bytes.get(to_write..)
+            && !tail.is_empty()
+        {
             self.truncated = true;
-            self.push_tail(&bytes[to_write..]);
+            self.push_tail(tail);
         }
         Ok(())
     }
@@ -186,7 +190,9 @@ impl BoundedSpool {
         if bytes.len() >= limit {
             self.tail_ring.clear();
             let start = bytes.len() - limit;
-            self.tail_ring.extend(&bytes[start..]);
+            if let Some(slice) = bytes.get(start..) {
+                self.tail_ring.extend(slice);
+            }
             return;
         }
         let overflow = self
@@ -236,11 +242,7 @@ impl BoundedSpool {
         };
         let marker_bytes = marker.as_bytes();
         let cap_usize = usize::try_from(self.cap.file_bytes).unwrap_or(usize::MAX);
-        let written_slice = if marker_bytes.len() > cap_usize {
-            &marker_bytes[..cap_usize]
-        } else {
-            marker_bytes
-        };
+        let written_slice = marker_bytes.get(..cap_usize).unwrap_or(marker_bytes);
         let marker_len = written_slice.len() as u64;
         let max_offset = self.cap.file_bytes.saturating_sub(marker_len);
         let target_offset = self.bytes_written.min(max_offset);

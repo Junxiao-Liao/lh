@@ -1,5 +1,5 @@
 use rust_i18n::t;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::{
     chat_reasoning::{self, ChatReasoning},
@@ -32,7 +32,7 @@ impl WireFormat for ChatCompletions {
         Ok(HttpRequest::post(
             self.endpoint(base_url),
             "application/json",
-            body.to_string(),
+            Value::Object(body).to_string(),
         ))
     }
 
@@ -43,12 +43,15 @@ impl WireFormat for ChatCompletions {
         capabilities: &ModelCapabilities,
     ) -> Result<HttpRequest, ProviderError> {
         let mut body = self.body(request, capabilities)?;
-        body["stream"] = json!(true);
-        body["stream_options"] = json!({ "include_usage": true });
+        body.insert("stream".to_owned(), json!(true));
+        body.insert(
+            "stream_options".to_owned(),
+            json!({ "include_usage": true }),
+        );
         Ok(HttpRequest::post(
             self.endpoint(base_url),
             "application/json",
-            body.to_string(),
+            Value::Object(body).to_string(),
         ))
     }
 
@@ -156,7 +159,9 @@ impl StreamDecoder for ChatCompletionsStreamDecoder {
                 if self.calls.len() <= index {
                     self.calls.resize_with(index + 1, PartialCall::default);
                 }
-                let call = &mut self.calls[index];
+                let Some(call) = self.calls.get_mut(index) else {
+                    continue;
+                };
                 let call_id = fragment
                     .get("id")
                     .and_then(Value::as_str)
@@ -225,22 +230,24 @@ impl ChatCompletions {
         &self,
         request: &ModelRequest,
         capabilities: &ModelCapabilities,
-    ) -> Result<Value, ProviderError> {
+    ) -> Result<Map<String, Value>, ProviderError> {
         let mut messages: Vec<Value> = request
             .system
             .iter()
             .map(|section| json!({ "role": "system", "content": section }))
             .collect();
         messages.extend(super::chat_messages::build(&request.messages, capabilities));
-        let mut body = json!({ "model": request.model, "messages": messages });
+        let mut body = Map::new();
+        body.insert("model".to_owned(), json!(request.model));
+        body.insert("messages".to_owned(), Value::Array(messages));
         if let Some(max_output_tokens) = request.max_output_tokens {
-            body["max_tokens"] = json!(max_output_tokens);
+            body.insert("max_tokens".to_owned(), json!(max_output_tokens));
         }
         if let Some(temperature) = request.temperature {
-            body["temperature"] = json!(temperature);
+            body.insert("temperature".to_owned(), json!(temperature));
         }
         if let Some(response_format) = &request.response_format {
-            body["response_format"] = match response_format {
+            let value = match response_format {
                 ResponseFormat::JsonObject => json!({ "type": "json_object" }),
                 ResponseFormat::JsonSchema {
                     name,
@@ -255,6 +262,7 @@ impl ChatCompletions {
                     },
                 }),
             };
+            body.insert("response_format".to_owned(), value);
         }
         if !request.tools.is_empty() {
             let tools: Vec<Value> = request
@@ -271,8 +279,8 @@ impl ChatCompletions {
                     })
                 })
                 .collect();
-            body["tools"] = Value::Array(tools);
-            body["tool_choice"] = json!("auto");
+            body.insert("tools".to_owned(), Value::Array(tools));
+            body.insert("tool_choice".to_owned(), json!("auto"));
         }
         if let Some(level) = selected_level(self.name(), request, capabilities)? {
             match capabilities.thinking_style {
@@ -282,7 +290,9 @@ impl ChatCompletions {
                         t!(crate::provider::strings::CHAT_COMPLETIONS_NO_BUDGET).as_ref(),
                     ));
                 }
-                _ => body["reasoning_effort"] = json!(level),
+                _ => {
+                    body.insert("reasoning_effort".to_owned(), json!(level));
+                }
             }
         }
         Ok(body)

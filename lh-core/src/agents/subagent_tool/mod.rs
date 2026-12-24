@@ -142,7 +142,7 @@ impl Tool for SubagentTool {
                 model,
                 background,
             } => {
-                self.execute_resume(
+                Box::pin(self.execute_resume(
                     call,
                     context,
                     ResumeActionSpec {
@@ -153,7 +153,7 @@ impl Tool for SubagentTool {
                         requested_model: model,
                         background,
                     },
-                )
+                ))
                 .await
             }
             Action::Cancel { child_id } => self.execute_cancel(call, context, child_id).await,

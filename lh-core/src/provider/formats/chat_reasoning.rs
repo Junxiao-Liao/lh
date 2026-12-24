@@ -60,7 +60,8 @@ impl ChatReasoning {
                         .rposition(|previous| same_detail(previous, detail))
                         .or_else(|| (position == 0).then_some(previous_frame_tail).flatten());
                     if let Some(match_index) = match_index
-                        && merge_text_detail(&mut self.details[match_index], detail)
+                        && let Some(existing) = self.details.get_mut(match_index)
+                        && merge_text_detail(existing, detail)
                     {
                         continue;
                     }

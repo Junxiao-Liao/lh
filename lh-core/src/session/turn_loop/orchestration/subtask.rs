@@ -1,7 +1,7 @@
 use crate::{
     agents::{
-        ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, SpawnApprover, SubtaskReport,
-        resolve_agent, subtask_report_payload,
+        ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, SpawnApprovalRequest, SpawnApprover,
+        SubtaskReport, resolve_agent, subtask_report_payload,
     },
     entry_tree::{EntryKind, EntryOrdinal, text_payload},
     provider::ModelReference,
@@ -44,65 +44,37 @@ pub(in crate::session::turn_loop) async fn run(
             t!(crate::session::strings::DELEGATION_UNAVAILABLE).to_string(),
         ));
     };
+    let Some(factory) = &engine.provider_factory else {
+        return Ok(SubtaskOutcome::Refused(
+            t!(crate::session::strings::DELEGATION_UNAVAILABLE).to_string(),
+        ));
+    };
     let label = request
         .label
         .clone()
         .filter(|label| !label.is_empty())
         .unwrap_or_else(|| request.task.chars().take(100).collect());
-    let requested = match &request.model {
-        Some(model) => match ModelReference::parse(model) {
-            Some(reference) => Some(reference),
-            None => {
-                return Ok(SubtaskOutcome::Refused(
-                    t!(
-                        crate::session::strings::INVALID_MODEL_REFERENCE,
-                        model = model.as_str()
-                    )
-                    .to_string(),
-                ));
-            }
-        },
-        None => None,
+    let requested = match parse_model_reference(request.model.as_deref()) {
+        Ok(reference) => reference,
+        Err(reason) => return Ok(SubtaskOutcome::Refused(reason)),
     };
-    let call_entry = match engine
-        .entry_tree
-        .active_leaf()
-        .await
-        .map_err(TurnLoopError::EntryTree)?
-    {
-        Some(leaf) => leaf,
-        None => {
-            engine
-                .entry_tree
-                .append(
-                    EntryKind::UserMessage,
-                    &text_payload(&request.task).map_err(TurnLoopError::EntryTree)?,
-                    now,
-                )
-                .await
-                .map_err(TurnLoopError::EntryTree)?
-                .ordinal
-        }
-    };
+    let call_entry = resolve_call_entry(engine, &request.task, now).await?;
     let approver = SpawnApprover {
         approver: engine.approval.approver(),
         cancel: engine.interrupt_signal.token(),
         call_entry,
         now,
     };
-    let Some(factory) = &engine.provider_factory else {
-        return Ok(SubtaskOutcome::Refused(
-            t!(crate::session::strings::DELEGATION_UNAVAILABLE).to_string(),
-        ));
-    };
     let model = match approver
         .authorize(
-            &configuration,
-            agent,
+            &SpawnApprovalRequest {
+                configuration: &configuration,
+                agent,
+                task_label: &label,
+                providers: factory.providers(),
+                catalog: &engine.catalog,
+            },
             requested.as_ref(),
-            &label,
-            factory.providers(),
-            &engine.catalog,
         )
         .await
     {
@@ -148,6 +120,44 @@ pub(in crate::session::turn_loop) async fn run(
     }
 }
 
+fn parse_model_reference(model: Option<&str>) -> Result<Option<ModelReference>, String> {
+    let Some(model) = model else {
+        return Ok(None);
+    };
+    ModelReference::parse(model).map(Some).ok_or_else(|| {
+        t!(
+            crate::session::strings::INVALID_MODEL_REFERENCE,
+            model = model
+        )
+        .to_string()
+    })
+}
+
+async fn resolve_call_entry(
+    engine: &SessionEngine,
+    task: &str,
+    now: TimestampMs,
+) -> Result<EntryOrdinal, TurnLoopError> {
+    match engine
+        .entry_tree
+        .active_leaf()
+        .await
+        .map_err(TurnLoopError::EntryTree)?
+    {
+        Some(leaf) => Ok(leaf),
+        None => Ok(engine
+            .entry_tree
+            .append(
+                EntryKind::UserMessage,
+                &text_payload(task).map_err(TurnLoopError::EntryTree)?,
+                now,
+            )
+            .await
+            .map_err(TurnLoopError::EntryTree)?
+            .ordinal),
+    }
+}
+
 pub(in crate::session::turn_loop) async fn run_pending(
     engine: &SessionEngine,
     now: TimestampMs,
@@ -160,7 +170,7 @@ pub(in crate::session::turn_loop) async fn run_pending(
     let Some(request) = pending else {
         return Ok(());
     };
-    if let SubtaskOutcome::Refused(reason) = run(engine, &request, now).await? {
+    if let SubtaskOutcome::Refused(reason) = Box::pin(run(engine, &request, now)).await? {
         engine
             .events
             .emit(SessionEvent::SystemNotice { message: reason });

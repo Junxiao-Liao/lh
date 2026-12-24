@@ -275,7 +275,7 @@ fn spawn_reader(
             if read > MAX_MESSAGE_BYTES {
                 fail_all_pending_with(
                     &pending,
-                    McpError::ResponseTooLarge {
+                    &McpError::ResponseTooLarge {
                         name: server_name.clone(),
                         limit: MAX_MESSAGE_BYTES,
                     },
@@ -323,7 +323,9 @@ fn read_bounded_line(
                 reader.consume(take);
                 return Ok(max_bytes + 1);
             }
-            out.extend_from_slice(&chunk[..take]);
+            if let Some(slice) = chunk.get(..take) {
+                out.extend_from_slice(slice);
+            }
             reader.consume(take);
             return Ok(total + take);
         }
@@ -364,7 +366,7 @@ fn fail_all_pending(pending: &PendingMap, server_name: &str) {
     }
 }
 
-fn fail_all_pending_with(pending: &PendingMap, error: McpError) {
+fn fail_all_pending_with(pending: &PendingMap, error: &McpError) {
     let message = error.to_string();
     let waiters: Vec<oneshot::Sender<Result<Json, McpError>>> = pending
         .lock()

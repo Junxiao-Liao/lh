@@ -147,40 +147,42 @@ fn build_child_context(assembly: &ChildAssembly, agent: &AgentDefinition) -> Chi
     }
 }
 
-pub(super) async fn run(
+struct PreparedChildSession {
+    ownership: Arc<crate::session::SessionOwnership>,
+    database: SessionDatabase,
+    agent: &'static AgentDefinition,
+    provider: Arc<dyn crate::provider::Provider>,
+    full_model: String,
+    thinking: f64,
+}
+
+async fn prepare_child_session(
     assembly: &ChildAssembly,
     request: &ChildSpawnRequest,
     child_id: &SessionId,
-    interrupt: Arc<InterruptSignal>,
-    slots: ChildExecutionSlots,
+    slots: &ChildExecutionSlots,
     now: TimestampMs,
-) -> ChildRunOutput {
+) -> Result<PreparedChildSession, Box<ChildRunOutput>> {
     let model = &request.model;
-    let resolved = match assembly.provider_factory.resolve(model) {
-        Ok(resolved) => resolved,
-        Err(error) => return failed(error.to_string(), None, request.resuming),
-    };
+    let resolved = assembly
+        .provider_factory
+        .resolve(model)
+        .map_err(|error| Box::new(failed(error.to_string(), None, request.resuming)))?;
     let sessions_directory = crate::project_state::sessions_directory(&assembly.workspace_root);
-    let ownership = match crate::session::SessionOwnership::acquire(
+    let ownership = crate::session::SessionOwnership::acquire(
         sessions_directory.join(format!("{}.db", child_id.as_str())),
-    ) {
-        Ok(ownership) => ownership,
-        Err(error) => {
-            return failed(
-                t!(
-                    crate::session::strings::CHILD_OPEN_ELSEWHERE,
-                    path = error.to_string()
-                )
-                .to_string(),
-                None,
-                request.resuming,
-            );
-        }
-    };
-    let database = match (assembly.openers.open_writable)(child_id.clone(), now).await {
-        Ok(database) => database,
-        Err(error) => return failed(error.to_string(), None, request.resuming),
-    };
+    )
+    .map_err(|error| {
+        let reason = t!(
+            crate::session::strings::CHILD_OPEN_ELSEWHERE,
+            path = error.to_string()
+        )
+        .to_string();
+        Box::new(failed(reason, None, request.resuming))
+    })?;
+    let database = (assembly.openers.open_writable)(child_id.clone(), now)
+        .await
+        .map_err(|error| Box::new(failed(error.to_string(), None, request.resuming)))?;
     *slots
         .database
         .lock()
@@ -188,30 +190,27 @@ pub(super) async fn run(
     let session = Session::new(&database);
     if !request.resuming {
         if let Err(error) = session.set_parent(&assembly.parent_id, now).await {
-            return failed(error.to_string(), Some(database), true);
+            return Err(Box::new(failed(error.to_string(), Some(database), true)));
         }
         let title: String = format!("{}: {}", request.agent, request.label)
             .chars()
             .take(TITLE_LIMIT)
             .collect();
         if let Err(error) = session.set_title(&title, now).await {
-            return failed(error.to_string(), Some(database), true);
+            return Err(Box::new(failed(error.to_string(), Some(database), true)));
         }
     }
     let full_model = model.as_str().to_owned();
     if let Err(error) = session.set_model(&full_model, now).await {
-        return failed(error.to_string(), Some(database), true);
+        return Err(Box::new(failed(error.to_string(), Some(database), true)));
     }
     let Some(agent) = crate::agents::builtin(&request.agent) else {
-        return failed(
-            t!(
-                crate::session::strings::UNKNOWN_AGENT,
-                agent = request.agent.as_str()
-            )
-            .to_string(),
-            Some(database),
-            true,
-        );
+        let reason = t!(
+            crate::session::strings::UNKNOWN_AGENT,
+            agent = request.agent.as_str()
+        )
+        .to_string();
+        return Err(Box::new(failed(reason, Some(database), true)));
     };
     let config = assembly.configuration.get();
     let thinking = request
@@ -224,8 +223,24 @@ pub(super) async fn run(
                 assembly.thinking
             }
         });
-    let capabilities = SessionCapabilities {
+    Ok(PreparedChildSession {
+        ownership,
+        database,
+        agent,
         provider: resolved.provider,
+        full_model,
+        thinking,
+    })
+}
+
+fn assemble_child_runner(
+    assembly: &ChildAssembly,
+    prepared: PreparedChildSession,
+    interrupt: Arc<InterruptSignal>,
+) -> (Arc<SessionRunner>, SessionDatabase) {
+    let database = prepared.database;
+    let capabilities = SessionCapabilities {
+        provider: prepared.provider,
         reviewer: Arc::clone(&assembly.reviewer),
         answerer: Arc::clone(&assembly.answerer),
         asker: Arc::new(UnavailableAsker) as Arc<dyn QuestionAsker>,
@@ -233,20 +248,20 @@ pub(super) async fn run(
         extensions: None,
         current_dir: None,
         events: Arc::clone(&assembly.events),
-        model: full_model,
-        thinking,
+        model: prepared.full_model,
+        thinking: prepared.thinking,
         configuration: assembly.configuration.clone(),
         catalog: assembly.catalog.clone(),
         apply_provider: None,
         apply_model: None,
         provider_factory: None,
     };
-    let child = build_child_context(assembly, agent);
+    let child = build_child_context(assembly, prepared.agent);
     let engine = SessionEngine::assemble_child(
         crate::session::turn_loop::SessionAssembleRequest {
             workspace_root: assembly.workspace_root.clone(),
             database: database.clone(),
-            ownership,
+            ownership: prepared.ownership,
             capabilities,
             project_grants: assembly.project_grants.clone(),
             extensions: Arc::new(LoadedExtensions {
@@ -256,19 +271,38 @@ pub(super) async fn run(
             owns_extensions: false,
             extension_credentials: None,
             mcp_manager: None,
-            interrupt_signal: Arc::clone(&interrupt),
+            interrupt_signal: interrupt,
             child_openers: None,
         },
         child,
     );
-    let runner = Arc::new(SessionRunner::new(engine));
+    (Arc::new(SessionRunner::new(engine)), database)
+}
+
+async fn end_child_session(runner: &SessionRunner, slots: &ChildExecutionSlots) {
+    if !slots.ended.swap(true, Ordering::AcqRel) {
+        Box::pin(runner.end_session()).await;
+    }
+}
+
+pub(super) async fn run(
+    assembly: &ChildAssembly,
+    request: &ChildSpawnRequest,
+    child_id: &SessionId,
+    interrupt: Arc<InterruptSignal>,
+    slots: ChildExecutionSlots,
+    now: TimestampMs,
+) -> ChildRunOutput {
+    let prepared = match prepare_child_session(assembly, request, child_id, &slots, now).await {
+        Ok(prepared) => prepared,
+        Err(output) => return *output,
+    };
+    let (runner, database) = assemble_child_runner(assembly, prepared, Arc::clone(&interrupt));
     let _ = slots.runner.set(Arc::clone(&runner));
     let _ = runner.reconcile_background_tasks(now).await;
     let _ = runner.reconcile_lost_results(now).await;
     if interrupt.is_requested() {
-        if !slots.ended.swap(true, Ordering::AcqRel) {
-            runner.end_session().await;
-        }
+        end_child_session(&runner, &slots).await;
         return ChildRunOutput {
             state: TaskState::Interrupted,
             report: String::new(),
@@ -279,17 +313,22 @@ pub(super) async fn run(
         };
     }
     if let Err(error) = runner.submit(&request.task, now).await {
-        if !slots.ended.swap(true, Ordering::AcqRel) {
-            runner.end_session().await;
-        }
+        end_child_session(&runner, &slots).await;
         return failed(error.to_string(), Some(database), true);
     }
-    let drive = drive_turns(&runner, &interrupt).await;
-    if !slots.ended.swap(true, Ordering::AcqRel) {
-        runner.end_session().await;
-    }
+    let drive = Box::pin(drive_turns(&runner, &interrupt)).await;
+    end_child_session(&runner, &slots).await;
     let report = last_assistant_text(&runner).await.unwrap_or_default();
     let usage = child_usage(&runner).await;
+    finish_child_output(drive, report, usage, database)
+}
+
+fn finish_child_output(
+    drive: Result<(), TurnLoopError>,
+    report: String,
+    usage: Option<Usage>,
+    database: SessionDatabase,
+) -> ChildRunOutput {
     let (state, report, failure_reason) = match drive {
         Ok(()) => (TaskState::Completed, report, None),
         Err(TurnLoopError::Interrupted) => (
@@ -395,7 +434,7 @@ async fn drive_turns(
 ) -> Result<(), TurnLoopError> {
     let mut now = current_timestamp;
     loop {
-        runner.run_turns(&mut now).await?;
+        Box::pin(runner.run_turns(&mut now)).await?;
         if interrupt.is_requested() {
             return Err(TurnLoopError::Interrupted);
         }

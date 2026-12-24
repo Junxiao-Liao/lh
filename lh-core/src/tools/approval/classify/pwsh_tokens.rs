@@ -11,19 +11,22 @@ pub(crate) fn parse(command: &str) -> Result<CommandTokens, TokenError> {
     let mut tokens = Vec::new();
     let mut index = 0;
     while index < chars.len() {
-        while index < chars.len() && matches!(chars[index], ' ' | '\t') {
+        while matches!(chars.get(index), Some(' ' | '\t')) {
             index += 1;
         }
-        if index >= chars.len() {
+        let Some(&ch) = chars.get(index) else {
             break;
-        }
-        let (token, next) = match chars[index] {
+        };
+        let (token, next) = match ch {
             '\'' => parse_single_quoted(&chars, index)?,
             '"' => parse_double_quoted(&chars, index)?,
             _ => parse_bare(&chars, index)?,
         };
         index = next;
-        if index < chars.len() && !matches!(chars[index], ' ' | '\t') {
+        if chars
+            .get(index)
+            .is_some_and(|character| !matches!(character, ' ' | '\t'))
+        {
             return Err(TokenError::UnsupportedSyntax);
         }
         if token.is_empty() {
@@ -34,10 +37,9 @@ pub(crate) fn parse(command: &str) -> Result<CommandTokens, TokenError> {
         }
         tokens.push(token);
     }
-    if tokens.is_empty() {
+    let Some(head) = tokens.first() else {
         return Err(TokenError::Empty);
-    }
-    let head = &tokens[0];
+    };
     if head == "." || head == "&" || head.eq_ignore_ascii_case("using") || head.contains('=') {
         return Err(TokenError::UnsupportedSyntax);
     }
@@ -58,8 +60,8 @@ pub(crate) fn parse(command: &str) -> Result<CommandTokens, TokenError> {
 fn parse_single_quoted(chars: &[char], start: usize) -> Result<(String, usize), TokenError> {
     let mut value = String::new();
     let mut index = start + 1;
-    while index < chars.len() {
-        if chars[index] == '\'' {
+    while let Some(&character) = chars.get(index) {
+        if character == '\'' {
             if chars.get(index + 1) == Some(&'\'') {
                 value.push('\'');
                 index += 2;
@@ -67,7 +69,7 @@ fn parse_single_quoted(chars: &[char], start: usize) -> Result<(String, usize), 
             }
             return Ok((value, index + 1));
         }
-        value.push(chars[index]);
+        value.push(character);
         index += 1;
     }
     Err(TokenError::UnterminatedQuote)
@@ -76,8 +78,8 @@ fn parse_single_quoted(chars: &[char], start: usize) -> Result<(String, usize), 
 fn parse_double_quoted(chars: &[char], start: usize) -> Result<(String, usize), TokenError> {
     let mut value = String::new();
     let mut index = start + 1;
-    while index < chars.len() {
-        match chars[index] {
+    while let Some(&character) = chars.get(index) {
+        match character {
             '"' => return Ok((value, index + 1)),
             '$' | '`' | '\n' | '\r' | '\0' => return Err(TokenError::UnsupportedSyntax),
             character => {
@@ -92,8 +94,10 @@ fn parse_double_quoted(chars: &[char], start: usize) -> Result<(String, usize), 
 fn parse_bare(chars: &[char], start: usize) -> Result<(String, usize), TokenError> {
     let mut value = String::new();
     let mut index = start;
-    while index < chars.len() && !matches!(chars[index], ' ' | '\t') {
-        let character = chars[index];
+    while let Some(&character) = chars.get(index) {
+        if matches!(character, ' ' | '\t') {
+            break;
+        }
         if is_unsupported_bare(character) {
             return Err(TokenError::UnsupportedSyntax);
         }

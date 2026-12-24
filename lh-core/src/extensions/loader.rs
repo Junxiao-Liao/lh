@@ -158,24 +158,14 @@ async fn load_one(request: LoadOneRequest<'_>) -> Result<LoadedExtension, Extens
             && manifest.primitives.contains(&Primitive::Mcp)
             && !has_enabled_mcp_servers)
     {
-        return Ok(LoadedExtension {
-            name,
-            version: manifest.version.clone(),
-            description: manifest.description.clone(),
-            directory: discovered.directory.clone(),
-            source: discovered.source,
-            default_enabled: manifest.default_enabled,
+        return Ok(build_loaded_extension(
+            discovered,
             enabled,
             enabled_scope,
-            role_priority: manifest.role_priority,
-            scripted: None,
-            provider: manifest.provider.clone(),
-            config_keys: manifest.config_keys.clone(),
-            secrets: manifest.secrets.clone(),
-        });
+            None,
+        ));
     }
 
-    let manifest_text = &discovered.raw_manifest;
     let entry_loaded = match &manifest.entry {
         Some(entry_rel) => {
             let entry_path = discovered.directory.join(entry_rel);
@@ -190,99 +180,136 @@ async fn load_one(request: LoadOneRequest<'_>) -> Result<LoadedExtension, Extens
     };
 
     if discovered.source.is_project() {
-        let hash = source_hash(
-            manifest_text,
-            entry_loaded
-                .as_ref()
-                .map_or("", |(_, source)| source.as_str()),
-        );
-        if !trust_store.is_trusted(&name, &hash).await? {
-            let primitives = format!(
-                "{:?}",
-                manifest
-                    .primitives
-                    .iter()
-                    .map(|p| p.as_str())
-                    .collect::<Vec<_>>()
-            );
-            let kinds = format!(
-                "{:?}",
-                manifest
-                    .kinds
-                    .iter()
-                    .map(|k| k.as_str())
-                    .collect::<Vec<_>>()
-            );
-            let summary = t!(
-                crate::extensions::strings::TRUST_SUMMARY,
-                name = name.as_str(),
-                version = manifest.version.as_str(),
-                source = discovered.source.label(),
-                primitives = primitives,
-                kinds = kinds
-            )
-            .to_string();
-            if !trust.decide(&name, &summary).await {
-                return Err(ExtensionError::TrustRequired { name });
-            }
-            trust_store.trust(&name, &hash, now).await?;
-        }
+        let entry_source = entry_loaded
+            .as_ref()
+            .map_or("", |(_, source)| source.as_str());
+        ensure_project_trusted(discovered, entry_source, trust_store, trust, now).await?;
     }
 
-    let scripted = if let Some((entry_path, entry_source)) = entry_loaded {
-        let chunk_name = format!("@{}", entry_path.display());
-        let (runtime, registrations) = ExtensionRuntime::load_named(
-            &chunk_name,
-            &entry_source,
-            manifest.kinds.clone(),
-            manifest.primitives.clone(),
-            !manifest.config_keys.is_empty(),
-            interrupt,
-        )
-        .await
-        .map_err(|error| ExtensionError::Load {
-            name: name.clone(),
-            detail: error.to_string(),
-        })?;
-
-        let mut tools = Vec::new();
-        let mut commands = Vec::new();
-        let mut hooks = Vec::new();
-        let mut readers = Vec::new();
-        for registration in registrations {
-            match registration {
-                Registration::Tool(tool) => tools.push(tool),
-                Registration::Command(command) => commands.push(command),
-                Registration::Hook(hook) => hooks.push(hook.hook),
-                Registration::CatalogReader(reader) => readers.push(reader),
-            }
+    let scripted = match entry_loaded {
+        Some((entry_path, entry_source)) => {
+            Some(load_scripted_extension(manifest, &entry_path, &entry_source, interrupt).await?)
         }
-        Some(ScriptedExtension {
-            runtime: Arc::new(runtime),
-            declared: manifest.primitives.clone(),
-            tools,
-            commands,
-            hooks,
-            readers,
-        })
-    } else {
-        None
+        None => None,
     };
 
-    Ok(LoadedExtension {
-        name,
+    Ok(build_loaded_extension(
+        discovered,
+        true,
+        enabled_scope,
+        scripted,
+    ))
+}
+
+fn build_loaded_extension(
+    discovered: &DiscoveredExtension,
+    enabled: bool,
+    enabled_scope: Option<WriteScope>,
+    scripted: Option<ScriptedExtension>,
+) -> LoadedExtension {
+    let manifest = &discovered.manifest;
+    LoadedExtension {
+        name: manifest.name.clone(),
         version: manifest.version.clone(),
         description: manifest.description.clone(),
         directory: discovered.directory.clone(),
         source: discovered.source,
         default_enabled: manifest.default_enabled,
-        enabled: true,
+        enabled,
         enabled_scope,
         role_priority: manifest.role_priority,
         scripted,
         provider: manifest.provider.clone(),
         config_keys: manifest.config_keys.clone(),
         secrets: manifest.secrets.clone(),
+    }
+}
+
+async fn ensure_project_trusted(
+    discovered: &DiscoveredExtension,
+    entry_source: &str,
+    trust_store: &TrustStore,
+    trust: &dyn TrustDecider,
+    now: TimestampMs,
+) -> Result<(), ExtensionError> {
+    let manifest = &discovered.manifest;
+    let name = &manifest.name;
+    let hash = source_hash(&discovered.raw_manifest, entry_source);
+    if trust_store.is_trusted(name, &hash).await? {
+        return Ok(());
+    }
+    let primitives = format!(
+        "{:?}",
+        manifest
+            .primitives
+            .iter()
+            .map(|p| p.as_str())
+            .collect::<Vec<_>>()
+    );
+    let kinds = format!(
+        "{:?}",
+        manifest
+            .kinds
+            .iter()
+            .map(|k| k.as_str())
+            .collect::<Vec<_>>()
+    );
+    let summary = t!(
+        crate::extensions::strings::TRUST_SUMMARY,
+        name = name.as_str(),
+        version = manifest.version.as_str(),
+        source = discovered.source.label(),
+        primitives = primitives,
+        kinds = kinds
+    )
+    .to_string();
+    if !trust.decide(name, &summary).await {
+        return Err(ExtensionError::TrustRequired { name: name.clone() });
+    }
+    trust_store.trust(name, &hash, now).await?;
+    Ok(())
+}
+
+async fn load_scripted_extension(
+    manifest: &crate::extensions::manifest::Manifest,
+    entry_path: &Path,
+    entry_source: &str,
+    interrupt: Arc<AtomicBool>,
+) -> Result<ScriptedExtension, ExtensionError> {
+    let chunk_name = format!("@{}", entry_path.display());
+    let (runtime, registrations) = ExtensionRuntime::load_named(
+        &chunk_name,
+        entry_source,
+        manifest.kinds.clone(),
+        manifest.primitives.clone(),
+        !manifest.config_keys.is_empty(),
+        interrupt,
+    )
+    .await
+    .map_err(|error| ExtensionError::Load {
+        name: manifest.name.clone(),
+        detail: error.to_string(),
+    })?;
+
+    let mut tools = Vec::new();
+    let mut commands = Vec::new();
+    let mut hooks = Vec::new();
+    let mut readers = Vec::new();
+    for registration in registrations {
+        match registration {
+            Registration::Tool(tool) => tools.push(tool),
+            Registration::Command(command) => commands.push(command),
+            Registration::Hook(hook) => hooks.push(hook.hook),
+            Registration::CatalogReader(reader) => readers.push(reader),
+        }
+    }
+    Ok(ScriptedExtension {
+        runtime: Arc::new(runtime),
+        declared: manifest.primitives.clone(),
+        tools,
+        commands,
+        hooks,
+        readers,
     })
 }
 

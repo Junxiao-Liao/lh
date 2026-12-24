@@ -15,7 +15,7 @@ use crate::store::{
 use super::{DbFileIdentity, DriverDropSignal, Generation, ManagerInner, ManagerState, lock_state};
 
 pub(super) async fn open_task(inner: Arc<ManagerInner>) {
-    let result = open_generation(inner.clone()).await;
+    let result = open_generation(Arc::clone(&inner)).await;
     {
         let mut state = lock_state(&inner);
         match result {
@@ -44,7 +44,7 @@ pub(super) async fn open_task(inner: Arc<ManagerInner>) {
 }
 
 async fn close_task(inner: Arc<ManagerInner>, generation: Generation, max_lifetime: bool) {
-    close_generation(inner.clone(), generation, max_lifetime).await;
+    close_generation(Arc::clone(&inner), generation, max_lifetime).await;
 }
 
 async fn close_generation(inner: Arc<ManagerInner>, generation: Generation, max_lifetime: bool) {
@@ -81,81 +81,95 @@ async fn close_generation(inner: Arc<ManagerInner>, generation: Generation, max_
     inner.supervisor_wake.notify_one();
 }
 
+struct SupervisorStep {
+    wait: Duration,
+    spawn_open: bool,
+    close_now: Option<(Generation, bool)>,
+    mark_draining: bool,
+}
+
+fn evaluate_supervisor_state(inner: &ManagerInner) -> SupervisorStep {
+    let mut step = SupervisorStep {
+        wait: Duration::from_millis(50),
+        spawn_open: false,
+        close_now: None,
+        mark_draining: false,
+    };
+    let mut state = lock_state(inner);
+    match &mut *state {
+        ManagerState::Closed {
+            cooldown_until,
+            want_open,
+        } => {
+            if *want_open && cooldown_until.is_none_or(|until| until <= Instant::now()) {
+                *state = ManagerState::Opening;
+                step.spawn_open = true;
+            } else {
+                step.wait = Duration::from_millis(200);
+            }
+        }
+        ManagerState::Opening | ManagerState::Closing => {
+            step.wait = Duration::from_millis(20);
+        }
+        ManagerState::Open { generation } => {
+            let now = Instant::now();
+            let idle_hit = inner.policy.idle_close.is_some_and(|idle| {
+                generation.active_leases == 0
+                    && now.duration_since(generation.last_activity) >= idle
+            });
+            let max_hit = inner
+                .policy
+                .max_generation_lifetime
+                .is_some_and(|max| now.duration_since(generation.opened_at) >= max);
+            if idle_hit {
+                let old = std::mem::replace(&mut *state, ManagerState::Closing);
+                if let ManagerState::Open { generation } = old {
+                    step.close_now = Some((generation, false));
+                }
+            } else if max_hit {
+                step.mark_draining = true;
+            } else {
+                let idle_in = inner
+                    .policy
+                    .idle_close
+                    .map(|idle| idle.saturating_sub(now.duration_since(generation.last_activity)));
+                let max_in = inner
+                    .policy
+                    .max_generation_lifetime
+                    .map(|max| max.saturating_sub(now.duration_since(generation.opened_at)));
+                step.wait = [idle_in, max_in]
+                    .into_iter()
+                    .flatten()
+                    .min()
+                    .unwrap_or(Duration::from_secs(60))
+                    .max(Duration::from_millis(5));
+            }
+        }
+        ManagerState::Draining {
+            generation,
+            max_lifetime,
+        } => {
+            if generation.active_leases == 0 {
+                let max_lifetime = *max_lifetime;
+                let old = std::mem::replace(&mut *state, ManagerState::Closing);
+                if let ManagerState::Draining { generation, .. } = old {
+                    step.close_now = Some((generation, max_lifetime));
+                }
+            } else {
+                step.wait = Duration::from_millis(10);
+            }
+        }
+    }
+    step
+}
+
 pub(super) async fn supervisor_loop(weak: Weak<ManagerInner>, wake: Arc<Notify>) {
     loop {
         let Some(inner) = weak.upgrade() else {
             return;
         };
-        let mut wait = Duration::from_millis(50);
-        let mut spawn_open = false;
-        let mut close_now: Option<(Generation, bool)> = None;
-        let mut mark_draining = false;
-        {
-            let mut state = lock_state(&inner);
-            match &mut *state {
-                ManagerState::Closed {
-                    cooldown_until,
-                    want_open,
-                } => {
-                    if *want_open && cooldown_until.is_none_or(|until| until <= Instant::now()) {
-                        *state = ManagerState::Opening;
-                        spawn_open = true;
-                    } else {
-                        wait = Duration::from_millis(200);
-                    }
-                }
-                ManagerState::Opening | ManagerState::Closing => {
-                    wait = Duration::from_millis(20);
-                }
-                ManagerState::Open { generation } => {
-                    let now = Instant::now();
-                    let idle_hit = inner.policy.idle_close.is_some_and(|idle| {
-                        generation.active_leases == 0
-                            && now.duration_since(generation.last_activity) >= idle
-                    });
-                    let max_hit = inner
-                        .policy
-                        .max_generation_lifetime
-                        .is_some_and(|max| now.duration_since(generation.opened_at) >= max);
-                    if idle_hit {
-                        let old = std::mem::replace(&mut *state, ManagerState::Closing);
-                        if let ManagerState::Open { generation } = old {
-                            close_now = Some((generation, false));
-                        }
-                    } else if max_hit {
-                        mark_draining = true;
-                    } else {
-                        let idle_in = inner.policy.idle_close.map(|idle| {
-                            idle.saturating_sub(now.duration_since(generation.last_activity))
-                        });
-                        let max_in = inner.policy.max_generation_lifetime.map(|max| {
-                            max.saturating_sub(now.duration_since(generation.opened_at))
-                        });
-                        wait = [idle_in, max_in]
-                            .into_iter()
-                            .flatten()
-                            .min()
-                            .unwrap_or(Duration::from_secs(60))
-                            .max(Duration::from_millis(5));
-                    }
-                }
-                ManagerState::Draining {
-                    generation,
-                    max_lifetime,
-                } => {
-                    if generation.active_leases == 0 {
-                        let max_lifetime = *max_lifetime;
-                        let old = std::mem::replace(&mut *state, ManagerState::Closing);
-                        if let ManagerState::Draining { generation, .. } = old {
-                            close_now = Some((generation, max_lifetime));
-                        }
-                    } else {
-                        wait = Duration::from_millis(10);
-                    }
-                }
-            }
-        }
-        if mark_draining {
+        let step = evaluate_supervisor_state(&inner);
+        if step.mark_draining {
             let mut state = lock_state(&inner);
             let old = std::mem::replace(&mut *state, ManagerState::Closing);
             if let ManagerState::Open { generation } = old {
@@ -167,13 +181,13 @@ pub(super) async fn supervisor_loop(weak: Weak<ManagerInner>, wake: Arc<Notify>)
                 *state = old;
             }
         }
-        if spawn_open {
+        if step.spawn_open {
             let task_inner = Arc::clone(&inner);
             tokio::spawn(async move {
                 open_task(task_inner).await;
             });
         }
-        if let Some((generation, max_lifetime)) = close_now {
+        if let Some((generation, max_lifetime)) = step.close_now {
             let task_inner = Arc::clone(&inner);
             tokio::spawn(async move {
                 close_task(task_inner, generation, max_lifetime).await;
@@ -182,7 +196,7 @@ pub(super) async fn supervisor_loop(weak: Weak<ManagerInner>, wake: Arc<Notify>)
         drop(inner);
         tokio::select! {
             _ = wake.notified() => {}
-            _ = tokio::time::sleep(wait) => {}
+            _ = tokio::time::sleep(step.wait) => {}
         }
     }
 }

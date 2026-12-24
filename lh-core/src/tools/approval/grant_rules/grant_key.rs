@@ -181,117 +181,43 @@ impl GrantKey {
         row: &GrantRow,
         scope: StoredGrantScope,
     ) -> Result<GrantRecord, GrantKeyError> {
-        let key = match row.columns.kind {
-            GrantKind::Command => {
-                let program = row
-                    .columns
-                    .program
-                    .clone()
-                    .ok_or(GrantKeyError::InvalidRow)?;
-                let prefix = row
-                    .columns
-                    .argument_prefix
-                    .as_deref()
-                    .ok_or(GrantKeyError::InvalidRow)?;
-                let path_scope = row
-                    .columns
-                    .path_scope
-                    .clone()
-                    .ok_or(GrantKeyError::InvalidRow)?;
-                if program.is_empty() || path_scope.is_empty() {
-                    return Err(GrantKeyError::InvalidRow);
-                }
-                let path_scope = PathBuf::from(path_scope);
-                if !path_scope.is_absolute() {
-                    return Err(GrantKeyError::InvalidRow);
-                }
-                Self::Command {
-                    program,
-                    arguments: decode_arguments(prefix)?,
-                    path_scope,
-                }
-            }
-            GrantKind::Path => {
-                let path = row
-                    .columns
-                    .path_scope
-                    .clone()
-                    .ok_or(GrantKeyError::InvalidRow)?;
-                if path.is_empty() {
-                    return Err(GrantKeyError::InvalidRow);
-                }
-                let path = PathBuf::from(path);
-                if !path.is_absolute() {
-                    return Err(GrantKeyError::InvalidRow);
-                }
-                Self::Path { path }
-            }
-            GrantKind::PathWrite => {
-                let path = row
-                    .columns
-                    .path_scope
-                    .clone()
-                    .ok_or(GrantKeyError::InvalidRow)?;
-                if path.is_empty() {
-                    return Err(GrantKeyError::InvalidRow);
-                }
-                let path = PathBuf::from(path);
-                if !path.is_absolute() {
-                    return Err(GrantKeyError::InvalidRow);
-                }
-                Self::PathWrite { path }
-            }
-            GrantKind::Egress => {
-                let host = row.columns.host.clone().ok_or(GrantKeyError::InvalidRow)?;
-                if host.is_empty() {
-                    return Err(GrantKeyError::InvalidRow);
-                }
-                Self::Egress { host }
-            }
-            GrantKind::SubagentModel => {
-                let agent = row.columns.agent.clone().ok_or(GrantKeyError::InvalidRow)?;
-                let model = row.columns.model.clone().ok_or(GrantKeyError::InvalidRow)?;
-                if agent.is_empty() || model.is_empty() {
-                    return Err(GrantKeyError::InvalidRow);
-                }
-                Self::SubagentModel { agent, model }
-            }
-            GrantKind::SubagentWrite => {
-                let agent = row.columns.agent.clone().ok_or(GrantKeyError::InvalidRow)?;
-                let revision = row
-                    .columns
-                    .revision
-                    .clone()
-                    .ok_or(GrantKeyError::InvalidRow)?;
-                if agent.is_empty() || revision.is_empty() {
-                    return Err(GrantKeyError::InvalidRow);
-                }
-                Self::SubagentWrite { agent, revision }
-            }
-            GrantKind::DynamicWorkflowScript => {
-                let digest = row
-                    .columns
-                    .digest
-                    .clone()
-                    .ok_or(GrantKeyError::InvalidRow)?;
-                if digest.is_empty() {
-                    return Err(GrantKeyError::InvalidRow);
-                }
-                Self::DynamicWorkflowScript { digest }
-            }
+        let columns = &row.columns;
+        let key = match columns.kind {
+            GrantKind::Command => Self::Command {
+                program: non_empty(columns.program.as_deref())?,
+                arguments: decode_arguments(
+                    columns
+                        .argument_prefix
+                        .as_deref()
+                        .ok_or(GrantKeyError::InvalidRow)?,
+                )?,
+                path_scope: absolute_path(columns.path_scope.as_deref())?,
+            },
+            GrantKind::Path => Self::Path {
+                path: absolute_path(columns.path_scope.as_deref())?,
+            },
+            GrantKind::PathWrite => Self::PathWrite {
+                path: absolute_path(columns.path_scope.as_deref())?,
+            },
+            GrantKind::Egress => Self::Egress {
+                host: non_empty(columns.host.as_deref())?,
+            },
+            GrantKind::SubagentModel => Self::SubagentModel {
+                agent: non_empty(columns.agent.as_deref())?,
+                model: non_empty(columns.model.as_deref())?,
+            },
+            GrantKind::SubagentWrite => Self::SubagentWrite {
+                agent: non_empty(columns.agent.as_deref())?,
+                revision: non_empty(columns.revision.as_deref())?,
+            },
+            GrantKind::DynamicWorkflowScript => Self::DynamicWorkflowScript {
+                digest: non_empty(columns.digest.as_deref())?,
+            },
             GrantKind::DynamicWorkflowFanout => Self::DynamicWorkflowFanout,
-            GrantKind::McpToolCall => {
-                let server = row.columns.host.clone().ok_or(GrantKeyError::InvalidRow)?;
-                let tool = row
-                    .columns
-                    .program
-                    .clone()
-                    .ok_or(GrantKeyError::InvalidRow)?;
-                if server.is_empty() || tool.is_empty() {
-                    return Err(GrantKeyError::InvalidRow);
-                }
-                Self::McpTool { server, tool }
-            }
+            GrantKind::McpToolCall => Self::McpTool {
+                server: non_empty(columns.host.as_deref())?,
+                tool: non_empty(columns.program.as_deref())?,
+            },
         };
         Ok(GrantRecord {
             id: row.id,
@@ -300,6 +226,22 @@ impl GrantKey {
             created_at: row.created_at,
         })
     }
+}
+
+fn non_empty(value: Option<&str>) -> Result<String, GrantKeyError> {
+    value
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+        .ok_or(GrantKeyError::InvalidRow)
+}
+
+fn absolute_path(value: Option<&str>) -> Result<PathBuf, GrantKeyError> {
+    let raw = non_empty(value)?;
+    let path = PathBuf::from(raw);
+    if !path.is_absolute() {
+        return Err(GrantKeyError::InvalidRow);
+    }
+    Ok(path)
 }
 
 pub(crate) fn path_arguments(tokens: &CommandTokens) -> Vec<&str> {

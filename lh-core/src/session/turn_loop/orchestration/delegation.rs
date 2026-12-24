@@ -31,7 +31,7 @@ pub(in crate::session::turn_loop) async fn request_subtask(
         subtask::park(engine, request);
         return Ok(SubtaskOutcome::Pending);
     }
-    subtask::run(engine, &request, now).await
+    Box::pin(subtask::run(engine, &request, now)).await
 }
 
 pub struct DynamicWorkflowRequest {
@@ -89,7 +89,7 @@ pub(in crate::session::turn_loop) async fn run_dynamic_workflow(
             entry.ordinal
         }
     };
-    crate::dynamic_workflows::run(DynamicWorkflowRun {
+    Box::pin(crate::dynamic_workflows::run(DynamicWorkflowRun {
         run_id: resume,
         name,
         origin,
@@ -107,7 +107,7 @@ pub(in crate::session::turn_loop) async fn run_dynamic_workflow(
         interrupt: engine.interrupt_signal.flag(),
         cancel: engine.interrupt_signal.token().child_token(),
         now,
-    })
+    }))
     .await
     .map_err(TurnLoopError::DynamicWorkflows)
 }
@@ -159,10 +159,10 @@ pub(in crate::session::turn_loop) async fn run_deep_research(
         .clone();
     let usage_recorder: Arc<dyn DeepResearchUsageRecorder> =
         Arc::new(SessionDeepResearchUsageRecorder::new(engine.usage.clone()));
-    crate::deep_research::run(DeepResearchRunRequest {
+    Box::pin(crate::deep_research::run(DeepResearchRunRequest {
         workspace_root: engine.workspace_root.clone(),
         launch,
-        provider: engine.provider.clone(),
+        provider: Arc::clone(&engine.provider) as Arc<dyn crate::provider::Provider>,
         model,
         thinking: engine.thinking_value(),
         provider_factory: engine.provider_factory.clone(),
@@ -176,7 +176,7 @@ pub(in crate::session::turn_loop) async fn run_deep_research(
         interrupt: engine.interrupt_signal.flag(),
         cancel: engine.interrupt_signal.token(),
         now,
-    })
+    }))
     .await
     .map_err(TurnLoopError::DeepResearch)
 }

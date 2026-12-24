@@ -83,87 +83,99 @@ pub(super) async fn execute_child(
             report: t!(super::strings::CHILD_COMPLETION_LOST).to_string(),
         });
     };
-    if let Some(schema) = &prepared.schema
-        && result.status == TaskState::Completed
-    {
-        match CompiledSchema::compile(schema) {
-            Err(error) => {
-                result.status = TaskState::Failed;
-                result.report = t!(
-                    super::strings::SCHEMA_COMPILE_SUFFIX,
-                    output = result.report.as_str(),
-                    error = error.clone()
-                )
-                .to_string();
+    if prepared.schema.is_some() && result.status == TaskState::Completed {
+        validate_and_repair_schema(&state, &prepared, &child_id, call_entry, now, &mut result)
+            .await?;
+    }
+    finish_child(&state, &prepared, result).await
+}
+
+async fn validate_and_repair_schema(
+    state: &RunState,
+    prepared: &SpawnPrepared,
+    child_id: &crate::store::SessionId,
+    call_entry: EntryOrdinal,
+    now: TimestampMs,
+    result: &mut ChildRunResult,
+) -> Result<(), DynamicWorkflowsError> {
+    let Some(schema) = &prepared.schema else {
+        return Ok(());
+    };
+    let compiled = match CompiledSchema::compile(schema) {
+        Ok(compiled) => compiled,
+        Err(error) => {
+            result.status = TaskState::Failed;
+            result.report = t!(
+                super::strings::SCHEMA_COMPILE_SUFFIX,
+                output = result.report.as_str(),
+                error = error
+            )
+            .to_string();
+            return Ok(());
+        }
+    };
+    let mut attempts = 0;
+    while result.status == TaskState::Completed {
+        let parsed = schema::parse_object(&result.report)
+            .and_then(|value| compiled.validate(&value).map(|()| value));
+        match parsed {
+            Ok(value) => {
+                result.report = serde_json::to_string(&value)
+                    .unwrap_or_else(|_| std::mem::take(&mut result.report));
+                break;
             }
-            Ok(compiled) => {
-                let mut attempts = 0;
-                while result.status == TaskState::Completed {
-                    let parsed = schema::parse_object(&result.report)
-                        .and_then(|value| compiled.validate(&value).map(|()| value));
-                    match parsed {
-                        Ok(value) => {
-                            result.report = serde_json::to_string(&value).unwrap_or(result.report);
-                            break;
+            Err(error) => {
+                attempts += 1;
+                if attempts > SCHEMA_RETRIES {
+                    result.status = TaskState::Failed;
+                    result.report = t!(
+                        super::strings::SCHEMA_VALIDATION_FAILED,
+                        output = result.report.as_str(),
+                        retries = SCHEMA_RETRIES.to_string(),
+                        error = error
+                    )
+                    .to_string();
+                    break;
+                }
+                let repair = render_template(
+                    prompt_text(JSON_RETRY_PROMPT),
+                    &[("subject", "reply"), ("detail", &error)],
+                );
+                let continuation = ChildSpawnRequest {
+                    task: repair,
+                    resuming: true,
+                    child_id: Some(child_id.clone()),
+                    new_child_id: None,
+                    call_entry,
+                    now,
+                    ..prepared.request.clone()
+                };
+                let spawned = tokio::select! {
+                    biased;
+                    _ = state.cancel.cancelled() => {
+                        state.spawner.interrupt_child(child_id);
+                        return Err(DynamicWorkflowsError::Interrupted);
+                    }
+                    outcome = state.spawner.spawn(continuation) => outcome,
+                };
+                match spawned {
+                    Ok(ChildSpawnOutcome::Running { completion, .. }) => {
+                        match wait_completion_or_cancel(state, child_id, completion).await? {
+                            Some(next) => *result = next,
+                            None => break,
                         }
-                        Err(error) => {
-                            attempts += 1;
-                            if attempts > SCHEMA_RETRIES {
-                                result.status = TaskState::Failed;
-                                result.report = t!(
-                                    super::strings::SCHEMA_VALIDATION_FAILED,
-                                    output = result.report.as_str(),
-                                    retries = SCHEMA_RETRIES.to_string(),
-                                    error = error.clone()
-                                )
-                                .to_string();
-                                break;
-                            }
-                            let detail = error.clone();
-                            let repair = render_template(
-                                prompt_text(JSON_RETRY_PROMPT),
-                                &[("subject", "reply"), ("detail", &detail)],
-                            );
-                            let continuation = ChildSpawnRequest {
-                                task: repair,
-                                resuming: true,
-                                child_id: Some(child_id.clone()),
-                                new_child_id: None,
-                                call_entry,
-                                now,
-                                ..prepared.request.clone()
-                            };
-                            let spawned = tokio::select! {
-                                biased;
-                                _ = state.cancel.cancelled() => {
-                                    state.spawner.interrupt_child(&child_id);
-                                    return Err(DynamicWorkflowsError::Interrupted);
-                                }
-                                outcome = state.spawner.spawn(continuation) => outcome,
-                            };
-                            match spawned {
-                                Ok(ChildSpawnOutcome::Running { completion, .. }) => {
-                                    match wait_completion_or_cancel(&state, &child_id, completion)
-                                        .await?
-                                    {
-                                        Some(next) => result = next,
-                                        None => break,
-                                    }
-                                }
-                                Ok(ChildSpawnOutcome::Completed(next)) => result = next,
-                                Err(error) => {
-                                    result.status = TaskState::Failed;
-                                    result.report = error.to_string();
-                                    break;
-                                }
-                            }
-                        }
+                    }
+                    Ok(ChildSpawnOutcome::Completed(next)) => *result = next,
+                    Err(error) => {
+                        result.status = TaskState::Failed;
+                        result.report = error.to_string();
+                        break;
                     }
                 }
             }
         }
     }
-    finish_child(&state, &prepared, result).await
+    Ok(())
 }
 
 async fn wait_completion_or_cancel(

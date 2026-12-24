@@ -210,68 +210,33 @@ fn scan_installed_extensions(
                 || directory.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),
             );
-            let manifest_path = directory.join("extension.toml");
-            let (name, version, manifest_error, trusted) = match fs::read_to_string(&manifest_path)
-            {
-                Ok(manifest_text) => match manifest::parse(&manifest_text) {
-                    Ok(parsed) => {
-                        let trusted = if scope == InstallScope::Project {
-                            let hash = match &parsed.entry {
-                                None => Some(source_hash(&manifest_text, "")),
-                                Some(entry) => {
-                                    let entry_path = directory.join(entry);
-                                    fs::read_to_string(&entry_path).ok().map(|entry_source| {
-                                        source_hash(&manifest_text, &entry_source)
-                                    })
-                                }
-                            };
-                            let entry_trusted = hash.is_some_and(|hash| {
-                                trust_map
-                                    .get(&parsed.name)
-                                    .is_some_and(|stored| stored == &hash)
-                            });
-                            Some(entry_trusted)
-                        } else {
-                            None
-                        };
-                        (parsed.name, Some(parsed.version), None, trusted)
-                    }
-                    Err(error) => (
-                        fallback_name.clone(),
-                        None,
-                        Some(error.to_string()),
-                        (scope == InstallScope::Project).then_some(false),
-                    ),
-                },
-                Err(error) => (
-                    fallback_name.clone(),
-                    None,
-                    Some(error.to_string()),
-                    (scope == InstallScope::Project).then_some(false),
-                ),
-            };
-            let shadowed_by = if manifest_error.is_none() {
-                if let Some(winner) = active_owner.get(&name) {
+            let inspected =
+                inspect_extension_directory(&directory, &fallback_name, scope, trust_map);
+            let shadowed_by = if inspected.manifest_error.is_none() {
+                if let Some(winner) = active_owner.get(&inspected.name) {
                     Some(winner.clone())
                 } else {
-                    active_owner.insert(name.clone(), layer_label.clone());
+                    active_owner.insert(inspected.name.clone(), layer_label.clone());
                     None
                 }
             } else {
                 None
             };
-            let provenance =
-                records.and_then(|map| map.get(&name).or_else(|| map.get(&fallback_name)).cloned());
+            let provenance = records.and_then(|map| {
+                map.get(&inspected.name)
+                    .or_else(|| map.get(&fallback_name))
+                    .cloned()
+            });
             listed.push(ListedExtension {
-                name,
-                version,
+                name: inspected.name,
+                version: inspected.version,
                 scope,
                 is_override,
                 shadowed_by,
                 directory,
                 provenance,
-                trusted,
-                manifest_error,
+                trusted: inspected.trusted,
+                manifest_error: inspected.manifest_error,
             });
         }
     }
@@ -282,6 +247,63 @@ fn scan_installed_extensions(
             .then(left.name.cmp(&right.name))
     });
     listed
+}
+
+struct InspectedExtension {
+    name: String,
+    version: Option<String>,
+    manifest_error: Option<String>,
+    trusted: Option<bool>,
+}
+
+fn inspect_extension_directory(
+    directory: &Path,
+    fallback_name: &str,
+    scope: InstallScope,
+    trust_map: &HashMap<String, String>,
+) -> InspectedExtension {
+    let manifest_path = directory.join("extension.toml");
+    let manifest_text = match fs::read_to_string(&manifest_path) {
+        Ok(text) => text,
+        Err(error) => {
+            return InspectedExtension {
+                name: fallback_name.to_owned(),
+                version: None,
+                manifest_error: Some(error.to_string()),
+                trusted: (scope == InstallScope::Project).then_some(false),
+            };
+        }
+    };
+    let parsed = match manifest::parse(&manifest_text) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            return InspectedExtension {
+                name: fallback_name.to_owned(),
+                version: None,
+                manifest_error: Some(error.to_string()),
+                trusted: (scope == InstallScope::Project).then_some(false),
+            };
+        }
+    };
+    let trusted = (scope == InstallScope::Project).then(|| {
+        let hash = match &parsed.entry {
+            None => Some(source_hash(&manifest_text, "")),
+            Some(entry) => fs::read_to_string(directory.join(entry))
+                .ok()
+                .map(|entry_source| source_hash(&manifest_text, &entry_source)),
+        };
+        hash.is_some_and(|hash| {
+            trust_map
+                .get(&parsed.name)
+                .is_some_and(|stored| stored == &hash)
+        })
+    });
+    InspectedExtension {
+        name: parsed.name,
+        version: Some(parsed.version),
+        manifest_error: None,
+        trusted,
+    }
 }
 
 fn extension_subdirectories(root: &Path) -> Vec<PathBuf> {

@@ -50,8 +50,8 @@ fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
     for line in rest.split_inclusive('\n') {
         let bare = line.trim_end_matches(&['\r', '\n'][..]);
         if bare == "---" {
-            let frontmatter = &rest[..offset];
-            let body = &rest[offset + line.len()..];
+            let frontmatter = rest.get(..offset).unwrap_or("");
+            let body = rest.get(offset + line.len()..).unwrap_or("");
             return (Some(frontmatter), body);
         }
         offset += line.len();
@@ -63,8 +63,7 @@ fn parse_frontmatter(raw: &str) -> Result<FrontmatterFields, String> {
     let mut fields = FrontmatterFields::default();
     let lines: Vec<&str> = raw.lines().collect();
     let mut index = 0usize;
-    while index < lines.len() {
-        let line = lines[index];
+    while let Some(&line) = lines.get(index) {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') || indentation(line) > 0 {
             index += 1;
@@ -90,8 +89,7 @@ fn parse_frontmatter(raw: &str) -> Result<FrontmatterFields, String> {
                     .get(index + 1)
                     .is_some_and(|line| !is_nested_block_line(line));
             let mut next = index + 1;
-            while next < lines.len() {
-                let continuation = lines[next];
+            while let Some(&continuation) = lines.get(next) {
                 let continuation_trimmed = continuation.trim();
                 if continuation_trimmed.is_empty()
                     || continuation_trimmed.starts_with('#')
@@ -137,8 +135,7 @@ fn is_nested_block_line(line: &str) -> bool {
 fn parse_block_scalar(lines: &[&str], start: usize, indicator: &str) -> (String, usize) {
     let mut end = start;
     let mut content = Vec::new();
-    while end < lines.len() {
-        let line = lines[end];
+    while let Some(&line) = lines.get(end) {
         if line.trim().is_empty() {
             content.push("");
             end += 1;

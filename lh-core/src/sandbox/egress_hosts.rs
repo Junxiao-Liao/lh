@@ -123,8 +123,7 @@ fn collect_heredoc_delimiters(line: &str, pending: &mut VecDeque<(String, bool)>
     let mut in_single = false;
     let mut in_double = false;
     let mut escaped = false;
-    while index < bytes.len() {
-        let byte = bytes[index];
+    while let Some(&byte) = bytes.get(index) {
         if escaped {
             escaped = false;
             index += 1;
@@ -159,24 +158,29 @@ fn collect_heredoc_delimiters(line: &str, pending: &mut VecDeque<(String, bool)>
                 in_double = true;
                 index += 1;
             }
-            b'#' if index == 0
-                || matches!(bytes[index - 1], b' ' | b'\t' | b';' | b'&' | b'|' | b'(') =>
+            b'#' if index
+                .checked_sub(1)
+                .and_then(|prev| bytes.get(prev))
+                .is_none_or(|prev| matches!(prev, b' ' | b'\t' | b';' | b'&' | b'|' | b'(')) =>
             {
                 break;
             }
-            b'<' if index + 1 < bytes.len() && bytes[index + 1] == b'<' => {
-                if index + 2 < bytes.len() && bytes[index + 2] == b'<' {
+            b'<' if bytes.get(index + 1) == Some(&b'<') => {
+                if bytes.get(index + 2) == Some(&b'<') {
                     index += 3;
                     continue;
                 }
                 index += 2;
-                let strip_tabs = if index < bytes.len() && bytes[index] == b'-' {
+                let strip_tabs = if bytes.get(index) == Some(&b'-') {
                     index += 1;
                     true
                 } else {
                     false
                 };
-                while index < bytes.len() && matches!(bytes[index], b' ' | b'\t') {
+                while bytes
+                    .get(index)
+                    .is_some_and(|candidate| matches!(candidate, b' ' | b'\t'))
+                {
                     index += 1;
                 }
                 let (delimiter, next_index) = parse_heredoc_delimiter(line, index);
@@ -198,7 +202,7 @@ fn parse_heredoc_delimiter(line: &str, start: usize) -> (String, usize) {
     let mut in_double = false;
     let mut escaped = false;
     let mut consumed = 0usize;
-    for (offset, ch) in line[start..].char_indices() {
+    for (offset, ch) in line.get(start..).unwrap_or("").char_indices() {
         let next_consumed = offset + ch.len_utf8();
         if escaped {
             delimiter.push(ch);
@@ -242,12 +246,15 @@ fn parse_heredoc_delimiter(line: &str, start: usize) -> (String, usize) {
 
 fn url_host(token: &str) -> Option<String> {
     let raw_scheme_end = token.find("://")?;
-    let candidate = match token[..raw_scheme_end].rfind('=') {
-        Some(eq) => &token[eq + 1..],
+    let candidate = match token
+        .get(..raw_scheme_end)
+        .and_then(|prefix| prefix.rfind('='))
+    {
+        Some(eq) => token.get(eq + 1..)?,
         None => token,
     };
     let scheme_end = candidate.find("://")?;
-    let scheme = candidate[..scheme_end].to_ascii_lowercase();
+    let scheme = candidate.get(..scheme_end)?.to_ascii_lowercase();
     if !is_network_scheme(&scheme) {
         return None;
     }
@@ -260,8 +267,8 @@ fn git_scp_host(token: &str) -> Option<String> {
         return None;
     }
     let raw_colon = token.find(':')?;
-    let candidate = match token[..raw_colon].rfind('=') {
-        Some(eq) => &token[eq + 1..],
+    let candidate = match token.get(..raw_colon).and_then(|prefix| prefix.rfind('=')) {
+        Some(eq) => token.get(eq + 1..)?,
         None => token,
     };
     let (before_colon, after_colon) = candidate.split_once(':')?;

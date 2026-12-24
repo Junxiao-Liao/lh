@@ -55,7 +55,7 @@ pub(crate) struct ContextReportInput<'a> {
     pub window: Option<u64>,
 }
 
-pub(crate) fn assemble_context_report(input: ContextReportInput<'_>) -> ContextReport {
+pub(crate) fn assemble_context_report(input: &ContextReportInput<'_>) -> ContextReport {
     let ContextReportInput {
         request,
         acp_system_section_count,
@@ -66,7 +66,7 @@ pub(crate) fn assemble_context_report(input: ContextReportInput<'_>) -> ContextR
         agent_prompt_present,
         baseline,
         window,
-    } = input;
+    } = *input;
     let acp_system_tokens = request
         .system
         .iter()

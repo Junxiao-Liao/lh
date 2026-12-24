@@ -7,9 +7,9 @@ use crate::deep_research::{
     gather_state::{GatherBatchOutcome, GatherContext, short_hash},
     passage_plan::canonicalize_workspace_locator,
     response_parse::ReadAction,
-    retention::{read_tool_body, retain_planned_passages},
+    retention::{RetainPassagesSpec, read_tool_body, retain_planned_passages},
     types::{SourceKind, SourceRecord, SourceStatus, StepRecord, StepState},
-    web_contract::{build_read_arguments, extract_read_result},
+    web_contract::{ReadExtraction, build_read_arguments, extract_read_result},
 };
 
 pub(in crate::deep_research) async fn run_read(
@@ -52,78 +52,102 @@ pub(in crate::deep_research) async fn run_read(
     let body = read_tool_body(ctx.workspace_root, &result).await;
     match extract_read_result(&read.path, &result, body) {
         Ok(extracted) => {
-            let canonical =
-                canonicalize_workspace_locator(&extracted.path, extracted.revision.as_deref());
-            ctx.store
-                .upsert_source(&SourceRecord {
-                    canonical_locator: canonical.clone(),
-                    raw_locator: extracted.path.clone(),
-                    source_kind: SourceKind::WorkspaceRead,
-                    tool_name: "read".to_owned(),
-                    title: Some(extracted.path.clone()),
-                    status: SourceStatus::Fetched,
-                    http_status: None,
-                    revision: extracted.revision.clone(),
-                    error_detail: None,
-                    fetched_at: ctx.now,
-                })
-                .await?;
-            retain_planned_passages(
-                ctx,
-                &canonical,
-                SourceKind::WorkspaceRead,
-                Some(extracted.path.clone()),
-                &extracted.text,
-                extracted.first_line,
-                outcome,
-            )
-            .await?;
-            ctx.store
-                .record_step(&StepRecord {
-                    step_key,
-                    phase: "read".to_owned(),
-                    round_index: round,
-                    state: StepState::Completed,
-                    tokens_spent: 0,
-                    tokens_estimated: false,
-                    tool_calls: 1,
-                    result_payload: Some(canonical),
-                    created_at: ctx.now,
-                })
-                .await?;
-            outcome.succeeded_actions += 1;
+            record_read_success(ctx, round, step_key, extracted, outcome).await?;
         }
         Err(detail) => {
-            let canonical = canonicalize_workspace_locator(&read.path, None);
-            ctx.store
-                .upsert_source(&SourceRecord {
-                    canonical_locator: canonical,
-                    raw_locator: read.path.clone(),
-                    source_kind: SourceKind::WorkspaceRead,
-                    tool_name: "read".to_owned(),
-                    title: Some(read.path.clone()),
-                    status: SourceStatus::Failed,
-                    http_status: None,
-                    revision: None,
-                    error_detail: Some(detail.clone()),
-                    fetched_at: ctx.now,
-                })
-                .await?;
-            ctx.store
-                .record_step(&StepRecord {
-                    step_key,
-                    phase: "read".to_owned(),
-                    round_index: round,
-                    state: StepState::Failed,
-                    tokens_spent: 0,
-                    tokens_estimated: false,
-                    tool_calls: 1,
-                    result_payload: Some(detail),
-                    created_at: ctx.now,
-                })
-                .await?;
-            outcome.failed_actions += 1;
+            record_read_failure(ctx, round, step_key, &read.path, detail, outcome).await?;
         }
     }
+    Ok(())
+}
+
+async fn record_read_success(
+    ctx: &GatherContext<'_>,
+    round: u32,
+    step_key: String,
+    extracted: ReadExtraction,
+    outcome: &mut GatherBatchOutcome,
+) -> Result<(), DeepResearchError> {
+    let canonical = canonicalize_workspace_locator(&extracted.path, extracted.revision.as_deref());
+    ctx.store
+        .upsert_source(&SourceRecord {
+            canonical_locator: canonical.clone(),
+            raw_locator: extracted.path.clone(),
+            source_kind: SourceKind::WorkspaceRead,
+            tool_name: "read".to_owned(),
+            title: Some(extracted.path.clone()),
+            status: SourceStatus::Fetched,
+            http_status: None,
+            revision: extracted.revision.clone(),
+            error_detail: None,
+            fetched_at: ctx.now,
+        })
+        .await?;
+    retain_planned_passages(
+        ctx,
+        RetainPassagesSpec {
+            canonical: &canonical,
+            source_kind: SourceKind::WorkspaceRead,
+            title: Some(extracted.path.clone()),
+            text: &extracted.text,
+            first_line: extracted.first_line,
+        },
+        outcome,
+    )
+    .await?;
+    ctx.store
+        .record_step(&StepRecord {
+            step_key,
+            phase: "read".to_owned(),
+            round_index: round,
+            state: StepState::Completed,
+            tokens_spent: 0,
+            tokens_estimated: false,
+            tool_calls: 1,
+            result_payload: Some(canonical),
+            created_at: ctx.now,
+        })
+        .await?;
+    outcome.succeeded_actions += 1;
+    Ok(())
+}
+
+async fn record_read_failure(
+    ctx: &GatherContext<'_>,
+    round: u32,
+    step_key: String,
+    path: &str,
+    detail: String,
+    outcome: &mut GatherBatchOutcome,
+) -> Result<(), DeepResearchError> {
+    let canonical = canonicalize_workspace_locator(path, None);
+    ctx.store
+        .upsert_source(&SourceRecord {
+            canonical_locator: canonical,
+            raw_locator: path.to_owned(),
+            source_kind: SourceKind::WorkspaceRead,
+            tool_name: "read".to_owned(),
+            title: Some(path.to_owned()),
+            status: SourceStatus::Failed,
+            http_status: None,
+            revision: None,
+            error_detail: Some(detail.clone()),
+            fetched_at: ctx.now,
+        })
+        .await?;
+    ctx.store
+        .record_step(&StepRecord {
+            step_key,
+            phase: "read".to_owned(),
+            round_index: round,
+            state: StepState::Failed,
+            tokens_spent: 0,
+            tokens_estimated: false,
+            tool_calls: 1,
+            result_payload: Some(detail),
+            created_at: ctx.now,
+        })
+        .await?;
+    outcome.failed_actions += 1;
     Ok(())
 }

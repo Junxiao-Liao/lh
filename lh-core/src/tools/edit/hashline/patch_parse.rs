@@ -49,8 +49,7 @@ pub(crate) fn parse(input: &str) -> Result<Patch, ParseError> {
         return Err(error(1, "expected *** Begin Patch"));
     }
     index += 1;
-    while index < lines.len() {
-        let line = lines[index];
+    while let Some(&line) = lines.get(index) {
         let trimmed = line.trim();
         if trimmed == "*** End Patch" {
             flush(&mut pending, &mut current, index)?;

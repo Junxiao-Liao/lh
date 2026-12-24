@@ -22,6 +22,15 @@ pub(crate) struct RequestUsage {
     pub created_at: TimestampMs,
 }
 
+pub(crate) struct UsageRecord<'a> {
+    pub kind: RequestKind,
+    pub model: &'a str,
+    pub leaf: Option<EntryOrdinal>,
+    pub usage: Option<Usage>,
+    pub duration_ms: u64,
+    pub now: TimestampMs,
+}
+
 #[derive(Clone)]
 pub(crate) struct RequestUsages {
     database: SessionDatabase,
@@ -34,15 +43,15 @@ impl RequestUsages {
         }
     }
 
-    pub(crate) async fn record(
-        &self,
-        kind: RequestKind,
-        model: &str,
-        leaf: Option<EntryOrdinal>,
-        usage: Option<Usage>,
-        duration_ms: u64,
-        now: TimestampMs,
-    ) -> Result<(), SessionError> {
+    pub(crate) async fn record(&self, record: UsageRecord<'_>) -> Result<(), SessionError> {
+        let UsageRecord {
+            kind,
+            model,
+            leaf,
+            usage,
+            duration_ms,
+            now,
+        } = record;
         let mut db = self.database.db();
         let tokens = usage.map(|usage| Tokens {
             uncached_input: usage.uncached_input as i64,

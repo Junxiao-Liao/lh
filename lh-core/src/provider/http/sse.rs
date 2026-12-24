@@ -55,15 +55,18 @@ impl SseParser {
                 Err(error) => {
                     let valid = error.valid_up_to();
                     if valid > 0
-                        && let Ok(prefix) = std::str::from_utf8(&bytes[..valid])
+                        && let Some(slice) = bytes.get(..valid)
+                        && let Ok(prefix) = std::str::from_utf8(slice)
                     {
                         self.pending.push_str(prefix);
                     }
                     if let Some(invalid_len) = error.error_len() {
                         self.pending.push('\u{FFFD}');
-                        bytes = &bytes[valid + invalid_len..];
+                        bytes = bytes.get(valid + invalid_len..).unwrap_or(&[]);
                     } else {
-                        self.utf8_tail.extend_from_slice(&bytes[valid..]);
+                        if let Some(tail) = bytes.get(valid..) {
+                            self.utf8_tail.extend_from_slice(tail);
+                        }
                         break;
                     }
                 }
@@ -74,20 +77,22 @@ impl SseParser {
 
     fn drain_lines(&mut self, out: &mut VecDeque<SseEvent>) {
         let mut cursor = 0usize;
-        while let Some(rel) = self.pending.as_bytes()[cursor..]
-            .iter()
-            .position(|&byte| byte == b'\n')
+        while let Some(rel) = self
+            .pending
+            .as_bytes()
+            .get(cursor..)
+            .and_then(|slice| slice.iter().position(|&byte| byte == b'\n'))
         {
             let line_end = cursor + rel;
-            let trimmed_end = if line_end > cursor && self.pending.as_bytes()[line_end - 1] == b'\r'
-            {
-                line_end - 1
-            } else {
-                line_end
-            };
-            let line = &self.pending[cursor..trimmed_end];
-            if let Some(event) =
-                feed_line(&mut self.event, &mut self.data, &mut self.has_data, line)
+            let trimmed_end =
+                if line_end > cursor && self.pending.as_bytes().get(line_end - 1) == Some(&b'\r') {
+                    line_end - 1
+                } else {
+                    line_end
+                };
+            if let Some(line) = self.pending.get(cursor..trimmed_end)
+                && let Some(event) =
+                    feed_line(&mut self.event, &mut self.data, &mut self.has_data, line)
             {
                 out.push_back(event);
             }

@@ -298,13 +298,15 @@ pub(in crate::session::turn_loop) async fn build_context_report(
         {
             baseline = Some(UsageBaseline {
                 reported: usage,
-                trailing_estimate: estimate_entries(&entries[position + 1..]),
+                trailing_estimate: estimate_entries(
+                    entries.get(position + 1..).unwrap_or_default(),
+                ),
             });
         }
     }
     let (window, _) = compaction_pass::model_window(engine).await;
     Ok(assemble_context_report(
-        crate::request_construction::ContextReportInput {
+        &crate::request_construction::ContextReportInput {
             request: &request,
             acp_system_section_count: engine.extra_system_sections.len(),
             skills_present,

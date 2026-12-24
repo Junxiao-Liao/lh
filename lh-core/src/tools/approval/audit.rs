@@ -47,7 +47,7 @@ impl ApprovalGate {
                 reason: t!(AUDIT_UNAVAILABLE).to_string(),
             },
         };
-        self.log_decision(call_entry, action, mode, &record, &decision, now);
+        self.log_decision(action, mode, &record, &decision, now);
         decision
     }
 
@@ -75,13 +75,12 @@ impl ApprovalGate {
                 reason: t!(AUDIT_UNAVAILABLE).to_string(),
             },
         };
-        self.log_decision(call_entry, action, mode, &record, &decision, now);
+        self.log_decision(action, mode, &record, &decision, now);
         decision
     }
 
     fn log_decision(
         &self,
-        call_entry: EntryOrdinal,
         action: &Action,
         mode: ApprovalMode,
         record: &NewApprovalDecision,
@@ -99,7 +98,7 @@ impl ApprovalGate {
         self.debug_log.record(
             now,
             DebugEventKind::ApprovalDecided {
-                call_entry: call_entry.0,
+                call_entry: record.call_entry.0,
                 action_kind: record.action_kind.clone(),
                 resource: record.resource.clone(),
                 location: location.to_owned(),

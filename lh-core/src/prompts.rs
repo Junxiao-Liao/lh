@@ -31,8 +31,13 @@ struct RawMode {
 
 impl ToolDefinition {
     pub(crate) fn parse(source: &str) -> ToolDefinition {
-        let raw: RawDefinition = toml::from_str(source)
-            .unwrap_or_else(|error| panic!("embedded prompts/tools TOML failed to parse: {error}"));
+        let Ok(raw) = toml::from_str::<RawDefinition>(source) else {
+            return ToolDefinition {
+                description: None,
+                params: BTreeMap::new(),
+                modes: BTreeMap::new(),
+            };
+        };
         ToolDefinition {
             description: raw.description.map(|text| normalize_prose(&text)),
             params: normalize_params(raw.params),
@@ -54,22 +59,21 @@ impl ToolDefinition {
     }
 
     pub(crate) fn description(&self) -> &str {
-        self.description.as_deref().unwrap_or_else(|| {
-            panic!("embedded prompts/tools TOML is missing its tool description")
-        })
+        self.description.as_deref().unwrap_or("")
     }
 
     pub(crate) fn param(&self, key: &str) -> &str {
-        self.params.get(key).map_or_else(
-            || panic!("embedded prompts/tools TOML is missing the {key} parameter description"),
-            String::as_str,
-        )
+        self.params.get(key).map_or("", String::as_str)
     }
 
     pub(crate) fn mode(&self, name: &str) -> &ToolMode {
-        self.modes
-            .get(name)
-            .unwrap_or_else(|| panic!("embedded prompts/tools TOML is missing the {name} mode"))
+        static EMPTY_MODE: OnceLock<ToolMode> = OnceLock::new();
+        self.modes.get(name).unwrap_or_else(|| {
+            EMPTY_MODE.get_or_init(|| ToolMode {
+                description: String::new(),
+                params: BTreeMap::new(),
+            })
+        })
     }
 }
 
@@ -79,10 +83,7 @@ impl ToolMode {
     }
 
     pub(crate) fn param(&self, key: &str) -> &str {
-        self.params.get(key).map_or_else(
-            || panic!("embedded prompts/tools TOML is missing the {key} parameter description"),
-            String::as_str,
-        )
+        self.params.get(key).map_or("", String::as_str)
     }
 }
 
@@ -177,16 +178,14 @@ pub(crate) fn render_template(template: &str, values: &[(&str, &str)]) -> String
     let mut rest = template;
     while let Some((text, placeholder)) = rest.split_once("{{") {
         rendered.push_str(text);
-        let (key, tail) = placeholder
-            .split_once("}}")
-            .unwrap_or_else(|| panic!("embedded prompt template contains an unclosed placeholder"));
-        let (_, value) = values
-            .iter()
-            .find(|(name, _)| *name == key)
-            .unwrap_or_else(|| {
-                panic!("embedded prompt template placeholder {{{{{key}}}}} has no value")
-            });
-        rendered.push_str(value);
+        let Some((key, tail)) = placeholder.split_once("}}") else {
+            rendered.push_str("{{");
+            rendered.push_str(placeholder);
+            return rendered;
+        };
+        if let Some((_, value)) = values.iter().find(|(name, _)| *name == key) {
+            rendered.push_str(value);
+        }
         rest = tail;
     }
     rendered.push_str(rest);
@@ -206,7 +205,7 @@ pub(crate) fn section<'a>(file: &'a str, name: &str) -> &'a str {
         let bare = line.strip_suffix('\n').unwrap_or(line);
         if bare.starts_with("# ") {
             if inside {
-                return file[start..offset].trim_matches('\n');
+                return file.get(start..offset).unwrap_or("").trim_matches('\n');
             }
             if bare == header {
                 inside = true;
@@ -216,7 +215,7 @@ pub(crate) fn section<'a>(file: &'a str, name: &str) -> &'a str {
         offset += line.len();
     }
     if inside {
-        return file[start..].trim_matches('\n');
+        return file.get(start..).unwrap_or("").trim_matches('\n');
     }
-    unreachable!("embedded prompt file is missing its {name} section")
+    ""
 }

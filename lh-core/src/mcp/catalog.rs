@@ -150,7 +150,7 @@ pub fn search_catalog(
     let filtered: Vec<&McpToolDescriptor> = tools
         .iter()
         .filter(|entry| {
-            server_filter.map_or(true, |server| entry.server.eq_ignore_ascii_case(server))
+            server_filter.is_none_or(|server| entry.server.eq_ignore_ascii_case(server))
         })
         .collect();
 

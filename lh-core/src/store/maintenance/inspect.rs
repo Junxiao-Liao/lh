@@ -78,7 +78,7 @@ pub fn storage_status(home: &Path, workspace_root: Option<&Path>) -> StorageStat
                     projects.push(inspect_project_dir(key, path));
                 }
             }
-            projects.sort_by(|left, right| right.total_bytes.cmp(&left.total_bytes));
+            projects.sort_by_key(|item| std::cmp::Reverse(item.total_bytes));
         }
     }
     let caches = CacheStorageStatus {

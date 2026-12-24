@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::provider::ReasoningBlock;
 
@@ -128,18 +128,17 @@ pub(super) fn build_reasoning_block(
         return None;
     }
 
-    let mut replay = json!({
-        "type": "reasoning",
-        "summary": summary_entries,
-    });
+    let mut replay = Map::new();
+    replay.insert("type".to_owned(), json!("reasoning"));
+    replay.insert("summary".to_owned(), Value::Array(summary_entries));
     if let Some(id) = &id {
-        replay["id"] = json!(id);
+        replay.insert("id".to_owned(), json!(id));
     }
     if !content_entries.is_empty() {
-        replay["content"] = Value::Array(content_entries);
+        replay.insert("content".to_owned(), Value::Array(content_entries));
     }
     if let Some(encrypted) = &encrypted {
-        replay["encrypted_content"] = json!(encrypted);
+        replay.insert("encrypted_content".to_owned(), json!(encrypted));
     }
 
     Some(ReasoningBlock {
@@ -147,7 +146,7 @@ pub(super) fn build_reasoning_block(
         kind: REASONING_ITEM_KIND.to_owned(),
         text: display_text,
         signature: None,
-        data: Some(replay.to_string()),
+        data: Some(Value::Object(replay).to_string()),
         id,
         source_model: None,
         tool_call_ids: Vec::new(),
@@ -176,22 +175,21 @@ pub(super) fn reasoning_block_from_streamed(
     } else {
         Some(slot.content_text)
     };
-    let mut replay = json!({
-        "type": "reasoning",
-        "summary": summary_entries,
-    });
+    let mut replay = Map::new();
+    replay.insert("type".to_owned(), json!("reasoning"));
+    replay.insert("summary".to_owned(), Value::Array(summary_entries));
     if let Some(id) = &slot.id {
-        replay["id"] = json!(id);
+        replay.insert("id".to_owned(), json!(id));
     }
     if !content_entries.is_empty() {
-        replay["content"] = Value::Array(content_entries);
+        replay.insert("content".to_owned(), Value::Array(content_entries));
     }
     Some(ReasoningBlock {
         format: format_name.to_owned(),
         kind: REASONING_ITEM_KIND.to_owned(),
         text: display_text,
         signature: None,
-        data: Some(replay.to_string()),
+        data: Some(Value::Object(replay).to_string()),
         id: slot.id,
         source_model: None,
         tool_call_ids: Vec::new(),
@@ -238,15 +236,14 @@ pub(super) fn replay_reasoning_item(block: &ReasoningBlock) -> Option<Value> {
     if encrypted.is_none() && summary.is_empty() {
         return None;
     }
-    let mut item = json!({
-        "type": "reasoning",
-        "summary": summary,
-    });
+    let mut item = Map::new();
+    item.insert("type".to_owned(), json!("reasoning"));
+    item.insert("summary".to_owned(), Value::Array(summary));
     if let Some(encrypted) = encrypted {
-        item["encrypted_content"] = json!(encrypted);
+        item.insert("encrypted_content".to_owned(), json!(encrypted));
     }
     if let Some(id) = &block.id {
-        item["id"] = json!(id);
+        item.insert("id".to_owned(), json!(id));
     }
-    Some(item)
+    Some(Value::Object(item))
 }

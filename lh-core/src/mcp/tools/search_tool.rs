@@ -8,7 +8,7 @@ use crate::{
     extension_trust::TrustDecider,
     mcp::{
         catalog::{DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT},
-        manager::{McpCallContext, McpClientManager},
+        manager::{McpCallContext, McpClientManager, McpToolSearch},
         strings::{INVALID_ARGUMENTS, TOOL_LIST_EMPTY},
     },
     provider::ToolCall,
@@ -125,10 +125,18 @@ impl Tool for McpSearchTool {
             cancel: &context.cancel,
             idle_timeout_override: configured_idle_timeout(&self.configuration),
         };
-        match self
-            .manager
-            .search_tools(query, server, tool, &names, limit, refresh, &mcp_ctx)
-            .await
+        match Box::pin(self.manager.search_tools(
+            &McpToolSearch {
+                query,
+                server_filter: server,
+                exact_tool: tool,
+                exact_names: &names,
+                limit,
+                refresh,
+            },
+            &mcp_ctx,
+        ))
+        .await
         {
             Ok(matches) => {
                 let body = if matches.is_empty() {

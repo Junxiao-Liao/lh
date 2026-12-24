@@ -53,6 +53,9 @@ pub(in crate::session::turn_loop) async fn run_turn(
     claimed: Vec<ClaimedInput>,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<Option<CompletedTurn>, TurnLoopError> {
+    let Some(last) = claimed.last() else {
+        return Ok(None);
+    };
     engine.context_cache.invalidate_prefix();
     if engine.child_prompt.is_none() {
         engine.events.emit(SessionEvent::TurnStarted);
@@ -62,7 +65,7 @@ pub(in crate::session::turn_loop) async fn run_turn(
     for entry in &user_entries {
         engine.context_cache.push_entry(entry.clone());
     }
-    let mut leaf = claimed[claimed.len() - 1].entry.ordinal;
+    let mut leaf = last.entry.ordinal;
     let start = context_start(engine, leaf, now()).await?;
     ensure_session_title(engine, now()).await?;
     loop {
@@ -72,118 +75,144 @@ pub(in crate::session::turn_loop) async fn run_turn(
         let Some(step) = execute_model_step(engine, leaf, start, now).await? else {
             return Ok(None);
         };
-        let StepResponse {
-            response,
-            draft_ordinal,
-            request_model,
-            request_leaf,
-            duration_ms,
-        } = step;
-        let ModelResponse {
-            text,
-            tool_calls,
-            usage,
-            finish_reason: _,
-            reasoning,
-            protocol: _,
-            thinking_level: _,
-        } = response;
-        if tool_calls.is_empty() {
-            let text = text.unwrap_or_default();
-            let assistant_entry = persist_assistant_completion(
-                engine,
-                draft_ordinal,
-                &reasoning,
-                Some(&text),
-                true,
-                now,
-            )
-            .await?;
-            let Some(assistant_entry) = assistant_entry else {
-                return Ok(None);
-            };
-            leaf = assistant_entry.ordinal;
-            record_turn_usage_best_effort(
-                engine,
-                &request_model,
-                request_leaf,
-                usage,
-                duration_ms,
-                now(),
-            )
-            .await;
-            let boundary_entry = append_entry(engine, EntryKind::TurnBoundary, "{}", now()).await?;
-            engine.events.emit(SessionEvent::TurnBoundary {
-                ordinal: boundary_entry.ordinal,
-            });
-            if let Err(error) =
-                compact_at_boundary(engine, boundary_entry.ordinal, start, now).await
-            {
-                let message = error.to_string();
-                engine.debug_log.record(
-                    now(),
-                    DebugEventKind::Error {
-                        operation: "compact_at_boundary".to_owned(),
-                        context: Some(format!("boundary={}", boundary_entry.ordinal.0)),
-                        message: message.clone(),
-                    },
-                );
-                engine
-                    .events
-                    .emit(SessionEvent::CompactionFailed { message });
-            }
-            let _ = leaf;
-            subtask::run_pending(engine, now()).await?;
-            rebuild_memory(engine).await;
-            return Ok(Some(CompletedTurn {
-                user_entries,
-                assistant_entry,
-                boundary_entry,
-            }));
+        if step.response.tool_calls.is_empty() {
+            return complete_final_turn(engine, user_entries, step, start, now).await;
         }
-        let assistant_entry = persist_assistant_completion(
-            engine,
-            draft_ordinal,
-            &reasoning,
-            text.as_deref().filter(|value| !value.is_empty()),
-            false,
-            now,
-        )
-        .await?;
-        if let Some(entry) = assistant_entry {
-            leaf = entry.ordinal;
-        } else if !reasoning.is_empty() {
-            leaf = engine
-                .entry_tree
-                .active_leaf()
-                .await
-                .map_err(TurnLoopError::EntryTree)?
-                .unwrap_or(leaf);
-        }
-        record_turn_usage_best_effort(
-            engine,
-            &request_model,
-            request_leaf,
-            usage,
-            duration_ms,
-            now(),
-        )
-        .await;
-        let Some(next_leaf) = execute_tool_batch(engine, tool_calls, leaf, now).await? else {
+        let Some(next_leaf) = run_tool_step(engine, &mut user_entries, leaf, step, now).await?
+        else {
             return Ok(None);
         };
         leaf = next_leaf;
-        let claimed_at_step = engine
-            .input_admission
-            .claim_pending_inputs(now())
-            .await
-            .map_err(TurnLoopError::InputAdmission)?;
-        for input in claimed_at_step {
-            engine.context_cache.push_entry(input.entry.clone());
-            leaf = input.entry.ordinal;
-            user_entries.push(input.entry);
-        }
     }
+}
+
+async fn complete_final_turn(
+    engine: &SessionEngine,
+    user_entries: Vec<MessageEntry>,
+    step: StepResponse,
+    start: EntryOrdinal,
+    now: &mut (dyn FnMut() -> TimestampMs + Send),
+) -> Result<Option<CompletedTurn>, TurnLoopError> {
+    let StepResponse {
+        response,
+        draft_ordinal,
+        request_model,
+        request_leaf,
+        duration_ms,
+    } = step;
+    let ModelResponse {
+        text,
+        usage,
+        reasoning,
+        ..
+    } = response;
+    let text = text.unwrap_or_default();
+    let assistant_entry =
+        persist_assistant_completion(engine, draft_ordinal, &reasoning, Some(&text), true, now)
+            .await?;
+    let Some(assistant_entry) = assistant_entry else {
+        return Ok(None);
+    };
+    record_turn_usage_best_effort(
+        engine,
+        &request_model,
+        request_leaf,
+        usage,
+        duration_ms,
+        now(),
+    )
+    .await;
+    let boundary_entry = append_entry(engine, EntryKind::TurnBoundary, "{}", now()).await?;
+    engine.events.emit(SessionEvent::TurnBoundary {
+        ordinal: boundary_entry.ordinal,
+    });
+    if let Err(error) = compact_at_boundary(engine, boundary_entry.ordinal, start, now).await {
+        let message = error.to_string();
+        engine.debug_log.record(
+            now(),
+            DebugEventKind::Error {
+                operation: "compact_at_boundary".to_owned(),
+                context: Some(format!("boundary={}", boundary_entry.ordinal.0)),
+                message: message.clone(),
+            },
+        );
+        engine
+            .events
+            .emit(SessionEvent::CompactionFailed { message });
+    }
+    Box::pin(subtask::run_pending(engine, now())).await?;
+    rebuild_memory(engine).await;
+    Ok(Some(CompletedTurn {
+        user_entries,
+        assistant_entry,
+        boundary_entry,
+    }))
+}
+
+async fn run_tool_step(
+    engine: &SessionEngine,
+    user_entries: &mut Vec<MessageEntry>,
+    mut leaf: EntryOrdinal,
+    step: StepResponse,
+    now: &mut (dyn FnMut() -> TimestampMs + Send),
+) -> Result<Option<EntryOrdinal>, TurnLoopError> {
+    let StepResponse {
+        response,
+        draft_ordinal,
+        request_model,
+        request_leaf,
+        duration_ms,
+    } = step;
+    let ModelResponse {
+        text,
+        tool_calls,
+        usage,
+        reasoning,
+        ..
+    } = response;
+    let assistant_entry = persist_assistant_completion(
+        engine,
+        draft_ordinal,
+        &reasoning,
+        text.as_deref().filter(|value| !value.is_empty()),
+        false,
+        now,
+    )
+    .await?;
+    if let Some(entry) = assistant_entry {
+        leaf = entry.ordinal;
+    } else if !reasoning.is_empty() {
+        leaf = engine
+            .entry_tree
+            .active_leaf()
+            .await
+            .map_err(TurnLoopError::EntryTree)?
+            .unwrap_or(leaf);
+    }
+    record_turn_usage_best_effort(
+        engine,
+        &request_model,
+        request_leaf,
+        usage,
+        duration_ms,
+        now(),
+    )
+    .await;
+    let Some(next_leaf) = execute_tool_batch(engine, tool_calls, leaf, now).await? else {
+        return Ok(None);
+    };
+    leaf = next_leaf;
+    let claimed_at_step = engine
+        .input_admission
+        .claim_pending_inputs(now())
+        .await
+        .map_err(TurnLoopError::InputAdmission)?;
+    for input in claimed_at_step {
+        engine.context_cache.push_entry(input.entry.clone());
+        leaf = input.entry.ordinal;
+        user_entries.push(input.entry);
+    }
+    Ok(Some(leaf))
 }
 
 pub(super) async fn append_entry(

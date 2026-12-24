@@ -10,7 +10,7 @@ pub(crate) fn calendar_date(now: TimestampMs) -> String {
 
 pub(super) fn valid_date(value: &str) -> bool {
     let bytes = value.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+    if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
         return false;
     }
     if !bytes
@@ -20,9 +20,9 @@ pub(super) fn valid_date(value: &str) -> bool {
     {
         return false;
     }
-    let year: i64 = value[0..4].parse().unwrap_or(-1);
-    let month: u32 = value[5..7].parse().unwrap_or(0);
-    let day: u32 = value[8..10].parse().unwrap_or(0);
+    let year: i64 = value.get(0..4).and_then(|s| s.parse().ok()).unwrap_or(-1);
+    let month: u32 = value.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let day: u32 = value.get(8..10).and_then(|s| s.parse().ok()).unwrap_or(0);
     if !(1..=12).contains(&month) || day == 0 {
         return false;
     }

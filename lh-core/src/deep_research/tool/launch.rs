@@ -65,89 +65,13 @@ pub(in crate::deep_research) async fn bootstrap_run(
     });
 
     let (database, run_record) = match &request.launch.resume {
-        Some(run_id) => {
-            let Some(db) =
-                open_existing_deep_research_database(&request.workspace_root, run_id).await?
-            else {
-                return Err(DeepResearchError::RunNotFound {
-                    run_id: run_id.as_str().to_owned(),
-                });
-            };
-            let store = DeepResearchStore::new(&db);
-            let Some(mut existing) = store.run().await? else {
-                return Err(DeepResearchError::RunNotFound {
-                    run_id: run_id.as_str().to_owned(),
-                });
-            };
-            if existing.state == DeepResearchRunState::Completed {
-                return Ok(LaunchResolution::AlreadyCompleted(
-                    build_completed_outcome(&store, &existing).await?,
-                ));
+        Some(run_id) => match resume_existing_run(request, run_id).await? {
+            ResumeRunState::AlreadyCompleted(outcome) => {
+                return Ok(LaunchResolution::AlreadyCompleted(outcome));
             }
-            existing.state = DeepResearchRunState::Running;
-            existing.stop_reason = None;
-            existing.failure_reason = None;
-            existing.updated_at = request.now;
-            existing.ended_at = None;
-            store.update_run(&existing).await?;
-            (db, existing)
-        }
-        None => {
-            let question = request
-                .launch
-                .question
-                .as_deref()
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
-                .ok_or_else(|| DeepResearchError::ModelResponse {
-                    stage: "launch".to_owned(),
-                    detail: t!(crate::deep_research::strings::LAUNCH_QUESTION_EMPTY).to_string(),
-                })?
-                .to_owned();
-            let depth = request
-                .launch
-                .depth
-                .unwrap_or_else(|| DeepResearchDefaultDepthKey::resolve(&config));
-            let profile = DepthProfile::for_depth(depth);
-            let parallel = request
-                .launch
-                .parallel
-                .unwrap_or_else(|| DeepResearchParallelKey::resolve(&config));
-            let token_budget = request.launch.token_budget.unwrap_or(profile.token_budget);
-            let run_id = generate_run_id(request.now);
-            let db = open_deep_research_database(&request.workspace_root, &run_id).await?;
-            let store = DeepResearchStore::new(&db);
-            let record = DeepResearchRunRecord {
-                run_id,
-                question,
-                depth,
-                parent_session_id: request.launch.parent_session_id.clone(),
-                context_brief: request.launch.context_brief.clone(),
-                parallel,
-                token_budget,
-                reserve_percent: profile.reserve_percent,
-                max_rounds: profile.max_rounds,
-                max_parallel_scouts: profile.max_parallel_scouts,
-                max_fetches_per_round: profile.max_fetches_per_round,
-                max_tool_calls: profile.max_tool_calls,
-                max_no_progress: profile.max_no_progress,
-                max_failed_attempts: profile.max_failed_attempts,
-                state: DeepResearchRunState::Running,
-                stop_reason: None,
-                failure_reason: None,
-                current_round: 0,
-                consecutive_no_progress: 0,
-                consecutive_failures: 0,
-                outline: Vec::new(),
-                report_markdown: None,
-                report_json: None,
-                created_at: request.now,
-                updated_at: request.now,
-                ended_at: None,
-            };
-            store.create_run(&record).await?;
-            (db, record)
-        }
+            ResumeRunState::Running(db, existing) => (db, existing),
+        },
+        None => create_fresh_run(request, &config).await?,
     };
 
     let profile = DepthProfile {
@@ -173,6 +97,101 @@ pub(in crate::deep_research) async fn bootstrap_run(
         search_tools,
         fetch_tools,
     })))
+}
+
+enum ResumeRunState {
+    AlreadyCompleted(DeepResearchOutcome),
+    Running(DeepResearchDatabase, DeepResearchRunRecord),
+}
+
+async fn resume_existing_run(
+    request: &DeepResearchRunRequest<'_>,
+    run_id: &crate::deep_research::DeepResearchRunId,
+) -> Result<ResumeRunState, DeepResearchError> {
+    let Some(db) = open_existing_deep_research_database(&request.workspace_root, run_id).await?
+    else {
+        return Err(DeepResearchError::RunNotFound {
+            run_id: run_id.as_str().to_owned(),
+        });
+    };
+    let store = DeepResearchStore::new(&db);
+    let Some(mut existing) = store.run().await? else {
+        return Err(DeepResearchError::RunNotFound {
+            run_id: run_id.as_str().to_owned(),
+        });
+    };
+    if existing.state == DeepResearchRunState::Completed {
+        return Ok(ResumeRunState::AlreadyCompleted(
+            build_completed_outcome(&store, &existing).await?,
+        ));
+    }
+    existing.state = DeepResearchRunState::Running;
+    existing.stop_reason = None;
+    existing.failure_reason = None;
+    existing.updated_at = request.now;
+    existing.ended_at = None;
+    store.update_run(&existing).await?;
+    Ok(ResumeRunState::Running(db, existing))
+}
+
+async fn create_fresh_run(
+    request: &DeepResearchRunRequest<'_>,
+    config: &Configuration,
+) -> Result<(DeepResearchDatabase, DeepResearchRunRecord), DeepResearchError> {
+    let question = request
+        .launch
+        .question
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| DeepResearchError::ModelResponse {
+            stage: "launch".to_owned(),
+            detail: t!(crate::deep_research::strings::LAUNCH_QUESTION_EMPTY).to_string(),
+        })?
+        .to_owned();
+    let depth = request
+        .launch
+        .depth
+        .unwrap_or_else(|| DeepResearchDefaultDepthKey::resolve(config));
+    let profile = DepthProfile::for_depth(depth);
+    let parallel = request
+        .launch
+        .parallel
+        .unwrap_or_else(|| DeepResearchParallelKey::resolve(config));
+    let token_budget = request.launch.token_budget.unwrap_or(profile.token_budget);
+    let run_id = generate_run_id(request.now);
+    let db = open_deep_research_database(&request.workspace_root, &run_id).await?;
+    let store = DeepResearchStore::new(&db);
+    let record = DeepResearchRunRecord {
+        run_id,
+        question,
+        depth,
+        parent_session_id: request.launch.parent_session_id.clone(),
+        context_brief: request.launch.context_brief.clone(),
+        parallel,
+        token_budget,
+        reserve_percent: profile.reserve_percent,
+        max_rounds: profile.max_rounds,
+        max_parallel_scouts: profile.max_parallel_scouts,
+        max_fetches_per_round: profile.max_fetches_per_round,
+        max_tool_calls: profile.max_tool_calls,
+        max_no_progress: profile.max_no_progress,
+        max_failed_attempts: profile.max_failed_attempts,
+        state: DeepResearchRunState::Running,
+        stop_reason: None,
+        failure_reason: None,
+        current_round: 0,
+        consecutive_no_progress: 0,
+        consecutive_failures: 0,
+        outline: Vec::new(),
+        report_markdown: None,
+        report_json: None,
+        created_at: request.now,
+        updated_at: request.now,
+        ended_at: None,
+    };
+    store.create_run(&record).await?;
+    Ok((db, record))
 }
 
 fn resolve_provider_and_model(

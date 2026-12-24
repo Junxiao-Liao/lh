@@ -78,9 +78,9 @@ pub(super) async fn start_guest(
     cancel: &CancellationToken,
     on_progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<(Sandbox, SandboxInstanceLock), SandboxError> {
-    runtime::ensure_backend(cache_dir, cancel, &|progress| {
+    Box::pin(runtime::ensure_backend(cache_dir, cancel, &|progress| {
         on_progress(&progress.message);
-    })
+    }))
     .await?;
     let name = sandbox_name(session_id);
     let instance_lock = SandboxInstanceLock::try_acquire(cache_dir, &name).ok_or_else(|| {
@@ -88,13 +88,13 @@ pub(super) async fn start_guest(
             detail: format!("sandbox lock busy for {name}"),
         }
     })?;
-    let sandbox = build_sandbox(&name, config, cancel, &|progress| {
+    let sandbox = Box::pin(build_sandbox(&name, config, cancel, &|progress| {
         on_progress(&progress.message);
-    })
+    }))
     .await?;
     if let Err(error) = guest_boot::seed(&sandbox, &config.mounts.identity, settings, cancel).await
     {
-        let _ = sandbox.destroy().await;
+        let _ = Box::pin(sandbox.destroy()).await;
         return Err(error);
     }
     Ok((sandbox, instance_lock))
@@ -170,7 +170,13 @@ async fn build_sandbox(
     builder = builder
         .network(|network| network.policy(policy))
         .intercept_tls();
-    create_with_cancellation(builder, cancel, TEXT_PROGRESS_INTERVAL, on_progress).await
+    Box::pin(create_with_cancellation(
+        builder,
+        cancel,
+        TEXT_PROGRESS_INTERVAL,
+        on_progress,
+    ))
+    .await
 }
 
 pub(in crate::sandbox) async fn create_with_cancellation(
@@ -196,7 +202,7 @@ pub(in crate::sandbox) async fn create_with_cancellation(
             _ = cancel.cancelled() => {
                 match tokio::time::timeout(Duration::from_secs(5), &mut task).await {
                     Ok(Ok(Ok(sandbox))) => {
-                        let _ = sandbox.destroy().await;
+                        let _ = Box::pin(sandbox.destroy()).await;
                     }
                     Ok(_) => {}
                     Err(_) => {

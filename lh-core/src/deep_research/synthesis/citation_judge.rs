@@ -113,11 +113,40 @@ pub(crate) async fn verify_report(
     )
     .await?;
     let verdicts = call.parsed;
+    apply_judge_verdicts(&mut structural, verdicts);
+
+    let report = VerificationReport {
+        pass_number,
+        claims: structural.claims,
+        attribution_note: ATTRIBUTION_NOTE.to_owned(),
+    };
+    let payload = serde_json::to_string(&report).ok();
+    store.record_verifications(&report).await?;
+    store
+        .record_step(&StepRecord {
+            step_key,
+            phase: "verify".to_owned(),
+            round_index: 0,
+            state: StepState::Completed,
+            tokens_spent: call.tokens_spent,
+            tokens_estimated: call.tokens_estimated,
+            tool_calls: 0,
+            result_payload: payload,
+            created_at: now,
+        })
+        .await?;
+
+    Ok(JudgeOutcome { report })
+}
+
+fn apply_judge_verdicts(
+    structural: &mut crate::deep_research::citation_check::StructuralCheckOutcome,
+    verdicts: Vec<(usize, CitationVerdictKind, String)>,
+) {
     let verdict_map: HashMap<usize, (CitationVerdictKind, String)> = verdicts
         .into_iter()
         .map(|(idx, verdict, rationale)| (idx, (verdict, rationale)))
         .collect();
-
     for pending in &structural.pending_judge {
         if let Some(claim) = structural.claims.get_mut(pending.claim_index) {
             match verdict_map.get(&pending.claim_index) {
@@ -143,27 +172,4 @@ pub(crate) async fn verify_report(
             }
         }
     }
-
-    let report = VerificationReport {
-        pass_number,
-        claims: structural.claims,
-        attribution_note: ATTRIBUTION_NOTE.to_owned(),
-    };
-    let payload = serde_json::to_string(&report).ok();
-    store.record_verifications(&report).await?;
-    store
-        .record_step(&StepRecord {
-            step_key,
-            phase: "verify".to_owned(),
-            round_index: 0,
-            state: StepState::Completed,
-            tokens_spent: call.tokens_spent,
-            tokens_estimated: call.tokens_estimated,
-            tool_calls: 0,
-            result_payload: payload,
-            created_at: now,
-        })
-        .await?;
-
-    Ok(JudgeOutcome { report })
 }

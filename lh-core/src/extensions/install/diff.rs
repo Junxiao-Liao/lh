@@ -175,38 +175,46 @@ fn lcs_diff<'a>(left: &[&'a str], right: &[&'a str]) -> Vec<DiffOp<'a>> {
         return ops;
     }
     let mut dp = vec![vec![0usize; m + 1]; n + 1];
+    let dp_get = |table: &[Vec<usize>], r: usize, c: usize| -> usize {
+        table
+            .get(r)
+            .and_then(|row| row.get(c))
+            .copied()
+            .unwrap_or(0)
+    };
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            dp[i][j] = if left[i] == right[j] {
-                dp[i + 1][j + 1] + 1
+            let value = if left.get(i) == right.get(j) {
+                dp_get(&dp, i + 1, j + 1) + 1
             } else {
-                dp[i + 1][j].max(dp[i][j + 1])
+                dp_get(&dp, i + 1, j).max(dp_get(&dp, i, j + 1))
             };
+            if let Some(cell) = dp.get_mut(i).and_then(|row| row.get_mut(j)) {
+                *cell = value;
+            }
         }
     }
     let mut ops = Vec::with_capacity(n + m);
     let mut i = 0;
     let mut j = 0;
-    while i < n && j < m {
-        if left[i] == right[j] {
-            ops.push(DiffOp::Equal(left[i]));
+    while let (Some(&left_line), Some(&right_line)) = (left.get(i), right.get(j)) {
+        if left_line == right_line {
+            ops.push(DiffOp::Equal(left_line));
             i += 1;
             j += 1;
-        } else if dp[i + 1][j] >= dp[i][j + 1] {
-            ops.push(DiffOp::Remove(left[i]));
+        } else if dp_get(&dp, i + 1, j) >= dp_get(&dp, i, j + 1) {
+            ops.push(DiffOp::Remove(left_line));
             i += 1;
         } else {
-            ops.push(DiffOp::Add(right[j]));
+            ops.push(DiffOp::Add(right_line));
             j += 1;
         }
     }
-    while i < n {
-        ops.push(DiffOp::Remove(left[i]));
-        i += 1;
+    for &line in left.get(i..).unwrap_or(&[]) {
+        ops.push(DiffOp::Remove(line));
     }
-    while j < m {
-        ops.push(DiffOp::Add(right[j]));
-        j += 1;
+    for &line in right.get(j..).unwrap_or(&[]) {
+        ops.push(DiffOp::Add(line));
     }
     ops
 }

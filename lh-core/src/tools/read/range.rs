@@ -35,7 +35,9 @@ pub(crate) fn serve(
     }
     let from = (start - 1) as usize;
     let requested = limit.unwrap_or(total - start + 1) as usize;
-    let selected = &all[from..(from + requested).min(all.len())];
+    let selected = all
+        .get(from..(from + requested).min(all.len()))
+        .unwrap_or_default();
     let selected_bytes: u64 = selected.iter().map(|line| line.len() as u64 + 1).sum();
     let mut served = String::new();
     let mut served_lines = 0u64;
@@ -95,5 +97,5 @@ fn cut_at_char_boundary(line: &str, limit: usize) -> &str {
     while end > 0 && !line.is_char_boundary(end) {
         end -= 1;
     }
-    &line[..end]
+    line.get(..end).unwrap_or_default()
 }

@@ -89,7 +89,7 @@ fn parse_bash(command: &str) -> Result<CommandTokens, TokenError> {
     if tokens.iter().any(|token| token.contains('\u{1f}')) {
         return Err(TokenError::SeparatorInToken);
     }
-    if tokens[0].contains('=') {
+    if tokens.first().is_some_and(|program| program.contains('=')) {
         return Err(TokenError::UnsupportedSyntax);
     }
     let program = tokens.remove(0);

@@ -197,6 +197,181 @@ impl ResponsesStreamDecoder {
             }
         }
     }
+    fn on_output_item_added(
+        &mut self,
+        data: &Value,
+        item: &Value,
+        events: &dyn Fn(ModelStreamEvent),
+    ) {
+        match item.get("type").and_then(Value::as_str) {
+            Some("function_call") => {
+                let index = self.next_call_index;
+                self.next_call_index += 1;
+                if let Some(item_id) = item.get("id").and_then(Value::as_str) {
+                    self.item_call_indices.insert(item_id.to_owned(), index);
+                }
+                if let Some(output_index) = data.get("output_index").and_then(Value::as_u64) {
+                    self.output_call_indices.insert(output_index, index);
+                }
+                let call_id = item
+                    .get("call_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let tool_name = item.get("name").and_then(Value::as_str).map(str::to_owned);
+                let arguments = item
+                    .get("arguments")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                self.partial_calls.push(PartialFunctionCall {
+                    call_id: call_id.clone().unwrap_or_default(),
+                    tool_name: tool_name.clone().unwrap_or_default(),
+                    arguments: arguments.clone(),
+                });
+                events(ModelStreamEvent::ToolCallDelta {
+                    index,
+                    call_id,
+                    tool_name,
+                    arguments_delta: arguments,
+                });
+            }
+            Some("reasoning") => {
+                let _ = self.reasoning_slot_mut(data);
+            }
+            _ => {}
+        }
+    }
+
+    fn on_output_item_done(
+        &mut self,
+        data: &Value,
+        item: &Value,
+        events: &dyn Fn(ModelStreamEvent),
+    ) {
+        match item.get("type").and_then(Value::as_str) {
+            Some("message") => {
+                self.text_parts.extend(extract_message_texts(item));
+            }
+            Some("function_call") => {
+                if let Some(call) = function_call(item) {
+                    self.tool_calls.push(call);
+                }
+            }
+            Some("reasoning") => {
+                let slot = self.take_reasoning_slot(data, item);
+                let emitted_before = slot
+                    .as_ref()
+                    .is_some_and(|streamed| streamed.emitted_thinking);
+                if let Some(block) = build_reasoning_block(self.format_name, item, slot) {
+                    if !emitted_before
+                        && let Some(text) = block.text.as_deref().filter(|text| !text.is_empty())
+                    {
+                        events(ModelStreamEvent::ThinkingDelta(text.to_owned()));
+                    }
+                    self.reasoning.push(block);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn on_reasoning_delta(
+        &mut self,
+        data: &Value,
+        summary: bool,
+        events: &dyn Fn(ModelStreamEvent),
+    ) {
+        let Some(delta) = data
+            .get("delta")
+            .and_then(Value::as_str)
+            .filter(|delta| !delta.is_empty())
+        else {
+            return;
+        };
+        let slot = self.reasoning_slot_mut(data);
+        if summary {
+            if slot.needs_summary_separator {
+                slot.needs_summary_separator = false;
+                slot.summary_text.push_str("\n\n");
+                events(ModelStreamEvent::ThinkingDelta("\n\n".to_owned()));
+            }
+            slot.summary_text.push_str(delta);
+            slot.emitted_summary = true;
+            slot.emitted_thinking = true;
+            events(ModelStreamEvent::ThinkingDelta(delta.to_owned()));
+        } else {
+            slot.content_text.push_str(delta);
+            if !slot.emitted_summary {
+                slot.emitted_thinking = true;
+                events(ModelStreamEvent::ThinkingDelta(delta.to_owned()));
+            }
+        }
+    }
+
+    fn finalize_response(
+        &mut self,
+        data: &Value,
+        incomplete: bool,
+        events: &dyn Fn(ModelStreamEvent),
+    ) {
+        self.backfill_from_response_output(data.pointer("/response/output"), events);
+        self.flush_remaining_reasoning_slots();
+        self.usage = data.pointer("/response/usage").map(parse_usage);
+        if let Some(usage) = self.usage {
+            events(ModelStreamEvent::Usage(usage));
+        }
+        self.finish_reason = Some(if incomplete {
+            match data
+                .pointer("/response/incomplete_details/reason")
+                .and_then(Value::as_str)
+            {
+                Some("max_output_tokens") => FinishReason::Length,
+                Some("content_filter") => FinishReason::ContentFilter,
+                Some(other) => FinishReason::Other(other.to_owned()),
+                None => FinishReason::Length,
+            }
+        } else if self.tool_calls.is_empty() {
+            FinishReason::Stop
+        } else {
+            FinishReason::ToolCalls
+        });
+    }
+    fn on_function_call_delta(&mut self, data: &Value, events: &dyn Fn(ModelStreamEvent)) {
+        let Some(delta) = data.get("delta").and_then(Value::as_str) else {
+            return;
+        };
+        let index = self.resolve_call_index(data).unwrap_or(0);
+        if let Some(call) = self.partial_calls.get_mut(index) {
+            call.arguments.push_str(delta);
+        }
+        events(ModelStreamEvent::ToolCallDelta {
+            index,
+            call_id: None,
+            tool_name: None,
+            arguments_delta: delta.to_owned(),
+        });
+    }
+
+    fn stream_error(&self, kind: &str, data: &Value) -> ProviderError {
+        let detail = if kind == "response.failed" {
+            data.pointer("/response/error/message")
+                .and_then(Value::as_str)
+                .map_or_else(
+                    || t!(crate::provider::strings::RESPONSE_FAILED).to_string(),
+                    str::to_owned,
+                )
+        } else {
+            data.pointer("/error/message")
+                .and_then(Value::as_str)
+                .or_else(|| data.get("message").and_then(Value::as_str))
+                .or_else(|| data.get("error").and_then(Value::as_str))
+                .map_or_else(
+                    || t!(crate::provider::strings::STREAM_ERROR).to_string(),
+                    str::to_owned,
+                )
+        };
+        ProviderError::outage(&self.provider, detail)
+    }
 }
 
 impl StreamDecoder for ResponsesStreamDecoder {
@@ -215,7 +390,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
             .as_deref()
             .or_else(|| data.get("type").and_then(Value::as_str));
         match kind {
-            Some("response.output_text.delta") | Some("response.refusal.delta") => {
+            Some("response.output_text.delta" | "response.refusal.delta") => {
                 if let Some(delta) = data
                     .get("delta")
                     .and_then(Value::as_str)
@@ -226,22 +401,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 }
             }
             Some("response.reasoning_summary_text.delta") => {
-                if let Some(delta) = data
-                    .get("delta")
-                    .and_then(Value::as_str)
-                    .filter(|delta| !delta.is_empty())
-                {
-                    let slot = self.reasoning_slot_mut(&data);
-                    if slot.needs_summary_separator {
-                        slot.needs_summary_separator = false;
-                        slot.summary_text.push_str("\n\n");
-                        events(ModelStreamEvent::ThinkingDelta("\n\n".to_owned()));
-                    }
-                    slot.summary_text.push_str(delta);
-                    slot.emitted_summary = true;
-                    slot.emitted_thinking = true;
-                    events(ModelStreamEvent::ThinkingDelta(delta.to_owned()));
-                }
+                self.on_reasoning_delta(&data, true, events);
             }
             Some("response.reasoning_summary_part.done") => {
                 let slot = self.reasoning_slot_mut(&data);
@@ -249,74 +409,16 @@ impl StreamDecoder for ResponsesStreamDecoder {
                     slot.needs_summary_separator = true;
                 }
             }
-            Some("response.reasoning_text.delta") | Some("response.reasoning.delta") => {
-                if let Some(delta) = data
-                    .get("delta")
-                    .and_then(Value::as_str)
-                    .filter(|delta| !delta.is_empty())
-                {
-                    let slot = self.reasoning_slot_mut(&data);
-                    slot.content_text.push_str(delta);
-                    if !slot.emitted_summary {
-                        slot.emitted_thinking = true;
-                        events(ModelStreamEvent::ThinkingDelta(delta.to_owned()));
-                    }
-                }
+            Some("response.reasoning_text.delta" | "response.reasoning.delta") => {
+                self.on_reasoning_delta(&data, false, events);
             }
             Some("response.output_item.added") => {
-                let item = &data["item"];
-                match item.get("type").and_then(Value::as_str) {
-                    Some("function_call") => {
-                        let index = self.next_call_index;
-                        self.next_call_index += 1;
-                        if let Some(item_id) = item.get("id").and_then(Value::as_str) {
-                            self.item_call_indices.insert(item_id.to_owned(), index);
-                        }
-                        if let Some(output_index) = data.get("output_index").and_then(Value::as_u64)
-                        {
-                            self.output_call_indices.insert(output_index, index);
-                        }
-                        let call_id = item
-                            .get("call_id")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned);
-                        let tool_name = item.get("name").and_then(Value::as_str).map(str::to_owned);
-                        let arguments = item
-                            .get("arguments")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned();
-                        self.partial_calls.push(PartialFunctionCall {
-                            call_id: call_id.clone().unwrap_or_default(),
-                            tool_name: tool_name.clone().unwrap_or_default(),
-                            arguments: arguments.clone(),
-                        });
-                        events(ModelStreamEvent::ToolCallDelta {
-                            index,
-                            call_id,
-                            tool_name,
-                            arguments_delta: arguments,
-                        });
-                    }
-                    Some("reasoning") => {
-                        let _ = self.reasoning_slot_mut(&data);
-                    }
-                    _ => {}
+                if let Some(item) = data.get("item") {
+                    self.on_output_item_added(&data, item, events);
                 }
             }
             Some("response.function_call_arguments.delta") => {
-                if let Some(delta) = data.get("delta").and_then(Value::as_str) {
-                    let index = self.resolve_call_index(&data).unwrap_or(0);
-                    if let Some(call) = self.partial_calls.get_mut(index) {
-                        call.arguments.push_str(delta);
-                    }
-                    events(ModelStreamEvent::ToolCallDelta {
-                        index,
-                        call_id: None,
-                        tool_name: None,
-                        arguments_delta: delta.to_owned(),
-                    });
-                }
+                self.on_function_call_delta(&data, events);
             }
             Some("response.function_call_arguments.done") => {
                 if let Some(arguments) = data.get("arguments").and_then(Value::as_str)
@@ -327,89 +429,20 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 }
             }
             Some("response.output_item.done") => {
-                let item = &data["item"];
-                match item.get("type").and_then(Value::as_str) {
-                    Some("message") => {
-                        self.text_parts.extend(extract_message_texts(item));
-                    }
-                    Some("function_call") => {
-                        if let Some(call) = function_call(item) {
-                            self.tool_calls.push(call);
-                        }
-                    }
-                    Some("reasoning") => {
-                        let slot = self.take_reasoning_slot(&data, item);
-                        let emitted_before = slot
-                            .as_ref()
-                            .is_some_and(|streamed| streamed.emitted_thinking);
-                        if let Some(block) = build_reasoning_block(self.format_name, item, slot) {
-                            if !emitted_before
-                                && let Some(text) =
-                                    block.text.as_deref().filter(|text| !text.is_empty())
-                            {
-                                events(ModelStreamEvent::ThinkingDelta(text.to_owned()));
-                            }
-                            self.reasoning.push(block);
-                        }
-                    }
-                    _ => {}
+                if let Some(item) = data.get("item") {
+                    self.on_output_item_done(&data, item, events);
                 }
             }
             Some("response.completed") => {
-                self.backfill_from_response_output(data.pointer("/response/output"), events);
-                self.flush_remaining_reasoning_slots();
-                self.usage = data.pointer("/response/usage").map(parse_usage);
-                if let Some(usage) = self.usage {
-                    events(ModelStreamEvent::Usage(usage));
-                }
-                self.finish_reason = Some(if self.tool_calls.is_empty() {
-                    FinishReason::Stop
-                } else {
-                    FinishReason::ToolCalls
-                });
+                self.finalize_response(&data, false, events);
                 return Ok(true);
             }
             Some("response.incomplete") => {
-                self.backfill_from_response_output(data.pointer("/response/output"), events);
-                self.flush_remaining_reasoning_slots();
-                self.usage = data.pointer("/response/usage").map(parse_usage);
-                if let Some(usage) = self.usage {
-                    events(ModelStreamEvent::Usage(usage));
-                }
-                self.finish_reason = Some(
-                    match data
-                        .pointer("/response/incomplete_details/reason")
-                        .and_then(Value::as_str)
-                    {
-                        Some("max_output_tokens") => FinishReason::Length,
-                        Some("content_filter") => FinishReason::ContentFilter,
-                        Some(other) => FinishReason::Other(other.to_owned()),
-                        None => FinishReason::Length,
-                    },
-                );
+                self.finalize_response(&data, true, events);
                 return Ok(true);
             }
-            Some("response.failed") => {
-                let detail = data
-                    .pointer("/response/error/message")
-                    .and_then(Value::as_str)
-                    .map_or_else(
-                        || t!(crate::provider::strings::RESPONSE_FAILED).to_string(),
-                        str::to_owned,
-                    );
-                return Err(ProviderError::outage(&self.provider, detail));
-            }
-            Some("error") => {
-                let detail = data
-                    .pointer("/error/message")
-                    .and_then(Value::as_str)
-                    .or_else(|| data.get("message").and_then(Value::as_str))
-                    .or_else(|| data.get("error").and_then(Value::as_str))
-                    .map_or_else(
-                        || t!(crate::provider::strings::STREAM_ERROR).to_string(),
-                        str::to_owned,
-                    );
-                return Err(ProviderError::outage(&self.provider, detail));
+            Some(kind @ ("response.failed" | "error")) => {
+                return Err(self.stream_error(kind, &data));
             }
             _ => {}
         }

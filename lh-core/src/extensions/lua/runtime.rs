@@ -64,6 +64,14 @@ struct Inner {
     lua: Lua,
 }
 
+struct DispatchRequest<'a> {
+    event: &'a str,
+    payload: Json,
+    effects: &'a mut dyn EffectHandler,
+    receiver: &'a mut mpsc::UnboundedReceiver<EffectRequest>,
+    cancel: &'a CancellationToken,
+}
+
 pub struct ExtensionRuntime {
     inner: Mutex<Option<Inner>>,
     disabled: Arc<AtomicBool>,
@@ -91,14 +99,14 @@ impl ExtensionRuntime {
     ) -> Result<(Self, Vec<Registration>), RuntimeError> {
         let budget = InstructionBudget::new(EXTENSION_INSTRUCTION_BUDGET, interrupt);
         let lua = sandboxed_state(EXTENSION_MEMORY_LIMIT, &budget)
-            .map_err(|error| Self::classify_static(&budget, error))?;
+            .map_err(|error| Self::classify_static(&budget, &error))?;
         let handlers = Arc::new(std::sync::Mutex::new(Handlers::default()));
         let collector = Arc::new(RegistrationCollector::new(kinds, Arc::clone(&handlers)));
-        registration::bind(&lua, Arc::clone(&collector))
-            .map_err(|error| Self::classify_static(&budget, error))?;
+        registration::bind(&lua, &collector)
+            .map_err(|error| Self::classify_static(&budget, &error))?;
         let effect_slot: EffectSlot = Arc::new(std::sync::Mutex::new(None));
         primitives::bind(&lua, &declared, has_config, Arc::clone(&effect_slot))
-            .map_err(|error| Self::classify_static(&budget, error))?;
+            .map_err(|error| Self::classify_static(&budget, &error))?;
         let runtime = Self {
             inner: Mutex::new(Some(Inner { handlers, lua })),
             disabled: Arc::new(AtomicBool::new(false)),
@@ -163,11 +171,13 @@ impl ExtensionRuntime {
         let result = Self::dispatch_inner(
             inner,
             &self.budget,
-            event,
-            payload,
-            effects,
-            &mut receiver,
-            cancel,
+            DispatchRequest {
+                event,
+                payload,
+                effects,
+                receiver: &mut receiver,
+                cancel,
+            },
         )
         .await;
         *self
@@ -188,12 +198,15 @@ impl ExtensionRuntime {
     async fn dispatch_inner(
         inner: &mut Inner,
         budget: &InstructionBudget,
-        event: &str,
-        payload: Json,
-        effects: &mut dyn EffectHandler,
-        receiver: &mut mpsc::UnboundedReceiver<EffectRequest>,
-        cancel: &CancellationToken,
+        request: DispatchRequest<'_>,
     ) -> Result<Json, RuntimeError> {
+        let DispatchRequest {
+            event,
+            payload,
+            effects,
+            receiver,
+            cancel,
+        } = request;
         let (key, argument) = {
             let handlers = inner
                 .handlers
@@ -201,22 +214,34 @@ impl ExtensionRuntime {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             match event {
                 "tool-call" => {
-                    let name = payload["tool-name"].as_str().unwrap_or_default();
+                    let name = payload
+                        .get("tool-name")
+                        .and_then(Json::as_str)
+                        .unwrap_or_default();
                     (
                         handlers.tools.get(name).cloned(),
-                        payload["arguments"].clone(),
+                        payload.get("arguments").cloned().unwrap_or(Json::Null),
                     )
                 }
                 "command" => {
-                    let name = payload["name"].as_str().unwrap_or_default();
+                    let name = payload
+                        .get("name")
+                        .and_then(Json::as_str)
+                        .unwrap_or_default();
                     (
                         handlers.commands.get(name).cloned(),
-                        payload["arguments"].clone(),
+                        payload.get("arguments").cloned().unwrap_or(Json::Null),
                     )
                 }
                 "read-catalog" => {
-                    let name = payload["name"].as_str().unwrap_or_default();
-                    (handlers.readers.get(name).cloned(), payload["body"].clone())
+                    let name = payload
+                        .get("name")
+                        .and_then(Json::as_str)
+                        .unwrap_or_default();
+                    (
+                        handlers.readers.get(name).cloned(),
+                        payload.get("body").cloned().unwrap_or(Json::Null),
+                    )
                 }
                 hook => {
                     let kind = HookKind::parse(hook).ok_or_else(|| {
@@ -266,7 +291,7 @@ impl ExtensionRuntime {
         Self::classify_with(&self.budget, error)
     }
 
-    fn classify_static(budget: &InstructionBudget, error: LuaError) -> RuntimeError {
+    fn classify_static(budget: &InstructionBudget, error: &LuaError) -> RuntimeError {
         if let Some(failure) = budget.failure() {
             return match failure {
                 LuaError::Budget => RuntimeError::Budget,

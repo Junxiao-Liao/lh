@@ -15,27 +15,34 @@ pub(crate) struct SummaryCall {
     pub duration_ms: u64,
 }
 
+pub(crate) struct SummarizeRequest<'a> {
+    pub provider: &'a dyn Provider,
+    pub model: &'a str,
+    pub thinking: f64,
+    pub input: &'a str,
+    pub instructions: Option<&'a str>,
+    pub cancel: CancellationToken,
+}
+
 pub(crate) async fn summarize(
-    provider: &dyn Provider,
-    model: &str,
-    thinking: f64,
-    input: &str,
-    instructions: Option<&str>,
-    cancel: CancellationToken,
+    params: SummarizeRequest<'_>,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<SummaryCall, CompactionError> {
     let request = ModelRequest {
-        model: model.to_owned(),
-        system: vec![summary_instruction(instructions)],
+        model: params.model.to_owned(),
+        system: vec![summary_instruction(params.instructions)],
         messages: vec![ModelMessage::User {
-            text: input.to_owned(),
+            text: params.input.to_owned(),
         }],
         tools: Vec::new(),
-        thinking,
+        thinking: params.thinking,
         ..Default::default()
     };
     let start = now();
-    let response = provider.complete_cancellable(&request, cancel).await?;
+    let response = params
+        .provider
+        .complete_cancellable(&request, params.cancel)
+        .await?;
     let duration_ms = now().0.saturating_sub(start.0).max(0) as u64;
     Ok(SummaryCall {
         text: response.text.unwrap_or_default(),

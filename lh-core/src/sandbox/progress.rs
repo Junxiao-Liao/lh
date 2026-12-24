@@ -80,120 +80,7 @@ impl ProgressTracker {
         min_interval: Duration,
     ) -> Option<SandboxProgress> {
         let (progress, force) = match event {
-            CreationProgress::Pull(pull) => match pull {
-                PullProgress::Resolving { reference } => (
-                    SandboxProgress::status(
-                        SandboxProgressStage::ResolvingImage,
-                        t!(
-                            crate::sandbox::strings::PROGRESS_PULLING_IMAGE,
-                            reference = reference
-                        )
-                        .to_string(),
-                    ),
-                    true,
-                ),
-                PullProgress::Resolved {
-                    reference,
-                    layer_count,
-                    total_download_bytes,
-                    ..
-                } => {
-                    self.layer_count = layer_count;
-                    self.total_download_bytes = total_download_bytes;
-                    let size = total_download_bytes
-                        .map_or_default(|bytes| format!(", {}", format_bytes(bytes)));
-                    (
-                        SandboxProgress {
-                            stage: SandboxProgressStage::ResolvingImage,
-                            downloaded_bytes: None,
-                            total_bytes: total_download_bytes,
-                            message: t!(
-                                crate::sandbox::strings::PROGRESS_PULLING_IMAGE_LAYERS,
-                                reference = reference,
-                                layer_count = layer_count.to_string(),
-                                size = size.as_str()
-                            )
-                            .to_string(),
-                        },
-                        true,
-                    )
-                }
-                PullProgress::LayerDownloadProgress {
-                    layer_index,
-                    downloaded_bytes,
-                    ..
-                } => {
-                    self.layer_downloaded.insert(layer_index, downloaded_bytes);
-                    let downloaded: u64 = self.layer_downloaded.values().copied().sum();
-                    let complete = self
-                        .total_download_bytes
-                        .is_some_and(|total| total > 0 && downloaded >= total);
-                    (
-                        SandboxProgress::download(
-                            SandboxProgressStage::DownloadingImage,
-                            downloaded,
-                            self.total_download_bytes,
-                            self.download_label(downloaded),
-                        ),
-                        complete,
-                    )
-                }
-                PullProgress::LayerDownloadComplete {
-                    layer_index,
-                    downloaded_bytes,
-                    ..
-                } => {
-                    self.layer_downloaded.insert(layer_index, downloaded_bytes);
-                    let downloaded: u64 = self.layer_downloaded.values().copied().sum();
-                    let complete = self
-                        .total_download_bytes
-                        .is_some_and(|total| total > 0 && downloaded >= total);
-                    (
-                        SandboxProgress::download(
-                            SandboxProgressStage::DownloadingImage,
-                            downloaded,
-                            self.total_download_bytes,
-                            self.download_label(downloaded),
-                        ),
-                        complete,
-                    )
-                }
-                PullProgress::LayerDownloadVerifying { .. } => return None,
-                PullProgress::LayerMaterializeStarted { layer_index, .. } => {
-                    let count = self.layer_count.max(layer_index + 1);
-                    (
-                        SandboxProgress::status(
-                            SandboxProgressStage::ExtractingLayer,
-                            t!(
-                                crate::sandbox::strings::PROGRESS_EXTRACTING_LAYER,
-                                index = (layer_index + 1).to_string(),
-                                count = count.to_string()
-                            )
-                            .to_string(),
-                        ),
-                        false,
-                    )
-                }
-                PullProgress::LayerMaterializeProgress { .. }
-                | PullProgress::LayerMaterializeWriting { .. }
-                | PullProgress::LayerMaterializeComplete { .. } => return None,
-                PullProgress::StitchMergingTrees { .. }
-                | PullProgress::StitchWritingFsmeta
-                | PullProgress::StitchWritingVmdk => (
-                    SandboxProgress::status(
-                        SandboxProgressStage::AssemblingImage,
-                        t!(crate::sandbox::strings::PROGRESS_ASSEMBLING).to_string(),
-                    ),
-                    true,
-                ),
-                PullProgress::StitchComplete | PullProgress::Complete { .. } => (
-                    SandboxProgress::status(
-                        SandboxProgressStage::BootingSandbox,
-                        t!(crate::sandbox::strings::PROGRESS_BOOTING).to_string(),
-                    ),
-                    true,
-                ),
-            },
+            CreationProgress::Pull(pull) => self.map_pull_progress(pull)?,
             CreationProgress::Startup(startup) => match startup.phase {
                 StartupPhase::Activating => (
                     SandboxProgress::status(
@@ -219,6 +106,114 @@ impl ProgressTracker {
         self.last_emit = Some(Instant::now());
         self.last_progress = Some(progress.clone());
         Some(progress)
+    }
+
+    fn map_pull_progress(&mut self, pull: PullProgress) -> Option<(SandboxProgress, bool)> {
+        match pull {
+            PullProgress::Resolving { reference } => Some((
+                SandboxProgress::status(
+                    SandboxProgressStage::ResolvingImage,
+                    t!(
+                        crate::sandbox::strings::PROGRESS_PULLING_IMAGE,
+                        reference = reference
+                    )
+                    .to_string(),
+                ),
+                true,
+            )),
+            PullProgress::Resolved {
+                reference,
+                layer_count,
+                total_download_bytes,
+                ..
+            } => {
+                self.layer_count = layer_count;
+                self.total_download_bytes = total_download_bytes;
+                let size = total_download_bytes
+                    .map_or_default(|bytes| format!(", {}", format_bytes(bytes)));
+                Some((
+                    SandboxProgress {
+                        stage: SandboxProgressStage::ResolvingImage,
+                        downloaded_bytes: None,
+                        total_bytes: total_download_bytes,
+                        message: t!(
+                            crate::sandbox::strings::PROGRESS_PULLING_IMAGE_LAYERS,
+                            reference = reference,
+                            layer_count = layer_count.to_string(),
+                            size = size.as_str()
+                        )
+                        .to_string(),
+                    },
+                    true,
+                ))
+            }
+            PullProgress::LayerDownloadProgress {
+                layer_index,
+                downloaded_bytes,
+                ..
+            }
+            | PullProgress::LayerDownloadComplete {
+                layer_index,
+                downloaded_bytes,
+                ..
+            } => Some(self.track_layer_download(layer_index, downloaded_bytes)),
+            PullProgress::LayerDownloadVerifying { .. }
+            | PullProgress::LayerMaterializeProgress { .. }
+            | PullProgress::LayerMaterializeWriting { .. }
+            | PullProgress::LayerMaterializeComplete { .. } => None,
+            PullProgress::LayerMaterializeStarted { layer_index, .. } => {
+                let count = self.layer_count.max(layer_index + 1);
+                Some((
+                    SandboxProgress::status(
+                        SandboxProgressStage::ExtractingLayer,
+                        t!(
+                            crate::sandbox::strings::PROGRESS_EXTRACTING_LAYER,
+                            index = (layer_index + 1).to_string(),
+                            count = count.to_string()
+                        )
+                        .to_string(),
+                    ),
+                    false,
+                ))
+            }
+            PullProgress::StitchMergingTrees { .. }
+            | PullProgress::StitchWritingFsmeta
+            | PullProgress::StitchWritingVmdk => Some((
+                SandboxProgress::status(
+                    SandboxProgressStage::AssemblingImage,
+                    t!(crate::sandbox::strings::PROGRESS_ASSEMBLING).to_string(),
+                ),
+                true,
+            )),
+            PullProgress::StitchComplete | PullProgress::Complete { .. } => Some((
+                SandboxProgress::status(
+                    SandboxProgressStage::BootingSandbox,
+                    t!(crate::sandbox::strings::PROGRESS_BOOTING).to_string(),
+                ),
+                true,
+            )),
+        }
+    }
+
+    fn track_layer_download(
+        &mut self,
+        layer_index: usize,
+        downloaded_bytes: u64,
+    ) -> (SandboxProgress, bool) {
+        self.layer_downloaded.insert(layer_index, downloaded_bytes);
+        let downloaded: u64 = self.layer_downloaded.values().copied().sum();
+        let complete = self
+            .total_download_bytes
+            .is_some_and(|total| total > 0 && downloaded >= total);
+        (
+            SandboxProgress::download(
+                SandboxProgressStage::DownloadingImage,
+                downloaded,
+                self.total_download_bytes,
+                self.download_label(downloaded),
+            ),
+            complete,
+        )
     }
 
     fn download_label(&self, downloaded: u64) -> String {

@@ -57,7 +57,7 @@ fn bind_one(
                 })?;
             let mut arguments = Vec::new();
             for argument in args {
-                arguments.push(from_lua(argument).map_err(lua_error)?);
+                arguments.push(from_lua(argument).map_err(|error| lua_error(&error))?);
             }
             let (response_sender, response_receiver) = oneshot::channel();
             sender
@@ -77,7 +77,7 @@ fn bind_one(
                 )
             })?;
             match response {
-                Ok(value) => to_lua(&lua, &value).map_err(lua_error),
+                Ok(value) => to_lua(&lua, &value).map_err(|error| lua_error(&error)),
                 Err(message) => Err(mlua::Error::RuntimeError(message)),
             }
         }
@@ -86,6 +86,6 @@ fn bind_one(
     Ok(())
 }
 
-fn lua_error(error: LuaError) -> mlua::Error {
+fn lua_error(error: &LuaError) -> mlua::Error {
     mlua::Error::RuntimeError(error.to_string())
 }

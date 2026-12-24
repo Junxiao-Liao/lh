@@ -61,7 +61,10 @@ async fn main() {
     let first_load = start.elapsed();
     assert_eq!(first.extensions.len(), 1, "first load: {:?}", first.errors);
 
-    let runtime = Arc::clone(&first.extensions[0].scripted.as_ref().unwrap().runtime);
+    let Some(first_ext) = first.extensions.first() else {
+        return;
+    };
+    let runtime = Arc::clone(&first_ext.scripted.as_ref().unwrap().runtime);
     let start = Instant::now();
     let second = bootstrap::load_extensions(bootstrap::LoadExtensionsRequest {
         workspace_root: &root,
@@ -90,18 +93,30 @@ async fn main() {
     }
     let per_hook = start.elapsed() / iterations;
 
-    println!(
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
+    let _ = writeln!(
+        stdout,
         "machine={} os={}",
         std::env::consts::ARCH,
         std::env::consts::OS
     );
-    println!("first_load_ms={:.3}", first_load.as_secs_f64() * 1000.0);
-    println!("second_load_ms={:.3}", second_load.as_secs_f64() * 1000.0);
-    println!(
+    let _ = writeln!(
+        stdout,
+        "first_load_ms={:.3}",
+        first_load.as_secs_f64() * 1000.0
+    );
+    let _ = writeln!(
+        stdout,
+        "second_load_ms={:.3}",
+        second_load.as_secs_f64() * 1000.0
+    );
+    let _ = writeln!(
+        stdout,
         "per_hook_dispatch_us={:.3}",
         per_hook.as_secs_f64() * 1_000_000.0
     );
-    println!("hook_iterations={iterations}");
+    let _ = writeln!(stdout, "hook_iterations={iterations}");
 
     for extension in &first.extensions {
         if let Some(scripted) = &extension.scripted {

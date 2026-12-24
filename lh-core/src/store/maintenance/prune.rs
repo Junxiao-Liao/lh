@@ -159,70 +159,35 @@ pub async fn prune_project(
     let mut sessions = collect_items(&project_dir.join("sessions"), true);
     refresh_session_timestamps(&mut sessions).await;
     let mut runs = collect_items(&project_dir.join("deep_research"), false);
-    sessions.sort_by(|left, right| right.modified_ms.cmp(&left.modified_ms));
-    runs.sort_by(|left, right| right.modified_ms.cmp(&left.modified_ms));
+    sessions.sort_by_key(|item| std::cmp::Reverse(item.modified_ms));
+    runs.sort_by_key(|item| std::cmp::Reverse(item.modified_ms));
 
     let session_by_id: HashMap<String, usize> = sessions
         .iter()
         .enumerate()
         .map(|(index, item)| (item.id.clone(), index))
         .collect();
-    let mut pruned_sessions: HashSet<String> = HashSet::new();
-    let mut seeds: VecDeque<String> = VecDeque::new();
-    let max_sessions = policy.max_sessions_per_project as usize;
-    for (index, item) in sessions.iter().enumerate() {
-        if item.locked {
-            continue;
-        }
-        let expired = now.0.saturating_sub(item.modified_ms) > max_age_ms;
-        let over_count = index >= max_sessions;
-        if (expired || over_count) && pruned_sessions.insert(item.id.clone()) {
-            seeds.push_back(item.id.clone());
-        }
-    }
-    let child_ids = expand_children(
-        seeds,
-        &sessions,
-        &session_by_id,
-        &mut pruned_sessions,
-        dry_run,
+    let mut pruned_sessions = prune_expired_sessions(
+        SessionExpiryPrune {
+            sessions: &sessions,
+            session_by_id: &session_by_id,
+            max_age_ms,
+            max_sessions: policy.max_sessions_per_project as usize,
+            dry_run,
+            now,
+        },
+        &mut report,
     )
     .await;
-    for item in &sessions {
-        if !pruned_sessions.contains(&item.id) {
-            continue;
-        }
-        let bytes = if dry_run {
-            item.total_bytes
-        } else {
-            remove_item(item)
-        };
-        if child_ids.contains(&item.id) {
-            report.child_sessions_removed += 1;
-        } else {
-            report.sessions_removed += 1;
-        }
-        report.bytes_reclaimed = report.bytes_reclaimed.saturating_add(bytes);
-    }
 
-    let mut pruned_runs: HashSet<String> = HashSet::new();
-    let max_runs = policy.max_deep_research_runs_per_project as usize;
-    for (index, item) in runs.iter().enumerate() {
-        if item.locked {
-            continue;
-        }
-        let expired = now.0.saturating_sub(item.modified_ms) > max_age_ms;
-        let over_count = index >= max_runs;
-        if (expired || over_count) && pruned_runs.insert(item.id.clone()) {
-            let bytes = if dry_run {
-                item.total_bytes
-            } else {
-                remove_item(item)
-            };
-            report.deep_research_runs_removed += 1;
-            report.bytes_reclaimed = report.bytes_reclaimed.saturating_add(bytes);
-        }
-    }
+    let mut pruned_runs = prune_expired_runs(
+        &runs,
+        max_age_ms,
+        policy.max_deep_research_runs_per_project as usize,
+        dry_run,
+        now,
+        &mut report,
+    );
 
     let mut current_bytes = directory_usage(project_dir)
         .bytes
@@ -261,6 +226,86 @@ pub async fn prune_project(
         compact_database(&project_dir.join("config.db")).await;
     }
     report
+}
+
+struct SessionExpiryPrune<'a> {
+    sessions: &'a [ItemEntry],
+    session_by_id: &'a HashMap<String, usize>,
+    max_age_ms: i64,
+    max_sessions: usize,
+    dry_run: bool,
+    now: TimestampMs,
+}
+
+async fn prune_expired_sessions(
+    spec: SessionExpiryPrune<'_>,
+    report: &mut PruneReport,
+) -> HashSet<String> {
+    let mut pruned_sessions: HashSet<String> = HashSet::new();
+    let mut seeds: VecDeque<String> = VecDeque::new();
+    for (index, item) in spec.sessions.iter().enumerate() {
+        if item.locked {
+            continue;
+        }
+        let expired = spec.now.0.saturating_sub(item.modified_ms) > spec.max_age_ms;
+        let over_count = index >= spec.max_sessions;
+        if (expired || over_count) && pruned_sessions.insert(item.id.clone()) {
+            seeds.push_back(item.id.clone());
+        }
+    }
+    let child_ids = expand_children(
+        seeds,
+        spec.sessions,
+        spec.session_by_id,
+        &mut pruned_sessions,
+        spec.dry_run,
+    )
+    .await;
+    for item in spec.sessions {
+        if !pruned_sessions.contains(&item.id) {
+            continue;
+        }
+        let bytes = if spec.dry_run {
+            item.total_bytes
+        } else {
+            remove_item(item)
+        };
+        if child_ids.contains(&item.id) {
+            report.child_sessions_removed += 1;
+        } else {
+            report.sessions_removed += 1;
+        }
+        report.bytes_reclaimed = report.bytes_reclaimed.saturating_add(bytes);
+    }
+    pruned_sessions
+}
+
+fn prune_expired_runs(
+    runs: &[ItemEntry],
+    max_age_ms: i64,
+    max_runs: usize,
+    dry_run: bool,
+    now: TimestampMs,
+    report: &mut PruneReport,
+) -> HashSet<String> {
+    let mut pruned_runs: HashSet<String> = HashSet::new();
+    for (index, item) in runs.iter().enumerate() {
+        if item.locked {
+            continue;
+        }
+        let expired = now.0.saturating_sub(item.modified_ms) > max_age_ms;
+        let over_count = index >= max_runs;
+        if (expired || over_count) && pruned_runs.insert(item.id.clone()) {
+            let bytes = if dry_run {
+                item.total_bytes
+            } else {
+                remove_item(item)
+            };
+            report.deep_research_runs_removed += 1;
+            report.bytes_reclaimed = report.bytes_reclaimed.saturating_add(bytes);
+        }
+    }
+    pruned_runs
 }
 
 struct BudgetPruneContext<'a> {
@@ -318,8 +363,11 @@ async fn prune_over_budget_items(ctx: BudgetPruneContext<'_>) {
         ctx.report.sessions_removed += 1;
         ctx.report.bytes_reclaimed = ctx.report.bytes_reclaimed.saturating_add(bytes);
         for child_id in child_ids {
-            if let Some(&idx) = ctx.session_by_id.get(&child_id) {
-                let child = &ctx.sessions[idx];
+            if let Some(child) = ctx
+                .session_by_id
+                .get(&child_id)
+                .and_then(|&idx| ctx.sessions.get(idx))
+            {
                 let child_bytes = if ctx.dry_run {
                     child.total_bytes
                 } else {

@@ -111,72 +111,7 @@ impl EditTool {
         target: Target,
         now: TimestampMs,
     ) -> Result<Prepared, Box<ToolResult>> {
-        if let Ok(stat) = self.file_access.stat(&target.resolved).await {
-            let rejection = match &stat {
-                FileStat::Directory => {
-                    Some(t!(IS_DIRECTORY, path = target.display.as_str()).to_string())
-                }
-                FileStat::SpecialFile { kind } => Some(
-                    t!(
-                        SPECIAL_FILE,
-                        path = target.display.as_str(),
-                        kind = kind.as_str()
-                    )
-                    .to_string(),
-                ),
-                _ => None,
-            };
-            if let Some(message) = rejection {
-                return Err(Box::new(edit_result::rejected(
-                    call,
-                    target.display.clone(),
-                    message,
-                )));
-            }
-        }
-        let bytes = match self.read_existing(&target.resolved).await {
-            Ok(bytes) => bytes,
-            Err(message) => {
-                return Err(Box::new(edit_result::failed(
-                    call,
-                    target.display.clone(),
-                    message,
-                )));
-            }
-        };
-        let creating = matches!(&target.payload, Payload::Patch(file) if file.create);
-        let bytes = match bytes {
-            Some(bytes) => bytes,
-            None => {
-                if creating {
-                    Vec::new()
-                } else {
-                    return Err(Box::new(edit_result::rejected(
-                        call,
-                        target.display.clone(),
-                        t!(EDIT_MISSING_FILE, path = target.display.as_str()).to_string(),
-                    )));
-                }
-            }
-        };
-        if !matches!(files::sniff(&bytes), files::FileKind::Text) {
-            return Err(Box::new(edit_result::rejected(
-                call,
-                target.display.clone(),
-                t!(BINARY_TARGET, path = target.display.as_str()).to_string(),
-            )));
-        }
-        let original = match files::normalize(&bytes) {
-            Some(original) => original,
-            None => {
-                return Err(Box::new(edit_result::rejected(
-                    call,
-                    target.display.clone(),
-                    t!(BINARY_TARGET, path = target.display.as_str()).to_string(),
-                )));
-            }
-        };
-        let revision = files::revision(&bytes);
+        let (original, revision) = self.load_text_target(call, &target).await?;
         let whole_read = self.full_reads.revision(&target.resolved) == Some(revision.clone());
         let mut delete = false;
         let new_text = match &target.payload {
@@ -213,37 +148,7 @@ impl EditTool {
                     })?
                 }
             }
-            Payload::Hashline(section) => {
-                let live_tag = hashline::tag(&original.text);
-                let snapshot = self.snapshots.head(&target.resolved);
-                hashline::check(
-                    &target.display,
-                    snapshot.as_ref(),
-                    section,
-                    &original.text,
-                    &live_tag,
-                )
-                .map_err(|failure| {
-                    if let hashline::GuardFailure::Unseen { context, .. } = &failure
-                        && let Some(snapshot) = &snapshot
-                    {
-                        let revealed: Vec<u64> = context
-                            .lines()
-                            .filter_map(|row| row.split(':').next()?.parse().ok())
-                            .collect();
-                        self.snapshots
-                            .record_seen(&target.resolved, &snapshot.tag, &revealed);
-                    }
-                    self.rejection(call, &target, hashline::guard_message(&failure))
-                })?;
-                hashline::apply(&original.text, section).map_err(|error| {
-                    self.rejection(
-                        call,
-                        &target,
-                        hashline::apply_message(&target.display, &error),
-                    )
-                })?
-            }
+            Payload::Hashline(section) => self.apply_hashline(call, &target, &original, section)?,
         };
         Ok(Prepared {
             target,
@@ -251,6 +156,104 @@ impl EditTool {
             revision,
             new_text,
             delete,
+        })
+    }
+
+    async fn load_text_target(
+        &self,
+        call: &ToolCall,
+        target: &Target,
+    ) -> Result<(FileText, String), Box<ToolResult>> {
+        if let Ok(stat) = self.file_access.stat(&target.resolved).await {
+            let rejection = match &stat {
+                FileStat::Directory => {
+                    Some(t!(IS_DIRECTORY, path = target.display.as_str()).to_string())
+                }
+                FileStat::SpecialFile { kind } => Some(
+                    t!(
+                        SPECIAL_FILE,
+                        path = target.display.as_str(),
+                        kind = kind.as_str()
+                    )
+                    .to_string(),
+                ),
+                _ => None,
+            };
+            if let Some(message) = rejection {
+                return Err(self.rejection(call, target, message));
+            }
+        }
+        let bytes = self
+            .read_existing(&target.resolved)
+            .await
+            .map_err(|message| {
+                Box::new(edit_result::failed(call, target.display.clone(), message))
+            })?;
+        let creating = matches!(&target.payload, Payload::Patch(file) if file.create);
+        let bytes = match bytes {
+            Some(bytes) => bytes,
+            None if creating => Vec::new(),
+            None => {
+                return Err(self.rejection(
+                    call,
+                    target,
+                    t!(EDIT_MISSING_FILE, path = target.display.as_str()).to_string(),
+                ));
+            }
+        };
+        if !matches!(files::sniff(&bytes), files::FileKind::Text) {
+            return Err(self.rejection(
+                call,
+                target,
+                t!(BINARY_TARGET, path = target.display.as_str()).to_string(),
+            ));
+        }
+        let Some(original) = files::normalize(&bytes) else {
+            return Err(self.rejection(
+                call,
+                target,
+                t!(BINARY_TARGET, path = target.display.as_str()).to_string(),
+            ));
+        };
+        let revision = files::revision(&bytes);
+        Ok((original, revision))
+    }
+
+    fn apply_hashline(
+        &self,
+        call: &ToolCall,
+        target: &Target,
+        original: &FileText,
+        section: &hashline::Section,
+    ) -> Result<String, Box<ToolResult>> {
+        let live_tag = hashline::tag(&original.text);
+        let snapshot = self.snapshots.head(&target.resolved);
+        hashline::check(
+            &target.display,
+            snapshot.as_ref(),
+            section,
+            &original.text,
+            &live_tag,
+        )
+        .map_err(|failure| {
+            if let hashline::GuardFailure::Unseen { context, .. } = &failure
+                && let Some(snapshot) = &snapshot
+            {
+                let revealed: Vec<u64> = context
+                    .lines()
+                    .filter_map(|row| row.split(':').next()?.parse().ok())
+                    .collect();
+                self.snapshots
+                    .record_seen(&target.resolved, &snapshot.tag, &revealed);
+            }
+            self.rejection(call, target, hashline::guard_message(&failure))
+        })?;
+        hashline::apply(&original.text, section).map_err(|error| {
+            self.rejection(
+                call,
+                target,
+                hashline::apply_message(&target.display, &error),
+            )
         })
     }
 

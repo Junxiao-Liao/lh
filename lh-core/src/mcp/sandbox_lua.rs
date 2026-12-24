@@ -15,7 +15,7 @@ use crate::lua::{InstructionBudget, LuaError, from_lua, to_lua};
 
 use super::{
     catalog::DEFAULT_SEARCH_LIMIT,
-    manager::{McpCallContext, McpClientManager},
+    manager::{McpCallContext, McpClientManager, McpToolSearch},
     strings::{LUA_OUTPUT_TRUNCATED, UNAVAILABLE},
     types::McpError,
 };
@@ -98,13 +98,14 @@ pub(super) async fn run_mcp_lua(
                         detail: t!(UNAVAILABLE).to_string(),
                     });
                 };
-                let outcome = handle_bridge_command(
+                let outcome = Box::pin(handle_bridge_command(
                     manager,
                     request.command,
                     &mut sub_call_count,
                     max_sub_calls,
                     context,
-                ).await;
+                ))
+                .await;
                 let _ = request.response.send(outcome);
             }
         }
@@ -176,7 +177,7 @@ fn build_restricted_lua(budget: &InstructionBudget) -> Result<Lua, McpError> {
 }
 
 fn bind_json_global(lua: &Lua) -> Result<(), McpError> {
-    let json_table = lua.create_table().map_err(runtime_err)?;
+    let json_table = lua.create_table().map_err(|error| runtime_err(&error))?;
     let encode = lua
         .create_function(|_, value: Value| {
             let parsed =
@@ -184,19 +185,23 @@ fn bind_json_global(lua: &Lua) -> Result<(), McpError> {
             serde_json::to_string(&parsed)
                 .map_err(|error| mlua::Error::RuntimeError(error.to_string()))
         })
-        .map_err(runtime_err)?;
+        .map_err(|error| runtime_err(&error))?;
     let decode = lua
         .create_function(|lua, text: String| {
             let parsed: Json = serde_json::from_str(&text)
                 .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
             to_lua(lua, &parsed).map_err(|error| mlua::Error::RuntimeError(error.to_string()))
         })
-        .map_err(runtime_err)?;
-    json_table.raw_set("encode", encode).map_err(runtime_err)?;
-    json_table.raw_set("decode", decode).map_err(runtime_err)?;
+        .map_err(|error| runtime_err(&error))?;
+    json_table
+        .raw_set("encode", encode)
+        .map_err(|error| runtime_err(&error))?;
+    json_table
+        .raw_set("decode", decode)
+        .map_err(|error| runtime_err(&error))?;
     lua.globals()
         .raw_set("json", json_table)
-        .map_err(runtime_err)?;
+        .map_err(|error| runtime_err(&error))?;
     Ok(())
 }
 
@@ -204,8 +209,7 @@ fn bind_mcp_global(
     lua: &Lua,
     sender: mpsc::UnboundedSender<BridgeRequest>,
 ) -> Result<(), McpError> {
-    let mcp_table = lua.create_table().map_err(runtime_err)?;
-
+    let mcp_table = lua.create_table().map_err(|error| runtime_err(&error))?;
     let servers_tx = sender.clone();
     let servers = lua
         .create_async_function(move |lua, ()| {
@@ -215,103 +219,118 @@ fn bind_mcp_global(
                 to_lua(&lua, &value).map_err(|error| mlua::Error::RuntimeError(error.to_string()))
             }
         })
-        .map_err(runtime_err)?;
+        .map_err(|error| runtime_err(&error))?;
+    let search = build_mcp_search_fn(lua, sender.clone())?;
+    let call = build_mcp_call_fn(lua, sender)?;
 
-    let search_tx = sender.clone();
-    let search = lua
-        .create_async_function(move |lua, (query, opts): (String, Option<Value>)| {
-            let tx = search_tx.clone();
+    mcp_table
+        .raw_set("servers", servers)
+        .map_err(|error| runtime_err(&error))?;
+    mcp_table
+        .raw_set("search", search)
+        .map_err(|error| runtime_err(&error))?;
+    mcp_table
+        .raw_set("call", call)
+        .map_err(|error| runtime_err(&error))?;
+    lua.globals()
+        .raw_set("mcp", mcp_table)
+        .map_err(|error| runtime_err(&error))?;
+    Ok(())
+}
+
+fn build_mcp_search_fn(
+    lua: &Lua,
+    sender: mpsc::UnboundedSender<BridgeRequest>,
+) -> Result<mlua::Function, McpError> {
+    lua.create_async_function(move |lua, (query, opts): (String, Option<Value>)| {
+        let tx = sender.clone();
+        async move {
+            let opts_json = match opts {
+                Some(value) if !matches!(value, Value::Nil) => {
+                    from_lua(value).map_err(|error| mlua::Error::RuntimeError(error.to_string()))?
+                }
+                _ => Json::Object(Default::default()),
+            };
+            let server = opts_json
+                .get("server")
+                .and_then(Json::as_str)
+                .map(str::to_owned);
+            let tool = opts_json
+                .get("tool")
+                .and_then(Json::as_str)
+                .map(str::to_owned);
+            let names: Vec<String> = opts_json
+                .get("names")
+                .and_then(Json::as_array)
+                .map_or_default(|items| {
+                    items
+                        .iter()
+                        .filter_map(Json::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                });
+            let limit = opts_json
+                .get("limit")
+                .and_then(Json::as_u64)
+                .map_or(DEFAULT_SEARCH_LIMIT, |n| n as usize);
+            let refresh = opts_json
+                .get("refresh")
+                .and_then(Json::as_bool)
+                .unwrap_or(false);
+            let value = send_bridge(
+                tx,
+                BridgeCommand::Search {
+                    query,
+                    server,
+                    tool,
+                    names,
+                    limit,
+                    refresh,
+                },
+            )
+            .await?;
+            to_lua(&lua, &value).map_err(|error| mlua::Error::RuntimeError(error.to_string()))
+        }
+    })
+    .map_err(|error| runtime_err(&error))
+}
+
+fn build_mcp_call_fn(
+    lua: &Lua,
+    sender: mpsc::UnboundedSender<BridgeRequest>,
+) -> Result<mlua::Function, McpError> {
+    lua.create_async_function(
+        move |lua, (server, tool, args): (String, String, Option<Value>)| {
+            let tx = sender.clone();
             async move {
-                let opts_json = match opts {
+                let arguments = match args {
                     Some(value) if !matches!(value, Value::Nil) => from_lua(value)
                         .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?,
-                    _ => Json::Object(Default::default()),
+                    _ => json!({}),
                 };
-                let server = opts_json
-                    .get("server")
-                    .and_then(Json::as_str)
-                    .map(str::to_owned);
-                let tool = opts_json
-                    .get("tool")
-                    .and_then(Json::as_str)
-                    .map(str::to_owned);
-                let names: Vec<String> = opts_json
-                    .get("names")
-                    .and_then(Json::as_array)
-                    .map_or_default(|items| {
-                        items
-                            .iter()
-                            .filter_map(Json::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    });
-                let limit = opts_json
-                    .get("limit")
-                    .and_then(Json::as_u64)
-                    .map_or(DEFAULT_SEARCH_LIMIT, |n| n as usize);
-                let refresh = opts_json
-                    .get("refresh")
-                    .and_then(Json::as_bool)
-                    .unwrap_or(false);
+                if !arguments.is_object() {
+                    return Err(mlua::Error::RuntimeError(
+                        McpError::LuaInvalidArgs {
+                            function: "call".to_owned(),
+                            detail: "arguments must be a table/object".to_owned(),
+                        }
+                        .to_string(),
+                    ));
+                }
                 let value = send_bridge(
                     tx,
-                    BridgeCommand::Search {
-                        query,
+                    BridgeCommand::Call {
                         server,
                         tool,
-                        names,
-                        limit,
-                        refresh,
+                        arguments,
                     },
                 )
                 .await?;
                 to_lua(&lua, &value).map_err(|error| mlua::Error::RuntimeError(error.to_string()))
             }
-        })
-        .map_err(runtime_err)?;
-
-    let call = lua
-        .create_async_function(
-            move |lua, (server, tool, args): (String, String, Option<Value>)| {
-                let tx = sender.clone();
-                async move {
-                    let arguments = match args {
-                        Some(value) if !matches!(value, Value::Nil) => from_lua(value)
-                            .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?,
-                        _ => json!({}),
-                    };
-                    if !arguments.is_object() {
-                        return Err(mlua::Error::RuntimeError(
-                            McpError::LuaInvalidArgs {
-                                function: "call".to_owned(),
-                                detail: "arguments must be a table/object".to_owned(),
-                            }
-                            .to_string(),
-                        ));
-                    }
-                    let value = send_bridge(
-                        tx,
-                        BridgeCommand::Call {
-                            server,
-                            tool,
-                            arguments,
-                        },
-                    )
-                    .await?;
-                    to_lua(&lua, &value)
-                        .map_err(|error| mlua::Error::RuntimeError(error.to_string()))
-                }
-            },
-        )
-        .map_err(runtime_err)?;
-
-    mcp_table.raw_set("servers", servers).map_err(runtime_err)?;
-    mcp_table.raw_set("search", search).map_err(runtime_err)?;
-    mcp_table.raw_set("call", call).map_err(runtime_err)?;
-    lua.globals()
-        .raw_set("mcp", mcp_table)
-        .map_err(runtime_err)?;
-    Ok(())
+        },
+    )
+    .map_err(|error| runtime_err(&error))
 }
 
 async fn send_bridge(
@@ -353,18 +372,19 @@ async fn handle_bridge_command(
             limit,
             refresh,
         } => {
-            let results = manager
-                .search_tools(
-                    &query,
-                    server.as_deref(),
-                    tool.as_deref(),
-                    &names,
+            let results = Box::pin(manager.search_tools(
+                &McpToolSearch {
+                    query: &query,
+                    server_filter: server.as_deref(),
+                    exact_tool: tool.as_deref(),
+                    exact_names: &names,
                     limit,
                     refresh,
-                    context,
-                )
-                .await
-                .map_err(|error| error.to_string())?;
+                },
+                context,
+            ))
+            .await
+            .map_err(|error| error.to_string())?;
             serde_json::to_value(results).map_err(|error| error.to_string())
         }
         BridgeCommand::Call {
@@ -379,8 +399,7 @@ async fn handle_bridge_command(
                 .to_string());
             }
             *sub_call_count += 1;
-            let outcome = manager
-                .call_tool(&server, &tool, arguments, context)
+            let outcome = Box::pin(manager.call_tool(&server, &tool, arguments, context))
                 .await
                 .map_err(|error| error.to_string())?;
             Ok(json!({
@@ -406,7 +425,7 @@ fn format_capped_output(value: &Json) -> String {
         cut -= 1;
     }
     let notice = t!(LUA_OUTPUT_TRUNCATED, limit = MAX_OUTPUT_BYTES.to_string()).to_string();
-    format!("{}\n\n[{notice}]", &text[..cut])
+    format!("{}\n\n[{notice}]", text.get(..cut).unwrap_or(""))
 }
 
 fn classify_lua_error(budget: &InstructionBudget, error: mlua::Error) -> McpError {
@@ -429,7 +448,7 @@ fn classify_lua_error(budget: &InstructionBudget, error: mlua::Error) -> McpErro
     }
 }
 
-fn runtime_err(error: mlua::Error) -> McpError {
+fn runtime_err(error: &mlua::Error) -> McpError {
     McpError::LuaRuntime {
         detail: error.to_string(),
     }

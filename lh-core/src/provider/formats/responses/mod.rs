@@ -2,7 +2,7 @@ mod reasoning;
 mod stream;
 
 use rust_i18n::t;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::provider::{
     ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ProviderError, ResponseFormat,
@@ -35,23 +35,25 @@ impl WireFormat for Responses {
             .iter()
             .flat_map(|message| item_json(message, capabilities))
             .collect();
-        let mut body = json!({
-            "model": request.model,
-            "input": input,
-            "store": false,
-            "stream": true,
-        });
+        let mut body = Map::new();
+        body.insert("model".to_owned(), json!(request.model));
+        body.insert("input".to_owned(), Value::Array(input));
+        body.insert("store".to_owned(), json!(false));
+        body.insert("stream".to_owned(), json!(true));
         if !request.system.is_empty() {
-            body["instructions"] = json!(request.system.join("\n\n"));
+            body.insert(
+                "instructions".to_owned(),
+                json!(request.system.join("\n\n")),
+            );
         }
         if let Some(max_output_tokens) = request.max_output_tokens {
-            body["max_output_tokens"] = json!(max_output_tokens);
+            body.insert("max_output_tokens".to_owned(), json!(max_output_tokens));
         }
         if let Some(temperature) = request.temperature {
-            body["temperature"] = json!(temperature);
+            body.insert("temperature".to_owned(), json!(temperature));
         }
         if let Some(response_format) = &request.response_format {
-            body["text"] = match response_format {
+            let text = match response_format {
                 ResponseFormat::JsonObject => json!({ "format": { "type": "json_object" } }),
                 ResponseFormat::JsonSchema {
                     name,
@@ -66,6 +68,7 @@ impl WireFormat for Responses {
                     }
                 }),
             };
+            body.insert("text".to_owned(), text);
         }
         if !request.tools.is_empty() {
             let tools: Vec<Value> = request
@@ -80,7 +83,7 @@ impl WireFormat for Responses {
                     })
                 })
                 .collect();
-            body["tools"] = Value::Array(tools);
+            body.insert("tools".to_owned(), Value::Array(tools));
         }
         if let Some(level) = selected_level(self.name(), request, capabilities)? {
             match capabilities.thinking_style {
@@ -91,18 +94,21 @@ impl WireFormat for Responses {
                     ));
                 }
                 _ => {
-                    body["reasoning"] = json!({
-                        "effort": level,
-                        "summary": "auto",
-                    });
-                    body["include"] = json!(["reasoning.encrypted_content"]);
+                    body.insert(
+                        "reasoning".to_owned(),
+                        json!({
+                            "effort": level,
+                            "summary": "auto",
+                        }),
+                    );
+                    body.insert("include".to_owned(), json!(["reasoning.encrypted_content"]));
                 }
             }
         }
         Ok(HttpRequest::post(
             self.endpoint(base_url),
             "application/json",
-            body.to_string(),
+            Value::Object(body).to_string(),
         ))
     }
 

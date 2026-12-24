@@ -32,7 +32,14 @@ pub(in crate::session::turn_loop) async fn record_usage_best_effort(
         emit_completed,
     } = record;
     if let Err(error) = usage_store
-        .record(kind, model, leaf, usage, duration_ms, now)
+        .record(crate::session::UsageRecord {
+            kind,
+            model,
+            leaf,
+            usage,
+            duration_ms,
+            now,
+        })
         .await
     {
         let message = error.to_string();

@@ -27,7 +27,8 @@ use super::{
     mode_transform::{self, Coverage, VerdictEffect},
     path_resolution,
     policy::{self, PolicyDecision},
-    prepare::{self, GrantPaths},
+    prepare::{self, GrantPaths, PreparedAction},
+    prompt_flow::PromptRequest,
     review_loop,
     reviewer::{FailClosedReviewer, ReviewRequest, Reviewer},
     shell_kind::ShellKind,
@@ -185,15 +186,7 @@ impl ApprovalGate {
         cancel: &CancellationToken,
     ) -> Decision {
         if cancel.is_cancelled() {
-            return self
-                .deny(
-                    call_entry,
-                    action,
-                    AuditVerdict::Unavailable,
-                    t!(super::strings::ANSWER_UNAVAILABLE).to_string(),
-                    now,
-                )
-                .await;
+            return self.deny_unavailable(call_entry, action, now).await;
         }
         let mode = self.observe_mode("approval_gate", now);
         let prepared = prepare::prepare(action, &self.workspace_root, self.shell);
@@ -230,131 +223,193 @@ impl ApprovalGate {
                 )
                 .await;
         }
-        let grants = if coverage == Coverage::ConsultGrants {
-            match self.load_grants().await {
-                Ok(grants) => grants,
-                Err(_) => {
-                    return self
-                        .deny(
-                            call_entry,
-                            action,
-                            AuditVerdict::Unavailable,
-                            t!(GRANT_STORE_UNAVAILABLE).to_string(),
-                            now,
-                        )
-                        .await;
-                }
-            }
-        } else {
-            Vec::new()
-        };
-        if coverage == Coverage::ConsultGrants {
-            let matching = match &prepared.grant_paths {
-                GrantPaths::Unresolved => None,
-                GrantPaths::Resolved(paths) => grants.iter().find(|grant| {
-                    grant_matching::matches_for(
-                        self.shell,
-                        &grant.key,
-                        action,
-                        prepared.tokens.as_ref(),
-                        paths,
-                        &prepared.working_directory,
-                    )
-                }),
-                GrantPaths::NotApplicable => grants.iter().find(|grant| {
-                    grant_matching::matches_for(
-                        self.shell,
-                        &grant.key,
-                        action,
-                        prepared.tokens.as_ref(),
-                        &[],
-                        &prepared.working_directory,
-                    )
-                }),
-            };
-            if let PolicyDecision::Allow(basis) =
-                policy::evaluate(prepared.gate_outcome, matching, None)
-            {
+        let grants = match self.consult_grants(action, &prepared, coverage).await {
+            Ok(GrantCheck::Allowed(basis)) => {
                 return self.allow(call_entry, action, basis, None, now).await;
             }
-        }
-        let request = ReviewRequest {
-            action,
-            working_directory: &prepared.working_directory,
-            grants: &grants,
-            recent_paths: &[],
-            recent_hosts: &[],
-        };
-        let review_outcome = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => {
+            Ok(GrantCheck::Continue(grants)) => grants,
+            Err(StoreFailure) => {
                 return self
                     .deny(
                         call_entry,
                         action,
                         AuditVerdict::Unavailable,
-                        t!(super::strings::ANSWER_UNAVAILABLE).to_string(),
+                        t!(GRANT_STORE_UNAVAILABLE).to_string(),
                         now,
                     )
                     .await;
             }
+        };
+        let verdict = match self
+            .review_action(action, &prepared, &grants, now, cancel)
+            .await
+        {
+            ReviewStatus::Cancelled => return self.deny_unavailable(call_entry, action, now).await,
+            ReviewStatus::Broken => {
+                return self
+                    .deny(
+                        call_entry,
+                        action,
+                        AuditVerdict::Unavailable,
+                        t!(REVIEWER_BROKEN).to_string(),
+                        now,
+                    )
+                    .await;
+            }
+            ReviewStatus::Verdict(verdict) => verdict,
+        };
+        self.apply_verdict(
+            PromptRequest {
+                action,
+                prepared: &prepared,
+                verdict: &verdict,
+                call_entry,
+                now,
+                cancel,
+            },
+            mode,
+            harness_state_write,
+        )
+        .await
+    }
+
+    async fn deny_unavailable(
+        &self,
+        call_entry: EntryOrdinal,
+        action: &Action,
+        now: TimestampMs,
+    ) -> Decision {
+        self.deny(
+            call_entry,
+            action,
+            AuditVerdict::Unavailable,
+            t!(super::strings::ANSWER_UNAVAILABLE).to_string(),
+            now,
+        )
+        .await
+    }
+
+    async fn consult_grants(
+        &self,
+        action: &Action,
+        prepared: &PreparedAction,
+        coverage: Coverage,
+    ) -> Result<GrantCheck, StoreFailure> {
+        if coverage != Coverage::ConsultGrants {
+            return Ok(GrantCheck::Continue(Vec::new()));
+        }
+        let grants = self.load_grants().await?;
+        let matching = match &prepared.grant_paths {
+            GrantPaths::Unresolved => None,
+            GrantPaths::Resolved(paths) => grants.iter().find(|grant| {
+                grant_matching::matches_for(
+                    self.shell,
+                    &grant.key,
+                    action,
+                    prepared.tokens.as_ref(),
+                    paths,
+                    &prepared.working_directory,
+                )
+            }),
+            GrantPaths::NotApplicable => grants.iter().find(|grant| {
+                grant_matching::matches_for(
+                    self.shell,
+                    &grant.key,
+                    action,
+                    prepared.tokens.as_ref(),
+                    &[],
+                    &prepared.working_directory,
+                )
+            }),
+        };
+        if let PolicyDecision::Allow(basis) =
+            policy::evaluate(prepared.gate_outcome, matching, None)
+        {
+            return Ok(GrantCheck::Allowed(basis));
+        }
+        Ok(GrantCheck::Continue(grants))
+    }
+
+    async fn review_action(
+        &self,
+        action: &Action,
+        prepared: &PreparedAction,
+        grants: &[GrantRecord],
+        now: TimestampMs,
+        cancel: &CancellationToken,
+    ) -> ReviewStatus {
+        let request = ReviewRequest {
+            action,
+            working_directory: &prepared.working_directory,
+            grants,
+            recent_paths: &[],
+            recent_hosts: &[],
+        };
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => ReviewStatus::Cancelled,
             verdict = review_loop::review_with_retries(
                 self.reviewer.as_ref(),
                 &self.configuration,
                 &self.debug_log,
                 &request,
                 now,
-            ) => verdict,
-        };
-        let Some(verdict) = review_outcome else {
-            return self
-                .deny(
-                    call_entry,
-                    action,
-                    AuditVerdict::Unavailable,
-                    t!(REVIEWER_BROKEN).to_string(),
-                    now,
-                )
-                .await;
-        };
+            ) => match verdict {
+                Some(verdict) => ReviewStatus::Verdict(verdict),
+                None => ReviewStatus::Broken,
+            },
+        }
+    }
+
+    async fn apply_verdict(
+        &self,
+        request: PromptRequest<'_>,
+        mode: ApprovalMode,
+        harness_state_write: bool,
+    ) -> Decision {
         let effect = match self.policy {
             ToolPolicy::Headless { allow_mutations } => prepare::headless_verdict_effect(
-                action,
-                &prepared,
+                request.action,
+                request.prepared,
                 harness_state_write,
-                verdict.kind(),
+                request.verdict.kind(),
                 allow_mutations,
                 &self.workspace_root,
             ),
-            _ => mode_transform::verdict_effect(mode, action, harness_state_write, verdict.kind()),
+            _ => mode_transform::verdict_effect(
+                mode,
+                request.action,
+                harness_state_write,
+                request.verdict.kind(),
+            ),
         };
         match effect {
             VerdictEffect::Run => {
-                let basis = match verdict.kind() {
+                let basis = match request.verdict.kind() {
                     VerdictKind::Allow => AllowBasis::ReviewerAllow,
                     VerdictKind::Ask => AllowBasis::ModeAllow {
                         mode,
                         reviewer: Some(VerdictKind::Ask),
                     },
                 };
-                self.allow(call_entry, action, basis, Some(verdict.reason()), now)
-                    .await
-            }
-            VerdictEffect::DowngradeToAsk => {
-                self.ask_user(
-                    action,
-                    &prepared,
-                    &Verdict::ask(verdict.reason()),
-                    call_entry,
-                    now,
-                    cancel,
+                self.allow(
+                    request.call_entry,
+                    request.action,
+                    basis,
+                    Some(request.verdict.reason()),
+                    request.now,
                 )
                 .await
             }
-            VerdictEffect::AskUser => {
-                self.ask_user(action, &prepared, &verdict, call_entry, now, cancel)
-                    .await
+            VerdictEffect::DowngradeToAsk => {
+                let downgraded = Verdict::ask(request.verdict.reason());
+                self.ask_user(PromptRequest {
+                    verdict: &downgraded,
+                    ..request
+                })
+                .await
             }
+            VerdictEffect::AskUser => self.ask_user(request).await,
         }
     }
 
@@ -406,3 +461,14 @@ impl ApprovalGate {
 }
 
 struct StoreFailure;
+
+enum GrantCheck {
+    Allowed(AllowBasis),
+    Continue(Vec<GrantRecord>),
+}
+
+enum ReviewStatus {
+    Cancelled,
+    Broken,
+    Verdict(Verdict),
+}

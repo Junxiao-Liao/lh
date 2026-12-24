@@ -34,67 +34,18 @@ fn bash_path_arguments(tokens: &CommandTokens, search_only: bool) -> Option<Vec<
     let mut paths = Vec::new();
     let mut index = 0;
     let mut pattern_supplied = false;
-    while index < arguments.len() {
-        let argument = arguments[index].as_str();
+    while let Some(argument) = arguments.get(index).map(String::as_str) {
         if argument == "--" {
-            if !rule.paths_allowed {
-                return None;
-            }
-            let rest = &arguments[index + 1..];
-            let mut rest_index = 0;
-            if rule.pattern_first && !pattern_supplied {
-                if rest.is_empty() {
-                    return None;
-                }
-                rest_index = 1;
-            }
-            paths.extend(rest[rest_index..].iter().map(String::as_str));
-            return Some(paths);
+            return collect_after_separator(
+                &rule,
+                arguments.get(index + 1..).unwrap_or_default(),
+                pattern_supplied,
+                paths,
+            );
         }
         if is_flag(argument) {
-            if rule.path_value.contains(&argument) {
-                let value = arguments.get(index + 1)?;
-                paths.push(value.as_str());
-                if rule.pattern_flags.contains(&argument) {
-                    pattern_supplied = true;
-                }
-                index += 2;
-                continue;
-            }
-            if rule.value.contains(&argument) {
-                arguments.get(index + 1)?;
-                if rule.pattern_flags.contains(&argument) {
-                    pattern_supplied = true;
-                }
-                index += 2;
-                continue;
-            }
-            if rule.bare.contains(&argument) {
-                index += 1;
-                continue;
-            }
-            if let Some((flag, value)) = argument.split_once('=') {
-                if rule.path_inline.contains(&flag) {
-                    paths.push(value);
-                    if rule.pattern_flags.contains(&flag) {
-                        pattern_supplied = true;
-                    }
-                    index += 1;
-                    continue;
-                }
-                if rule.inline.contains(&flag) {
-                    if rule.pattern_flags.contains(&flag) {
-                        pattern_supplied = true;
-                    }
-                    index += 1;
-                    continue;
-                }
-            }
-            if is_short_bundle(argument, rule.short) {
-                index += 1;
-                continue;
-            }
-            return None;
+            index = consume_flag(&rule, arguments, index, &mut paths, &mut pattern_supplied)?;
+            continue;
         }
         if !rule.paths_allowed {
             return None;
@@ -110,15 +61,77 @@ fn bash_path_arguments(tokens: &CommandTokens, search_only: bool) -> Option<Vec<
     Some(paths)
 }
 
+fn collect_after_separator<'a>(
+    rule: &crate::tools::approval::static_gate_rules::Rule,
+    rest: &'a [String],
+    pattern_supplied: bool,
+    mut paths: Vec<&'a str>,
+) -> Option<Vec<&'a str>> {
+    if !rule.paths_allowed {
+        return None;
+    }
+    let rest = if rule.pattern_first && !pattern_supplied {
+        let (_, tail) = rest.split_first()?;
+        tail
+    } else {
+        rest
+    };
+    paths.extend(rest.iter().map(String::as_str));
+    Some(paths)
+}
+
+fn consume_flag<'a>(
+    rule: &crate::tools::approval::static_gate_rules::Rule,
+    arguments: &'a [String],
+    index: usize,
+    paths: &mut Vec<&'a str>,
+    pattern_supplied: &mut bool,
+) -> Option<usize> {
+    let argument = arguments.get(index)?.as_str();
+    if rule.path_value.contains(&argument) {
+        let value = arguments.get(index + 1)?;
+        paths.push(value.as_str());
+        if rule.pattern_flags.contains(&argument) {
+            *pattern_supplied = true;
+        }
+        return Some(index + 2);
+    }
+    if rule.value.contains(&argument) {
+        arguments.get(index + 1)?;
+        if rule.pattern_flags.contains(&argument) {
+            *pattern_supplied = true;
+        }
+        return Some(index + 2);
+    }
+    if rule.bare.contains(&argument) || is_short_bundle(argument, rule.short) {
+        return Some(index + 1);
+    }
+    if let Some((flag, value)) = argument.split_once('=') {
+        if rule.path_inline.contains(&flag) {
+            paths.push(value);
+            if rule.pattern_flags.contains(&flag) {
+                *pattern_supplied = true;
+            }
+            return Some(index + 1);
+        }
+        if rule.inline.contains(&flag) {
+            if rule.pattern_flags.contains(&flag) {
+                *pattern_supplied = true;
+            }
+            return Some(index + 1);
+        }
+    }
+    None
+}
+
 fn is_flag(argument: &str) -> bool {
     argument.starts_with('-') && argument.len() > 1
 }
 
 fn is_short_bundle(argument: &str, short: &[char]) -> bool {
-    argument.starts_with('-')
-        && !argument.starts_with("--")
-        && argument.len() > 2
-        && argument[1..]
-            .chars()
-            .all(|character| short.contains(&character))
+    argument.strip_prefix('-').is_some_and(|rest| {
+        !rest.starts_with('-')
+            && rest.len() > 1
+            && rest.chars().all(|character| short.contains(&character))
+    })
 }

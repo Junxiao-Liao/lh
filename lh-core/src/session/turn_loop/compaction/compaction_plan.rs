@@ -26,7 +26,7 @@ pub(in crate::session::turn_loop) fn reported_tokens_from_entries(
         return None;
     }
     let position = entries.iter().position(|entry| entry.ordinal == leaf)?;
-    let trailing = estimate_entries(&entries[position + 1..]);
+    let trailing = estimate_entries(entries.get(position + 1..).unwrap_or_default());
     Some(reported_context_tokens(usage) + trailing)
 }
 
@@ -49,7 +49,9 @@ pub(in crate::session::turn_loop) fn plan_cut(
     let keep_index = entries
         .iter()
         .position(|entry| entry.ordinal == cut.keep_from)?;
-    let previous_summary = entries[..keep_index]
+    let previous_summary = entries
+        .get(..keep_index)
+        .unwrap_or_default()
         .iter()
         .rev()
         .find(|entry| entry.kind == EntryKind::CompactionSummary)

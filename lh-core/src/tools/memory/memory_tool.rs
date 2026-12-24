@@ -191,7 +191,7 @@ impl MemoryTool {
         }
         match self.memory.remember(draft, context.now).await {
             Ok(entry) => memory_result::saved(call, &entry),
-            Err(error) => write_failure(call, "remember".to_owned(), error),
+            Err(error) => write_failure(call, "remember".to_owned(), &error),
         }
     }
 
@@ -204,7 +204,7 @@ impl MemoryTool {
     ) -> ToolResult {
         let current = match self.memory.read(path).await {
             Ok(entry) => entry,
-            Err(error) => return read_failure(call, path, error),
+            Err(error) => return read_failure(call, path, &error),
         };
         let mut preview = current.clone();
         changes.apply(&mut preview);
@@ -217,7 +217,7 @@ impl MemoryTool {
         }
         match self.memory.update(path, changes, context.now).await {
             Ok(entry) => memory_result::updated(call, &entry),
-            Err(error) => write_failure(call, path.to_owned(), error),
+            Err(error) => write_failure(call, path.to_owned(), &error),
         }
     }
 
@@ -229,7 +229,7 @@ impl MemoryTool {
     ) -> ToolResult {
         let current = match self.memory.read(path).await {
             Ok(entry) => entry,
-            Err(error) => return read_failure(call, path, error),
+            Err(error) => return read_failure(call, path, &error),
         };
         if let Some(result) = self
             .authorize_write(call, context, path, &render_entry(&current))
@@ -239,7 +239,7 @@ impl MemoryTool {
         }
         match self.memory.forget(path).await {
             Ok(()) => memory_result::forgotten(call, path),
-            Err(error) => write_failure(call, path.to_owned(), error),
+            Err(error) => write_failure(call, path.to_owned(), &error),
         }
     }
 
@@ -279,7 +279,7 @@ impl MemoryTool {
     ) -> ToolResult {
         let entry = match self.memory.read(path).await {
             Ok(entry) => entry,
-            Err(error) => return read_failure(call, path, error),
+            Err(error) => return read_failure(call, path, &error),
         };
         let served = match range::serve(&entry.body, offset, limit, &DEFAULT_OUTPUT_LIMITS) {
             Ok(served) => served,
@@ -352,7 +352,7 @@ impl MemoryTool {
     }
 }
 
-fn write_failure(call: &ToolCall, operation: String, error: ProjectMemoryError) -> ToolResult {
+fn write_failure(call: &ToolCall, operation: String, error: &ProjectMemoryError) -> ToolResult {
     match error {
         ProjectMemoryError::IndexFailed { .. } => {
             memory_result::partial(call, operation, error.to_string())
@@ -362,7 +362,7 @@ fn write_failure(call: &ToolCall, operation: String, error: ProjectMemoryError) 
     }
 }
 
-fn read_failure(call: &ToolCall, path: &str, error: ProjectMemoryError) -> ToolResult {
+fn read_failure(call: &ToolCall, path: &str, error: &ProjectMemoryError) -> ToolResult {
     match error {
         ProjectMemoryError::Io { .. } => {
             memory_result::failed(call, path.to_owned(), error.to_string())

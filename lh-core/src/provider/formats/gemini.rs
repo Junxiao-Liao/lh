@@ -2,7 +2,7 @@ use rust_i18n::t;
 use std::collections::HashMap;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::format::{StreamDecoder, WireFormat, join_base, selected_level};
 use crate::provider::{
@@ -182,11 +182,13 @@ impl Gemini {
         capabilities: &ModelCapabilities,
     ) -> Result<Value, ProviderError> {
         let contents = build_contents(&request.messages, capabilities);
-        let mut body = json!({ "contents": contents });
+        let mut body = Map::new();
+        body.insert("contents".to_owned(), Value::Array(contents));
         if !request.system.is_empty() {
-            body["systemInstruction"] = json!({
-                "parts": [{ "text": request.system.join("\n\n") }]
-            });
+            body.insert(
+                "systemInstruction".to_owned(),
+                json!({ "parts": [{ "text": request.system.join("\n\n") }] }),
+            );
         }
         if !request.tools.is_empty() {
             let declarations: Vec<Value> = request
@@ -200,9 +202,12 @@ impl Gemini {
                     })
                 })
                 .collect();
-            body["tools"] = json!([{ "functionDeclarations": declarations }]);
+            body.insert(
+                "tools".to_owned(),
+                json!([{ "functionDeclarations": declarations }]),
+            );
         }
-        let mut generation_config = serde_json::Map::new();
+        let mut generation_config = Map::new();
         if let Some(max_output_tokens) = request.max_output_tokens {
             generation_config.insert("maxOutputTokens".to_owned(), json!(max_output_tokens));
         }
@@ -235,10 +240,53 @@ impl Gemini {
             generation_config.insert("thinkingConfig".to_owned(), thinking_config);
         }
         if !generation_config.is_empty() {
-            body["generationConfig"] = Value::Object(generation_config);
+            body.insert(
+                "generationConfig".to_owned(),
+                Value::Object(generation_config),
+            );
         }
-        Ok(body)
+        Ok(Value::Object(body))
     }
+}
+
+fn with_thought_signature(mut part: Value, signature: Option<&str>) -> Value {
+    if let (Some(sig), Some(object)) = (signature, part.as_object_mut()) {
+        object.insert("thoughtSignature".to_owned(), json!(sig));
+    }
+    part
+}
+
+fn build_tool_result_content(
+    call_names: &HashMap<String, String>,
+    call_id: &str,
+    text: &str,
+    images: &[crate::provider::ImagePart],
+    capabilities: &ModelCapabilities,
+) -> Value {
+    let name = call_names.get(call_id).map_or(call_id, String::as_str);
+    let response_text = if !images.is_empty() && !super::format::vision_enabled(capabilities) {
+        format!("{text}\n\n{}", super::format::image_note())
+    } else {
+        text.to_owned()
+    };
+    let mut parts = vec![json!({
+        "functionResponse": {
+            "id": call_id,
+            "name": name,
+            "response": { "output": response_text },
+        }
+    })];
+    if !images.is_empty() && super::format::vision_enabled(capabilities) {
+        for image in images {
+            parts.push(json!({
+                "inlineData": {
+                    "mimeType": image.mime,
+                    "data": STANDARD.encode(&image.bytes),
+                }
+            }));
+        }
+    }
+    json!({ "role": "user", "parts": parts })
 }
 
 fn build_contents(messages: &[ModelMessage], capabilities: &ModelCapabilities) -> Vec<Value> {
@@ -265,20 +313,15 @@ fn build_contents(messages: &[ModelMessage], capabilities: &ModelCapabilities) -
     for message in messages {
         match message {
             ModelMessage::AssistantReasoning { blocks } => {
-                for block in blocks {
-                    if block.format != "gemini" {
-                        continue;
-                    }
+                for block in blocks.iter().filter(|block| block.format == "gemini") {
                     match block.kind.as_str() {
                         "thought" => {
-                            let mut part = json!({
+                            let part = json!({
                                 "thought": true,
                                 "text": block.text.as_deref().unwrap_or(""),
                             });
-                            if let Some(sig) = &block.signature {
-                                part["thoughtSignature"] = json!(sig);
-                            }
-                            model_parts.push(part);
+                            model_parts
+                                .push(with_thought_signature(part, block.signature.as_deref()));
                         }
                         "thought_signature" => {
                             if let Some(sig) = &block.signature {
@@ -290,25 +333,23 @@ fn build_contents(messages: &[ModelMessage], capabilities: &ModelCapabilities) -
                 }
             }
             ModelMessage::Assistant { text } => {
-                let mut part = json!({ "text": text });
-                if let Some(sig) = pending_signature.take() {
-                    part["thoughtSignature"] = json!(sig);
-                }
-                model_parts.push(part);
+                let sig = pending_signature.take();
+                model_parts.push(with_thought_signature(
+                    json!({ "text": text }),
+                    sig.as_deref(),
+                ));
             }
             ModelMessage::AssistantToolCall { call } => {
                 let args: Value = serde_json::from_str(&call.arguments).unwrap_or(json!({}));
-                let mut part = json!({
+                let part = json!({
                     "functionCall": {
                         "id": call.call_id,
                         "name": call.tool_name,
                         "args": args,
                     }
                 });
-                if let Some(sig) = pending_signature.take() {
-                    part["thoughtSignature"] = json!(sig);
-                }
-                model_parts.push(part);
+                let sig = pending_signature.take();
+                model_parts.push(with_thought_signature(part, sig.as_deref()));
             }
             ModelMessage::User { text } => {
                 flush_model(&mut contents, &mut model_parts, &mut pending_signature);
@@ -320,34 +361,13 @@ fn build_contents(messages: &[ModelMessage], capabilities: &ModelCapabilities) -
                 images,
             } => {
                 flush_model(&mut contents, &mut model_parts, &mut pending_signature);
-                let name = call_names
-                    .get(call_id)
-                    .cloned()
-                    .unwrap_or_else(|| call_id.clone());
-                let response_text =
-                    if !images.is_empty() && !super::format::vision_enabled(capabilities) {
-                        format!("{text}\n\n{}", super::format::image_note())
-                    } else {
-                        text.clone()
-                    };
-                let mut parts = vec![json!({
-                    "functionResponse": {
-                        "id": call_id,
-                        "name": name,
-                        "response": { "output": response_text },
-                    }
-                })];
-                if !images.is_empty() && super::format::vision_enabled(capabilities) {
-                    for image in images {
-                        parts.push(json!({
-                            "inlineData": {
-                                "mimeType": image.mime,
-                                "data": STANDARD.encode(&image.bytes),
-                            }
-                        }));
-                    }
-                }
-                contents.push(json!({ "role": "user", "parts": parts }));
+                contents.push(build_tool_result_content(
+                    &call_names,
+                    call_id,
+                    text,
+                    images,
+                    capabilities,
+                ));
             }
         }
     }

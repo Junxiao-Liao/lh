@@ -83,10 +83,7 @@ async fn ensure_schema(db: &mut toasty::Db, path: &Path) -> Result<(), DeepResea
 }
 
 pub(crate) fn generate_run_id(now: TimestampMs) -> DeepResearchRunId {
-    let suffix = &uuid::Uuid::new_v4().simple().to_string()[..8];
-    let candidate = format!("deep-research-{}-{suffix}", now.0.max(0));
-    match DeepResearchRunId::new(candidate) {
-        Ok(id) => id,
-        Err(_) => unreachable!(),
-    }
+    let raw = uuid::Uuid::new_v4().simple().to_string();
+    let suffix = raw.get(..8).unwrap_or(raw.as_str());
+    DeepResearchRunId::trusted(format!("deep-research-{}-{suffix}", now.0.max(0)))
 }

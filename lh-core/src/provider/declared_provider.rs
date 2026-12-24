@@ -1,5 +1,5 @@
 use rust_i18n::t;
-use std::sync::Arc;
+use std::{borrow::Borrow, sync::Arc};
 
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc::UnboundedSender;
@@ -37,7 +37,7 @@ impl DeclaredProvider {
         credentials: CredentialStore,
         catalog: CatalogFetcher,
         http: HttpClient,
-        login_flows: LoginRegistry,
+        login_flows: impl Borrow<LoginRegistry>,
     ) -> Result<Self, ProviderError> {
         if formats::resolve(&declaration.format).is_none() {
             return Err(ProviderError::resolution(
@@ -51,7 +51,7 @@ impl DeclaredProvider {
         }
         let login_flow = match &declaration.auth {
             AuthEntry::Login { flow } => {
-                let resolved = login_flows.resolve(flow).ok_or_else(|| {
+                let resolved = login_flows.borrow().resolve(flow).ok_or_else(|| {
                     ProviderError::resolution(
                         t!(
                             crate::provider::strings::UNKNOWN_LOGIN_FLOW,
@@ -233,16 +233,7 @@ impl DeclaredProvider {
             model_protocol,
             global_protocol,
         );
-        let format: Box<dyn WireFormat> = formats::resolve(format_name).ok_or_else(|| {
-            ProviderError::resolution(
-                t!(
-                    crate::provider::strings::UNKNOWN_FORMAT,
-                    provider = self.declaration.id.as_str(),
-                    format = format_name
-                )
-                .to_string(),
-            )
-        })?;
+        let format = self.resolve_format(format_name)?;
         let headers = auth_headers_for_format(&self.declaration, credential, format_name);
         let endpoint = self.declaration.base_url.trim_end_matches('/');
         let endpoint_hash = Sha256::digest(endpoint.as_bytes());
@@ -252,19 +243,7 @@ impl DeclaredProvider {
         let thinking_level = formats::selected_level(format_name, &wire_request, &capabilities)
             .ok()
             .flatten();
-        wire_request.messages.retain_mut(|message| {
-            let ModelMessage::AssistantReasoning { blocks } = message else {
-                return true;
-            };
-            blocks.retain(|block| {
-                block.format == format.name()
-                    && block
-                        .source_model
-                        .as_deref()
-                        .is_none_or(|source| source == source_model)
-            });
-            !blocks.is_empty()
-        });
+        filter_reasoning_messages(&mut wire_request, format.name(), &source_model);
         let mut http_request = match &stream {
             Some(_) => format.build_stream_request(
                 &self.declaration.base_url,
@@ -279,12 +258,15 @@ impl DeclaredProvider {
         }
         let mut response = match stream {
             Some(events) => {
+                let spec = http::ExecuteRequest {
+                    http: &self.http,
+                    format: &*format,
+                    provider: &self.declaration.id,
+                    request: &http_request,
+                    policy: RetryPolicy::default(),
+                };
                 http::execute_stream(
-                    &self.http,
-                    &*format,
-                    &self.declaration.id,
-                    &http_request,
-                    RetryPolicy::default(),
+                    &spec,
                     &|event| {
                         let _ = events.send(event);
                     },
@@ -311,6 +293,19 @@ impl DeclaredProvider {
         response.protocol = Some(format_name.to_owned());
         response.thinking_level = thinking_level;
         Ok(response)
+    }
+
+    fn resolve_format(&self, format_name: &str) -> Result<Box<dyn WireFormat>, ProviderError> {
+        formats::resolve(format_name).ok_or_else(|| {
+            ProviderError::resolution(
+                t!(
+                    crate::provider::strings::UNKNOWN_FORMAT,
+                    provider = self.declaration.id.as_str(),
+                    format = format_name
+                )
+                .to_string(),
+            )
+        })
     }
 
     async fn complete_with(
@@ -423,6 +418,22 @@ pub(super) fn auth_headers_for_format(
     }
     headers.extend(declaration.extra_headers.iter().cloned());
     headers
+}
+
+fn filter_reasoning_messages(request: &mut ModelRequest, format_name: &str, source_model: &str) {
+    request.messages.retain_mut(|message| {
+        let ModelMessage::AssistantReasoning { blocks } = message else {
+            return true;
+        };
+        blocks.retain(|block| {
+            block.format == format_name
+                && block
+                    .source_model
+                    .as_deref()
+                    .is_none_or(|source| source == source_model)
+        });
+        !blocks.is_empty()
+    });
 }
 
 fn default_auth_header(format: &str) -> &'static str {

@@ -8,7 +8,7 @@ use crate::provider::{
 };
 
 use self::raw::{
-    RawConfigKey, RawFormatRule, RawManifest, RawProvider, RawProviderModel, RawSecret,
+    RawAuth, RawConfigKey, RawFormatRule, RawManifest, RawProvider, RawProviderModel, RawSecret,
 };
 pub use self::types::{ConfigKeyDecl, Kind, Manifest, ManifestError, Primitive, SecretDecl};
 
@@ -110,52 +110,7 @@ fn parse_provider(raw: RawProvider) -> Result<ProviderDeclaration, ManifestError
             t!(crate::extensions::strings::VALIDATION_CATALOG_READER_EMPTY).to_string(),
         ));
     }
-    let auth = raw.auth.ok_or_else(|| {
-        invalid(t!(crate::extensions::strings::VALIDATION_AUTH_REQUIRED).to_string())
-    })?;
-    let auth = match auth.kind.as_str() {
-        "none" => AuthEntry::None,
-        "api-key" => {
-            if auth
-                .header
-                .as_deref()
-                .is_some_and(|value| value.trim().is_empty())
-            {
-                return Err(invalid(
-                    t!(crate::extensions::strings::VALIDATION_AUTH_HEADER_EMPTY).to_string(),
-                ));
-            }
-            if auth
-                .env_var
-                .as_deref()
-                .is_some_and(|value| value.trim().is_empty())
-            {
-                return Err(invalid(
-                    t!(crate::extensions::strings::VALIDATION_AUTH_ENV_VAR_EMPTY).to_string(),
-                ));
-            }
-            AuthEntry::ApiKey {
-                header: auth.header,
-                prefix: auth.prefix,
-                env_var: auth.env_var,
-            }
-        }
-        "login" => {
-            let flow = auth.flow.filter(|flow| !flow.is_empty()).ok_or_else(|| {
-                invalid(t!(crate::extensions::strings::VALIDATION_LOGIN_FLOW_EMPTY).to_string())
-            })?;
-            AuthEntry::Login { flow }
-        }
-        other => {
-            return Err(invalid(
-                t!(
-                    crate::extensions::strings::VALIDATION_UNKNOWN_AUTH_KIND,
-                    kind = other
-                )
-                .to_string(),
-            ));
-        }
-    };
+    let auth = parse_provider_auth(raw.auth)?;
     let mut extra_headers = Vec::with_capacity(raw.extra_headers.len());
     for (name, value) in raw.extra_headers {
         if name.trim().is_empty() {
@@ -195,6 +150,54 @@ fn parse_provider(raw: RawProvider) -> Result<ProviderDeclaration, ManifestError
         auth,
         extra_headers,
     })
+}
+
+fn parse_provider_auth(raw: Option<RawAuth>) -> Result<AuthEntry, ManifestError> {
+    let invalid = ManifestError::InvalidProvider;
+    let auth = raw.ok_or_else(|| {
+        invalid(t!(crate::extensions::strings::VALIDATION_AUTH_REQUIRED).to_string())
+    })?;
+    match auth.kind.as_str() {
+        "none" => Ok(AuthEntry::None),
+        "api-key" => {
+            if auth
+                .header
+                .as_deref()
+                .is_some_and(|value| value.trim().is_empty())
+            {
+                return Err(invalid(
+                    t!(crate::extensions::strings::VALIDATION_AUTH_HEADER_EMPTY).to_string(),
+                ));
+            }
+            if auth
+                .env_var
+                .as_deref()
+                .is_some_and(|value| value.trim().is_empty())
+            {
+                return Err(invalid(
+                    t!(crate::extensions::strings::VALIDATION_AUTH_ENV_VAR_EMPTY).to_string(),
+                ));
+            }
+            Ok(AuthEntry::ApiKey {
+                header: auth.header,
+                prefix: auth.prefix,
+                env_var: auth.env_var,
+            })
+        }
+        "login" => {
+            let flow = auth.flow.filter(|flow| !flow.is_empty()).ok_or_else(|| {
+                invalid(t!(crate::extensions::strings::VALIDATION_LOGIN_FLOW_EMPTY).to_string())
+            })?;
+            Ok(AuthEntry::Login { flow })
+        }
+        other => Err(invalid(
+            t!(
+                crate::extensions::strings::VALIDATION_UNKNOWN_AUTH_KIND,
+                kind = other
+            )
+            .to_string(),
+        )),
+    }
 }
 
 fn parse_provider_model(raw: RawProviderModel) -> Result<ModelEntry, ManifestError> {

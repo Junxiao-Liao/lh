@@ -28,14 +28,15 @@ impl Verdict {
     }
 
     fn new(kind: VerdictKind, reason: impl Into<String>) -> Self {
+        let reason = reason.into();
         Self {
             kind,
-            reason: one_line(reason.into()),
+            reason: one_line(&reason),
         }
     }
 }
 
-fn one_line(reason: String) -> String {
+fn one_line(reason: &str) -> String {
     let mut normalized = String::with_capacity(reason.len());
     let mut last_was_space = false;
     let mut length = 0;

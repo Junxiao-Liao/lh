@@ -75,7 +75,7 @@ pub struct SessionOwnership {
 
 impl SessionOwnership {
     pub fn acquire(database: PathBuf) -> Result<Arc<Self>, SessionOwnershipError> {
-        let canonical = canonical_database_path(&database);
+        let canonical = canonical_database_path(database);
         let lock_file = ownership_lock_path(&canonical);
         if let Some(parent) = canonical.parent()
             && !parent.as_os_str().is_empty()
@@ -140,7 +140,7 @@ impl Drop for SessionOwnership {
 }
 
 pub(crate) async fn wait_released(database: PathBuf) {
-    let canonical = canonical_database_path(&database);
+    let canonical = canonical_database_path(database);
     loop {
         let notified = RELEASE_NOTIFY.notified();
         tokio::pin!(notified);
@@ -152,8 +152,8 @@ pub(crate) async fn wait_released(database: PathBuf) {
     }
 }
 
-fn canonical_database_path(path: &Path) -> PathBuf {
-    if let Ok(canonical) = dunce::canonicalize(path) {
+fn canonical_database_path(path: PathBuf) -> PathBuf {
+    if let Ok(canonical) = dunce::canonicalize(&path) {
         return canonical;
     }
     if let (Some(parent), Some(file_name)) = (path.parent(), path.file_name())
@@ -162,7 +162,7 @@ fn canonical_database_path(path: &Path) -> PathBuf {
     {
         return canonical_parent.join(file_name);
     }
-    path.to_path_buf()
+    path
 }
 
 fn ownership_lock_path(database: &Path) -> PathBuf {

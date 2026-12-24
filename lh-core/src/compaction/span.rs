@@ -44,21 +44,19 @@ pub(crate) fn select_cut(entries: &[MessageEntry], tail_budget: u64) -> Option<C
     let tokens: Vec<u64> = entries.iter().map(entry_tokens).collect();
     let mut tail = 0u64;
     let mut candidate = entries.len();
-    for index in (0..entries.len()).rev() {
-        if tail + tokens[index] > tail_budget {
+    for (index, &entry_token) in tokens.iter().enumerate().rev() {
+        if tail + entry_token > tail_budget {
             break;
         }
-        tail += tokens[index];
+        tail += entry_token;
         candidate = index;
     }
     let mut open_calls: BTreeSet<String> = BTreeSet::new();
     for (index, entry) in entries.iter().enumerate() {
         if index >= candidate && open_calls.is_empty() && entry.kind != EntryKind::ToolResult {
-            if index == 0 {
-                return None;
-            }
+            let prev = index.checked_sub(1).and_then(|i| entries.get(i))?;
             return Some(Cut {
-                summarize_through: entries[index - 1].ordinal,
+                summarize_through: prev.ordinal,
                 keep_from: entry.ordinal,
             });
         }

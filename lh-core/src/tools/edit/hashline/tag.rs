@@ -11,5 +11,7 @@ pub(crate) fn tag(text: &str) -> String {
         normalized.push_str(newline);
     }
     let digest = Sha256::digest(normalized.as_bytes());
-    format!("{:02X}{:02X}", digest[0], digest[1])
+    let first = digest.first().copied().unwrap_or(0);
+    let second = digest.get(1).copied().unwrap_or(0);
+    format!("{first:02X}{second:02X}")
 }

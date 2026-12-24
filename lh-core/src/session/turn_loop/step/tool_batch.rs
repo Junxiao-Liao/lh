@@ -49,59 +49,7 @@ pub(super) async fn execute_tool_batch(
                 tool_name: call.tool_name.clone(),
             },
         );
-        let cancel = engine.interrupt_signal.token();
-        let mut result = if cancel.is_cancelled() {
-            interrupted_tool_result(&call, engine.tools.execution_location(&call.tool_name))
-        } else if !call.has_json_arguments() {
-            rejected_tool_result(&call, rust_i18n::t!("tools.malformed_arguments").as_ref())
-        } else {
-            let before_denial = tokio::select! {
-                biased;
-                _ = cancel.cancelled() => {
-                    None
-                }
-                denial = hooks::before_tool_call(engine, &call.tool_name, &call.arguments) => {
-                    denial
-                }
-            };
-            if cancel.is_cancelled() {
-                interrupted_tool_result(&call, engine.tools.execution_location(&call.tool_name))
-            } else if let Some(reason) = before_denial {
-                rejected_tool_result(&call, &reason)
-            } else {
-                let progress = ToolProgress::new(Arc::clone(&engine.events), call.call_id.clone());
-                let context = ToolCallContext {
-                    call_entry: entry.ordinal,
-                    now: now(),
-                    interrupt: engine.interrupt_signal.flag(),
-                    cancel: cancel.clone(),
-                    approval: engine.approval.approver(),
-                    output: &engine.output_recorder,
-                    progress,
-                };
-                let mut exec_fut = Box::pin(engine.tools.execute(&call, &context));
-                let result = tokio::select! {
-                    biased;
-                    result = &mut exec_fut => result,
-                    _ = cancel.cancelled() => {
-                        match tokio::time::timeout(TOOL_CANCEL_GRACE, &mut exec_fut).await {
-                            Ok(result) => result,
-                            Err(_) => interrupted_tool_result(
-                                &call,
-                                engine.tools.execution_location(&call.tool_name),
-                            ),
-                        }
-                    }
-                };
-                if !matches!(result.termination, Some(Termination::Interrupted)) {
-                    hooks::after_tool_result(engine, &call.tool_name, &result).await;
-                    if call.tool_name == "memory" {
-                        engine.context_cache.invalidate_memory();
-                    }
-                }
-                result
-            }
-        };
+        let mut result = dispatch_tool_call(engine, &call, entry.ordinal, now).await;
         for notice in engine.approval.drain_notices() {
             result.bounded_output = Some(match result.bounded_output.take() {
                 Some(text) => format!("{notice}\n{text}"),
@@ -118,35 +66,12 @@ pub(super) async fn execute_tool_batch(
         .await?;
         let result_ts = now();
         let tool_duration_ms = result_ts.0.saturating_sub(tool_start.0).max(0) as u64;
-        engine.events.emit(SessionEvent::ToolResultStored {
-            ordinal: result_entry.ordinal,
-            call_id: result.call_id.clone(),
-            tool_name: result.tool_name.clone(),
-            outcome: tool_outcome(&result),
-            bounded_output: result.bounded_output.clone(),
-            output_file: result.output_file.as_ref().map(|file| file.path.clone()),
-            duration_ms: tool_duration_ms,
-        });
-        engine.debug_log.record(
+        emit_tool_result(
+            engine,
+            &result,
+            result_entry.ordinal,
+            tool_duration_ms,
             result_ts,
-            DebugEventKind::ToolCompleted {
-                entry_ordinal: result_entry.ordinal.0,
-                call_id: result.call_id.clone(),
-                tool_name: result.tool_name.clone(),
-                location: match result.execution_location {
-                    ExecutionLocation::Host => "host".to_owned(),
-                    ExecutionLocation::Sandbox => "sandbox".to_owned(),
-                },
-                outcome: tool_outcome_name(&result).to_owned(),
-                effect_outcome: effect_outcome_name(result.effect_outcome).to_owned(),
-                exit_code: result.exit_code,
-                termination: result.termination.map(termination_name).map(str::to_owned),
-                output_file_id: result
-                    .output_file
-                    .as_ref()
-                    .map(|file| file.output_file_id.as_str().to_owned()),
-                duration_ms: tool_duration_ms,
-            },
         );
         leaf = result_entry.ordinal;
         if matches!(result.termination, Some(Termination::Interrupted)) {
@@ -154,6 +79,102 @@ pub(super) async fn execute_tool_batch(
         }
     }
     Ok(Some(leaf))
+}
+
+async fn dispatch_tool_call(
+    engine: &SessionEngine,
+    call: &ToolCall,
+    call_entry: EntryOrdinal,
+    now: &mut (dyn FnMut() -> TimestampMs + Send),
+) -> ToolResult {
+    let cancel = engine.interrupt_signal.token();
+    if cancel.is_cancelled() {
+        return interrupted_tool_result(call, engine.tools.execution_location(&call.tool_name));
+    }
+    if !call.has_json_arguments() {
+        return rejected_tool_result(call, rust_i18n::t!("tools.malformed_arguments").as_ref());
+    }
+    let before_denial = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => None,
+        denial = hooks::before_tool_call(engine, &call.tool_name, &call.arguments) => denial,
+    };
+    if cancel.is_cancelled() {
+        return interrupted_tool_result(call, engine.tools.execution_location(&call.tool_name));
+    }
+    if let Some(reason) = before_denial {
+        return rejected_tool_result(call, &reason);
+    }
+    let progress = ToolProgress::new(Arc::clone(&engine.events), call.call_id.clone());
+    let context = ToolCallContext {
+        call_entry,
+        now: now(),
+        interrupt: engine.interrupt_signal.flag(),
+        cancel: cancel.clone(),
+        approval: engine.approval.approver(),
+        output: &engine.output_recorder,
+        progress,
+    };
+    let mut exec_fut = Box::pin(engine.tools.execute(call, &context));
+    let result = tokio::select! {
+        biased;
+        result = &mut exec_fut => result,
+        _ = cancel.cancelled() => {
+            match tokio::time::timeout(TOOL_CANCEL_GRACE, &mut exec_fut).await {
+                Ok(result) => result,
+                Err(_) => interrupted_tool_result(
+                    call,
+                    engine.tools.execution_location(&call.tool_name),
+                ),
+            }
+        }
+    };
+    if !matches!(result.termination, Some(Termination::Interrupted)) {
+        hooks::after_tool_result(engine, &call.tool_name, &result).await;
+        if call.tool_name == "memory" {
+            engine.context_cache.invalidate_memory();
+        }
+    }
+    result
+}
+
+fn emit_tool_result(
+    engine: &SessionEngine,
+    result: &ToolResult,
+    ordinal: EntryOrdinal,
+    duration_ms: u64,
+    result_ts: TimestampMs,
+) {
+    engine.events.emit(SessionEvent::ToolResultStored {
+        ordinal,
+        call_id: result.call_id.clone(),
+        tool_name: result.tool_name.clone(),
+        outcome: tool_outcome(result),
+        bounded_output: result.bounded_output.clone(),
+        output_file: result.output_file.as_ref().map(|file| file.path.clone()),
+        duration_ms,
+    });
+    engine.debug_log.record(
+        result_ts,
+        DebugEventKind::ToolCompleted {
+            entry_ordinal: ordinal.0,
+            call_id: result.call_id.clone(),
+            tool_name: result.tool_name.clone(),
+            location: match result.execution_location {
+                ExecutionLocation::Host => "host".to_owned(),
+                ExecutionLocation::Sandbox => "sandbox".to_owned(),
+            },
+            outcome: tool_outcome_name(result).to_owned(),
+            effect_outcome: effect_outcome_name(result.effect_outcome).to_owned(),
+            exit_code: result.exit_code,
+            termination: result.termination.map(termination_name).map(str::to_owned),
+            output_file_id: result
+                .output_file
+                .as_ref()
+                .map(|file| file.output_file_id.as_str().to_owned()),
+            duration_ms,
+        },
+    );
 }
 
 fn tool_outcome(result: &ToolResult) -> ToolOutcome {

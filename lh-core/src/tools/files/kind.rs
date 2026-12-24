@@ -34,7 +34,7 @@ fn image_format(bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         return Some(ImageFormat::Gif);
     }
-    if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && bytes[8..12] == *b"WEBP" {
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice()) {
         return Some(ImageFormat::WebP);
     }
     if bytes.starts_with(b"BM") {

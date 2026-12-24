@@ -57,7 +57,7 @@ pub(crate) fn bound_output(
             served_full_lines += 1;
         }
     }
-    let served = &window[served_from..];
+    let served = window.get(served_from..).unwrap_or_default();
     BoundedOutput {
         text: text_of(served),
         omission: Some(Omission {

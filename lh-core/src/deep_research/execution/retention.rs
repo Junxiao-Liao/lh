@@ -49,16 +49,25 @@ async fn write_passage_file_async(
         })?
 }
 
+pub(in crate::deep_research) struct RetainPassagesSpec<'a> {
+    pub canonical: &'a str,
+    pub source_kind: SourceKind,
+    pub title: Option<String>,
+    pub text: &'a str,
+    pub first_line: Option<u64>,
+}
+
 pub(in crate::deep_research) async fn retain_planned_passages(
     ctx: &GatherContext<'_>,
-    canonical: &str,
-    source_kind: SourceKind,
-    title: Option<String>,
-    text: &str,
-    first_line: Option<u64>,
+    spec: RetainPassagesSpec<'_>,
     outcome: &mut GatherBatchOutcome,
 ) -> Result<(), DeepResearchError> {
-    let planned = plan_passages(ctx.run_id.as_str(), canonical, text, first_line);
+    let planned = plan_passages(
+        ctx.run_id.as_str(),
+        spec.canonical,
+        spec.text,
+        spec.first_line,
+    );
     for passage in planned {
         write_passage_file_async(
             ctx.workspace_root,
@@ -71,9 +80,9 @@ pub(in crate::deep_research) async fn retain_planned_passages(
             .store
             .record_passage(&PassageRecord {
                 passage_id: passage.passage_id,
-                canonical_locator: canonical.to_owned(),
-                source_kind,
-                title: title.clone(),
+                canonical_locator: spec.canonical.to_owned(),
+                source_kind: spec.source_kind,
+                title: spec.title.clone(),
                 excerpt_span: passage.excerpt_span,
                 byte_len: passage.byte_len,
                 file_rel_path: passage.file_rel_path,
@@ -119,11 +128,13 @@ pub(in crate::deep_research) async fn retain_hit_content(
         .await?;
     retain_planned_passages(
         ctx,
-        &canonical,
-        SourceKind::WebFetch,
-        Some(hit.title.clone()),
-        content,
-        None,
+        RetainPassagesSpec {
+            canonical: &canonical,
+            source_kind: SourceKind::WebFetch,
+            title: Some(hit.title.clone()),
+            text: content,
+            first_line: None,
+        },
         outcome,
     )
     .await?;
@@ -159,11 +170,13 @@ pub(in crate::deep_research) async fn retain_snippet(
         .await?;
     retain_planned_passages(
         ctx,
-        &canonical,
-        SourceKind::WebSnippet,
-        Some(hit.title.clone()),
-        &hit.snippet,
-        None,
+        RetainPassagesSpec {
+            canonical: &canonical,
+            source_kind: SourceKind::WebSnippet,
+            title: Some(hit.title.clone()),
+            text: &hit.snippet,
+            first_line: None,
+        },
         outcome,
     )
     .await

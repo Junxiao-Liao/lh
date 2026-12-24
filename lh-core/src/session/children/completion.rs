@@ -1,5 +1,5 @@
 use crate::{
-    agents::{ChildRunResult, ChildSpawnRequest},
+    agents::{ChildEndUpdate, ChildRunResult, ChildSpawnRequest},
     project_state::session_output_recorded_path,
     session_debug_log::DebugEventKind,
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
@@ -26,6 +26,78 @@ pub(super) async fn finish(
 ) -> ChildRunResult {
     let tracked = inner.live_snapshot(child_id, generation);
     let owns_live = tracked.is_some();
+    let summary = build_summary(tracked, request, child_id, &output);
+    let state = summary.state;
+    let bounded = bound_head(&output.report, &DEFAULT_OUTPUT_LIMITS);
+    let report = bounded.text.unwrap_or_default();
+    let output_file = if bounded.omission.is_some() {
+        match &output.database {
+            Some(database) => spool_report(inner, child_id, database, &output.report, now)
+                .await
+                .ok(),
+            None => None,
+        }
+    } else {
+        None
+    };
+    if owns_live {
+        let _ = inner
+            .runs
+            .set_end(
+                child_id,
+                ChildEndUpdate {
+                    state,
+                    disposition: summary.disposition,
+                    ended_at: now,
+                    failure_reason: summary.failure_reason.as_deref(),
+                    resumable: summary.resumable,
+                },
+            )
+            .await;
+    }
+    let notification =
+        build_notification(request, &summary, &output, &report, output_file.as_ref()).await;
+    if owns_live
+        && !notification.is_empty()
+        && let Ok(payload) = serde_json::to_string(&notification)
+    {
+        let _ = inner.admission.admit(&payload, now).await;
+    }
+    if owns_live {
+        inner.events.emit(SessionEvent::ChildCompleted {
+            child: summary.clone(),
+            notification,
+        });
+    }
+    inner.debug_log.record(
+        now,
+        DebugEventKind::ChildLifecycle {
+            child_id: child_id.as_str().to_owned(),
+            agent: summary.agent.clone(),
+            disposition: summary.disposition.as_str().to_owned(),
+            phase: state.as_str().to_owned(),
+            model: (!summary.model.is_empty()).then(|| summary.model.clone()),
+        },
+    );
+    let result = ChildRunResult {
+        summary,
+        status: state,
+        report,
+        usage: output.usage,
+        output_file,
+    };
+    if let Some(live) = inner.take_live(child_id, generation) {
+        let _ = live.completion.send(Some(result.clone()));
+    }
+    result
+}
+
+fn build_summary(
+    tracked: Option<(ChildSummary, bool)>,
+    request: &ChildSpawnRequest,
+    child_id: &SessionId,
+    output: &ChildRunOutput,
+) -> ChildSummary {
     let (mut summary, terminating) = match tracked {
         Some((summary, terminating)) => (summary, terminating),
         None => (
@@ -60,108 +132,56 @@ pub(super) async fn finish(
                 .then(|| t!(crate::session::strings::CHILD_CANCELLED).to_string())
         })
     };
-    let resumable = output.resumable || request.resuming;
     summary.state = state;
-    summary.failure_reason = failure_reason.clone();
-    summary.resumable = resumable;
+    summary.failure_reason = failure_reason;
+    summary.resumable = output.resumable || request.resuming;
+    summary
+}
 
-    let bounded = bound_head(&output.report, &DEFAULT_OUTPUT_LIMITS);
-    let report = bounded.text.unwrap_or_default();
-    let output_file = if bounded.omission.is_some() {
-        match &output.database {
-            Some(database) => spool_report(inner, child_id, database, &output.report, now)
-                .await
-                .ok(),
-            None => None,
-        }
-    } else {
-        None
-    };
-
-    if owns_live {
-        let _ = inner
-            .runs
-            .set_end(
-                child_id,
-                state,
-                summary.disposition,
-                now,
-                failure_reason.as_deref(),
-                resumable,
+async fn build_notification(
+    request: &ChildSpawnRequest,
+    summary: &ChildSummary,
+    output: &ChildRunOutput,
+    report: &str,
+    output_file: Option<&OutputFileReference>,
+) -> String {
+    if summary.disposition != ChildDisposition::Background || !request.notify_parent {
+        return String::new();
+    }
+    match summary.state {
+        TaskState::Failed => {
+            let last_step = match &output.database {
+                Some(database) => child_runner::inspect_database(database)
+                    .await
+                    .last_completed_step
+                    .unwrap_or_else(|| "none".to_owned()),
+                None => "none".to_owned(),
+            };
+            let reason = summary
+                .failure_reason
+                .as_deref()
+                .filter(|text| !text.is_empty())
+                .unwrap_or(report);
+            t!(
+                crate::session::strings::CHILD_FAILURE_NOTIFICATION,
+                agent = summary.agent.as_str(),
+                label = summary.label.as_str(),
+                child_id = summary.child_id.as_str(),
+                reason = reason,
+                last_step = last_step.as_str()
             )
-            .await;
+            .to_string()
+        }
+        TaskState::Interrupted => String::new(),
+        state => child_notification(
+            &summary.agent,
+            &summary.label,
+            summary.child_id.as_str(),
+            state,
+            report,
+            output_file.map(|file| file.path.as_str()),
+        ),
     }
-    let notification =
-        if summary.disposition == ChildDisposition::Background && request.notify_parent {
-            match state {
-                TaskState::Failed => {
-                    let last_step = match &output.database {
-                        Some(database) => child_runner::inspect_database(database)
-                            .await
-                            .last_completed_step
-                            .unwrap_or_else(|| "none".to_owned()),
-                        None => "none".to_owned(),
-                    };
-                    let reason = failure_reason
-                        .as_deref()
-                        .filter(|text| !text.is_empty())
-                        .unwrap_or(report.as_str());
-                    t!(
-                        crate::session::strings::CHILD_FAILURE_NOTIFICATION,
-                        agent = summary.agent.as_str(),
-                        label = summary.label.as_str(),
-                        child_id = child_id.as_str(),
-                        reason = reason,
-                        last_step = last_step.as_str()
-                    )
-                    .to_string()
-                }
-                TaskState::Interrupted => String::new(),
-                _ => child_notification(
-                    &summary.agent,
-                    &summary.label,
-                    child_id.as_str(),
-                    state,
-                    &report,
-                    output_file.as_ref().map(|file| file.path.as_str()),
-                ),
-            }
-        } else {
-            String::new()
-        };
-    if owns_live
-        && !notification.is_empty()
-        && let Ok(payload) = serde_json::to_string(&notification)
-    {
-        let _ = inner.admission.admit(&payload, now).await;
-    }
-    if owns_live {
-        inner.events.emit(SessionEvent::ChildCompleted {
-            child: summary.clone(),
-            notification: notification.clone(),
-        });
-    }
-    inner.debug_log.record(
-        now,
-        DebugEventKind::ChildLifecycle {
-            child_id: child_id.as_str().to_owned(),
-            agent: summary.agent.clone(),
-            disposition: summary.disposition.as_str().to_owned(),
-            phase: state.as_str().to_owned(),
-            model: (!summary.model.is_empty()).then(|| summary.model.clone()),
-        },
-    );
-    let result = ChildRunResult {
-        summary,
-        status: state,
-        report,
-        usage: output.usage,
-        output_file,
-    };
-    if let Some(live) = inner.take_live(child_id, generation) {
-        let _ = live.completion.send(Some(result.clone()));
-    }
-    result
 }
 
 async fn spool_report(

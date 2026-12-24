@@ -35,15 +35,21 @@ pub(super) async fn expand_children(
         return cascaded;
     }
     while let Some(parent_id) = queue.pop_front() {
-        let Some(&idx) = session_by_id.get(&parent_id) else {
+        let Some(parent) = session_by_id
+            .get(&parent_id)
+            .and_then(|&idx| sessions.get(idx))
+        else {
             continue;
         };
-        let parent_path = &sessions[idx].db_path;
+        let parent_path = &parent.db_path;
         for child_id in read_child_ids(parent_path).await {
-            let Some(&child_idx) = session_by_id.get(&child_id) else {
+            let Some(child) = session_by_id
+                .get(&child_id)
+                .and_then(|&idx| sessions.get(idx))
+            else {
                 continue;
             };
-            if sessions[child_idx].locked {
+            if child.locked {
                 continue;
             }
             if pruned_sessions.insert(child_id.clone()) {

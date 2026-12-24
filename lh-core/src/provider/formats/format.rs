@@ -73,13 +73,17 @@ pub(crate) fn selected_level(
     if value.is_off() {
         return Ok(None);
     }
-    if let Some(index) = select_level(value, &capabilities.thinking_levels) {
-        return Ok(Some(capabilities.thinking_levels[index].clone()));
+    if let Some(level) = select_level(value, &capabilities.thinking_levels)
+        .and_then(|index| capabilities.thinking_levels.get(index))
+    {
+        return Ok(Some(level.clone()));
     }
     let _ = provider;
     let (inferred_levels, _) = crate::provider::catalog::infer_thinking(&request.model, None);
-    if let Some(index) = select_level(value, &inferred_levels) {
-        return Ok(Some(inferred_levels[index].clone()));
+    if let Some(level) =
+        select_level(value, &inferred_levels).and_then(|index| inferred_levels.get(index))
+    {
+        return Ok(Some(level.clone()));
     }
     Ok(None)
 }

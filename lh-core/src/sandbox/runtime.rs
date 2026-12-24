@@ -27,10 +27,8 @@ pub(super) async fn ensure_backend(
     if cancel.is_cancelled() {
         return Err(SandboxError::Interrupted);
     }
-    INIT.get_or_try_init(|| async {
-        let backend = LocalBackend::builder()
-            .home(cache_dir)
-            .build()
+    Box::pin(INIT.get_or_try_init(|| async {
+        let backend = Box::pin(LocalBackend::builder().home(cache_dir).build())
             .await
             .map_err(|error| SandboxError::RuntimeUnavailable {
                 detail: error.to_string(),
@@ -43,13 +41,13 @@ pub(super) async fn ensure_backend(
             _ = cleanup_stopped_sandboxes(cache_dir) => {}
         }
         Ok::<(), SandboxError>(())
-    })
+    }))
     .await?;
     Ok(())
 }
 
 pub(super) async fn runtime_already_installed(cache_dir: &Path) -> bool {
-    match LocalBackend::builder().home(cache_dir).build().await {
+    match Box::pin(LocalBackend::builder().home(cache_dir).build()).await {
         Ok(backend) => is_runtime_installed(backend.config()),
         Err(_) => false,
     }
@@ -152,11 +150,11 @@ async fn cleanup_stopped_sandboxes(cache_dir: &Path) {
     }
     for handle in stale {
         let name = handle.name().to_owned();
-        let _ = handle.remove().await;
+        let _ = Box::pin(handle.remove()).await;
         super::session_sandbox::remove_sandbox_lock_file(cache_dir, &name);
     }
     for (handle, lock) in orphaned_running {
-        let _ = handle.destroy().await;
+        let _ = Box::pin(handle.destroy()).await;
         drop(lock);
     }
 }

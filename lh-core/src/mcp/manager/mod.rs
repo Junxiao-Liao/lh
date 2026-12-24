@@ -2,7 +2,7 @@ mod connection;
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -46,6 +46,15 @@ pub struct McpCallContext<'a> {
     pub idle_timeout_override: Option<Duration>,
 }
 
+pub(super) struct McpToolSearch<'a> {
+    pub(super) query: &'a str,
+    pub(super) server_filter: Option<&'a str>,
+    pub(super) exact_tool: Option<&'a str>,
+    pub(super) exact_names: &'a [String],
+    pub(super) limit: usize,
+    pub(super) refresh: bool,
+}
+
 pub struct McpClientManager {
     pub(super) workspace_root: PathBuf,
     pub(super) servers: super::store::McpServerStore,
@@ -58,7 +67,7 @@ pub struct McpClientManager {
 impl McpClientManager {
     pub fn new(
         workspace_root: PathBuf,
-        home: PathBuf,
+        home: impl AsRef<Path>,
         servers: super::store::McpServerStore,
         credentials: CredentialStore,
         trust_store: TrustStore,
@@ -66,7 +75,7 @@ impl McpClientManager {
         Self {
             workspace_root,
             servers,
-            catalog_cache: McpCatalogCache::for_home(&home),
+            catalog_cache: McpCatalogCache::for_home(home.as_ref()),
             credentials,
             trust_store,
             connections: Mutex::new(HashMap::new()),
@@ -177,27 +186,22 @@ impl McpClientManager {
         (summaries, tools)
     }
 
-    pub async fn search_tools(
+    pub(super) async fn search_tools(
         &self,
-        query: &str,
-        server_filter: Option<&str>,
-        exact_tool: Option<&str>,
-        exact_names: &[String],
-        limit: usize,
-        refresh: bool,
+        search: &McpToolSearch<'_>,
         context: &McpCallContext<'_>,
     ) -> Result<Vec<McpToolDescriptor>, McpError> {
         self.evict_idle().await;
         let enabled = self.servers.list_enabled().await?;
         let mut all_tools = Vec::new();
         for server in enabled {
-            if let Some(filter) = server_filter
+            if let Some(filter) = search.server_filter
                 && !server.name.eq_ignore_ascii_case(filter)
             {
                 continue;
             }
             let hash = server.trust_hash();
-            let cached = if refresh {
+            let cached = if search.refresh {
                 None
             } else {
                 self.catalog_cache.load(&server.name, &hash, context.now)
@@ -211,11 +215,11 @@ impl McpClientManager {
         }
         Ok(search_catalog(
             &all_tools,
-            query,
-            server_filter,
-            exact_tool,
-            exact_names,
-            limit,
+            search.query,
+            search.server_filter,
+            search.exact_tool,
+            search.exact_names,
+            search.limit,
         ))
     }
 
@@ -334,10 +338,19 @@ impl McpClientManager {
                     .and_then(Json::as_u64)
                     .map_or(super::catalog::DEFAULT_SEARCH_LIMIT, |n| n as usize);
                 let refresh = obj.get("refresh").and_then(Json::as_bool).unwrap_or(false);
-                let tools = self
-                    .search_tools(query, server, tool, &names, limit, refresh, context)
-                    .await
-                    .map_err(|error| error.to_string())?;
+                let tools = Box::pin(self.search_tools(
+                    &McpToolSearch {
+                        query,
+                        server_filter: server,
+                        exact_tool: tool,
+                        exact_names: &names,
+                        limit,
+                        refresh,
+                    },
+                    context,
+                ))
+                .await
+                .map_err(|error| error.to_string())?;
                 serde_json::to_value(tools).map_err(|error| error.to_string())
             }
             "call" => {
@@ -350,8 +363,7 @@ impl McpClientManager {
                     .and_then(Json::as_str)
                     .ok_or_else(|| t!(UNAVAILABLE).to_string())?;
                 let arguments = obj.get("arguments").cloned().unwrap_or_else(|| json!({}));
-                let result = self
-                    .call_tool(server, tool, arguments, context)
+                let result = Box::pin(self.call_tool(server, tool, arguments, context))
                     .await
                     .map_err(|error| error.to_string())?;
                 Ok(json!({
@@ -369,13 +381,13 @@ impl McpClientManager {
                     .get("timeout_ms")
                     .and_then(Json::as_u64)
                     .unwrap_or(super::sandbox_lua::DEFAULT_TIMEOUT_MS);
-                let output = super::sandbox_lua::run_mcp_lua(
+                let output = Box::pin(super::sandbox_lua::run_mcp_lua(
                     self,
                     script,
                     timeout_ms,
                     max_sub_calls,
                     context,
-                )
+                ))
                 .await
                 .map_err(|error| error.to_string())?;
                 Ok(Json::String(output))

@@ -35,6 +35,26 @@ pub(crate) async fn run(
     cancel: CancellationToken,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<SideAnswer, TurnLoopError> {
+    let request = prepare_side_request(engine, question).await?;
+    let model = request.model.clone();
+    let (inner_tx, last_usage, forwarder) = spawn_usage_forwarder(events);
+    let start = now();
+    let result = engine
+        .provider
+        .complete_stream(&request, inner_tx, cancel)
+        .await;
+    let duration_ms = now().0.saturating_sub(start.0).max(0) as u64;
+    let _ = forwarder.await;
+    let streamed = *last_usage
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    finish_side_request(engine, &model, duration_ms, result, streamed, now()).await
+}
+
+async fn prepare_side_request(
+    engine: &SessionEngine,
+    question: &str,
+) -> Result<crate::provider::ModelRequest, TurnLoopError> {
     let leaf = engine
         .entry_tree
         .active_leaf()
@@ -61,7 +81,16 @@ pub(crate) async fn run(
     request.messages.push(ModelMessage::User {
         text: render_template(prompt_text(SIDE_QUESTION), &[("question", question)]),
     });
-    let model = request.model.clone();
+    Ok(request)
+}
+
+fn spawn_usage_forwarder(
+    events: UnboundedSender<ModelStreamEvent>,
+) -> (
+    UnboundedSender<ModelStreamEvent>,
+    Arc<Mutex<Option<Usage>>>,
+    tokio::task::JoinHandle<()>,
+) {
     let last_usage: Arc<Mutex<Option<Usage>>> = Arc::new(Mutex::new(None));
     let (inner_tx, mut inner_rx) = mpsc::unbounded_channel();
     let forward_usage = Arc::clone(&last_usage);
@@ -75,90 +104,124 @@ pub(crate) async fn run(
             let _ = events.send(event);
         }
     });
-    let start = now();
-    let result = engine
-        .provider
-        .complete_stream(&request, inner_tx, cancel)
-        .await;
-    let duration_ms = now().0.saturating_sub(start.0).max(0) as u64;
-    let _ = forwarder.await;
-    let streamed = *last_usage
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (outcome, usage, protocol, thinking_level, log_outcome, error_kind, error_message) =
-        match result {
-            Ok(response) => {
-                let final_usage = response.usage.or(streamed);
-                (
-                    Ok(SideAnswer {
-                        text: response.text,
-                        usage: final_usage,
-                        duration_ms,
-                        cancelled: false,
-                    }),
-                    final_usage,
-                    response.protocol,
-                    response.thinking_level,
-                    "completed",
-                    None,
-                    None,
-                )
-            }
-            Err(error) if error.kind == ProviderErrorKind::Cancelled => (
+    (inner_tx, last_usage, forwarder)
+}
+
+struct SideTelemetry {
+    usage: Option<Usage>,
+    protocol: Option<String>,
+    thinking_level: Option<String>,
+    log_outcome: &'static str,
+    error_kind: Option<String>,
+    error_message: Option<String>,
+}
+
+async fn finish_side_request(
+    engine: &SessionEngine,
+    model: &str,
+    duration_ms: u64,
+    result: Result<crate::provider::ModelResponse, crate::provider::ProviderError>,
+    streamed: Option<Usage>,
+    recorded_at: TimestampMs,
+) -> Result<SideAnswer, TurnLoopError> {
+    let (outcome, telemetry) = classify_side_result(result, streamed, duration_ms);
+    log_side_telemetry(engine, model, duration_ms, telemetry, recorded_at).await;
+    outcome
+}
+
+fn classify_side_result(
+    result: Result<crate::provider::ModelResponse, crate::provider::ProviderError>,
+    streamed: Option<Usage>,
+    duration_ms: u64,
+) -> (Result<SideAnswer, TurnLoopError>, SideTelemetry) {
+    match result {
+        Ok(response) => {
+            let usage = response.usage.or(streamed);
+            (
                 Ok(SideAnswer {
-                    text: None,
-                    usage: streamed,
+                    text: response.text,
+                    usage,
                     duration_ms,
-                    cancelled: true,
+                    cancelled: false,
                 }),
-                streamed,
-                error.protocol,
-                error.thinking_level,
-                "cancelled",
-                Some("cancelled".to_owned()),
-                None,
-            ),
-            Err(error) => {
-                let kind = Some(format!("{:?}", error.kind).to_lowercase());
-                let protocol = error.protocol.clone();
-                let thinking_level = error.thinking_level.clone();
-                let message = error.to_string();
-                (
-                    Err(TurnLoopError::Provider(error)),
-                    streamed,
+                SideTelemetry {
+                    usage,
+                    protocol: response.protocol,
+                    thinking_level: response.thinking_level,
+                    log_outcome: "completed",
+                    error_kind: None,
+                    error_message: None,
+                },
+            )
+        }
+        Err(error) if error.kind == ProviderErrorKind::Cancelled => (
+            Ok(SideAnswer {
+                text: None,
+                usage: streamed,
+                duration_ms,
+                cancelled: true,
+            }),
+            SideTelemetry {
+                usage: streamed,
+                protocol: error.protocol,
+                thinking_level: error.thinking_level,
+                log_outcome: "cancelled",
+                error_kind: Some("cancelled".to_owned()),
+                error_message: None,
+            },
+        ),
+        Err(error) => {
+            let error_kind = Some(format!("{:?}", error.kind).to_lowercase());
+            let protocol = error.protocol.clone();
+            let thinking_level = error.thinking_level.clone();
+            let message = error.to_string();
+            (
+                Err(TurnLoopError::Provider(error)),
+                SideTelemetry {
+                    usage: streamed,
                     protocol,
                     thinking_level,
-                    "failed",
-                    kind,
-                    Some(message),
-                )
-            }
-        };
-    let recorded_at = now();
+                    log_outcome: "failed",
+                    error_kind,
+                    error_message: Some(message),
+                },
+            )
+        }
+    }
+}
+
+async fn log_side_telemetry(
+    engine: &SessionEngine,
+    model: &str,
+    duration_ms: u64,
+    telemetry: SideTelemetry,
+    recorded_at: TimestampMs,
+) {
+    let usage = telemetry.usage;
     engine.debug_log.record(
         recorded_at,
         DebugEventKind::ProviderRequested {
             purpose: "side".to_owned(),
-            model: model.clone(),
-            protocol,
-            thinking_level,
+            model: model.to_owned(),
+            protocol: telemetry.protocol,
+            thinking_level: telemetry.thinking_level,
             duration_ms,
-            outcome: log_outcome.to_owned(),
+            outcome: telemetry.log_outcome.to_owned(),
             uncached_input_tokens: usage.map(|u| u.uncached_input),
             cache_read_tokens: usage.map(|u| u.cache_read),
             cache_write_tokens: usage.map(|u| u.cache_write),
             output_tokens: usage.map(|u| u.output),
             reasoning_tokens: usage.and_then(|u| u.reasoning),
             cache_outcome: CacheOutcome::from_counts(usage.is_some(), usage.map(|u| u.cache_read)),
-            error_kind,
+            error_kind: telemetry.error_kind,
         },
     );
-    if let Some(message) = error_message {
+    if let Some(message) = telemetry.error_message {
         engine.debug_log.record(
             recorded_at,
             DebugEventKind::Error {
                 operation: "provider_side".to_owned(),
-                context: Some(model.clone()),
+                context: Some(model.to_owned()),
                 message,
             },
         );
@@ -168,7 +231,7 @@ pub(crate) async fn run(
         crate::session::turn_loop::turn_step::UsageRecordInput {
             usage_store: &engine.usage,
             kind: RequestKind::Side,
-            model: &model,
+            model,
             leaf: None,
             usage,
             duration_ms,
@@ -177,5 +240,4 @@ pub(crate) async fn run(
         },
     )
     .await;
-    outcome
 }

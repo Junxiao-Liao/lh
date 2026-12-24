@@ -31,6 +31,14 @@ pub struct ChildRunRecord {
     pub ended_at: Option<TimestampMs>,
 }
 
+pub(crate) struct ChildEndUpdate<'a> {
+    pub state: TaskState,
+    pub disposition: ChildDisposition,
+    pub ended_at: TimestampMs,
+    pub failure_reason: Option<&'a str>,
+    pub resumable: bool,
+}
+
 impl ChildRunRecord {
     pub fn summary(&self) -> ChildSummary {
         ChildSummary {
@@ -239,20 +247,16 @@ impl ChildRuns {
     pub(crate) async fn set_end(
         &self,
         child_id: &SessionId,
-        state: TaskState,
-        disposition: ChildDisposition,
-        ended_at: TimestampMs,
-        failure_reason: Option<&str>,
-        resumable: bool,
+        update: ChildEndUpdate<'_>,
     ) -> Result<(), AgentsError> {
         let mut db = self.database.db();
         ChildRunRow::filter_by_child_id(child_id.as_str())
             .update()
-            .state(ChildTaskStateRow::from(state))
-            .disposition(ChildDispositionRow::from(disposition))
-            .failure_reason(failure_reason.map(str::to_owned))
-            .resumable(resumable)
-            .ended_at_ms(Some(ended_at))
+            .state(ChildTaskStateRow::from(update.state))
+            .disposition(ChildDispositionRow::from(update.disposition))
+            .failure_reason(update.failure_reason.map(str::to_owned))
+            .resumable(update.resumable)
+            .ended_at_ms(Some(update.ended_at))
             .exec(&mut db)
             .await
             .map_err(failure::<AgentsError>(

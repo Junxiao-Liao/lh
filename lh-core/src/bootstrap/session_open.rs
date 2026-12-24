@@ -142,14 +142,14 @@ pub async fn open_runner(
     capabilities: turn_loop::SessionCapabilities,
     now: TimestampMs,
 ) -> Result<turn_loop::SessionRunner, turn_loop::TurnLoopError> {
-    open_runner_with_policy(
+    Box::pin(open_runner_with_policy(
         workspace_root,
         project,
         id,
         capabilities,
         ToolPolicy::Normal,
         now,
-    )
+    ))
     .await
 }
 
@@ -161,14 +161,14 @@ pub async fn open_headless_runner(
     allow_mutations: bool,
     now: TimestampMs,
 ) -> Result<turn_loop::SessionRunner, turn_loop::TurnLoopError> {
-    open_runner_with_policy(
+    Box::pin(open_runner_with_policy(
         workspace_root,
         project,
         id,
         capabilities,
         ToolPolicy::Headless { allow_mutations },
         now,
-    )
+    ))
     .await
 }
 
@@ -189,7 +189,7 @@ pub(super) async fn open_runner_from_runtime(
     let interrupt = Arc::new(AtomicBool::new(false));
     let mcp_manager = Arc::clone(runtime.mcp_manager());
     let mcp_active = is_mcp_extension_enabled(runtime.extensions());
-    assemble_and_reconcile(AssembleRunnerRequest {
+    Box::pin(assemble_and_reconcile(AssembleRunnerRequest {
         workspace_root,
         sessions_dir: &sessions_dir,
         database,
@@ -204,7 +204,7 @@ pub(super) async fn open_runner_from_runtime(
         interrupt,
         policy,
         now,
-    })
+    }))
     .await
 }
 
@@ -261,7 +261,7 @@ async fn open_runner_with_policy(
             ),
         };
     let mcp_active = mcp_manager.is_some() && is_mcp_extension_enabled(&extensions);
-    assemble_and_reconcile(AssembleRunnerRequest {
+    Box::pin(assemble_and_reconcile(AssembleRunnerRequest {
         workspace_root,
         sessions_dir: &sessions_dir,
         database,
@@ -276,7 +276,7 @@ async fn open_runner_with_policy(
         interrupt,
         policy,
         now,
-    })
+    }))
     .await
 }
 

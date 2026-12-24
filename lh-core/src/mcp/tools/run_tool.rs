@@ -98,7 +98,15 @@ impl Tool for McpRunTool {
             cancel: &context.cancel,
             idle_timeout_override: configured_idle_timeout(&self.configuration),
         };
-        match run_mcp_lua(&self.manager, script, timeout_ms, max_sub_calls, &mcp_ctx).await {
+        match Box::pin(run_mcp_lua(
+            &self.manager,
+            script,
+            timeout_ms,
+            max_sub_calls,
+            &mcp_ctx,
+        ))
+        .await
+        {
             Ok(output) => completed(call, "mcp_run", output),
             Err(error) => failed(call, "mcp_run", error.to_string(), true),
         }

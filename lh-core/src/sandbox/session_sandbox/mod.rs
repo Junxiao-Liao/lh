@@ -124,30 +124,11 @@ impl SessionSandbox {
             guard = self.state.lock() => guard,
         };
         let mut once_hosts = self.once_hosts.lock().await;
-        let settings = self.settings().await;
-        let stored_paths = self.grants.readable_paths().await;
-        let stored_egress = self.grants.egress_hosts().await;
-        let base = guest_config(
-            &settings,
-            &self.workspace_root,
-            &stored_paths,
-            &stored_egress,
-            &self.identity,
-        );
-        let mut full_egress = stored_egress.clone();
-        full_egress.extend(once_hosts.iter().cloned());
-        let full = guest_config(
-            &settings,
-            &self.workspace_root,
-            &stored_paths,
-            &full_egress,
-            &self.identity,
-        );
+        let (settings, base, full) = self.build_configs(&once_hosts).await;
 
-        let recreate = match state.as_ref() {
-            None => true,
-            Some(current) => current.base != base || current.full != full,
-        };
+        let recreate = state
+            .as_ref()
+            .is_none_or(|current| current.base != base || current.full != full);
         if !recreate && let Some(current) = state.as_ref() {
             return Ok(current.sandbox.clone());
         }
@@ -160,70 +141,30 @@ impl SessionSandbox {
         };
         let recreating = state.is_some();
         if let Some(old) = state.take() {
-            self.debug_log.record(
-                current_timestamp(),
-                DebugEventKind::SandboxLifecycle {
-                    phase: "recreating".to_owned(),
-                    cpus: Some(config.cpus),
-                    memory_mb: Some(config.memory_mb),
-                    disk_mb: Some(config.disk_mb),
-                    open_network: Some(config.open_network),
-                    detail: Some(config.image.clone()),
-                },
-            );
-            let _ = old.sandbox.destroy().await;
+            self.record_lifecycle("recreating", Some(&config), Some(config.image.clone()));
+            let _ = Box::pin(old.sandbox.destroy()).await;
         }
         if !recreating {
-            self.debug_log.record(
-                current_timestamp(),
-                DebugEventKind::SandboxLifecycle {
-                    phase: "starting".to_owned(),
-                    cpus: Some(config.cpus),
-                    memory_mb: Some(config.memory_mb),
-                    disk_mb: Some(config.disk_mb),
-                    open_network: Some(config.open_network),
-                    detail: Some(config.image.clone()),
-                },
-            );
+            self.record_lifecycle("starting", Some(&config), Some(config.image.clone()));
         }
-        let (sandbox, instance_lock) = match start_guest(
+        let (sandbox, instance_lock) = match Box::pin(start_guest(
             &self.cache_dir,
             &self.session_id,
             &config,
             &settings,
             cancel,
             on_progress,
-        )
+        ))
         .await
         {
             Ok(started) => started,
             Err(SandboxError::Interrupted) => {
-                self.debug_log.record(
-                    current_timestamp(),
-                    DebugEventKind::SandboxLifecycle {
-                        phase: "interrupted".to_owned(),
-                        cpus: Some(config.cpus),
-                        memory_mb: Some(config.memory_mb),
-                        disk_mb: Some(config.disk_mb),
-                        open_network: Some(config.open_network),
-                        detail: Some(config.image.clone()),
-                    },
-                );
+                self.record_lifecycle("interrupted", Some(&config), Some(config.image.clone()));
                 return Err(SandboxError::Interrupted);
             }
             Err(error) => {
                 let detail = error.to_string();
-                self.debug_log.record(
-                    current_timestamp(),
-                    DebugEventKind::SandboxLifecycle {
-                        phase: "boot_failed".to_owned(),
-                        cpus: Some(config.cpus),
-                        memory_mb: Some(config.memory_mb),
-                        disk_mb: Some(config.disk_mb),
-                        open_network: Some(config.open_network),
-                        detail: Some(detail.clone()),
-                    },
-                );
+                self.record_lifecycle("boot_failed", Some(&config), Some(detail.clone()));
                 self.debug_log.record(
                     current_timestamp(),
                     DebugEventKind::Error {
@@ -247,18 +188,48 @@ impl SessionSandbox {
             _lock: instance_lock,
         });
         self.set_range(&config);
+        self.record_lifecycle("started", Some(&config), Some(config.image.clone()));
+        Ok(sandbox)
+    }
+
+    async fn build_configs(
+        &self,
+        once_hosts: &[String],
+    ) -> (SandboxSettings, GuestConfig, GuestConfig) {
+        let settings = self.settings().await;
+        let stored_paths = self.grants.readable_paths().await;
+        let stored_egress = self.grants.egress_hosts().await;
+        let base = guest_config(
+            &settings,
+            &self.workspace_root,
+            &stored_paths,
+            &stored_egress,
+            &self.identity,
+        );
+        let mut full_egress = stored_egress;
+        full_egress.extend(once_hosts.iter().cloned());
+        let full = guest_config(
+            &settings,
+            &self.workspace_root,
+            &stored_paths,
+            &full_egress,
+            &self.identity,
+        );
+        (settings, base, full)
+    }
+
+    fn record_lifecycle(&self, phase: &str, config: Option<&GuestConfig>, detail: Option<String>) {
         self.debug_log.record(
             current_timestamp(),
             DebugEventKind::SandboxLifecycle {
-                phase: "started".to_owned(),
-                cpus: Some(config.cpus),
-                memory_mb: Some(config.memory_mb),
-                disk_mb: Some(config.disk_mb),
-                open_network: Some(config.open_network),
-                detail: Some(config.image.clone()),
+                phase: phase.to_owned(),
+                cpus: config.map(|cfg| cfg.cpus),
+                memory_mb: config.map(|cfg| cfg.memory_mb),
+                disk_mb: config.map(|cfg| cfg.disk_mb),
+                open_network: config.map(|cfg| cfg.open_network),
+                detail,
             },
         );
-        Ok(sandbox)
     }
 
     pub(crate) async fn grant_once_hosts(&self, hosts: &[String]) {
@@ -273,36 +244,16 @@ impl SessionSandbox {
     pub(crate) async fn invalidate(&self) {
         let mut state = self.state.lock().await;
         if let Some(current) = state.take() {
-            let _ = current.sandbox.destroy().await;
-            self.debug_log.record(
-                current_timestamp(),
-                DebugEventKind::SandboxLifecycle {
-                    phase: "invalidated".to_owned(),
-                    cpus: None,
-                    memory_mb: None,
-                    disk_mb: None,
-                    open_network: None,
-                    detail: None,
-                },
-            );
+            let _ = Box::pin(current.sandbox.destroy()).await;
+            self.record_lifecycle("invalidated", None, None);
         }
     }
 
     pub(crate) async fn stop(&self) {
         let mut state = self.state.lock().await;
         if let Some(current) = state.take() {
-            let _ = current.sandbox.destroy().await;
-            self.debug_log.record(
-                current_timestamp(),
-                DebugEventKind::SandboxLifecycle {
-                    phase: "stopped".to_owned(),
-                    cpus: None,
-                    memory_mb: None,
-                    disk_mb: None,
-                    open_network: None,
-                    detail: None,
-                },
-            );
+            let _ = Box::pin(current.sandbox.destroy()).await;
+            self.record_lifecycle("stopped", None, None);
         }
         self.once_hosts.lock().await.clear();
     }
@@ -347,7 +298,7 @@ impl Drop for SessionSandbox {
             && let Ok(handle) = tokio::runtime::Handle::try_current()
         {
             handle.spawn(async move {
-                let _ = current.sandbox.destroy().await;
+                let _ = Box::pin(current.sandbox.destroy()).await;
                 drop(current._lock);
             });
         }

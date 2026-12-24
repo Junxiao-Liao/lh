@@ -102,21 +102,19 @@ impl ReadTool {
                 return read_result::rejected(call, call.arguments.clone(), error.message());
             }
         };
-        let resolved =
-            match crate::tools::approval::resolve_path(&self.workspace_root, &arguments.path) {
-                Ok(resolved) => resolved,
-                Err(_) => {
-                    return read_result::rejected(
-                        call,
-                        arguments.path.clone(),
-                        t!(
-                            super::super::strings::PATH_FAILED,
-                            path = arguments.path.as_str()
-                        )
-                        .to_string(),
-                    );
-                }
-            };
+        let Ok(resolved) =
+            crate::tools::approval::resolve_path(&self.workspace_root, &arguments.path)
+        else {
+            return read_result::rejected(
+                call,
+                arguments.path.clone(),
+                t!(
+                    super::super::strings::PATH_FAILED,
+                    path = arguments.path.as_str()
+                )
+                .to_string(),
+            );
+        };
         let display = self.display(&resolved);
         let action = Action::PathRead(PathReadAction {
             path: resolved.clone(),
@@ -139,8 +137,17 @@ impl ReadTool {
         let revision = files::revision(&bytes);
         match files::sniff(&bytes) {
             FileKind::Image(format) => {
-                self.serve_image(call, context, &display, &bytes, format, &revision)
-                    .await
+                self.serve_image(
+                    call,
+                    context,
+                    ImagePayload {
+                        display: &display,
+                        bytes: &bytes,
+                        format,
+                        revision: &revision,
+                    },
+                )
+                .await
             }
             FileKind::Binary => read_result::record(
                 call,
@@ -154,8 +161,17 @@ impl ReadTool {
                 .to_string(),
             ),
             FileKind::Text => {
-                self.serve_text(call, context, &resolved, &bytes, &revision, &arguments)
-                    .await
+                self.serve_text(
+                    call,
+                    context,
+                    TextPayload {
+                        resolved: &resolved,
+                        bytes: &bytes,
+                        revision: &revision,
+                        arguments: &arguments,
+                    },
+                )
+                .await
             }
         }
     }
@@ -228,12 +244,10 @@ impl ReadTool {
         &self,
         call: &ToolCall,
         context: &ToolCallContext<'_>,
-        display: &str,
-        bytes: &[u8],
-        format: files::ImageFormat,
-        revision: &str,
+        payload: ImagePayload<'_>,
     ) -> ToolResult {
-        let owned = bytes.to_vec();
+        let owned = payload.bytes.to_vec();
+        let format = payload.format;
         let prepared = tokio::task::spawn_blocking(move || image::prepare(&owned, format))
             .await
             .map_err(|_| t!(super::super::strings::TASK_FAILED).to_string());
@@ -242,19 +256,19 @@ impl ReadTool {
             Ok(Err(detail)) | Err(detail) => {
                 return read_result::failed(
                     call,
-                    display.to_owned(),
+                    payload.display.to_owned(),
                     t!(READ_IMAGE_FAILED, detail = detail.as_str()).to_string(),
                 );
             }
         };
         let message = t!(
             READ_IMAGE_RECORD,
-            path = display,
+            path = payload.display,
             mime = prepared.mime.as_str(),
             width = prepared.width,
             height = prepared.height,
             bytes = prepared.bytes.len(),
-            revision = revision
+            revision = payload.revision
         )
         .to_string();
         let extension = if prepared.mime == "image/jpeg" {
@@ -266,7 +280,7 @@ impl ReadTool {
             self.spool(context, extension, &prepared.bytes).await;
         read_result::image(
             call,
-            display.to_owned(),
+            payload.display.to_owned(),
             message,
             ImageRecord {
                 mime: prepared.mime,
@@ -282,28 +296,25 @@ impl ReadTool {
         &self,
         call: &ToolCall,
         context: &ToolCallContext<'_>,
-        resolved: &Path,
-        bytes: &[u8],
-        revision: &str,
-        arguments: &read_arguments::ReadArguments,
+        payload: TextPayload<'_>,
     ) -> ToolResult {
-        let display = self.display(resolved);
+        let display = self.display(payload.resolved);
         let display = display.as_str();
-        let Some(file_text) = files::normalize(bytes) else {
+        let Some(file_text) = files::normalize(payload.bytes) else {
             return read_result::record(
                 call,
                 display.to_owned(),
                 t!(
                     READ_BINARY_RECORD,
                     path = display,
-                    bytes = bytes.len(),
-                    revision = revision
+                    bytes = payload.bytes.len(),
+                    revision = payload.revision
                 )
                 .to_string(),
             );
         };
         if file_text.text.is_empty() {
-            let offset = arguments.offset.unwrap_or(1);
+            let offset = payload.arguments.offset.unwrap_or(1);
             if offset > 1 {
                 return read_result::rejected(
                     call,
@@ -311,17 +322,17 @@ impl ReadTool {
                     t!(READ_EMPTY_FILE_PAST_OFFSET, path = display, offset = offset).to_string(),
                 );
             }
-            self.full_reads.record(resolved, revision);
+            self.full_reads.record(payload.resolved, payload.revision);
             return read_result::record(
                 call,
                 display.to_owned(),
-                t!(READ_EMPTY_FILE, path = display, revision = revision).to_string(),
+                t!(READ_EMPTY_FILE, path = display, revision = payload.revision).to_string(),
             );
         }
         let served = match range::serve(
             &file_text.text,
-            arguments.offset,
-            arguments.limit,
+            payload.arguments.offset,
+            payload.arguments.limit,
             &DEFAULT_OUTPUT_LIMITS,
         ) {
             Ok(served) => served,
@@ -339,18 +350,19 @@ impl ReadTool {
             let all = files::lines(&file_text.text);
             let from = (served.first_line - 1) as usize;
             let to = served.last_line as usize;
-            let displayed = &all[from..to.min(all.len())];
+            let displayed = all.get(from..to.min(all.len())).unwrap_or_default();
             let (text, seen) = hashline::format_body(display, &tag, displayed, served.first_line);
-            self.snapshots.record_read(resolved, &file_text.text, seen);
+            self.snapshots
+                .record_read(payload.resolved, &file_text.text, seen);
             text
         } else {
             served.text.clone()
         };
         if served.whole_file {
-            self.full_reads.record(resolved, revision);
+            self.full_reads.record(payload.resolved, payload.revision);
         }
         let (output_file, output_unavailable) = if served.omission.is_some() {
-            self.spool(context, "txt", bytes).await
+            self.spool(context, "txt", payload.bytes).await
         } else {
             (None, false)
         };
@@ -361,7 +373,7 @@ impl ReadTool {
                 text: output_text,
                 served: ServedFile {
                     path: display.to_owned(),
-                    revision: revision.to_owned(),
+                    revision: payload.revision.to_owned(),
                     first_line: served.first_line,
                     last_line: served.last_line,
                     total_lines: served.total_lines,
@@ -400,4 +412,18 @@ impl ReadTool {
             Err(_) => (None, true),
         }
     }
+}
+
+struct ImagePayload<'a> {
+    display: &'a str,
+    bytes: &'a [u8],
+    format: files::ImageFormat,
+    revision: &'a str,
+}
+
+struct TextPayload<'a> {
+    resolved: &'a Path,
+    bytes: &'a [u8],
+    revision: &'a str,
+    arguments: &'a read_arguments::ReadArguments,
 }

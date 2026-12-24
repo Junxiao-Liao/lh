@@ -192,130 +192,159 @@ pub(in crate::deep_research) async fn run_exploration_loop(
     ));
 
     loop {
-        if stage.interrupt.load(Ordering::Relaxed) {
-            return Err(DeepResearchError::Interrupted);
-        }
-        let gaps = stage.store.gaps().await?;
-        let budget = current_budget(stage.store, run_record).await?;
-        if let Some(reason) = decide_pre_round_stop(&gaps, budget, run_record) {
+        if let Some(reason) =
+            run_exploration_round(stage, run_record, tools, &shared_gather).await?
+        {
             return Ok(reason);
         }
+    }
+}
 
-        let open_gaps: Vec<GapRecord> = gaps
-            .into_iter()
-            .filter(|gap| gap.status == GapStatus::Open)
-            .collect();
+async fn run_exploration_round(
+    stage: &StageContext<'_>,
+    run_record: &mut DeepResearchRunRecord,
+    tools: &ExplorationTools<'_>,
+    shared_gather: &Arc<SharedGatherState>,
+) -> Result<Option<StopReason>, DeepResearchError> {
+    if stage.interrupt.load(Ordering::Relaxed) {
+        return Err(DeepResearchError::Interrupted);
+    }
+    let gaps = stage.store.gaps().await?;
+    let budget = current_budget(stage.store, run_record).await?;
+    if let Some(reason) = decide_pre_round_stop(&gaps, budget, run_record) {
+        return Ok(Some(reason));
+    }
 
-        let round = run_record.current_round + 1;
-        shared_gather.reset_round_fetches();
-        emit_event(
-            stage.events,
-            stage.store,
-            run_record,
-            Some(
-                t!(
-                    crate::deep_research::strings::PHASE_GATHER,
-                    round = round.to_string()
-                )
-                .as_ref(),
-            ),
-            false,
-        )
-        .await?;
+    let open_gaps: Vec<GapRecord> = gaps
+        .into_iter()
+        .filter(|gap| gap.status == GapStatus::Open)
+        .collect();
+    let round = run_record.current_round + 1;
+    shared_gather.reset_round_fetches();
+    emit_round_phase(
+        stage,
+        run_record,
+        crate::deep_research::strings::PHASE_GATHER,
+        round,
+    )
+    .await?;
 
-        let scout_count = if run_record.parallel {
-            run_record.max_parallel_scouts.min(open_gaps.len()).max(1)
-        } else {
-            1
-        };
-        let batch_gaps: Vec<GapRecord> = open_gaps.into_iter().take(scout_count).collect();
-        let gather_ctx = GatherContext {
-            workspace_root: stage.workspace_root,
-            run_id: &run_record.run_id,
-            store: stage.store,
-            tools: tools.tools,
-            approver: tools.approver,
-            output: tools.output,
-            progress: ToolProgress::new(
-                Arc::clone(stage.events),
-                format!("deep-research-{}", run_record.run_id.as_str()),
-            ),
-            call_entry: tools.call_entry,
-            interrupt: Arc::clone(stage.interrupt),
-            cancel: stage.cancel.child_token(),
-            search_tools: tools.search_tools,
-            fetch_tools: tools.fetch_tools,
-            shared: Arc::clone(&shared_gather),
-            now: stage.now,
-        };
+    let scout_count = if run_record.parallel {
+        run_record.max_parallel_scouts.min(open_gaps.len()).max(1)
+    } else {
+        1
+    };
+    let batch_gaps: Vec<GapRecord> = open_gaps.into_iter().take(scout_count).collect();
+    let gather_ctx = build_gather_context(stage, run_record, tools, shared_gather);
+    let outcomes = Box::pin(run_scout_batch(
+        stage,
+        &gather_ctx,
+        run_record,
+        round,
+        &batch_gaps,
+    ))
+    .await?;
+    let summary = summarize_gather_outcomes(&outcomes);
+    if summary.interrupted || stage.interrupt.load(Ordering::Relaxed) {
+        return Err(DeepResearchError::Interrupted);
+    }
 
-        let outcomes = run_scout_batch(stage, &gather_ctx, run_record, round, &batch_gaps).await?;
-        let summary = summarize_gather_outcomes(&outcomes);
+    let after_gather_budget = current_budget(stage.store, run_record).await?;
+    if summary.budget_capped || after_gather_budget.exploration_exhausted() {
+        persist_round_progress(stage, run_record, round).await?;
+        return Ok(Some(StopReason::BudgetExhausted));
+    }
 
-        if summary.interrupted || stage.interrupt.load(Ordering::Relaxed) {
-            return Err(DeepResearchError::Interrupted);
-        }
+    emit_round_phase(
+        stage,
+        run_record,
+        crate::deep_research::strings::PHASE_REFLECT,
+        round,
+    )
+    .await?;
+    let reflect_result = Box::pin(run_reflect_step(
+        stage,
+        run_record,
+        round,
+        after_gather_budget,
+    ))
+    .await?;
+    if stage.interrupt.load(Ordering::Relaxed) {
+        return Err(DeepResearchError::Interrupted);
+    }
 
-        if summary.budget_capped {
-            run_record.current_round = round;
-            run_record.updated_at = stage.now;
-            stage.store.update_run(run_record).await?;
-            return Ok(StopReason::BudgetExhausted);
-        }
+    let delta = plan_gap_deltas(stage.store.gaps().await?, &reflect_result, round);
+    for gap in &delta.upserts {
+        stage.store.upsert_gap(gap).await?;
+    }
+    if delta.stop_unanswerable {
+        persist_round_progress(stage, run_record, round).await?;
+        return Ok(Some(StopReason::Unanswerable));
+    }
 
-        let after_gather_budget = current_budget(stage.store, run_record).await?;
-        if after_gather_budget.exploration_exhausted() {
-            run_record.current_round = round;
-            run_record.updated_at = stage.now;
-            stage.store.update_run(run_record).await?;
-            return Ok(StopReason::BudgetExhausted);
-        }
+    if summary.failed > 0 && summary.succeeded == 0 && summary.new_passages == 0 {
+        run_record.consecutive_failures += 1;
+    } else {
+        run_record.consecutive_failures = 0;
+    }
+    if summary.new_passages == 0 && delta.resolved_count == 0 {
+        run_record.consecutive_no_progress += 1;
+    } else {
+        run_record.consecutive_no_progress = 0;
+    }
+    persist_round_progress(stage, run_record, round).await?;
+    Ok(None)
+}
 
-        emit_event(
-            stage.events,
-            stage.store,
-            run_record,
-            Some(
-                t!(
-                    crate::deep_research::strings::PHASE_REFLECT,
-                    round = round.to_string()
-                )
-                .as_ref(),
-            ),
-            false,
-        )
-        .await?;
+async fn emit_round_phase(
+    stage: &StageContext<'_>,
+    run_record: &DeepResearchRunRecord,
+    phase_key: &str,
+    round: u32,
+) -> Result<(), DeepResearchError> {
+    emit_event(
+        stage.events,
+        stage.store,
+        run_record,
+        Some(t!(phase_key, round = round.to_string()).as_ref()),
+        false,
+    )
+    .await
+}
 
-        let reflect_result =
-            run_reflect_step(stage, run_record, round, after_gather_budget).await?;
+async fn persist_round_progress(
+    stage: &StageContext<'_>,
+    run_record: &mut DeepResearchRunRecord,
+    round: u32,
+) -> Result<(), DeepResearchError> {
+    run_record.current_round = round;
+    run_record.updated_at = stage.now;
+    stage.store.update_run(run_record).await
+}
 
-        if stage.interrupt.load(Ordering::Relaxed) {
-            return Err(DeepResearchError::Interrupted);
-        }
-
-        let delta = plan_gap_deltas(stage.store.gaps().await?, &reflect_result, round);
-        for gap in &delta.upserts {
-            stage.store.upsert_gap(gap).await?;
-        }
-        if delta.stop_unanswerable {
-            run_record.current_round = round;
-            run_record.updated_at = stage.now;
-            stage.store.update_run(run_record).await?;
-            return Ok(StopReason::Unanswerable);
-        }
-
-        if summary.failed > 0 && summary.succeeded == 0 && summary.new_passages == 0 {
-            run_record.consecutive_failures += 1;
-        } else {
-            run_record.consecutive_failures = 0;
-        }
-        if summary.new_passages == 0 && delta.resolved_count == 0 {
-            run_record.consecutive_no_progress += 1;
-        } else {
-            run_record.consecutive_no_progress = 0;
-        }
-        run_record.current_round = round;
-        run_record.updated_at = stage.now;
-        stage.store.update_run(run_record).await?;
+fn build_gather_context<'a>(
+    stage: &'a StageContext<'a>,
+    run_record: &'a DeepResearchRunRecord,
+    tools: &'a ExplorationTools<'a>,
+    shared_gather: &Arc<SharedGatherState>,
+) -> GatherContext<'a> {
+    GatherContext {
+        workspace_root: stage.workspace_root,
+        run_id: &run_record.run_id,
+        store: stage.store,
+        tools: tools.tools,
+        approver: tools.approver,
+        output: tools.output,
+        progress: ToolProgress::new(
+            Arc::clone(stage.events),
+            format!("deep-research-{}", run_record.run_id.as_str()),
+        ),
+        call_entry: tools.call_entry,
+        interrupt: Arc::clone(stage.interrupt),
+        cancel: stage.cancel.child_token(),
+        search_tools: tools.search_tools,
+        fetch_tools: tools.fetch_tools,
+        shared: Arc::clone(shared_gather),
+        now: stage.now,
     }
 }

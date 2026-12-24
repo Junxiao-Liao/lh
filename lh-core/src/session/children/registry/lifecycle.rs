@@ -3,8 +3,8 @@ use std::sync::atomic::Ordering;
 
 use crate::{
     agents::{
-        BUILTIN_BACKEND, ChildCancelScope, ChildInspection, ChildRunRecord, ChildRunResult,
-        ChildSpawnError,
+        BUILTIN_BACKEND, ChildCancelScope, ChildEndUpdate, ChildInspection, ChildRunRecord,
+        ChildRunResult, ChildSpawnError,
     },
     session::children::child_runner,
     session_debug_log::DebugEventKind,
@@ -155,11 +155,13 @@ impl ChildRegistry {
                 .runs
                 .set_end(
                     &summary.child_id,
-                    TaskState::Interrupted,
-                    summary.disposition,
-                    now,
-                    Some(reason.as_str()),
-                    resumable,
+                    ChildEndUpdate {
+                        state: TaskState::Interrupted,
+                        disposition: summary.disposition,
+                        ended_at: now,
+                        failure_reason: Some(reason.as_str()),
+                        resumable,
+                    },
                 )
                 .await;
             self.inner.events.emit(SessionEvent::ChildCompleted {
@@ -278,11 +280,13 @@ impl ChildRegistry {
                 .runs
                 .set_end(
                     child_id,
-                    TaskState::Interrupted,
-                    record.disposition,
-                    now,
-                    Some(reason.as_str()),
-                    resumable,
+                    ChildEndUpdate {
+                        state: TaskState::Interrupted,
+                        disposition: record.disposition,
+                        ended_at: now,
+                        failure_reason: Some(reason.as_str()),
+                        resumable,
+                    },
                 )
                 .await
                 .map_err(|error| ChildSpawnError::Failed {

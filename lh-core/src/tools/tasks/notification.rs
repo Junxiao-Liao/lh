@@ -20,13 +20,13 @@ pub(super) fn bounded_tail(window: &[u8]) -> String {
     let text = String::from_utf8_lossy(window);
     let lines: Vec<&str> = text.lines().collect();
     let start = lines.len().saturating_sub(TAIL_LINES);
-    let mut tail = lines[start..].join("\n");
+    let mut tail = lines.get(start..).unwrap_or_default().join("\n");
     if tail.len() > TAIL_BYTES {
         let mut cut = tail.len() - TAIL_BYTES;
         while !tail.is_char_boundary(cut) {
             cut += 1;
         }
-        tail = tail[cut..].to_owned();
+        tail = tail.get(cut..).unwrap_or_default().to_owned();
     }
     tail
 }

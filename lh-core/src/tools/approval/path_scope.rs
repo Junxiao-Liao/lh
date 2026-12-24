@@ -13,9 +13,9 @@ pub(super) fn is_within(scope: &Path, path: &Path) -> bool {
 }
 
 pub(super) fn common_scope(paths: &[PathBuf]) -> Option<PathBuf> {
-    let first = paths.first()?;
+    let (first, rest) = paths.split_first()?;
     let mut common: Vec<Component<'_>> = first.components().collect();
-    for path in &paths[1..] {
+    for path in rest {
         let components: Vec<Component<'_>> = path.components().collect();
         let length = common
             .iter()

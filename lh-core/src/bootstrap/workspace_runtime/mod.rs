@@ -297,7 +297,14 @@ impl WorkspaceRuntime {
         capabilities: SessionCapabilities,
         now: TimestampMs,
     ) -> Result<SessionRunner, TurnLoopError> {
-        open_runner_from_runtime(self, id, capabilities, ToolPolicy::Normal, now).await
+        Box::pin(open_runner_from_runtime(
+            self,
+            id,
+            capabilities,
+            ToolPolicy::Normal,
+            now,
+        ))
+        .await
     }
 
     pub async fn open_headless_runner(
@@ -307,13 +314,13 @@ impl WorkspaceRuntime {
         allow_mutations: bool,
         now: TimestampMs,
     ) -> Result<SessionRunner, TurnLoopError> {
-        open_runner_from_runtime(
+        Box::pin(open_runner_from_runtime(
             self,
             id,
             capabilities,
             ToolPolicy::Headless { allow_mutations },
             now,
-        )
+        ))
         .await
     }
 

@@ -291,10 +291,11 @@ pub fn workspace_key(workspace_root: &Path) -> String {
     let mut hasher = Sha256::new();
     hasher.update(canonical_text.as_bytes());
     let digest = hasher.finalize();
-    let hash16 = format!(
-        "{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7]
-    );
+    let hash16: String = digest
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     format!("{slug}-{hash16}")
 }
 

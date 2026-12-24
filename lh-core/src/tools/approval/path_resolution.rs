@@ -25,7 +25,7 @@ pub(crate) fn resolve(working_directory: &Path, raw: &str) -> Result<PathBuf, Pa
     } else {
         working_directory.join(raw_path)
     };
-    let normalized = strip_windows_verbatim_prefix(normalize_lexically(&joined));
+    let normalized = strip_windows_verbatim_prefix(&normalize_lexically(&joined));
     match canonicalize_clean(&normalized) {
         Ok(canonical) => Ok(canonical),
         Err(source) if source.kind() == io::ErrorKind::NotFound => {

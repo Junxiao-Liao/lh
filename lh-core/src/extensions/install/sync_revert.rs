@@ -67,58 +67,25 @@ pub(crate) async fn sync_extensions(
         let staged =
             stage_source(parsed, &record.source_spec, workspace_root, &staging_path).await?;
 
-        let validate_staging = staging_path.clone();
-        let target_directory = target_root.join(&record.extension_name);
-        let backup_path = next_backup_path(&target_root);
-        let overrides_root_clone = overrides_root.clone();
-        let record_name = record.extension_name.clone();
-        let old_commit = record.git_commit.clone();
-        let new_commit = staged.git_commit.clone();
-        let err_target = target_directory.clone();
-        let (changed, has_override) = tokio::task::spawn_blocking(move || {
-            let manifest = validate_staged_extension(&validate_staging, scope)?;
-            let name = validate_extension_name(&manifest.name)?;
-
-            let changed = match (&old_commit, &new_commit) {
-                (Some(old), Some(new)) => old != new,
-                _ => {
-                    !target_directory.exists()
-                        || !diff_directories(&target_directory, &validate_staging)?.is_empty()
-                }
-            };
-
-            let had_existing = target_directory.exists();
-            if had_existing {
-                fs::rename(&target_directory, &backup_path).map_err(|error| InstallError::Io {
-                    operation: t!(crate::extensions::strings::INSTALL_OP_BACKUP_BEFORE_SYNC),
-                    path: target_directory.clone(),
-                    detail: error.to_string(),
-                })?;
-            }
-            if let Err(error) = move_dir_or_copy(&validate_staging, &target_directory) {
-                if had_existing {
-                    let _ = fs::rename(&backup_path, &target_directory);
-                }
-                return Err(InstallError::Io {
+        let swap_spec = SyncSwapSpec {
+            staging: staging_path.clone(),
+            target_directory: target_root.join(&record.extension_name),
+            backup_path: next_backup_path(&target_root),
+            overrides_root: overrides_root.clone(),
+            record_name: record.extension_name.clone(),
+            scope,
+            old_commit: record.git_commit.clone(),
+            new_commit: staged.git_commit.clone(),
+        };
+        let err_target = swap_spec.target_directory.clone();
+        let (changed, has_override) =
+            tokio::task::spawn_blocking(move || apply_staged_sync(swap_spec))
+                .await
+                .map_err(|error| InstallError::Io {
                     operation: t!(crate::extensions::strings::INSTALL_OP_SWAP_SYNCED_DIRECTORY),
-                    path: target_directory,
+                    path: err_target,
                     detail: error.to_string(),
-                });
-            }
-            if had_existing {
-                let _ = fs::remove_dir_all(&backup_path);
-            }
-
-            let has_override = overrides_root_clone.join(&record_name).is_dir()
-                || overrides_root_clone.join(&name).is_dir();
-            Ok::<(bool, bool), InstallError>((changed, has_override))
-        })
-        .await
-        .map_err(|error| InstallError::Io {
-            operation: t!(crate::extensions::strings::INSTALL_OP_SWAP_SYNCED_DIRECTORY),
-            path: err_target,
-            detail: error.to_string(),
-        })??;
+                })??;
         drop(_staging);
 
         let updated = InstallRecord {
@@ -144,6 +111,58 @@ pub(crate) async fn sync_extensions(
         });
     }
     Ok(results)
+}
+
+struct SyncSwapSpec {
+    staging: PathBuf,
+    target_directory: PathBuf,
+    backup_path: PathBuf,
+    overrides_root: PathBuf,
+    record_name: String,
+    scope: InstallScope,
+    old_commit: Option<String>,
+    new_commit: Option<String>,
+}
+
+fn apply_staged_sync(spec: SyncSwapSpec) -> Result<(bool, bool), InstallError> {
+    let manifest = validate_staged_extension(&spec.staging, spec.scope)?;
+    let name = validate_extension_name(&manifest.name)?;
+
+    let changed = match (&spec.old_commit, &spec.new_commit) {
+        (Some(old), Some(new)) => old != new,
+        _ => {
+            !spec.target_directory.exists()
+                || !diff_directories(&spec.target_directory, &spec.staging)?.is_empty()
+        }
+    };
+
+    let had_existing = spec.target_directory.exists();
+    if had_existing {
+        fs::rename(&spec.target_directory, &spec.backup_path).map_err(|error| {
+            InstallError::Io {
+                operation: t!(crate::extensions::strings::INSTALL_OP_BACKUP_BEFORE_SYNC),
+                path: spec.target_directory.clone(),
+                detail: error.to_string(),
+            }
+        })?;
+    }
+    if let Err(error) = move_dir_or_copy(&spec.staging, &spec.target_directory) {
+        if had_existing {
+            let _ = fs::rename(&spec.backup_path, &spec.target_directory);
+        }
+        return Err(InstallError::Io {
+            operation: t!(crate::extensions::strings::INSTALL_OP_SWAP_SYNCED_DIRECTORY),
+            path: spec.target_directory,
+            detail: error.to_string(),
+        });
+    }
+    if had_existing {
+        let _ = fs::remove_dir_all(&spec.backup_path);
+    }
+
+    let has_override = spec.overrides_root.join(&spec.record_name).is_dir()
+        || spec.overrides_root.join(&name).is_dir();
+    Ok((changed, has_override))
 }
 
 pub(crate) fn diff_extension(

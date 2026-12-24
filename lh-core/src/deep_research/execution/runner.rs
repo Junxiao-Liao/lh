@@ -99,7 +99,14 @@ pub(crate) async fn run(
         fetch_tools: &fetch_tools,
     };
 
-    match execute_run_stages(&stage, &mut run_record, profile, &exploration_tools).await {
+    match Box::pin(execute_run_stages(
+        &stage,
+        &mut run_record,
+        profile,
+        &exploration_tools,
+    ))
+    .await
+    {
         Ok(outcome) => Ok(outcome),
         Err(DeepResearchError::Interrupted) => {
             run_cancel.cancel();
@@ -130,16 +137,16 @@ async fn execute_run_stages(
         return Err(DeepResearchError::Interrupted);
     }
 
-    ensure_initial_plan(
+    Box::pin(ensure_initial_plan(
         stage,
         run_record,
         profile,
         tools.search_tools,
         tools.fetch_tools,
-    )
+    ))
     .await?;
 
-    let stop_reason = run_exploration_loop(stage, run_record, tools).await?;
+    let stop_reason = Box::pin(run_exploration_loop(stage, run_record, tools)).await?;
 
     if stage.interrupt.load(Ordering::Relaxed) {
         return Err(DeepResearchError::Interrupted);

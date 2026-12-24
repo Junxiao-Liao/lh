@@ -280,11 +280,11 @@ pub(crate) fn parse_retry_after_ms(header: &str, now: SystemTime) -> Option<u64>
 fn parse_imf_fixdate_secs(text: &str) -> Option<u64> {
     let (_, rest) = text.split_once(',')?;
     let parts: Vec<&str> = rest.split_whitespace().collect();
-    if parts.len() != 5 || parts[4] != "GMT" {
+    let [day, month, year, time, "GMT"] = parts.as_slice() else {
         return None;
-    }
-    let day: u32 = parts[0].parse().ok()?;
-    let month: u32 = match parts[1] {
+    };
+    let day: u32 = day.parse().ok()?;
+    let month: u32 = match *month {
         "Jan" => 1,
         "Feb" => 2,
         "Mar" => 3,
@@ -299,8 +299,8 @@ fn parse_imf_fixdate_secs(text: &str) -> Option<u64> {
         "Dec" => 12,
         _ => return None,
     };
-    let year: i64 = parts[2].parse().ok()?;
-    let mut time_parts = parts[3].split(':');
+    let year: i64 = year.parse().ok()?;
+    let mut time_parts = time.split(':');
     let hour: u64 = time_parts.next()?.parse().ok()?;
     let minute: u64 = time_parts.next()?.parse().ok()?;
     let second: u64 = time_parts.next()?.parse().ok()?;

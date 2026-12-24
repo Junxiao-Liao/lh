@@ -32,7 +32,7 @@ pub(in crate::deep_research) async fn run_synthesize_step(
     {
         return parse_report_reply(payload, "synthesize");
     }
-    let model_req = build_synthesize_request(SynthesizeRequestInput {
+    let model_req = build_synthesize_request(&SynthesizeRequestInput {
         model: stage.model,
         thinking: stage.thinking,
         question: &run_record.question,

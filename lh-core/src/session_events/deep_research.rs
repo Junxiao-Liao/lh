@@ -17,6 +17,11 @@ impl DeepResearchRunId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    pub(crate) fn trusted(value: String) -> Self {
+        debug_assert!(valid_id(&value));
+        Self(value)
+    }
 }
 
 impl Serialize for DeepResearchRunId {

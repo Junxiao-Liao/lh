@@ -238,9 +238,9 @@ impl From<TrustError> for InstallError {
     }
 }
 
-impl std::fmt::Display for InstallError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let text = match self {
+impl InstallError {
+    fn format_state_message(&self) -> Option<String> {
+        Some(match self {
             Self::InvalidName(name) => t!(INSTALL_INVALID_NAME, name = name.as_str()).to_string(),
             Self::InvalidSource(source) => {
                 t!(INSTALL_INVALID_SOURCE, source = source.as_str()).to_string()
@@ -281,6 +281,18 @@ impl std::fmt::Display for InstallError {
                 detail = detail.as_str()
             )
             .to_string(),
+            Self::NotInstalled { target, scope } => t!(
+                INSTALL_NOT_INSTALLED,
+                target = target.as_str(),
+                scope = scope.as_str()
+            )
+            .to_string(),
+            _ => return None,
+        })
+    }
+
+    fn format_io_or_manifest_message(&self) -> String {
+        match self {
             Self::SourceNotFound(path) => {
                 t!(INSTALL_SOURCE_NOT_FOUND, path = path.display().to_string()).to_string()
             }
@@ -317,12 +329,6 @@ impl std::fmt::Display for InstallError {
                 detail = detail.as_str()
             )
             .to_string(),
-            Self::NotInstalled { target, scope } => t!(
-                INSTALL_NOT_INSTALLED,
-                target = target.as_str(),
-                scope = scope.as_str()
-            )
-            .to_string(),
             Self::Io {
                 operation,
                 path,
@@ -336,7 +342,16 @@ impl std::fmt::Display for InstallError {
             .to_string(),
             Self::Database(source) => t!(INSTALL_DATABASE, detail = source.to_string()).to_string(),
             Self::Trust(source) => t!(INSTALL_TRUST, detail = source.to_string()).to_string(),
-        };
+            _ => String::new(),
+        }
+    }
+}
+
+impl std::fmt::Display for InstallError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = self
+            .format_state_message()
+            .unwrap_or_else(|| self.format_io_or_manifest_message());
         formatter.write_str(&text)
     }
 }

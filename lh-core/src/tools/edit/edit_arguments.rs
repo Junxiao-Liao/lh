@@ -81,67 +81,9 @@ pub(super) fn parse_arguments(
         return Err(ArgumentError::NotAnObject);
     };
     match mode {
-        EditMode::Exact => {
-            let files = file_entries(&object)?;
-            let mut parsed = Vec::new();
-            for entry in files {
-                let Value::Object(entry) = entry else {
-                    return Err(ArgumentError::FileObject);
-                };
-                let path = path_of(entry)?;
-                reject_unknown(entry, &["path", "edits"])?;
-                let edits = entry
-                    .get("edits")
-                    .and_then(Value::as_array)
-                    .filter(|edits| !edits.is_empty())
-                    .ok_or(ArgumentError::EditsArray)?;
-                let mut replacements = Vec::new();
-                for edit in edits {
-                    let Value::Object(edit) = edit else {
-                        return Err(ArgumentError::EditObject);
-                    };
-                    reject_unknown(edit, &["old_text", "new_text"])?;
-                    let old_text = edit
-                        .get("old_text")
-                        .and_then(Value::as_str)
-                        .filter(|text| !text.is_empty())
-                        .ok_or(ArgumentError::OldTextString)?;
-                    let new_text = edit
-                        .get("new_text")
-                        .and_then(Value::as_str)
-                        .ok_or(ArgumentError::NewTextString)?;
-                    replacements.push(Replacement {
-                        old_text: old_text.to_owned(),
-                        new_text: new_text.to_owned(),
-                    });
-                }
-                parsed.push(FileEdits {
-                    path,
-                    edits: replacements,
-                });
-            }
-            Ok(EditArguments::Exact(parsed))
-        }
+        EditMode::Exact => parse_exact_files(&object).map(EditArguments::Exact),
         EditMode::SearchReplace => {
-            let files = file_entries(&object)?;
-            let mut parsed = Vec::new();
-            for entry in files {
-                let Value::Object(entry) = entry else {
-                    return Err(ArgumentError::FileObject);
-                };
-                let path = path_of(entry)?;
-                reject_unknown(entry, &["path", "blocks"])?;
-                let blocks = entry
-                    .get("blocks")
-                    .and_then(Value::as_str)
-                    .filter(|text| !text.is_empty())
-                    .ok_or(ArgumentError::BlocksString)?;
-                parsed.push(FileBlocks {
-                    path,
-                    blocks: blocks.to_owned(),
-                });
-            }
-            Ok(EditArguments::SearchReplace(parsed))
+            parse_search_replace_files(&object).map(EditArguments::SearchReplace)
         }
         EditMode::Patch => {
             reject_unknown(&object, &["diff"])?;
@@ -161,28 +103,100 @@ pub(super) fn parse_arguments(
                 .ok_or(ArgumentError::InputString)?;
             Ok(EditArguments::Hashline(input.to_owned()))
         }
-        EditMode::Lazy => {
-            let files = file_entries(&object)?;
-            let mut parsed = Vec::new();
-            for entry in files {
-                let Value::Object(entry) = entry else {
-                    return Err(ArgumentError::FileObject);
-                };
-                let path = path_of(entry)?;
-                reject_unknown(entry, &["path", "skeleton"])?;
-                let skeleton = entry
-                    .get("skeleton")
-                    .and_then(Value::as_str)
-                    .filter(|text| !text.is_empty())
-                    .ok_or(ArgumentError::SkeletonString)?;
-                parsed.push(FileSkeleton {
-                    path,
-                    skeleton: skeleton.to_owned(),
-                });
-            }
-            Ok(EditArguments::Lazy(parsed))
-        }
+        EditMode::Lazy => parse_lazy_files(&object).map(EditArguments::Lazy),
     }
+}
+
+fn parse_exact_files(
+    object: &serde_json::Map<String, Value>,
+) -> Result<Vec<FileEdits>, ArgumentError> {
+    let files = file_entries(object)?;
+    let mut parsed = Vec::new();
+    for entry in files {
+        let Value::Object(entry) = entry else {
+            return Err(ArgumentError::FileObject);
+        };
+        let path = path_of(entry)?;
+        reject_unknown(entry, &["path", "edits"])?;
+        let edits = entry
+            .get("edits")
+            .and_then(Value::as_array)
+            .filter(|edits| !edits.is_empty())
+            .ok_or(ArgumentError::EditsArray)?;
+        let mut replacements = Vec::new();
+        for edit in edits {
+            let Value::Object(edit) = edit else {
+                return Err(ArgumentError::EditObject);
+            };
+            reject_unknown(edit, &["old_text", "new_text"])?;
+            let old_text = edit
+                .get("old_text")
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+                .ok_or(ArgumentError::OldTextString)?;
+            let new_text = edit
+                .get("new_text")
+                .and_then(Value::as_str)
+                .ok_or(ArgumentError::NewTextString)?;
+            replacements.push(Replacement {
+                old_text: old_text.to_owned(),
+                new_text: new_text.to_owned(),
+            });
+        }
+        parsed.push(FileEdits {
+            path,
+            edits: replacements,
+        });
+    }
+    Ok(parsed)
+}
+
+fn parse_search_replace_files(
+    object: &serde_json::Map<String, Value>,
+) -> Result<Vec<FileBlocks>, ArgumentError> {
+    let files = file_entries(object)?;
+    let mut parsed = Vec::new();
+    for entry in files {
+        let Value::Object(entry) = entry else {
+            return Err(ArgumentError::FileObject);
+        };
+        let path = path_of(entry)?;
+        reject_unknown(entry, &["path", "blocks"])?;
+        let blocks = entry
+            .get("blocks")
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .ok_or(ArgumentError::BlocksString)?;
+        parsed.push(FileBlocks {
+            path,
+            blocks: blocks.to_owned(),
+        });
+    }
+    Ok(parsed)
+}
+
+fn parse_lazy_files(
+    object: &serde_json::Map<String, Value>,
+) -> Result<Vec<FileSkeleton>, ArgumentError> {
+    let files = file_entries(object)?;
+    let mut parsed = Vec::new();
+    for entry in files {
+        let Value::Object(entry) = entry else {
+            return Err(ArgumentError::FileObject);
+        };
+        let path = path_of(entry)?;
+        reject_unknown(entry, &["path", "skeleton"])?;
+        let skeleton = entry
+            .get("skeleton")
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .ok_or(ArgumentError::SkeletonString)?;
+        parsed.push(FileSkeleton {
+            path,
+            skeleton: skeleton.to_owned(),
+        });
+    }
+    Ok(parsed)
 }
 
 fn file_entries(object: &serde_json::Map<String, Value>) -> Result<&Vec<Value>, ArgumentError> {

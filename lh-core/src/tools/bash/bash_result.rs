@@ -22,7 +22,7 @@ use super::{
 pub(super) fn from_run(
     call: &ToolCall,
     arguments: &BashArguments,
-    run: RawRun,
+    run: &RawRun,
     bounded: BoundedOutput,
     output_file: Option<OutputFileReference>,
 ) -> ToolResult {
@@ -166,7 +166,7 @@ pub(super) fn failed_start(
             task_id: None,
             cursor: None,
         },
-        run,
+        &run,
         BoundedOutput {
             text: None,
             omission: None,

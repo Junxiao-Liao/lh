@@ -15,7 +15,9 @@ use crate::deep_research::{
     gather_state::{GatherBatchOutcome, GatherContext, execute_gather_actions},
     json_call::{JsonCallContext, complete_json_with_retry},
     planning::plan_stage::StageContext,
-    prompt_build::{GatherRequestInput, build_gather_request, build_reflect_request},
+    prompt_build::{
+        GatherRequestInput, ReflectRequestInput, build_gather_request, build_reflect_request,
+    },
     response_parse::{ReflectReply, parse_gather_reply, parse_reflect_reply},
     retention::load_retained_passages,
     telemetry::current_budget,
@@ -35,7 +37,8 @@ pub(in crate::deep_research) async fn run_scout_batch(
     if !run_record.parallel || gaps.len() <= 1 {
         let mut outcomes = Vec::with_capacity(gaps.len());
         for gap in gaps {
-            let outcome = run_single_scout(stage, gather_ctx, run_record, round, gap).await?;
+            let outcome =
+                Box::pin(run_single_scout(stage, gather_ctx, run_record, round, gap)).await?;
             let stop_early = outcome.interrupted || outcome.budget_capped;
             outcomes.push(outcome);
             if stop_early {
@@ -61,7 +64,7 @@ pub(in crate::deep_research) async fn run_scout_batch(
                         }
                     })?,
                 };
-                run_single_scout(stage, gather_ctx, run_record, round, gap).await
+                Box::pin(run_single_scout(stage, gather_ctx, run_record, round, gap)).await
             });
             fut
         })
@@ -114,7 +117,7 @@ async fn run_single_scout(
             .shared
             .active_search_tools(gather_ctx.search_tools);
         let active_fetch = gather_ctx.shared.active_fetch_tools(gather_ctx.fetch_tools);
-        let model_req = build_gather_request(GatherRequestInput {
+        let model_req = build_gather_request(&GatherRequestInput {
             model: stage.model,
             thinking: stage.thinking,
             question: &run_record.question,
@@ -157,7 +160,13 @@ async fn run_single_scout(
         call.parsed
     };
 
-    execute_gather_actions(gather_ctx, round, &gap.gap_id, &gather_reply).await
+    Box::pin(execute_gather_actions(
+        gather_ctx,
+        round,
+        &gap.gap_id,
+        &gather_reply,
+    ))
+    .await
 }
 
 pub(in crate::deep_research) async fn run_reflect_step(
@@ -175,15 +184,15 @@ pub(in crate::deep_research) async fn run_reflect_step(
     }
     let gaps = stage.store.gaps().await?;
     let passages = load_retained_passages(stage.workspace_root, stage.store).await?;
-    let model_req = build_reflect_request(
-        stage.model,
-        stage.thinking,
-        &run_record.question,
+    let model_req = build_reflect_request(&ReflectRequestInput {
+        model: stage.model,
+        thinking: stage.thinking,
+        question: &run_record.question,
         round,
-        &gaps,
-        &passages,
+        gaps: &gaps,
+        passages: &passages,
         budget,
-    );
+    });
     let call = complete_json_with_retry(
         &JsonCallContext {
             provider: stage.provider,
@@ -222,8 +231,8 @@ async fn join_all_pinned(
         (0..futures.len()).map(|_| None).collect();
     let collect = std::future::poll_fn(|cx| {
         let mut all_done = true;
-        for (index, future) in futures.iter_mut().enumerate() {
-            if outputs[index].is_some() {
+        for (future, slot) in futures.iter_mut().zip(outputs.iter_mut()) {
+            if slot.is_some() {
                 continue;
             }
             match future.as_mut().poll(cx) {
@@ -235,10 +244,10 @@ async fn join_all_pinned(
                     };
                     if interrupted {
                         cancel.cancel();
-                        outputs[index] = Some(Err(DeepResearchError::Interrupted));
+                        *slot = Some(Err(DeepResearchError::Interrupted));
                         return Poll::Ready(());
                     }
-                    outputs[index] = Some(value);
+                    *slot = Some(value);
                 }
                 Poll::Pending => all_done = false,
             }

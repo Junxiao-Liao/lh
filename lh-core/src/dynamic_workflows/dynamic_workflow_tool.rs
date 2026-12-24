@@ -131,8 +131,9 @@ fn parse_arguments(text: &str) -> Result<Arguments, String> {
     };
     Ok(Arguments {
         script,
-        name: value["name"]
-            .as_str()
+        name: value
+            .get("name")
+            .and_then(Json::as_str)
             .filter(|name| !name.is_empty())
             .unwrap_or("model-dynamic-workflow")
             .to_owned(),
@@ -232,7 +233,7 @@ impl Tool for DynamicWorkflowTool {
                 }
             }
         }
-        let outcome = engine::run(DynamicWorkflowRun {
+        let outcome = Box::pin(engine::run(DynamicWorkflowRun {
             run_id,
             name: arguments.name,
             origin: DynamicWorkflowOrigin::Model,
@@ -250,7 +251,7 @@ impl Tool for DynamicWorkflowTool {
             interrupt: Arc::clone(&context.interrupt),
             cancel: context.cancel.child_token(),
             now: context.now,
-        })
+        }))
         .await;
         match outcome {
             Ok(outcome) => {

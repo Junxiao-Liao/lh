@@ -18,7 +18,7 @@ pub(in crate::tools::approval) use classify::{
 pub(in crate::tools::approval) use grant_rules::{grant_key, grant_matching};
 pub(in crate::tools::approval) use policy::{child_policy, mode, mode_transform, prepare, verdict};
 pub(in crate::tools::approval) use prompt::{
-    answerer, approver, decision_reviewer, model_reviewer, review_loop, review_prompt,
+    answerer, approver, decision_reviewer, model_reviewer, prompt_flow, review_loop, review_prompt,
     review_retry, reviewer, reviewer_keys,
 };
 

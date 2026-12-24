@@ -302,8 +302,8 @@ impl From<DatabaseError> for McpError {
     }
 }
 
-impl std::fmt::Display for McpError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl McpError {
+    fn format_config_or_transport(&self) -> Option<String> {
         let text = match self {
             Self::InvalidServerName { name } => {
                 t!(INVALID_SERVER_NAME, name = name.as_str()).to_string()
@@ -363,6 +363,13 @@ impl std::fmt::Display for McpError {
             }
             Self::Interrupted => t!(INTERRUPTED).to_string(),
             Self::Database(source) => source.to_string(),
+            _ => return None,
+        };
+        Some(text)
+    }
+
+    fn format_data_or_lua(&self) -> String {
+        match self {
             Self::InvalidJson { detail } => t!(INVALID_JSON, detail = detail.as_str()).to_string(),
             Self::InvalidField { field, detail } => t!(
                 INVALID_FIELD,
@@ -415,7 +422,16 @@ impl std::fmt::Display for McpError {
             Self::PaginationLimit { name } => {
                 t!(PAGINATION_LIMIT, name = name.as_str()).to_string()
             }
-        };
+            _ => String::new(),
+        }
+    }
+}
+
+impl std::fmt::Display for McpError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = self
+            .format_config_or_transport()
+            .unwrap_or_else(|| self.format_data_or_lua());
         formatter.write_str(&text)
     }
 }

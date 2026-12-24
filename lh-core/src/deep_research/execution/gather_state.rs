@@ -361,7 +361,7 @@ pub(in crate::deep_research) async fn execute_gather_actions(
         {
             retain_hit_content(ctx, hit, &mut outcome).await?;
         } else if has_fetch_backends {
-            run_fetch(ctx, round, &url, &mut outcome).await?;
+            Box::pin(run_fetch(ctx, round, &url, &mut outcome)).await?;
         } else if let Some(hit) = maybe_hit {
             retain_snippet(ctx, &hit, &mut outcome).await?;
         }
@@ -377,8 +377,9 @@ pub(in crate::deep_research) fn short_hash(text: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(text.as_bytes());
     let digest = hasher.finalize();
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}",
-        digest[0], digest[1], digest[2], digest[3]
-    )
+    digest
+        .iter()
+        .take(4)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }

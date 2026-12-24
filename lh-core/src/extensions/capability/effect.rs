@@ -138,7 +138,7 @@ impl EffectHandler for EffectDispatcher<'_> {
         if !self.declared.contains(&parsed) {
             return Err(t!(EFFECT_UNDECLARED, name = primitive).to_string());
         }
-        let items = arguments.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let items = arguments.as_array().map_or(&[][..], Vec::as_slice);
         let context = match parsed {
             Primitive::Log => return self.log(items),
             _ => self
@@ -162,7 +162,7 @@ impl EffectHandler for EffectDispatcher<'_> {
                 )
                 .await
             }
-            Primitive::Mcp => self.mcp(context, items).await,
+            Primitive::Mcp => Box::pin(self.mcp(context, items)).await,
         };
         if result.is_ok()
             && matches!(
@@ -239,9 +239,7 @@ impl EffectDispatcher<'_> {
             cancel: &context.cancel,
             idle_timeout_override: None,
         };
-        manager
-            .dispatch_primitive(spec, max_sub_calls, &mcp_ctx)
-            .await
+        Box::pin(manager.dispatch_primitive(spec, max_sub_calls, &mcp_ctx)).await
     }
 
     async fn exec(&self, context: &EffectContext<'_>, items: &[Json]) -> Result<Json, String> {
@@ -280,46 +278,8 @@ impl EffectDispatcher<'_> {
                 })?
             }
             Some(Json::Object(spec)) => {
-                let program = spec
-                    .get("program")
-                    .and_then(Json::as_str)
-                    .map(str::trim)
-                    .filter(|p| !p.is_empty())
-                    .ok_or_else(|| t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string())?
-                    .to_owned();
-                let args: Vec<String> = match spec.get("args") {
-                    None | Some(Json::Null) => Vec::new(),
-                    Some(Json::Array(list)) => list
-                        .iter()
-                        .map(|item| {
-                            item.as_str().map(str::to_owned).ok_or_else(|| {
-                                t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string()
-                            })
-                        })
-                        .collect::<Result<Vec<_>, _>>()?,
-                    Some(_) => {
-                        return Err(t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string());
-                    }
-                };
-                let timeout_secs = spec
-                    .get("timeout_secs")
-                    .or_else(|| spec.get("timeout_seconds"))
-                    .and_then(Json::as_u64)
-                    .map_or(DEFAULT_TIMEOUT_SECONDS, |secs| secs.clamp(1, 120));
-                let working_directory = spec
-                    .get("cwd")
-                    .and_then(Json::as_str)
-                    .map(PathBuf::from)
-                    .map_or_else(
-                        || context.workspace_root.clone(),
-                        |path| {
-                            if path.is_absolute() {
-                                path
-                            } else {
-                                context.workspace_root.join(path)
-                            }
-                        },
-                    );
+                let (program, args, timeout_secs, working_directory) =
+                    parse_program_spec(spec, &context.workspace_root)?;
                 let action = Action::Command(CommandAction {
                     command: display_argv(&program, &args),
                     working_directory: working_directory.clone(),
@@ -434,6 +394,51 @@ impl EffectDispatcher<'_> {
         }
         Ok(Json::Bool(true))
     }
+}
+
+fn parse_program_spec(
+    spec: &serde_json::Map<String, Json>,
+    workspace_root: &Path,
+) -> Result<(String, Vec<String>, u64, PathBuf), String> {
+    let program = spec
+        .get("program")
+        .and_then(Json::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string())?
+        .to_owned();
+    let args: Vec<String> = match spec.get("args") {
+        None | Some(Json::Null) => Vec::new(),
+        Some(Json::Array(list)) => list
+            .iter()
+            .map(|item| {
+                item.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        Some(_) => return Err(t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string()),
+    };
+    let timeout_secs = spec
+        .get("timeout_secs")
+        .or_else(|| spec.get("timeout_seconds"))
+        .and_then(Json::as_u64)
+        .map_or(DEFAULT_TIMEOUT_SECONDS, |secs| secs.clamp(1, 120));
+    let working_directory = spec
+        .get("cwd")
+        .and_then(Json::as_str)
+        .map(PathBuf::from)
+        .map_or_else(
+            || workspace_root.to_path_buf(),
+            |path| {
+                if path.is_absolute() {
+                    path
+                } else {
+                    workspace_root.join(path)
+                }
+            },
+        );
+    Ok((program, args, timeout_secs, working_directory))
 }
 
 fn resolve_path(workspace_root: &Path, items: &[Json]) -> Result<PathBuf, String> {

@@ -94,153 +94,194 @@ impl WriteTool {
                 return file_write_rejected(call, call.arguments.clone(), error.message());
             }
         };
-        let resolved =
-            match crate::tools::approval::resolve_path(&self.workspace_root, &arguments.path) {
-                Ok(resolved) => resolved,
-                Err(_) => {
-                    return file_write_rejected(
-                        call,
-                        arguments.path.clone(),
-                        t!(PATH_FAILED, path = arguments.path.as_str()).to_string(),
-                    );
-                }
-            };
+        let Ok(resolved) =
+            crate::tools::approval::resolve_path(&self.workspace_root, &arguments.path)
+        else {
+            return file_write_rejected(
+                call,
+                arguments.path.clone(),
+                t!(PATH_FAILED, path = arguments.path.as_str()).to_string(),
+            );
+        };
         let display = resolved.strip_prefix(&self.workspace_root).map_or_else(
             |_| resolved.display().to_string(),
             |relative| relative.display().to_string(),
         );
+        if let Some(result) = self
+            .authorize_write(call, context, &resolved, &display)
+            .await
+        {
+            return result;
+        }
+        if let Some(result) = self.check_target_stat(call, &resolved, &display).await {
+            return result;
+        }
+        let (existing, original_text) = match self
+            .load_validated_existing(call, &resolved, &display)
+            .await
+        {
+            Ok(loaded) => loaded,
+            Err(result) => return *result,
+        };
+        let target = WriteTarget {
+            resolved: &resolved,
+            display: &display,
+            content: &arguments.content,
+        };
+        let new_revision = match self.write_locked(call, &target, existing.as_deref()).await {
+            Ok(revision) => revision,
+            Err(result) => return *result,
+        };
+        self.record_and_finish(call, context, &target, &original_text, new_revision)
+            .await
+    }
+
+    async fn authorize_write(
+        &self,
+        call: &ToolCall,
+        context: &ToolCallContext<'_>,
+        resolved: &Path,
+        display: &str,
+    ) -> Option<ToolResult> {
         let action = Action::PathWrite(PathWriteAction {
-            path: resolved.clone(),
+            path: resolved.to_path_buf(),
             location: self.file_access.location(),
         });
         let decision = tokio::select! {
             biased;
             _ = context.cancel.cancelled() => {
-                return crate::tools::interrupted_tool_result(call, self.file_access.location());
+                return Some(crate::tools::interrupted_tool_result(call, self.file_access.location()));
             }
             decision = context.approval.authorize(&action, context.call_entry, context.now, &context.cancel) => decision,
         };
-        if let Decision::Denied { reason } = decision {
-            return file_write_rejected(call, display, reason);
-        }
-        match self.file_access.stat(&resolved).await {
-            Ok(FileStat::Directory) => {
-                return file_write_rejected(
-                    call,
-                    display.clone(),
-                    t!(IS_DIRECTORY, path = display.as_str()).to_string(),
-                );
+        match decision {
+            Decision::Denied { reason } => {
+                Some(file_write_rejected(call, display.to_owned(), reason))
             }
-            Ok(FileStat::SpecialFile { kind }) => {
-                return file_write_rejected(
-                    call,
-                    display.clone(),
-                    t!(SPECIAL_FILE, path = display.as_str(), kind = kind.as_str()).to_string(),
-                );
-            }
-            _ => {}
+            Decision::Allowed { .. } => None,
         }
-        let existing = match self.load(&resolved).await {
-            Ok(existing) => existing,
-            Err(message) => return file_write_failed(call, display, message),
-        };
-        let original_text = match &existing {
-            Some(bytes) => match files::sniff(bytes) {
-                files::FileKind::Text => {
-                    files::normalize(bytes).map_or_default(|original| original.text)
-                }
-                _ => {
-                    return file_write_rejected(
-                        call,
-                        display.clone(),
-                        t!(BINARY_TARGET, path = display.as_str()).to_string(),
-                    );
-                }
-            },
-            None => String::new(),
-        };
-        if let Some(bytes) = &existing {
-            let revision = files::revision(bytes);
-            if self.full_reads.revision(&resolved) != Some(revision) {
-                return file_write_rejected(
-                    call,
-                    display.clone(),
-                    t!(WHOLE_FILE_UNREAD, path = display.as_str()).to_string(),
-                );
-            }
+    }
+
+    async fn check_target_stat(
+        &self,
+        call: &ToolCall,
+        resolved: &Path,
+        display: &str,
+    ) -> Option<ToolResult> {
+        match self.file_access.stat(resolved).await {
+            Ok(FileStat::Directory) => Some(file_write_rejected(
+                call,
+                display.to_owned(),
+                t!(IS_DIRECTORY, path = display).to_string(),
+            )),
+            Ok(FileStat::SpecialFile { kind }) => Some(file_write_rejected(
+                call,
+                display.to_owned(),
+                t!(SPECIAL_FILE, path = display, kind = kind.as_str()).to_string(),
+            )),
+            _ => None,
         }
-        let _guard = self.write_locks.lock(&resolved).await;
-        let current = match self.load(&resolved).await {
-            Ok(current) => current,
-            Err(message) => return file_write_failed(call, display, message),
+    }
+
+    async fn load_validated_existing(
+        &self,
+        call: &ToolCall,
+        resolved: &Path,
+        display: &str,
+    ) -> Result<(Option<Vec<u8>>, String), Box<ToolResult>> {
+        let existing = self
+            .load(resolved)
+            .await
+            .map_err(|message| Box::new(file_write_failed(call, display.to_owned(), message)))?;
+        let Some(bytes) = &existing else {
+            return Ok((None, String::new()));
         };
-        let stale = match (&existing, &current) {
+        let original_text = match files::sniff(bytes) {
+            files::FileKind::Text => {
+                files::normalize(bytes).map_or_default(|original| original.text)
+            }
+            _ => {
+                return Err(Box::new(file_write_rejected(
+                    call,
+                    display.to_owned(),
+                    t!(BINARY_TARGET, path = display).to_string(),
+                )));
+            }
+        };
+        let revision = files::revision(bytes);
+        if self.full_reads.revision(resolved) != Some(revision) {
+            return Err(Box::new(file_write_rejected(
+                call,
+                display.to_owned(),
+                t!(WHOLE_FILE_UNREAD, path = display).to_string(),
+            )));
+        }
+        Ok((existing, original_text))
+    }
+
+    async fn write_locked(
+        &self,
+        call: &ToolCall,
+        target: &WriteTarget<'_>,
+        existing: Option<&[u8]>,
+    ) -> Result<String, Box<ToolResult>> {
+        let _guard = self.write_locks.lock(target.resolved).await;
+        let current = self.load(target.resolved).await.map_err(|message| {
+            Box::new(file_write_failed(call, target.display.to_owned(), message))
+        })?;
+        let stale = match (existing, current.as_deref()) {
             (Some(before), Some(now)) => files::revision(before) != files::revision(now),
             (None, None) => false,
             _ => true,
         };
         if stale {
-            return file_write_rejected(
+            return Err(Box::new(file_write_rejected(
                 call,
-                display.clone(),
-                t!(WRITE_STALE, path = display.as_str()).to_string(),
-            );
+                target.display.to_owned(),
+                t!(WRITE_STALE, path = target.display).to_string(),
+            )));
         }
         if let Err(error) = self
             .file_access
-            .write_atomic(&resolved, arguments.content.as_bytes())
+            .write_atomic(target.resolved, target.content.as_bytes())
             .await
         {
-            return file_write_failed(
+            return Err(Box::new(file_write_failed(
                 call,
-                display.clone(),
-                t!(
-                    WRITE_FAILED,
-                    path = display.as_str(),
-                    detail = error.as_str()
-                )
-                .to_string(),
-            );
+                target.display.to_owned(),
+                t!(WRITE_FAILED, path = target.display, detail = error.as_str()).to_string(),
+            )));
         }
-        let new_revision = files::revision(arguments.content.as_bytes());
-        self.full_reads.record(&resolved, &new_revision);
-        let normalized = files::normalize(arguments.content.as_bytes())
-            .map_or_else(|| arguments.content.clone(), |file| file.text);
-        self.snapshots.record_write(&resolved, &normalized, None);
-        let diff = files::unified_diff(&display, &original_text, &arguments.content);
+        Ok(files::revision(target.content.as_bytes()))
+    }
+
+    async fn record_and_finish(
+        &self,
+        call: &ToolCall,
+        context: &ToolCallContext<'_>,
+        target: &WriteTarget<'_>,
+        original_text: &str,
+        new_revision: String,
+    ) -> ToolResult {
+        self.full_reads.record(target.resolved, &new_revision);
+        let normalized = files::normalize(target.content.as_bytes())
+            .map_or_else(|| target.content.to_owned(), |file| file.text);
+        self.snapshots
+            .record_write(target.resolved, &normalized, None);
+        let diff = files::unified_diff(target.display, original_text, target.content);
         let bounded = bound_head(&diff, &DEFAULT_OUTPUT_LIMITS);
-        let mut output_file = None;
-        let mut output_unavailable = false;
-        if bounded.omission.is_some() {
-            let file_stem = format!("write-{}", context.call_entry.0);
-            let file_name = format!("{file_stem}.diff");
-            let spool_path =
-                session_output_file(&self.workspace_root, &self.session_id, &file_name);
-            let recorded = session_output_recorded_path(&self.session_id, &file_name);
-            match OutputFileId::new(&file_stem) {
-                Ok(id) => match crate::tools::results::save_spool(
-                    &spool_path,
-                    diff.as_bytes(),
-                    context.output,
-                    &id,
-                    &recorded,
-                    context.now,
-                )
-                .await
-                {
-                    Ok(reference) => output_file = Some(reference),
-                    Err(_) => output_unavailable = true,
-                },
-                Err(_) => output_unavailable = true,
-            }
-        }
+        let (output_file, output_unavailable) = if bounded.omission.is_some() {
+            self.spool_diff(context, &diff).await
+        } else {
+            (None, false)
+        };
         file_write_committed(
             call,
             CommittedEditResult {
-                operation: display.clone(),
+                operation: target.display.to_owned(),
                 mode: "write",
                 files: vec![FileWrite {
-                    path: display,
+                    path: target.display.to_owned(),
                     revision: new_revision,
                     committed: true,
                 }],
@@ -251,6 +292,39 @@ impl WriteTool {
             },
         )
     }
+
+    async fn spool_diff(
+        &self,
+        context: &ToolCallContext<'_>,
+        diff: &str,
+    ) -> (Option<crate::tools::results::OutputFileReference>, bool) {
+        let file_stem = format!("write-{}", context.call_entry.0);
+        let file_name = format!("{file_stem}.diff");
+        let spool_path = session_output_file(&self.workspace_root, &self.session_id, &file_name);
+        let recorded = session_output_recorded_path(&self.session_id, &file_name);
+        match OutputFileId::new(&file_stem) {
+            Ok(id) => match crate::tools::results::save_spool(
+                &spool_path,
+                diff.as_bytes(),
+                context.output,
+                &id,
+                &recorded,
+                context.now,
+            )
+            .await
+            {
+                Ok(reference) => (Some(reference), false),
+                Err(_) => (None, true),
+            },
+            Err(_) => (None, true),
+        }
+    }
+}
+
+struct WriteTarget<'a> {
+    resolved: &'a Path,
+    display: &'a str,
+    content: &'a str,
 }
 
 impl WriteTool {

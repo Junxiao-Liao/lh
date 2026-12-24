@@ -109,7 +109,7 @@ fn special_kind(_metadata: &std::fs::Metadata) -> SpecialFileKind {
     SpecialFileKind::Other
 }
 
-fn stat_error(error: std::io::Error) -> Result<FileStat, String> {
+fn stat_error(error: &std::io::Error) -> Result<FileStat, String> {
     match error.kind() {
         std::io::ErrorKind::NotFound => Ok(FileStat::NotFound),
         std::io::ErrorKind::PermissionDenied => Ok(FileStat::PermissionDenied),
@@ -136,7 +136,7 @@ impl FileAccess for HostFileAccess {
         let path = path.to_path_buf();
         tokio::task::spawn_blocking(move || match classify(&path) {
             Ok(stat) => Ok(stat),
-            Err(error) => stat_error(error),
+            Err(error) => stat_error(&error),
         })
         .await
         .map_err(|error| error.to_string())?

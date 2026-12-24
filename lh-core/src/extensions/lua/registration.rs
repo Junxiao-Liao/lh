@@ -73,9 +73,9 @@ impl RegistrationCollector {
     }
 }
 
-pub(super) fn bind(lua: &Lua, collector: Arc<RegistrationCollector>) -> Result<(), LuaError> {
+pub(super) fn bind(lua: &Lua, collector: &Arc<RegistrationCollector>) -> Result<(), LuaError> {
     let register_tool = lua.create_function({
-        let collector = Arc::clone(&collector);
+        let collector = Arc::clone(collector);
         move |lua,
               (name, description, schema, handler, options): (
             String,
@@ -85,7 +85,7 @@ pub(super) fn bind(lua: &Lua, collector: Arc<RegistrationCollector>) -> Result<(
             Option<Value>,
         )| {
             collector.check_kind(Kind::Tool)?;
-            let input_schema = from_lua(schema).map_err(lua_error)?;
+            let input_schema = from_lua(schema).map_err(|error| lua_error(&error))?;
             let role = parse_tool_role(options)?;
             let key = Arc::new(lua.create_registry_value(handler)?);
             collector
@@ -106,7 +106,7 @@ pub(super) fn bind(lua: &Lua, collector: Arc<RegistrationCollector>) -> Result<(
     lua.globals().set("register_tool", register_tool)?;
 
     let register_command = lua.create_function({
-        let collector = Arc::clone(&collector);
+        let collector = Arc::clone(collector);
         move |lua, (name, description, handler): (String, String, Function)| {
             collector.check_kind(Kind::Command)?;
             let key = Arc::new(lua.create_registry_value(handler)?);
@@ -126,7 +126,7 @@ pub(super) fn bind(lua: &Lua, collector: Arc<RegistrationCollector>) -> Result<(
     lua.globals().set("register_command", register_command)?;
 
     let register_hook = lua.create_function({
-        let collector = Arc::clone(&collector);
+        let collector = Arc::clone(collector);
         move |lua, (name, handler): (String, Function)| {
             collector.check_kind(Kind::Hook)?;
             let hook = HookKind::parse(&name).ok_or_else(|| {
@@ -152,7 +152,7 @@ pub(super) fn bind(lua: &Lua, collector: Arc<RegistrationCollector>) -> Result<(
     lua.globals().set("register_hook", register_hook)?;
 
     let register_catalog_reader = lua.create_function({
-        let collector = Arc::clone(&collector);
+        let collector = Arc::clone(collector);
         move |lua, (name, handler): (String, Function)| {
             collector.check_kind(Kind::CatalogReader)?;
             let key = Arc::new(lua.create_registry_value(handler)?);
@@ -180,7 +180,7 @@ fn parse_tool_role(options: Option<Value>) -> mlua::Result<ToolRole> {
     if matches!(options, Value::Nil) {
         return Ok(ToolRole::General);
     }
-    let json = from_lua(options).map_err(lua_error)?;
+    let json = from_lua(options).map_err(|error| lua_error(&error))?;
     let role_str = match &json {
         serde_json::Value::String(text) => Some(text.as_str()),
         serde_json::Value::Object(map) => map.get("role").and_then(serde_json::Value::as_str),
@@ -200,6 +200,6 @@ fn parse_tool_role(options: Option<Value>) -> mlua::Result<ToolRole> {
     }
 }
 
-fn lua_error(error: LuaError) -> mlua::Error {
+fn lua_error(error: &LuaError) -> mlua::Error {
     mlua::Error::RuntimeError(error.to_string())
 }

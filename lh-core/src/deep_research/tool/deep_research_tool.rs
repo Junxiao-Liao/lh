@@ -394,77 +394,99 @@ impl Tool for DeepResearchTool {
                 }
             }
             ParsedAction::Run(launch) => {
-                let model = self
-                    .model
-                    .read()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .clone();
-                let outcome = runner::run(DeepResearchRunRequest {
-                    workspace_root: self.workspace_root.clone(),
-                    launch,
-                    provider: Arc::clone(&self.provider),
-                    model,
-                    thinking: self.thinking,
-                    provider_factory: self.provider_factory.clone(),
-                    configuration: self.configuration.clone(),
-                    tools: Arc::clone(&self.tools),
-                    approver: context.approval,
-                    call_entry: context.call_entry,
-                    output: context.output,
-                    events: Arc::clone(&self.events),
-                    usage_recorder: self.usage_recorder.clone(),
-                    interrupt: Arc::clone(&context.interrupt),
-                    cancel: context.cancel.child_token(),
-                    now: context.now,
-                })
-                .await;
-                match outcome {
-                    Ok(outcome) => {
-                        if outcome.state == DeepResearchRunState::Interrupted {
-                            let mut result = self.base(
-                                call,
-                                ExecutionOutcome::Failed,
-                                format!(
-                                    "Deep research {} interrupted ({}/{} tokens, {} passages retained). Resume with resume=\"{}\".",
-                                    outcome.run_id.as_str(),
-                                    outcome.tokens_spent,
-                                    outcome.token_budget,
-                                    outcome.passages_retained,
-                                    outcome.run_id.as_str()
-                                ),
-                            );
-                            result.termination = Some(Termination::Interrupted);
-                            result.effect_outcome = EffectOutcome::Possible;
-                            return result;
-                        }
-                        if outcome.state == DeepResearchRunState::Failed {
-                            let mut result = self.base(
-                                call,
-                                ExecutionOutcome::Failed,
-                                format!(
-                                    "Deep research {} failed ({}/{} tokens, {} passages retained). Resume with resume=\"{}\".",
-                                    outcome.run_id.as_str(),
-                                    outcome.tokens_spent,
-                                    outcome.token_budget,
-                                    outcome.passages_retained,
-                                    outcome.run_id.as_str()
-                                ),
-                            );
-                            result.effect_outcome = EffectOutcome::Possible;
-                            return result;
-                        }
-                        let bounded = bound_head(&outcome.report_markdown, &DEFAULT_OUTPUT_LIMITS);
-                        let mut result = self.base(
-                            call,
-                            ExecutionOutcome::Completed,
-                            bounded.text.unwrap_or_default(),
-                        );
-                        result.effect_outcome = EffectOutcome::None;
-                        result
-                    }
-                    Err(error) => self.base(call, ExecutionOutcome::Failed, error.to_string()),
-                }
+                let outcome = self.execute_run(launch, context).await;
+                self.format_run_outcome(call, outcome)
             }
+        }
+    }
+}
+
+impl DeepResearchTool {
+    async fn execute_run(
+        &self,
+        launch: DeepResearchLaunch,
+        context: &ToolCallContext<'_>,
+    ) -> Result<crate::deep_research::DeepResearchOutcome, crate::deep_research::DeepResearchError>
+    {
+        let model = self
+            .model
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        Box::pin(runner::run(DeepResearchRunRequest {
+            workspace_root: self.workspace_root.clone(),
+            launch,
+            provider: Arc::clone(&self.provider),
+            model,
+            thinking: self.thinking,
+            provider_factory: self.provider_factory.clone(),
+            configuration: self.configuration.clone(),
+            tools: Arc::clone(&self.tools),
+            approver: context.approval,
+            call_entry: context.call_entry,
+            output: context.output,
+            events: Arc::clone(&self.events),
+            usage_recorder: self.usage_recorder.clone(),
+            interrupt: Arc::clone(&context.interrupt),
+            cancel: context.cancel.child_token(),
+            now: context.now,
+        }))
+        .await
+    }
+
+    fn format_run_outcome(
+        &self,
+        call: &ToolCall,
+        outcome: Result<
+            crate::deep_research::DeepResearchOutcome,
+            crate::deep_research::DeepResearchError,
+        >,
+    ) -> ToolResult {
+        match outcome {
+            Ok(outcome) => {
+                if outcome.state == DeepResearchRunState::Interrupted {
+                    let mut result = self.base(
+                        call,
+                        ExecutionOutcome::Failed,
+                        format!(
+                            "Deep research {} interrupted ({}/{} tokens, {} passages retained). Resume with resume=\"{}\".",
+                            outcome.run_id.as_str(),
+                            outcome.tokens_spent,
+                            outcome.token_budget,
+                            outcome.passages_retained,
+                            outcome.run_id.as_str()
+                        ),
+                    );
+                    result.termination = Some(Termination::Interrupted);
+                    result.effect_outcome = EffectOutcome::Possible;
+                    return result;
+                }
+                if outcome.state == DeepResearchRunState::Failed {
+                    let mut result = self.base(
+                        call,
+                        ExecutionOutcome::Failed,
+                        format!(
+                            "Deep research {} failed ({}/{} tokens, {} passages retained). Resume with resume=\"{}\".",
+                            outcome.run_id.as_str(),
+                            outcome.tokens_spent,
+                            outcome.token_budget,
+                            outcome.passages_retained,
+                            outcome.run_id.as_str()
+                        ),
+                    );
+                    result.effect_outcome = EffectOutcome::Possible;
+                    return result;
+                }
+                let bounded = bound_head(&outcome.report_markdown, &DEFAULT_OUTPUT_LIMITS);
+                let mut result = self.base(
+                    call,
+                    ExecutionOutcome::Completed,
+                    bounded.text.unwrap_or_default(),
+                );
+                result.effect_outcome = EffectOutcome::None;
+                result
+            }
+            Err(error) => self.base(call, ExecutionOutcome::Failed, error.to_string()),
         }
     }
 }

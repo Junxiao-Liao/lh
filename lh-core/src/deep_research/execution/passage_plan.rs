@@ -81,14 +81,12 @@ pub(crate) fn derive_passage_id(canonical_locator: &str, text: &str) -> PassageI
     hasher.update(b"\n");
     hasher.update(normalized.as_bytes());
     let digest = hasher.finalize();
-    let hex = format!(
-        "p-{:02x}{:02x}{:02x}{:02x}",
-        digest[0], digest[1], digest[2], digest[3]
-    );
-    match PassageId::new(hex) {
-        Ok(id) => id,
-        Err(_) => unreachable!(),
-    }
+    let hex_suffix: String = digest
+        .iter()
+        .take(4)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    PassageId::trusted(format!("p-{hex_suffix}"))
 }
 
 pub(crate) fn plan_passages(

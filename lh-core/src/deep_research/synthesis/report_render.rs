@@ -51,6 +51,19 @@ pub(crate) fn render_markdown(context: &ReportRenderContext<'_>) -> String {
     }
 
     let mut cited_order: BTreeMap<String, &PassageRecord> = BTreeMap::new();
+    render_sections(&mut out, report, verification, passages, &mut cited_order);
+    render_trailing_blocks(&mut out, report, verification, cited_order);
+    out.push_str(&format!("_{}_\n", verification.attribution_note));
+    out
+}
+
+fn render_sections<'a>(
+    out: &mut String,
+    report: &StructuredReport,
+    verification: &VerificationReport,
+    passages: &'a HashMap<String, PassageRecord>,
+    cited_order: &mut BTreeMap<String, &'a PassageRecord>,
+) {
     let mut flat_index = 0usize;
     for section in &report.sections {
         out.push_str(&format!("## {}\n\n", section.heading));
@@ -88,7 +101,14 @@ pub(crate) fn render_markdown(context: &ReportRenderContext<'_>) -> String {
         }
         out.push('\n');
     }
+}
 
+fn render_trailing_blocks(
+    out: &mut String,
+    report: &StructuredReport,
+    verification: &VerificationReport,
+    cited_order: BTreeMap<String, &PassageRecord>,
+) {
     let rejected = verification.rejected_claims();
     if !rejected.is_empty() {
         out.push_str("## Rejected or Unverified Claims\n\n");
@@ -123,7 +143,4 @@ pub(crate) fn render_markdown(context: &ReportRenderContext<'_>) -> String {
         }
         out.push('\n');
     }
-
-    out.push_str(&format!("_{}_\n", verification.attribution_note));
-    out
 }

@@ -64,88 +64,21 @@ pub(in crate::deep_research) async fn run_search(
             outcome.budget_capped = true;
             return Ok(merged);
         }
-        let args = build_search_arguments(
-            &search.query,
-            search.limit.clamp(1, 20),
-            search.scope.as_deref(),
-        );
-        let call = ToolCall {
-            call_id: ctx.shared.next_call_id(ctx.run_id, "search"),
-            tool_name: tool_name.clone(),
-            arguments: args.to_string(),
-        };
-        let tool_ctx = ToolCallContext {
-            call_entry: ctx.call_entry,
-            now: ctx.now,
-            interrupt: Arc::clone(&ctx.interrupt),
-            cancel: ctx.cancel.child_token(),
-            approval: ctx.approver,
-            output: ctx.output,
-            progress: ctx.progress.clone(),
-        };
-        let result = ctx.tools.execute(&call, &tool_ctx).await;
-        if ctx.interrupt.load(Ordering::Relaxed) {
-            outcome.interrupted = true;
-            return Ok(merged);
-        }
-        if result.execution_outcome != ExecutionOutcome::Completed {
-            ctx.shared.record_search_transient_failure(&tool_name);
-            ctx.store
-                .record_step(&StepRecord {
-                    step_key,
-                    phase: "search".to_owned(),
-                    round_index: round,
-                    state: StepState::Failed,
-                    tokens_spent: 0,
-                    tokens_estimated: false,
-                    tool_calls: 1,
-                    result_payload: result.bounded_output.clone(),
-                    created_at: ctx.now,
-                })
-                .await?;
-            continue;
-        }
-        let body = read_tool_body(ctx.workspace_root, &result).await;
-        match parse_search_response(&tool_name, &body) {
-            Ok(parsed) => {
-                ctx.shared.reset_search_failures(&tool_name);
+        let step_outcome =
+            run_single_search_tool(ctx, round, &tool_name, step_key, search, outcome).await?;
+        match step_outcome {
+            SearchToolOutcome::Interrupted => {
+                outcome.interrupted = true;
+                return Ok(merged);
+            }
+            SearchToolOutcome::Failed => {}
+            SearchToolOutcome::Hits(hits) => {
                 any_success = true;
-                outcome.succeeded_actions += 1;
-                let payload = serde_json::to_string(&parsed.results).ok();
-                ctx.store
-                    .record_step(&StepRecord {
-                        step_key,
-                        phase: "search".to_owned(),
-                        round_index: round,
-                        state: StepState::Completed,
-                        tokens_spent: 0,
-                        tokens_estimated: false,
-                        tool_calls: 1,
-                        result_payload: payload,
-                        created_at: ctx.now,
-                    })
-                    .await?;
-                for hit in parsed.results {
+                for hit in hits {
                     if seen_urls.insert(canonicalize_url(&hit.url)) {
                         merged.push(hit);
                     }
                 }
-            }
-            Err(error) => {
-                ctx.shared.disable_search_tool(&tool_name);
-                ctx.store
-                    .record_step(&StepRecord {
-                        step_key,
-                        phase: "search".to_owned(),
-                        round_index: round,
-                        state: StepState::Failed,
-                        tokens_spent: 0,
-                        tokens_estimated: false,
-                        tool_calls: 1,
-                        result_payload: Some(error.to_string()),
-                        created_at: ctx.now,
-                    })
-                    .await?;
             }
         }
     }
@@ -153,4 +86,99 @@ pub(in crate::deep_research) async fn run_search(
         outcome.failed_actions += 1;
     }
     Ok(merged)
+}
+
+enum SearchToolOutcome {
+    Interrupted,
+    Failed,
+    Hits(Vec<SearchHit>),
+}
+
+async fn run_single_search_tool(
+    ctx: &GatherContext<'_>,
+    round: u32,
+    tool_name: &str,
+    step_key: String,
+    search: &SearchAction,
+    outcome: &mut GatherBatchOutcome,
+) -> Result<SearchToolOutcome, DeepResearchError> {
+    let args = build_search_arguments(
+        &search.query,
+        search.limit.clamp(1, 20),
+        search.scope.as_deref(),
+    );
+    let call = ToolCall {
+        call_id: ctx.shared.next_call_id(ctx.run_id, "search"),
+        tool_name: tool_name.to_owned(),
+        arguments: args.to_string(),
+    };
+    let tool_ctx = ToolCallContext {
+        call_entry: ctx.call_entry,
+        now: ctx.now,
+        interrupt: Arc::clone(&ctx.interrupt),
+        cancel: ctx.cancel.child_token(),
+        approval: ctx.approver,
+        output: ctx.output,
+        progress: ctx.progress.clone(),
+    };
+    let result = ctx.tools.execute(&call, &tool_ctx).await;
+    if ctx.interrupt.load(Ordering::Relaxed) {
+        return Ok(SearchToolOutcome::Interrupted);
+    }
+    if result.execution_outcome != ExecutionOutcome::Completed {
+        ctx.shared.record_search_transient_failure(tool_name);
+        record_search_step(
+            ctx,
+            round,
+            step_key,
+            StepState::Failed,
+            result.bounded_output.clone(),
+        )
+        .await?;
+        return Ok(SearchToolOutcome::Failed);
+    }
+    let body = read_tool_body(ctx.workspace_root, &result).await;
+    match parse_search_response(tool_name, &body) {
+        Ok(parsed) => {
+            ctx.shared.reset_search_failures(tool_name);
+            outcome.succeeded_actions += 1;
+            let payload = serde_json::to_string(&parsed.results).ok();
+            record_search_step(ctx, round, step_key, StepState::Completed, payload).await?;
+            Ok(SearchToolOutcome::Hits(parsed.results))
+        }
+        Err(error) => {
+            ctx.shared.disable_search_tool(tool_name);
+            record_search_step(
+                ctx,
+                round,
+                step_key,
+                StepState::Failed,
+                Some(error.to_string()),
+            )
+            .await?;
+            Ok(SearchToolOutcome::Failed)
+        }
+    }
+}
+
+async fn record_search_step(
+    ctx: &GatherContext<'_>,
+    round: u32,
+    step_key: String,
+    state: StepState,
+    result_payload: Option<String>,
+) -> Result<(), DeepResearchError> {
+    ctx.store
+        .record_step(&StepRecord {
+            step_key,
+            phase: "search".to_owned(),
+            round_index: round,
+            state,
+            tokens_spent: 0,
+            tokens_estimated: false,
+            tool_calls: 1,
+            result_payload,
+            created_at: ctx.now,
+        })
+        .await
 }

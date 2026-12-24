@@ -57,69 +57,78 @@ pub struct DynamicWorkflowOutcome {
     pub result: Option<String>,
 }
 
+struct PreparedRun {
+    run_id: DynamicWorkflowRunId,
+    name: String,
+    script: String,
+    arguments: Json,
+    budget_tokens: Option<u64>,
+    replay: Vec<super::store::DynamicWorkflowChildRecord>,
+}
+
+async fn load_or_create_run(
+    store: &DynamicWorkflowStore,
+    request: &DynamicWorkflowRun<'_>,
+) -> Result<PreparedRun, DynamicWorkflowsError> {
+    if let Some(run_id) = &request.run_id {
+        let record =
+            store
+                .run(run_id)
+                .await?
+                .ok_or_else(|| DynamicWorkflowsError::RunNotFound {
+                    run_id: run_id.as_str().to_owned(),
+                })?;
+        let children = store.children(run_id).await?;
+        store
+            .set_run_state(run_id, DynamicWorkflowRunState::Running, None, None)
+            .await?;
+        return Ok(PreparedRun {
+            run_id: record.run_id,
+            name: record.name,
+            script: record.script,
+            arguments: serde_json::from_str(&record.arguments).unwrap_or(Json::Null),
+            budget_tokens: record.budget_tokens,
+            replay: children,
+        });
+    }
+    let run_id = DynamicWorkflowRunId::new(format!("wf-{}", uuid::Uuid::new_v4().simple()))?;
+    store
+        .record_run(&DynamicWorkflowRunRecord {
+            run_id: run_id.clone(),
+            name: request.name.clone(),
+            origin: request.origin,
+            script: request.script.clone(),
+            arguments: serde_json::to_string(&request.arguments).unwrap_or_default(),
+            backend: Some(crate::agents::BUILTIN_BACKEND.to_owned()),
+            budget_tokens: request.budget_tokens,
+            state: DynamicWorkflowRunState::Running,
+            result: None,
+            created_at: request.now,
+            ended_at: None,
+        })
+        .await?;
+    Ok(PreparedRun {
+        run_id,
+        name: request.name.clone(),
+        script: request.script.clone(),
+        arguments: request.arguments.clone(),
+        budget_tokens: request.budget_tokens,
+        replay: Vec::new(),
+    })
+}
+
 pub(crate) async fn run(
     request: DynamicWorkflowRun<'_>,
 ) -> Result<DynamicWorkflowOutcome, DynamicWorkflowsError> {
     let store = DynamicWorkflowStore::new(&request.database);
-    let loaded = match &request.run_id {
-        Some(run_id) => {
-            let record =
-                store
-                    .run(run_id)
-                    .await?
-                    .ok_or_else(|| DynamicWorkflowsError::RunNotFound {
-                        run_id: run_id.as_str().to_owned(),
-                    })?;
-            let children = store.children(run_id).await?;
-            Some((record, children))
-        }
-        None => None,
-    };
-    let (run_id, name, origin, script, arguments, budget_tokens, replay) = match loaded {
-        Some((record, children)) => (
-            record.run_id.clone(),
-            record.name.clone(),
-            record.origin,
-            record.script.clone(),
-            serde_json::from_str(&record.arguments).unwrap_or(Json::Null),
-            record.budget_tokens,
-            children,
-        ),
-        None => {
-            let run_id =
-                DynamicWorkflowRunId::new(format!("wf-{}", uuid::Uuid::new_v4().simple()))?;
-            (
-                run_id,
-                request.name.clone(),
-                request.origin,
-                request.script.clone(),
-                request.arguments.clone(),
-                request.budget_tokens,
-                Vec::new(),
-            )
-        }
-    };
-    if request.run_id.is_none() {
-        store
-            .record_run(&DynamicWorkflowRunRecord {
-                run_id: run_id.clone(),
-                name: name.clone(),
-                origin,
-                script: script.clone(),
-                arguments: serde_json::to_string(&arguments).unwrap_or_default(),
-                backend: Some(crate::agents::BUILTIN_BACKEND.to_owned()),
-                budget_tokens,
-                state: DynamicWorkflowRunState::Running,
-                result: None,
-                created_at: request.now,
-                ended_at: None,
-            })
-            .await?;
-    } else {
-        store
-            .set_run_state(&run_id, DynamicWorkflowRunState::Running, None, None)
-            .await?;
-    }
+    let PreparedRun {
+        run_id,
+        name,
+        script,
+        arguments,
+        budget_tokens,
+        replay,
+    } = load_or_create_run(&store, &request).await?;
     let state = Arc::new(RunState {
         run_id: run_id.clone(),
         run_name: name.clone(),
@@ -141,7 +150,7 @@ pub(crate) async fn run(
     request.events.emit(SessionEvent::DynamicWorkflowStarted {
         dynamic_workflow: state.summary(DynamicWorkflowRunState::Running),
     });
-    let executed = execute(&request, &state, &script, &arguments).await;
+    let executed = Box::pin(execute(&request, &state, &script, &arguments)).await;
     if executed.is_err() {
         state.cancel.cancel();
         let children = state.lock().children.clone();
@@ -220,7 +229,7 @@ async fn execute(
         call_entry: request.call_entry,
         now: request.now,
     };
-    let values = scheduler::drive_threads(scheduler::DriveThreadsRequest {
+    let values = Box::pin(scheduler::drive_threads(scheduler::DriveThreadsRequest {
         lua: &lua,
         state,
         approver: &approver,
@@ -228,7 +237,7 @@ async fn execute(
         now: request.now,
         threads: vec![thread],
         initial: vec![vec![args]],
-    })
+    }))
     .await?;
     let final_value = values.into_iter().next().unwrap_or(mlua::Value::Nil);
     let json = from_lua(final_value).map_err(|error| DynamicWorkflowsError::Script {

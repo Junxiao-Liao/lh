@@ -219,7 +219,7 @@ impl ChildSpawner for ChildRegistry {
         let detach = Arc::clone(&prepared.detach);
         let completion = prepared.completion.clone();
         let waiter_cancel = prepared.interrupt.token();
-        let abort = spawn_run(inner.clone(), request, prepared);
+        let abort = spawn_run(Arc::clone(&inner), request, prepared);
         if let Some(entry) = inner
             .live
             .lock()

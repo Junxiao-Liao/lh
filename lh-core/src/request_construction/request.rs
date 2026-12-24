@@ -94,7 +94,7 @@ pub(crate) async fn build_from_entries(
                     text: render_summary_message(&payload),
                 }
             }
-            _ => continue,
+            EntryKind::TurnBoundary => continue,
         };
         messages.push(message);
     }

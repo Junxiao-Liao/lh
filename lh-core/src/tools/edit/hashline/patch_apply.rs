@@ -36,7 +36,7 @@ pub(crate) fn apply(text: &str, section: &Section) -> Result<String, ApplyError>
         }
     }
     for (index, (start, end)) in spans.iter().enumerate() {
-        for (other_start, other_end) in &spans[index + 1..] {
+        for (other_start, other_end) in spans.get(index + 1..).unwrap_or_default() {
             if start <= other_end && other_start <= end {
                 return Err(ApplyError::Overlap {
                     line: (*start).max(*other_start),
@@ -79,7 +79,9 @@ pub(crate) fn apply(text: &str, section: &Section) -> Result<String, ApplyError>
             position = end + 1;
             continue;
         }
-        out.push(lines[(position - 1) as usize].to_owned());
+        if let Some(&line) = lines.get((position - 1) as usize) {
+            out.push(line.to_owned());
+        }
         emit_inserts(&section.ops, InsertPoint::After(position), &mut out);
         position += 1;
     }
@@ -95,6 +97,7 @@ pub(crate) fn apply(text: &str, section: &Section) -> Result<String, ApplyError>
     Ok(result)
 }
 
+#[derive(Clone, Copy)]
 enum InsertPoint {
     Before(u64),
     After(u64),

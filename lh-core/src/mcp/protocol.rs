@@ -66,8 +66,7 @@ pub(super) async fn list_all_tools(
         let raw_tools = result
             .get("tools")
             .and_then(Json::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
+            .map_or(&[][..], Vec::as_slice);
         for item in raw_tools {
             let Some(name) = item.get("name").and_then(Json::as_str) else {
                 continue;
@@ -164,9 +163,8 @@ pub(super) fn validate_tool_arguments(
     schema: &Json,
     arguments: &Json,
 ) -> Result<(), McpError> {
-    let validator = match jsonschema::validator_for(schema) {
-        Ok(validator) => validator,
-        Err(_) => return Ok(()),
+    let Ok(validator) = jsonschema::validator_for(schema) else {
+        return Ok(());
     };
     let errors: Vec<String> = validator
         .iter_errors(arguments)

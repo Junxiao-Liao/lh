@@ -93,45 +93,13 @@ impl DriverDropSignal {
     }
 }
 
-pub(crate) struct DatabaseLease {
-    db: Option<toasty::Db>,
+struct LeaseReleaseGuard {
     manager: Arc<ManagerInner>,
     generation_id: u64,
 }
 
-impl DatabaseLease {
-    pub(crate) fn db(&self) -> &toasty::Db {
-        match self.db.as_ref() {
-            Some(db) => db,
-            None => unreachable!("lease database only absent during drop"),
-        }
-    }
-
-    pub(crate) fn db_mut(&mut self) -> &mut toasty::Db {
-        match self.db.as_mut() {
-            Some(db) => db,
-            None => unreachable!("lease database only absent during drop"),
-        }
-    }
-}
-
-impl std::ops::Deref for DatabaseLease {
-    type Target = toasty::Db;
-
-    fn deref(&self) -> &Self::Target {
-        self.db()
-    }
-}
-
-impl std::ops::DerefMut for DatabaseLease {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.db_mut()
-    }
-}
-
-impl Drop for DatabaseLease {
+impl Drop for LeaseReleaseGuard {
     fn drop(&mut self) {
-        drop(self.db.take());
         {
             let mut state = lock_state(&self.manager);
             let generation = match &mut *state {
@@ -148,6 +116,35 @@ impl Drop for DatabaseLease {
             }
         }
         self.manager.supervisor_wake.notify_one();
+    }
+}
+
+pub(crate) struct DatabaseLease {
+    db: toasty::Db,
+    _guard: LeaseReleaseGuard,
+}
+
+impl DatabaseLease {
+    pub(crate) fn db(&self) -> &toasty::Db {
+        &self.db
+    }
+
+    pub(crate) fn db_mut(&mut self) -> &mut toasty::Db {
+        &mut self.db
+    }
+}
+
+impl std::ops::Deref for DatabaseLease {
+    type Target = toasty::Db;
+
+    fn deref(&self) -> &Self::Target {
+        self.db()
+    }
+}
+
+impl std::ops::DerefMut for DatabaseLease {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.db_mut()
     }
 }
 
@@ -246,9 +243,11 @@ impl LeaseManager {
                         generation.active_leases += 1;
                         generation.last_activity = Instant::now();
                         return Ok(DatabaseLease {
-                            db: Some(generation.db.clone()),
-                            manager: Arc::clone(&self.inner),
-                            generation_id: generation.id,
+                            db: generation.db.clone(),
+                            _guard: LeaseReleaseGuard {
+                                manager: Arc::clone(&self.inner),
+                                generation_id: generation.id,
+                            },
                         });
                     }
                     ManagerState::Closed {

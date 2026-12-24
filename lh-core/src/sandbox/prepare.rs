@@ -39,19 +39,19 @@ pub async fn setup_sandbox(
         return Err(SandboxError::Interrupted);
     }
     let kvm_available = kvm_accessible();
-    let had_runtime = runtime_already_installed(cache_dir).await;
+    let had_runtime = Box::pin(runtime_already_installed(cache_dir)).await;
     on_progress(&SandboxProgress::status(
         SandboxProgressStage::CheckingRuntime,
         t!(crate::sandbox::strings::PROGRESS_CHECKING_RUNTIME).to_string(),
     ));
-    ensure_backend(cache_dir, cancel, on_progress).await?;
+    Box::pin(ensure_backend(cache_dir, cancel, on_progress)).await?;
     let runtime_installed_now = !had_runtime;
 
     on_progress(&SandboxProgress::status(
         SandboxProgressStage::ResolvingImage,
         t!(crate::sandbox::strings::PROGRESS_CHECKING_IMAGE).to_string(),
     ));
-    if Image::get(image).await.is_ok() {
+    if Box::pin(Image::get(image)).await.is_ok() {
         return Ok(SandboxSetupReport {
             runtime_installed_now,
             image: image.to_owned(),
@@ -82,11 +82,16 @@ pub async fn setup_sandbox(
             .root_disk(1024)
             .ephemeral(true)
             .replace();
-        match create_with_cancellation(builder, cancel, STRUCTURED_PROGRESS_INTERVAL, on_progress)
-            .await
+        match Box::pin(create_with_cancellation(
+            builder,
+            cancel,
+            STRUCTURED_PROGRESS_INTERVAL,
+            on_progress,
+        ))
+        .await
         {
             Ok(sandbox) => {
-                let _ = sandbox.destroy().await;
+                let _ = Box::pin(sandbox.destroy()).await;
                 return Ok(SandboxSetupReport {
                     runtime_installed_now,
                     image: image.to_owned(),
@@ -96,7 +101,7 @@ pub async fn setup_sandbox(
             }
             Err(SandboxError::Interrupted) => return Err(SandboxError::Interrupted),
             Err(error) => {
-                if Image::get(image).await.is_ok() {
+                if Box::pin(Image::get(image)).await.is_ok() {
                     return Ok(SandboxSetupReport {
                         runtime_installed_now,
                         image: image.to_owned(),

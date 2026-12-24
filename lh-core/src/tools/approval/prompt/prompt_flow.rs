@@ -16,155 +16,181 @@ use crate::tools::approval::{
     verdict::{AllowBasis, AuditVerdict, Decision, GrantScope, StoredGrantScope, Verdict},
 };
 
+pub(in crate::tools::approval) struct PromptRequest<'a> {
+    pub action: &'a Action,
+    pub prepared: &'a PreparedAction,
+    pub verdict: &'a Verdict,
+    pub call_entry: EntryOrdinal,
+    pub now: TimestampMs,
+    pub cancel: &'a CancellationToken,
+}
+
 impl ApprovalGate {
     pub(in crate::tools::approval) async fn ask_user(
         &self,
-        action: &Action,
-        prepared: &PreparedAction,
-        verdict: &Verdict,
-        call_entry: EntryOrdinal,
-        now: TimestampMs,
-        cancel: &CancellationToken,
+        request: PromptRequest<'_>,
     ) -> Decision {
-        let grant_key = match &prepared.grant_paths {
-            GrantPaths::Unresolved => Err(GrantKeyError::UnresolvedPath),
-            GrantPaths::Resolved(paths) => {
-                GrantKey::for_action(action, prepared.tokens.as_ref(), paths)
-            }
-            GrantPaths::NotApplicable => {
-                GrantKey::for_action(action, prepared.tokens.as_ref(), &[])
-            }
-        };
-        let scopes: &[GrantScope] = if grant_key.is_err() {
-            &[GrantScope::Once]
-        } else if prepare::is_harness_state_write(action) {
-            &[GrantScope::Once, GrantScope::Session]
-        } else if matches!(action, Action::DynamicWorkflowFanout(_)) {
-            &[GrantScope::Once, GrantScope::Project]
-        } else {
-            &[GrantScope::Once, GrantScope::Session, GrantScope::Project]
-        };
+        let grant_key = resolve_grant_key(request.action, request.prepared);
+        let scopes = available_scopes(request.action, grant_key.is_ok());
         let prompt = ApprovalPrompt {
-            action,
-            verdict,
-            location: action.location(),
+            action: request.action,
+            verdict: request.verdict,
+            location: request.action.location(),
             scopes,
             grant_key: grant_key.as_ref().ok(),
         };
         let answer = tokio::select! {
             biased;
-            _ = cancel.cancelled() => Err(crate::tools::approval::answerer::AnswerError::new(
+            _ = request.cancel.cancelled() => Err(crate::tools::approval::answerer::AnswerError::new(
                 t!(ANSWER_UNAVAILABLE).as_ref(),
             )),
-            answer = self.answerer.decide(&prompt, cancel) => answer,
+            answer = self.answerer.decide(&prompt, request.cancel) => answer,
         };
-        let answer = match answer {
-            Ok(answer) => answer,
-            Err(_) => {
-                return self
-                    .deny(
-                        call_entry,
-                        action,
-                        AuditVerdict::Unavailable,
-                        t!(ANSWER_UNAVAILABLE).to_string(),
-                        now,
-                    )
-                    .await;
-            }
+        let Ok(answer) = answer else {
+            return self
+                .deny(
+                    request.call_entry,
+                    request.action,
+                    AuditVerdict::Unavailable,
+                    t!(ANSWER_UNAVAILABLE).to_string(),
+                    request.now,
+                )
+                .await;
         };
         match answer {
             Answer::Reject => {
                 self.deny(
-                    call_entry,
-                    action,
-                    audit_verdict(verdict),
-                    t!(REJECTED_WITH_REASON, reason = verdict.reason()).to_string(),
-                    now,
+                    request.call_entry,
+                    request.action,
+                    audit_verdict(request.verdict),
+                    t!(REJECTED_WITH_REASON, reason = request.verdict.reason()).to_string(),
+                    request.now,
                 )
                 .await
             }
             Answer::Once => {
                 self.allow(
-                    call_entry,
-                    action,
+                    request.call_entry,
+                    request.action,
                     AllowBasis::UserGrant {
                         scope: GrantScope::Once,
-                        verdict: verdict.kind(),
+                        verdict: request.verdict.kind(),
                     },
-                    Some(verdict.reason()),
-                    now,
+                    Some(request.verdict.reason()),
+                    request.now,
                 )
                 .await
             }
-            Answer::Forever(scope) => {
-                let Ok(key) = grant_key else {
-                    return self
-                        .deny(
-                            call_entry,
-                            action,
-                            AuditVerdict::Unavailable,
-                            t!(GRANT_UNAVAILABLE).to_string(),
-                            now,
-                        )
-                        .await;
-                };
-                if !scopes.contains(&scope.grant_scope()) {
-                    return self
-                        .deny(
-                            call_entry,
-                            action,
-                            AuditVerdict::Unavailable,
-                            t!(ANSWER_UNAVAILABLE).to_string(),
-                            now,
-                        )
-                        .await;
-                }
-                let stored: Result<(), ()> = match scope {
-                    StoredGrantScope::Session => {
-                        let result = self
-                            .session_grants
-                            .record(&key.columns(), now)
-                            .await
-                            .map(|_| ())
-                            .map_err(|_| ());
-                        if result.is_ok() {
-                            self.invalidate_session_grants_cache().await;
-                        }
-                        result
-                    }
-                    StoredGrantScope::Project => self
-                        .project_grants
-                        .record(&key.columns(), now)
-                        .await
-                        .map(|_| ())
-                        .map_err(|_| ()),
-                };
-                match stored {
-                    Ok(()) => {
-                        self.allow(
-                            call_entry,
-                            action,
-                            AllowBasis::UserGrant {
-                                scope: scope.grant_scope(),
-                                verdict: verdict.kind(),
-                            },
-                            Some(verdict.reason()),
-                            now,
-                        )
-                        .await
-                    }
-                    Err(_) => {
-                        self.deny(
-                            call_entry,
-                            action,
-                            AuditVerdict::Unavailable,
-                            t!(GRANT_STORE_UNAVAILABLE).to_string(),
-                            now,
-                        )
-                        .await
-                    }
-                }
+            Answer::Forever(scope) => self.grant_forever(&request, grant_key, scopes, scope).await,
+        }
+    }
+
+    async fn grant_forever(
+        &self,
+        request: &PromptRequest<'_>,
+        grant_key: Result<GrantKey, GrantKeyError>,
+        scopes: &[GrantScope],
+        scope: StoredGrantScope,
+    ) -> Decision {
+        let Ok(key) = grant_key else {
+            return self
+                .deny(
+                    request.call_entry,
+                    request.action,
+                    AuditVerdict::Unavailable,
+                    t!(GRANT_UNAVAILABLE).to_string(),
+                    request.now,
+                )
+                .await;
+        };
+        if !scopes.contains(&scope.grant_scope()) {
+            return self
+                .deny(
+                    request.call_entry,
+                    request.action,
+                    AuditVerdict::Unavailable,
+                    t!(ANSWER_UNAVAILABLE).to_string(),
+                    request.now,
+                )
+                .await;
+        }
+        match self.store_grant(&key, scope, request.now).await {
+            Ok(()) => {
+                self.allow(
+                    request.call_entry,
+                    request.action,
+                    AllowBasis::UserGrant {
+                        scope: scope.grant_scope(),
+                        verdict: request.verdict.kind(),
+                    },
+                    Some(request.verdict.reason()),
+                    request.now,
+                )
+                .await
+            }
+            Err(()) => {
+                self.deny(
+                    request.call_entry,
+                    request.action,
+                    AuditVerdict::Unavailable,
+                    t!(GRANT_STORE_UNAVAILABLE).to_string(),
+                    request.now,
+                )
+                .await
             }
         }
+    }
+
+    async fn store_grant(
+        &self,
+        key: &GrantKey,
+        scope: StoredGrantScope,
+        now: TimestampMs,
+    ) -> Result<(), ()> {
+        match scope {
+            StoredGrantScope::Session => {
+                let result = self
+                    .session_grants
+                    .record(&key.columns(), now)
+                    .await
+                    .map(|_| ())
+                    .map_err(|_| ());
+                if result.is_ok() {
+                    self.invalidate_session_grants_cache().await;
+                }
+                result
+            }
+            StoredGrantScope::Project => self
+                .project_grants
+                .record(&key.columns(), now)
+                .await
+                .map(|_| ())
+                .map_err(|_| ()),
+        }
+    }
+}
+
+fn resolve_grant_key(
+    action: &Action,
+    prepared: &PreparedAction,
+) -> Result<GrantKey, GrantKeyError> {
+    match &prepared.grant_paths {
+        GrantPaths::Unresolved => Err(GrantKeyError::UnresolvedPath),
+        GrantPaths::Resolved(paths) => {
+            GrantKey::for_action(action, prepared.tokens.as_ref(), paths)
+        }
+        GrantPaths::NotApplicable => GrantKey::for_action(action, prepared.tokens.as_ref(), &[]),
+    }
+}
+
+fn available_scopes(action: &Action, has_grant_key: bool) -> &'static [GrantScope] {
+    if !has_grant_key {
+        &[GrantScope::Once]
+    } else if prepare::is_harness_state_write(action) {
+        &[GrantScope::Once, GrantScope::Session]
+    } else if matches!(action, Action::DynamicWorkflowFanout(_)) {
+        &[GrantScope::Once, GrantScope::Project]
+    } else {
+        &[GrantScope::Once, GrantScope::Session, GrantScope::Project]
     }
 }

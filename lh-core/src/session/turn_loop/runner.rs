@@ -229,7 +229,7 @@ impl SessionRunner {
             hooks::turn_start(&self.engine, turn_index).await;
             let mut turn_guard = TurnGuard::new(&self.engine, turn_index);
             self.engine.approval.observe_mode("turn_start", now());
-            let turn = match turn_step::run_turn(&self.engine, claimed, now).await {
+            let turn = match Box::pin(turn_step::run_turn(&self.engine, claimed, now)).await {
                 Ok(turn) => turn,
                 Err(error) => {
                     turn_guard.finish(hooks::TurnEndStatus::Failed).await;
@@ -255,13 +255,13 @@ impl SessionRunner {
                     turn_index += 1;
                     completed.push(turn);
                     if self.engine.interrupt_signal.is_requested() {
-                        hooks::interrupted(&self.engine).await;
+                        Box::pin(hooks::interrupted(&self.engine)).await;
                         return Err(TurnLoopError::Interrupted);
                     }
                 }
                 None => {
                     turn_guard.finish(hooks::TurnEndStatus::Interrupted).await;
-                    hooks::interrupted(&self.engine).await;
+                    Box::pin(hooks::interrupted(&self.engine)).await;
                     return Err(TurnLoopError::Interrupted);
                 }
             }
@@ -269,7 +269,7 @@ impl SessionRunner {
     }
 
     pub async fn end_session(&self) {
-        hooks::session_end(&self.engine).await;
+        Box::pin(hooks::session_end(&self.engine)).await;
     }
 
     #[cfg(feature = "sandbox")]
@@ -348,7 +348,7 @@ impl SessionRunner {
         request: super::subtask::SubtaskRequest,
         now: TimestampMs,
     ) -> Result<super::subtask::SubtaskOutcome, TurnLoopError> {
-        delegation::request_subtask(&self.engine, request, now).await
+        Box::pin(delegation::request_subtask(&self.engine, request, now)).await
     }
 
     pub async fn run_dynamic_workflow(
@@ -356,7 +356,7 @@ impl SessionRunner {
         request: super::delegation::DynamicWorkflowRequest,
         now: TimestampMs,
     ) -> Result<crate::dynamic_workflows::DynamicWorkflowOutcome, TurnLoopError> {
-        delegation::run_dynamic_workflow(&self.engine, request, now).await
+        Box::pin(delegation::run_dynamic_workflow(&self.engine, request, now)).await
     }
 
     pub async fn run_deep_research(
@@ -364,7 +364,7 @@ impl SessionRunner {
         launch: crate::deep_research::DeepResearchLaunch,
         now: TimestampMs,
     ) -> Result<crate::deep_research::DeepResearchOutcome, TurnLoopError> {
-        delegation::run_deep_research(&self.engine, launch, now).await
+        Box::pin(delegation::run_deep_research(&self.engine, launch, now)).await
     }
 
     pub async fn list_deep_research_runs(&self) -> Vec<crate::deep_research::DeepResearchListing> {

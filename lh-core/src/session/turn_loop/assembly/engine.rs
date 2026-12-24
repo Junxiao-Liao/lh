@@ -19,26 +19,21 @@ use crate::{
     session_plan::{PlanWriter, SessionPlan},
     store::SessionDatabase,
     tools::{
-        Answerer, ApprovalGate, MemoryTool, OutputFiles, OutputRecorder, PathWriteLocks,
-        ProjectGrantStore, QuestionAsker, Reviewer, ToolPolicy, ToolRegistry, tasks::TaskRegistry,
+        Answerer, ApprovalGate, OutputFiles, OutputRecorder, PathWriteLocks, ProjectGrantStore,
+        QuestionAsker, Reviewer, ToolPolicy, ToolRegistry, tasks::TaskRegistry,
     },
 };
 
 use crate::session::turn_loop::{
     context::LiveContexts,
     execution_backend::{
-        ChildAssemblyRequest, ExecutionBackendRequest, SandboxHandle, build_child_assembly,
+        ChildBuildContext, ExecutionBackendRequest, SandboxHandle, build_children,
         build_execution_backend,
     },
     interrupt::InterruptSignal,
     plan_updates::PlanUpdates,
     request_assembly::SessionContextCache,
-    tool_wiring::{
-        DeepResearchToolRequest, DelegationToolsRequest, ExtensionToolsRequest,
-        PrimaryToolsRequest, WorkspaceToolsRequest, register_deep_research_tool,
-        register_delegation_tools, register_extension_tools, register_primary_tools,
-        register_workspace_tools,
-    },
+    tool_wiring::{ToolWiringContext, wire_tools},
 };
 
 pub struct ExtensionRequest {
@@ -186,198 +181,38 @@ impl SessionEngine {
     }
 
     fn assemble_inner(
-        request: SessionAssembleRequest,
+        mut request: SessionAssembleRequest,
         child: Option<ChildContext>,
         policy: ToolPolicy,
     ) -> Self {
+        let parts = assemble_runtime_parts(&mut request, child.as_ref(), policy);
         let SessionAssembleRequest {
             workspace_root,
             database,
             ownership,
             capabilities,
-            project_grants,
             extensions,
             owns_extensions,
-            extension_credentials,
-            mcp_manager,
             interrupt_signal,
-            child_openers,
+            ..
         } = request;
         let SessionCapabilities {
-            provider,
-            reviewer,
-            answerer,
-            asker,
-            mut tools,
+            tools,
             extensions: extension_request,
             current_dir,
             events,
-            model,
             thinking,
             configuration,
             catalog,
-            apply_provider,
-            apply_model,
             provider_factory,
+            ..
         } = capabilities;
         let mcp_trust: Arc<dyn TrustDecider> = extension_request
             .as_ref()
-            .map_or_else(crate::mcp::default_trust_decider, |request| {
-                Arc::clone(&request.trust)
+            .map_or_else(crate::mcp::default_trust_decider, |req| {
+                Arc::clone(&req.trust)
             });
-        let extension_home = extension_request
-            .as_ref()
-            .map(|request| request.home.clone());
-        let session_id = database.id().as_str().to_owned();
-        let debug_log = SessionDebugLog::new(&workspace_root, &session_id, configuration.clone());
-        debug_log.set_event_sink(Arc::clone(&events));
-        let plan = SessionPlan::new(&database);
-        let plan_writer: Arc<dyn PlanWriter> =
-            Arc::new(PlanUpdates::new(plan.clone(), Arc::clone(&events)));
-        let memory = ProjectMemory::new(&workspace_root);
-        if child.is_some() {
-            tools.register(Arc::new(MemoryTool::read_only(
-                memory.clone(),
-                &workspace_root,
-                &session_id,
-            )));
-        } else {
-            register_primary_tools(
-                &mut tools,
-                PrimaryToolsRequest {
-                    workspace_root: &workspace_root,
-                    current_dir: current_dir.as_ref(),
-                    extension_home: extension_home.as_ref(),
-                    session_id: &session_id,
-                    plan_writer: &plan_writer,
-                    asker: &asker,
-                    memory: &memory,
-                    events: &events,
-                },
-            );
-        }
-        let provider = Arc::new(SwappableProvider::new(provider));
-        let write_locks = PathWriteLocks::new();
-        let model_lock = Arc::new(RwLock::new(model));
-        let provider_object: Arc<dyn Provider> = provider.clone();
-        let backend = build_execution_backend(ExecutionBackendRequest {
-            workspace_root: &workspace_root,
-            session_id: &session_id,
-            database: &database,
-            project_grants: &project_grants,
-            configuration: &configuration,
-            debug_log: &debug_log,
-            child: child.as_ref(),
-        });
-        let tasks = Arc::new(
-            TaskRegistry::new(
-                &database,
-                &workspace_root,
-                &session_id,
-                backend.bash_executor,
-                Arc::clone(&events),
-                configuration.clone(),
-            )
-            .with_debug_log(Arc::clone(&debug_log)),
-        );
-        register_workspace_tools(
-            &mut tools,
-            WorkspaceToolsRequest {
-                child: child.as_ref(),
-                workspace_root: &workspace_root,
-                session_id: &session_id,
-                configuration: &configuration,
-                tasks: &tasks,
-                file_access: &backend.file_access,
-                write_locks: &write_locks,
-                provider: &provider_object,
-                model: &model_lock,
-                apply_provider,
-                apply_model,
-                thinking,
-                debug_log: &debug_log,
-            },
-        );
-        if child.is_none() {
-            register_extension_tools(
-                &mut tools,
-                ExtensionToolsRequest {
-                    extensions: &extensions,
-                    workspace_root: &workspace_root,
-                    session_id: &session_id,
-                    write_locks: &write_locks,
-                    configuration: &configuration,
-                    extension_credentials: extension_credentials.as_ref(),
-                    mcp_manager: mcp_manager.as_ref(),
-                    events: &events,
-                },
-            );
-        }
-        let approval = Arc::new(
-            ApprovalGate::new(&workspace_root, &database, project_grants.clone())
-                .with_reviewer(Arc::clone(&reviewer))
-                .with_answerer(Arc::clone(&answerer))
-                .with_configuration(configuration.clone())
-                .with_debug_log(Arc::clone(&debug_log))
-                .with_policy(policy),
-        );
-        let children = match (&child, &provider_factory, child_openers) {
-            (None, Some(factory), Some(openers)) => {
-                let assembly = build_child_assembly(ChildAssemblyRequest {
-                    workspace_root: &workspace_root,
-                    database: &database,
-                    configuration: &configuration,
-                    factory,
-                    catalog: &catalog,
-                    reviewer: &reviewer,
-                    answerer: &answerer,
-                    project_grants: &project_grants,
-                    extensions: &extensions.extensions,
-                    events: &events,
-                    thinking,
-                    openers,
-                    sandbox: &backend.sandbox,
-                });
-                Some(Arc::new(ChildRegistry::with_debug_log(
-                    &database,
-                    assembly,
-                    Arc::clone(&debug_log),
-                )))
-            }
-            _ => None,
-        };
-        if let (Some(children), Some(factory)) = (&children, &provider_factory) {
-            register_delegation_tools(
-                &mut tools,
-                DelegationToolsRequest {
-                    children,
-                    factory,
-                    configuration: &configuration,
-                    catalog: &catalog,
-                    database: &database,
-                    events: &events,
-                },
-            );
-        }
-        let deep_research_tools = Arc::new(tools.clone());
-        let usage_store = RequestUsages::new(&database);
-        if child.is_none() {
-            register_deep_research_tool(
-                &mut tools,
-                DeepResearchToolRequest {
-                    workspace_root: &workspace_root,
-                    database: &database,
-                    provider: &provider_object,
-                    model_lock: &model_lock,
-                    thinking,
-                    provider_factory: provider_factory.as_ref(),
-                    configuration: &configuration,
-                    deep_research_tools: &deep_research_tools,
-                    events: &events,
-                    usage_store: &usage_store,
-                },
-            );
-        }
+        let extension_home = extension_request.as_ref().map(|req| req.home.clone());
         Self {
             session: Session::new(&database),
             database: database.clone(),
@@ -386,19 +221,19 @@ impl SessionEngine {
             live_contexts: LiveContexts::new(&database),
             output_recorder: OutputRecorder::new(&database),
             output_files: OutputFiles::new(&database),
-            usage: usage_store,
+            usage: parts.usage_store,
             catalog,
-            plan,
-            plan_writer,
-            memory,
-            approval,
+            plan: parts.plan,
+            plan_writer: parts.plan_writer,
+            memory: parts.memory,
+            approval: parts.approval,
             ownership,
-            provider,
-            model: model_lock,
+            provider: parts.provider,
+            model: parts.model_lock,
             thinking: AtomicU64::new(thinking.to_bits()),
             tools,
-            deep_research_tools,
-            tasks,
+            deep_research_tools: parts.deep_research_tools,
+            tasks: parts.tasks,
             events,
             interrupt_signal,
             turn_active: Arc::new(AtomicBool::new(false)),
@@ -408,21 +243,211 @@ impl SessionEngine {
             extensions,
             owns_extensions,
             configuration,
-            children,
+            children: parts.children,
             child_prompt: child.as_ref().map(|child| child.agent_prompt.clone()),
             parent_usage: child.map(|child| child.parent_usage),
             workspace_root,
             current_dir,
             extension_home,
-            session_id,
-            debug_log,
+            session_id: parts.session_id,
+            debug_log: parts.debug_log,
             session_started: AtomicBool::new(false),
             context_cache: SessionContextCache::new(),
             extra_system_sections: Vec::new(),
-            sandbox: backend.sandbox,
+            sandbox: parts.sandbox,
             mcp_manager: None,
             mcp_active: false,
             mcp_trust,
         }
     }
+}
+
+struct RuntimeParts {
+    session_id: String,
+    debug_log: Arc<SessionDebugLog>,
+    plan: SessionPlan,
+    plan_writer: Arc<dyn PlanWriter>,
+    memory: ProjectMemory,
+    provider: Arc<SwappableProvider>,
+    model_lock: Arc<RwLock<String>>,
+    tasks: Arc<TaskRegistry>,
+    usage_store: RequestUsages,
+    approval: Arc<ApprovalGate>,
+    children: Option<Arc<ChildRegistry>>,
+    deep_research_tools: Arc<ToolRegistry>,
+    sandbox: SandboxHandle,
+}
+
+fn assemble_runtime_parts(
+    request: &mut SessionAssembleRequest,
+    child: Option<&ChildContext>,
+    policy: ToolPolicy,
+) -> RuntimeParts {
+    let session_id = request.database.id().as_str().to_owned();
+    let debug_log = SessionDebugLog::new(
+        &request.workspace_root,
+        &session_id,
+        request.capabilities.configuration.clone(),
+    );
+    debug_log.set_event_sink(Arc::clone(&request.capabilities.events));
+    let plan = SessionPlan::new(&request.database);
+    let plan_writer: Arc<dyn PlanWriter> = Arc::new(PlanUpdates::new(
+        plan.clone(),
+        Arc::clone(&request.capabilities.events),
+    ));
+    let memory = ProjectMemory::new(&request.workspace_root);
+    let provider = Arc::new(SwappableProvider::new(Arc::clone(
+        &request.capabilities.provider,
+    )));
+    let model_lock = Arc::new(RwLock::new(request.capabilities.model.clone()));
+    let backend = build_execution_backend(&ExecutionBackendRequest {
+        workspace_root: &request.workspace_root,
+        session_id: &session_id,
+        database: &request.database,
+        project_grants: &request.project_grants,
+        configuration: &request.capabilities.configuration,
+        debug_log: &debug_log,
+        child,
+    });
+    let tasks = Arc::new(
+        TaskRegistry::new(
+            &request.database,
+            &request.workspace_root,
+            &session_id,
+            backend.bash_executor,
+            Arc::clone(&request.capabilities.events),
+            request.capabilities.configuration.clone(),
+        )
+        .with_debug_log(Arc::clone(&debug_log)),
+    );
+    let usage_store = RequestUsages::new(&request.database);
+    let approval = Arc::new(
+        ApprovalGate::new(
+            &request.workspace_root,
+            &request.database,
+            request.project_grants.clone(),
+        )
+        .with_reviewer(Arc::clone(&request.capabilities.reviewer))
+        .with_answerer(Arc::clone(&request.capabilities.answerer))
+        .with_configuration(request.capabilities.configuration.clone())
+        .with_debug_log(Arc::clone(&debug_log))
+        .with_policy(policy),
+    );
+    let children = assemble_children(request, child, &backend.sandbox, &debug_log);
+    let deep_research_tools = assemble_tools(
+        request,
+        &ToolAssemblyInputs {
+            child,
+            session_id: &session_id,
+            plan_writer: &plan_writer,
+            memory: &memory,
+            tasks: &tasks,
+            file_access: &backend.file_access,
+            provider: &(Arc::clone(&provider) as Arc<dyn Provider>),
+            model_lock: &model_lock,
+            debug_log: &debug_log,
+            children: children.as_ref(),
+            usage_store: &usage_store,
+        },
+    );
+    RuntimeParts {
+        session_id,
+        debug_log,
+        plan,
+        plan_writer,
+        memory,
+        provider,
+        model_lock,
+        tasks,
+        usage_store,
+        approval,
+        children,
+        deep_research_tools,
+        sandbox: backend.sandbox,
+    }
+}
+
+fn assemble_children(
+    request: &mut SessionAssembleRequest,
+    child: Option<&ChildContext>,
+    sandbox: &SandboxHandle,
+    debug_log: &Arc<SessionDebugLog>,
+) -> Option<Arc<ChildRegistry>> {
+    let caps = &request.capabilities;
+    build_children(
+        child,
+        caps.provider_factory.as_ref(),
+        request.child_openers.take(),
+        &ChildBuildContext {
+            workspace_root: &request.workspace_root,
+            database: &request.database,
+            configuration: &caps.configuration,
+            catalog: &caps.catalog,
+            reviewer: &caps.reviewer,
+            answerer: &caps.answerer,
+            project_grants: &request.project_grants,
+            extensions: &request.extensions.extensions,
+            events: &caps.events,
+            thinking: caps.thinking,
+            sandbox,
+            debug_log,
+        },
+    )
+}
+
+struct ToolAssemblyInputs<'a> {
+    child: Option<&'a ChildContext>,
+    session_id: &'a str,
+    plan_writer: &'a Arc<dyn PlanWriter>,
+    memory: &'a ProjectMemory,
+    tasks: &'a Arc<TaskRegistry>,
+    file_access: &'a Arc<dyn crate::tools::FileAccess>,
+    provider: &'a Arc<dyn Provider>,
+    model_lock: &'a Arc<RwLock<String>>,
+    debug_log: &'a Arc<SessionDebugLog>,
+    children: Option<&'a Arc<ChildRegistry>>,
+    usage_store: &'a RequestUsages,
+}
+
+fn assemble_tools(
+    request: &mut SessionAssembleRequest,
+    inputs: &ToolAssemblyInputs<'_>,
+) -> Arc<ToolRegistry> {
+    let caps = &mut request.capabilities;
+    let extension_home = caps.extensions.as_ref().map(|req| req.home.clone());
+    let write_locks = PathWriteLocks::new();
+    let apply_provider = caps.apply_provider.take();
+    let apply_model = caps.apply_model.take();
+    wire_tools(
+        &mut caps.tools,
+        ToolWiringContext {
+            child: inputs.child,
+            workspace_root: &request.workspace_root,
+            current_dir: caps.current_dir.as_ref(),
+            extension_home: extension_home.as_ref(),
+            session_id: inputs.session_id,
+            database: &request.database,
+            plan_writer: inputs.plan_writer,
+            asker: &caps.asker,
+            memory: inputs.memory,
+            configuration: &caps.configuration,
+            catalog: &caps.catalog,
+            tasks: inputs.tasks,
+            file_access: inputs.file_access,
+            write_locks: &write_locks,
+            provider: inputs.provider,
+            model_lock: inputs.model_lock,
+            apply_provider,
+            apply_model,
+            thinking: caps.thinking,
+            debug_log: inputs.debug_log,
+            extensions: &request.extensions,
+            extension_credentials: request.extension_credentials.as_ref(),
+            mcp_manager: request.mcp_manager.as_ref(),
+            events: &caps.events,
+            children: inputs.children,
+            provider_factory: caps.provider_factory.as_ref(),
+            usage_store: inputs.usage_store,
+        },
+    )
 }

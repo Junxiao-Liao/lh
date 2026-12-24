@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     agents::{
         BUILTIN_BACKEND, ChildCancelScope, ChildRunResult, ChildSpawnError, ChildSpawnOutcome,
-        ChildSpawnRequest, SpawnApprover, resolve_agent,
+        ChildSpawnRequest, SpawnApprovalRequest, SpawnApprover, resolve_agent,
         strings::{
             ARG_TASK_REQUIRED_COMPLETED_RESUME, FULL_REPORT_LINE, LEGACY_EXTERNAL_CHILD_REMOVED,
             SUBAGENT_CANCELLED, SUBAGENT_NONE, SUBAGENT_STARTED,
@@ -69,12 +69,14 @@ impl SubagentTool {
         };
         let model = match approver
             .authorize(
-                &configuration,
-                agent,
+                &SpawnApprovalRequest {
+                    configuration: &configuration,
+                    agent,
+                    task_label: &label,
+                    providers: &self.providers,
+                    catalog: &self.catalog,
+                },
                 requested_model.as_ref(),
-                &label,
-                &self.providers,
-                &self.catalog,
             )
             .await
         {
@@ -120,62 +122,16 @@ impl SubagentTool {
             requested_model,
             background,
         } = spec;
-        let Some(record) = self.spawner.child_record(&child_id).await else {
-            return self.rejected(call, ChildSpawnError::NotAChild { child_id }.to_string());
+        let record = match self
+            .validate_resumable_child(&child_id, requested_agent.as_deref())
+            .await
+        {
+            Ok(record) => record,
+            Err(message) => return self.rejected(call, message),
         };
-        if record.backend != BUILTIN_BACKEND {
-            return self.rejected(
-                call,
-                t!(
-                    LEGACY_EXTERNAL_CHILD_REMOVED,
-                    child_id = record.child_id.as_str()
-                )
-                .to_string(),
-            );
-        }
-        if let Some(requested) = requested_agent.as_deref()
-            && requested != record.agent
-        {
-            return self.rejected(
-                call,
-                ChildSpawnError::AgentMismatch {
-                    child_id,
-                    requested: requested.to_owned(),
-                    actual: record.agent,
-                }
-                .to_string(),
-            );
-        }
-        if record.state.is_active() {
-            return self.rejected(call, ChildSpawnError::Running { child_id }.to_string());
-        }
-        if !record.resumable
-            && !matches!(
-                record.state,
-                TaskState::Completed | TaskState::Failed | TaskState::Interrupted
-            )
-        {
-            return self.rejected(
-                call,
-                ChildSpawnError::NotResumable {
-                    child_id,
-                    state: record.state,
-                }
-                .to_string(),
-            );
-        }
-        let task = match requested_task {
-            Some(task) => task,
-            None if matches!(record.state, TaskState::Failed | TaskState::Interrupted) => {
-                let reason = record
-                    .failure_reason
-                    .as_deref()
-                    .unwrap_or_else(|| record.state.as_str());
-                render_template(prompt_text(RESUME_RECOVERY_PROMPT), &[("reason", reason)])
-            }
-            None => {
-                return self.rejected(call, t!(ARG_TASK_REQUIRED_COMPLETED_RESUME).to_string());
-            }
+        let task = match resolve_resume_task(&record, requested_task) {
+            Ok(task) => task,
+            Err(message) => return self.rejected(call, message),
         };
         let configuration = self.configuration.get();
         let agent = match resolve_agent(Some(record.agent.as_str()), None) {
@@ -193,12 +149,14 @@ impl SubagentTool {
         };
         let model = match approver
             .authorize(
-                &configuration,
-                agent,
+                &SpawnApprovalRequest {
+                    configuration: &configuration,
+                    agent,
+                    task_label: &label,
+                    providers: &self.providers,
+                    catalog: &self.catalog,
+                },
                 selected_model,
-                &label,
-                &self.providers,
-                &self.catalog,
             )
             .await
         {
@@ -230,6 +188,77 @@ impl SubagentTool {
             .await
     }
 
+    async fn validate_resumable_child(
+        &self,
+        child_id: &SessionId,
+        requested_agent: Option<&str>,
+    ) -> Result<crate::agents::ChildRunRecord, String> {
+        let Some(record) = self.spawner.child_record(child_id).await else {
+            return Err(ChildSpawnError::NotAChild {
+                child_id: child_id.clone(),
+            }
+            .to_string());
+        };
+        if record.backend != BUILTIN_BACKEND {
+            return Err(t!(
+                LEGACY_EXTERNAL_CHILD_REMOVED,
+                child_id = record.child_id.as_str()
+            )
+            .to_string());
+        }
+        if let Some(requested) = requested_agent
+            && requested != record.agent
+        {
+            return Err(ChildSpawnError::AgentMismatch {
+                child_id: child_id.clone(),
+                requested: requested.to_owned(),
+                actual: record.agent,
+            }
+            .to_string());
+        }
+        if record.state.is_active() {
+            return Err(ChildSpawnError::Running {
+                child_id: child_id.clone(),
+            }
+            .to_string());
+        }
+        if !record.resumable
+            && !matches!(
+                record.state,
+                TaskState::Completed | TaskState::Failed | TaskState::Interrupted
+            )
+        {
+            return Err(ChildSpawnError::NotResumable {
+                child_id: child_id.clone(),
+                state: record.state,
+            }
+            .to_string());
+        }
+        Ok(record)
+    }
+}
+
+fn resolve_resume_task(
+    record: &crate::agents::ChildRunRecord,
+    requested_task: Option<String>,
+) -> Result<String, String> {
+    match requested_task {
+        Some(task) => Ok(task),
+        None if matches!(record.state, TaskState::Failed | TaskState::Interrupted) => {
+            let reason = record
+                .failure_reason
+                .as_deref()
+                .unwrap_or_else(|| record.state.as_str());
+            Ok(render_template(
+                prompt_text(RESUME_RECOVERY_PROMPT),
+                &[("reason", reason)],
+            ))
+        }
+        None => Err(t!(ARG_TASK_REQUIRED_COMPLETED_RESUME).to_string()),
+    }
+}
+
+impl SubagentTool {
     pub(super) async fn execute_cancel(
         &self,
         call: &ToolCall,

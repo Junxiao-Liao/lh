@@ -116,7 +116,7 @@ impl Tool for BashTool {
         };
         match arguments.action {
             BashAction::Query => self.query(call, &arguments).await,
-            BashAction::Run => self.run(call, &arguments, context).await,
+            BashAction::Run => Box::pin(self.run(call, &arguments, context)).await,
         }
     }
 }
@@ -185,8 +185,7 @@ impl BashTool {
         };
         match arguments.disposition {
             RunDisposition::Foreground => {
-                self.run_foreground(call, arguments, context, task_id, request)
-                    .await
+                Box::pin(self.run_foreground(call, arguments, context, task_id, request)).await
             }
             disposition => {
                 let task_disposition = match disposition {
@@ -242,74 +241,26 @@ impl BashTool {
                 && control.detach_requested()
                 && let Some(receiver) = completion.take()
             {
-                return match self
-                    .registry
-                    .detach_foreground(&task_id, receiver, context.now)
-                    .await
-                {
-                    Ok(start) => {
-                        let notice = rust_i18n::t!(
-                            super::super::strings::BASH_TASK_DETACHED,
-                            task_id = task_id.as_str(),
-                            label = arguments.command.as_str()
-                        )
-                        .to_string();
-                        bash_result::running(
-                            call,
-                            bash_result::RunningBashResult {
-                                command: &arguments.command,
-                                location: self.registry.location(),
-                                notice,
-                                task_id: start.task_id,
-                                disposition: TaskDisposition::Background,
-                                state: start.state,
-                                output_file: start.output_file,
-                            },
-                        )
-                    }
-                    Err(error) => {
-                        self.rejected_result(call, arguments.command.clone(), error.to_string())
-                    }
-                };
+                return self
+                    .detach_foreground(call, arguments, &task_id, receiver, context.now)
+                    .await;
             }
-            let received = completion.as_mut().map(|receiver| receiver.try_recv());
-            match received {
-                Some(Ok(mut run)) => {
-                    let output_file = self
-                        .registry
-                        .release_foreground(&task_id, &mut run, context.now)
+            match completion.as_mut().map(|receiver| receiver.try_recv()) {
+                Some(Ok(run)) => {
+                    return self
+                        .finish_foreground_run(call, arguments, &task_id, run, context.now)
                         .await;
-                    let bounded = bound_output(
-                        run.tail.window(),
-                        run.tail.window_starts_mid_line(),
-                        run.tail.total_bytes(),
-                        run.tail.total_lines(),
-                        &DEFAULT_OUTPUT_LIMITS,
-                    );
-                    let mut result =
-                        bash_result::from_run(call, arguments, run, bounded, output_file);
-                    result.execution_location = self.registry.location();
-                    return result;
                 }
                 Some(Err(TryRecvError::Closed)) => {
-                    let mut run = RawRun {
+                    let run = RawRun {
                         tail: OutputTail::new(DEFAULT_OUTPUT_LIMITS),
                         exit: RawExit::Unobserved,
                         spool: None,
                         spool_failed: false,
                     };
-                    self.registry
-                        .release_foreground(&task_id, &mut run, context.now)
+                    return self
+                        .finish_foreground_run(call, arguments, &task_id, run, context.now)
                         .await;
-                    let mut result = bash_result::from_run(
-                        call,
-                        arguments,
-                        run,
-                        bound_output(&[], false, 0, 0, &DEFAULT_OUTPUT_LIMITS),
-                        None,
-                    );
-                    result.execution_location = self.registry.location();
-                    return result;
                 }
                 Some(Err(TryRecvError::Empty)) | None => {
                     tokio::select! {
@@ -319,32 +270,15 @@ impl BashTool {
                                 control.kill();
                             }
                             if let Some(receiver) = completion.take()
-                                && let Ok(Ok(mut run)) = tokio::time::timeout(
+                                && let Ok(Ok(run)) = tokio::time::timeout(
                                     Duration::from_secs(2),
                                     receiver,
                                 )
                                 .await
                             {
-                                let output_file = self
-                                    .registry
-                                    .release_foreground(&task_id, &mut run, context.now)
+                                return self
+                                    .finish_foreground_run(call, arguments, &task_id, run, context.now)
                                     .await;
-                                let bounded = bound_output(
-                                    run.tail.window(),
-                                    run.tail.window_starts_mid_line(),
-                                    run.tail.total_bytes(),
-                                    run.tail.total_lines(),
-                                    &DEFAULT_OUTPUT_LIMITS,
-                                );
-                                let mut result = bash_result::from_run(
-                                    call,
-                                    arguments,
-                                    run,
-                                    bounded,
-                                    output_file,
-                                );
-                                result.execution_location = self.registry.location();
-                                return result;
                             }
                             self.registry.take_live(&task_id);
                             return crate::tools::interrupted_tool_result(
@@ -357,6 +291,67 @@ impl BashTool {
                 }
             }
         }
+    }
+
+    async fn detach_foreground(
+        &self,
+        call: &ToolCall,
+        arguments: &BashArguments,
+        task_id: &TaskId,
+        receiver: tokio::sync::oneshot::Receiver<RawRun>,
+        now: crate::store::TimestampMs,
+    ) -> ToolResult {
+        match self
+            .registry
+            .detach_foreground(task_id, receiver, now)
+            .await
+        {
+            Ok(start) => {
+                let notice = rust_i18n::t!(
+                    super::super::strings::BASH_TASK_DETACHED,
+                    task_id = task_id.as_str(),
+                    label = arguments.command.as_str()
+                )
+                .to_string();
+                bash_result::running(
+                    call,
+                    bash_result::RunningBashResult {
+                        command: &arguments.command,
+                        location: self.registry.location(),
+                        notice,
+                        task_id: start.task_id,
+                        disposition: TaskDisposition::Background,
+                        state: start.state,
+                        output_file: start.output_file,
+                    },
+                )
+            }
+            Err(error) => self.rejected_result(call, arguments.command.clone(), error.to_string()),
+        }
+    }
+
+    async fn finish_foreground_run(
+        &self,
+        call: &ToolCall,
+        arguments: &BashArguments,
+        task_id: &TaskId,
+        mut run: RawRun,
+        now: crate::store::TimestampMs,
+    ) -> ToolResult {
+        let output_file = self
+            .registry
+            .release_foreground(task_id, &mut run, now)
+            .await;
+        let bounded = bound_output(
+            run.tail.window(),
+            run.tail.window_starts_mid_line(),
+            run.tail.total_bytes(),
+            run.tail.total_lines(),
+            &DEFAULT_OUTPUT_LIMITS,
+        );
+        let mut result = bash_result::from_run(call, arguments, &run, bounded, output_file);
+        result.execution_location = self.registry.location();
+        result
     }
 
     fn background_result(
@@ -414,15 +409,12 @@ impl BashTool {
     }
 
     async fn query(&self, call: &ToolCall, arguments: &BashArguments) -> ToolResult {
-        let task_id = match arguments.task_id.as_deref().map(TaskId::new) {
-            Some(Ok(id)) => id,
-            _ => {
-                return self.rejected_result(
-                    call,
-                    call.arguments.clone(),
-                    rust_i18n::t!(super::super::strings::BASH_TASK_ID_STRING).to_string(),
-                );
-            }
+        let Some(Ok(task_id)) = arguments.task_id.as_deref().map(TaskId::new) else {
+            return self.rejected_result(
+                call,
+                call.arguments.clone(),
+                rust_i18n::t!(super::super::strings::BASH_TASK_ID_STRING).to_string(),
+            );
         };
         let cursor = arguments.cursor.unwrap_or(0);
         match self.registry.query(&task_id, cursor).await {

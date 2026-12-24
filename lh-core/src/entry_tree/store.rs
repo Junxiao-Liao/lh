@@ -224,10 +224,10 @@ impl EntryTree {
         let mut after = None;
         loop {
             let entries = self.entries_after(after, page_size()).await?;
-            if entries.is_empty() {
+            let Some(last) = entries.last() else {
                 return Ok(all);
-            }
-            after = Some(entries[entries.len() - 1].ordinal);
+            };
+            after = Some(last.ordinal);
             all.extend(entries);
         }
     }
@@ -272,7 +272,9 @@ impl EntryTree {
             let Ok(index) = candidates.binary_search_by_key(&ordinal, |entry| entry.ordinal) else {
                 break;
             };
-            let entry = candidates[index].clone();
+            let Some(entry) = candidates.get(index).cloned() else {
+                break;
+            };
             let hit_stop = stop_at == Some(ordinal);
             cursor = if hit_stop { None } else { entry.parent };
             entries.push(entry);
@@ -324,16 +326,16 @@ impl EntryTree {
         let mut after = None;
         loop {
             let entries = self.entries_after(after, page_size()).await?;
-            if entries.is_empty() {
+            let Some(last_ordinal) = entries.last().map(|entry| entry.ordinal) else {
                 return Ok(None);
-            }
+            };
             if let Some(entry) = entries
                 .iter()
                 .find(|entry| entry.kind == EntryKind::UserMessage)
             {
                 return Ok(Some(entry_text(entry)?));
             }
-            after = Some(entries[entries.len() - 1].ordinal);
+            after = Some(last_ordinal);
         }
     }
 

@@ -24,11 +24,10 @@ pub use child_spawner::{
 pub use error::AgentsError;
 pub(crate) use policy::tool_policy;
 pub(crate) use prompts::prompt_for;
-pub(crate) use spawn_approval::SpawnApprover;
+pub(crate) use spawn_approval::{SpawnApprovalRequest, SpawnApprover};
 pub use spawn_resolution::{configured_effort, configured_model};
 pub(crate) use spawn_resolution::{configured_effort_override, resolve_with_default};
-pub(crate) use store::ChildRunRecord;
-pub(crate) use store::ChildRuns;
+pub(crate) use store::{ChildEndUpdate, ChildRunRecord, ChildRuns};
 pub(crate) use subagent_tool::SubagentTool;
 pub(crate) use subtask_report::subtask_report_payload;
 pub use subtask_report::{SubtaskReport, payload_subtask_report, render_subtask_report};

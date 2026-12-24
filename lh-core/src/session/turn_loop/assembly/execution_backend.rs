@@ -4,7 +4,7 @@ use crate::{
     configuration::SharedConfiguration,
     extensions::LoadedExtension,
     provider::{CatalogStore, ProviderFactory},
-    session::{ChildAssembly, ChildDatabaseOpeners},
+    session::{ChildAssembly, ChildDatabaseOpeners, ChildRegistry},
     session_debug_log::SessionDebugLog,
     session_events::EventSink,
     store::SessionDatabase,
@@ -36,7 +36,7 @@ impl SandboxHandle {
     }
 
     pub(in crate::session::turn_loop) async fn stop(&self) {
-        self.0.stop().await;
+        Box::pin(self.0.stop()).await;
     }
 
     pub(in crate::session::turn_loop) async fn access_range(&self) -> crate::sandbox::AccessRange {
@@ -95,7 +95,7 @@ pub(in crate::session::turn_loop) struct ChildAssemblyRequest<'a> {
 
 #[cfg(feature = "sandbox")]
 pub(in crate::session::turn_loop) fn build_execution_backend(
-    request: ExecutionBackendRequest<'_>,
+    request: &ExecutionBackendRequest<'_>,
 ) -> ExecutionBackend {
     use crate::{
         project_state::current_user_state_roots,
@@ -111,7 +111,7 @@ pub(in crate::session::turn_loop) fn build_execution_backend(
         configuration,
         debug_log,
         child,
-    } = request;
+    } = *request;
     let supervisor = match child {
         Some(child) => Arc::clone(&child.sandbox),
         None => {
@@ -143,7 +143,7 @@ pub(in crate::session::turn_loop) fn build_execution_backend(
 
 #[cfg(not(feature = "sandbox"))]
 pub(in crate::session::turn_loop) fn build_execution_backend(
-    request: ExecutionBackendRequest<'_>,
+    request: &ExecutionBackendRequest<'_>,
 ) -> ExecutionBackend {
     use crate::tools::{HostBashExecutor, HostFileAccess};
 
@@ -205,4 +205,50 @@ pub(in crate::session::turn_loop) fn build_child_assembly(
         thinking: request.thinking,
         openers: request.openers,
     }
+}
+
+pub(in crate::session::turn_loop) struct ChildBuildContext<'a> {
+    pub workspace_root: &'a Path,
+    pub database: &'a SessionDatabase,
+    pub configuration: &'a SharedConfiguration,
+    pub catalog: &'a CatalogStore,
+    pub reviewer: &'a Arc<dyn Reviewer>,
+    pub answerer: &'a Arc<dyn Answerer>,
+    pub project_grants: &'a ProjectGrantStore,
+    pub extensions: &'a [LoadedExtension],
+    pub events: &'a Arc<dyn EventSink>,
+    pub thinking: f64,
+    pub sandbox: &'a SandboxHandle,
+    pub debug_log: &'a Arc<SessionDebugLog>,
+}
+
+pub(in crate::session::turn_loop) fn build_children(
+    child: Option<&ChildContext>,
+    provider_factory: Option<&ProviderFactory>,
+    child_openers: Option<ChildDatabaseOpeners>,
+    ctx: &ChildBuildContext<'_>,
+) -> Option<Arc<ChildRegistry>> {
+    let (None, Some(factory), Some(openers)) = (child, provider_factory, child_openers) else {
+        return None;
+    };
+    let assembly = build_child_assembly(ChildAssemblyRequest {
+        workspace_root: ctx.workspace_root,
+        database: ctx.database,
+        configuration: ctx.configuration,
+        factory,
+        catalog: ctx.catalog,
+        reviewer: ctx.reviewer,
+        answerer: ctx.answerer,
+        project_grants: ctx.project_grants,
+        extensions: ctx.extensions,
+        events: ctx.events,
+        thinking: ctx.thinking,
+        openers,
+        sandbox: ctx.sandbox,
+    });
+    Some(Arc::new(ChildRegistry::with_debug_log(
+        ctx.database,
+        assembly,
+        Arc::clone(ctx.debug_log),
+    )))
 }

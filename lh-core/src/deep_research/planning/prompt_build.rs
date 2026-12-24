@@ -53,23 +53,34 @@ fn tool_list(tools: &[String]) -> String {
     }
 }
 
-pub(crate) fn build_plan_request(
-    model: &str,
-    thinking: f64,
-    question: &str,
-    context_brief: Option<&str>,
-    profile: DepthProfile,
-    search_tools: &[String],
-    fetch_tools: &[String],
-) -> ModelRequest {
-    let context_block = parent_context_block(PLAN_FILE, context_brief);
+pub(crate) struct PlanRequestInput<'a> {
+    pub model: &'a str,
+    pub thinking: f64,
+    pub question: &'a str,
+    pub context_brief: Option<&'a str>,
+    pub profile: DepthProfile,
+    pub search_tools: &'a [String],
+    pub fetch_tools: &'a [String],
+}
+
+pub(crate) fn build_plan_request(input: &PlanRequestInput<'_>) -> ModelRequest {
+    let PlanRequestInput {
+        model,
+        thinking,
+        question,
+        context_brief,
+        profile,
+        search_tools,
+        fetch_tools,
+    } = input;
+    let context_block = parent_context_block(PLAN_FILE, *context_brief);
     let max_rounds = profile.max_rounds.to_string();
     let search = tool_list(search_tools);
     let fetch = tool_list(fetch_tools);
     let user = render_template(
         section(PLAN_FILE, "User"),
         &[
-            ("question", question),
+            ("question", *question),
             ("context_block", context_block.as_str()),
             ("depth", profile.depth.as_str()),
             ("output_shape", profile.output_shape),
@@ -78,7 +89,7 @@ pub(crate) fn build_plan_request(
             ("fetch_tools", fetch.as_str()),
         ],
     );
-    json_request(model, thinking, section(PLAN_FILE, "System"), user)
+    json_request(model, *thinking, section(PLAN_FILE, "System"), user)
 }
 
 pub(crate) struct GatherRequestInput<'a> {
@@ -95,7 +106,7 @@ pub(crate) struct GatherRequestInput<'a> {
     pub max_fetches: usize,
 }
 
-pub(crate) fn build_gather_request(input: GatherRequestInput<'_>) -> ModelRequest {
+pub(crate) fn build_gather_request(input: &GatherRequestInput<'_>) -> ModelRequest {
     let GatherRequestInput {
         model,
         thinking,
@@ -109,7 +120,7 @@ pub(crate) fn build_gather_request(input: GatherRequestInput<'_>) -> ModelReques
         budget,
         max_fetches,
     } = input;
-    let context_block = parent_context_block(GATHER_FILE, context_brief);
+    let context_block = parent_context_block(GATHER_FILE, *context_brief);
     let warn_note = budget_warning(GATHER_FILE, budget.soft_warn_reached());
     let existing_list: Vec<String> = existing_passages
         .iter()
@@ -134,7 +145,7 @@ pub(crate) fn build_gather_request(input: GatherRequestInput<'_>) -> ModelReques
     let user = render_template(
         section(GATHER_FILE, "User"),
         &[
-            ("question", question),
+            ("question", *question),
             ("context_block", context_block.as_str()),
             ("gap_id", gap.gap_id.as_str()),
             ("gap_description", gap.description.as_str()),
@@ -146,18 +157,29 @@ pub(crate) fn build_gather_request(input: GatherRequestInput<'_>) -> ModelReques
             ("budget_warning", warn_note.as_str()),
         ],
     );
-    json_request(model, thinking, section(GATHER_FILE, "System"), user)
+    json_request(model, *thinking, section(GATHER_FILE, "System"), user)
 }
 
-pub(crate) fn build_reflect_request(
-    model: &str,
-    thinking: f64,
-    question: &str,
-    round: u32,
-    gaps: &[GapRecord],
-    passages: &[RetainedPassage],
-    budget: BudgetSnapshot,
-) -> ModelRequest {
+pub(crate) struct ReflectRequestInput<'a> {
+    pub model: &'a str,
+    pub thinking: f64,
+    pub question: &'a str,
+    pub round: u32,
+    pub gaps: &'a [GapRecord],
+    pub passages: &'a [RetainedPassage],
+    pub budget: BudgetSnapshot,
+}
+
+pub(crate) fn build_reflect_request(input: &ReflectRequestInput<'_>) -> ModelRequest {
+    let ReflectRequestInput {
+        model,
+        thinking,
+        question,
+        round,
+        gaps,
+        passages,
+        budget,
+    } = input;
     let gap_lines: Vec<String> = gaps
         .iter()
         .map(|gap| {
@@ -194,7 +216,7 @@ pub(crate) fn build_reflect_request(
     let user = render_template(
         section(REFLECT_FILE, "User"),
         &[
-            ("question", question),
+            ("question", *question),
             ("round", round.as_str()),
             ("exploration_remaining", remaining.as_str()),
             ("gaps", gap_text.as_str()),
@@ -202,7 +224,7 @@ pub(crate) fn build_reflect_request(
             ("budget_warning", warn_note.as_str()),
         ],
     );
-    json_request(model, thinking, section(REFLECT_FILE, "System"), user)
+    json_request(model, *thinking, section(REFLECT_FILE, "System"), user)
 }
 
 pub(crate) struct SynthesizeRequestInput<'a> {
@@ -216,7 +238,7 @@ pub(crate) struct SynthesizeRequestInput<'a> {
     pub stop_reason: &'a str,
 }
 
-pub(crate) fn build_synthesize_request(input: SynthesizeRequestInput<'_>) -> ModelRequest {
+pub(crate) fn build_synthesize_request(input: &SynthesizeRequestInput<'_>) -> ModelRequest {
     let SynthesizeRequestInput {
         model,
         thinking,
@@ -227,7 +249,7 @@ pub(crate) fn build_synthesize_request(input: SynthesizeRequestInput<'_>) -> Mod
         passages,
         stop_reason,
     } = input;
-    let context_block = parent_context_block(SYNTHESIZE_FILE, context_brief);
+    let context_block = parent_context_block(SYNTHESIZE_FILE, *context_brief);
     let passage_blocks: Vec<String> = passages
         .iter()
         .map(|passage| {
@@ -261,7 +283,7 @@ pub(crate) fn build_synthesize_request(input: SynthesizeRequestInput<'_>) -> Mod
             ("passages", passage_text.as_str()),
         ],
     );
-    json_request(model, thinking, section(SYNTHESIZE_FILE, "System"), user)
+    json_request(model, *thinking, section(SYNTHESIZE_FILE, "System"), user)
 }
 
 pub(crate) fn build_judge_request(

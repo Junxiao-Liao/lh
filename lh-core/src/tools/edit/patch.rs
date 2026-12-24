@@ -193,20 +193,24 @@ fn seek(lines: &[String], target: &[String], hint: usize) -> Option<(usize, usiz
     for pass in [MatchPass::Exact, MatchPass::TrimEnd, MatchPass::TrimBoth] {
         let matches: Vec<usize> = (0..=lines.len().saturating_sub(target.len()))
             .filter(|start| {
-                lines[*start..*start + target.len()]
-                    .iter()
-                    .zip(target)
-                    .all(|(line, wanted)| pass.equal(line, wanted))
+                lines
+                    .get(*start..*start + target.len())
+                    .is_some_and(|slice| {
+                        slice
+                            .iter()
+                            .zip(target)
+                            .all(|(line, wanted)| pass.equal(line, wanted))
+                    })
             })
             .collect();
-        match matches.len() {
-            0 => continue,
-            1 => return Some((matches[0], 1)),
-            count => {
+        match matches.as_slice() {
+            [] => continue,
+            &[position] => return Some((position, 1)),
+            &[first, ..] => {
                 if pass == MatchPass::Exact && matches.contains(&hint) {
                     return Some((hint, 1));
                 }
-                return Some((matches[0], count));
+                return Some((first, matches.len()));
             }
         }
     }

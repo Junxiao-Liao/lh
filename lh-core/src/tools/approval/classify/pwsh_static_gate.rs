@@ -41,21 +41,19 @@ pub(crate) fn path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
     let mut paths = Vec::new();
     let mut index = 0;
     let mut pattern_supplied = false;
-    while index < arguments.len() {
-        let argument = arguments[index].as_str();
+    while let Some(argument) = arguments.get(index).map(String::as_str) {
         if argument == "--" {
             if !rule.paths_allowed {
                 return None;
             }
-            let rest = &arguments[index + 1..];
-            let mut rest_index = 0;
-            if rule.pattern_first && !pattern_supplied {
-                if rest.is_empty() {
-                    return None;
-                }
-                rest_index = 1;
-            }
-            paths.extend(rest[rest_index..].iter().map(String::as_str));
+            let rest = arguments.get(index + 1..).unwrap_or_default();
+            let rest = if rule.pattern_first && !pattern_supplied {
+                let (_, tail) = rest.split_first()?;
+                tail
+            } else {
+                rest
+            };
+            paths.extend(rest.iter().map(String::as_str));
             return Some(paths);
         }
         if argument.starts_with('-') && argument.len() > 1 {
@@ -106,114 +104,130 @@ pub(in crate::tools::approval) fn has_rule(tokens: &CommandTokens) -> bool {
     ) || rule_for(&lower).is_some()
 }
 
+const RULE_GET_LOCATION: PwshRule = PwshRule {
+    paths_allowed: false,
+    bare: &[],
+    value: &[],
+    path_value: &[],
+    pattern_first: false,
+    pattern_flags: &[],
+};
+
+const RULE_GET_CHILDITEM: PwshRule = PwshRule {
+    paths_allowed: true,
+    bare: &[
+        "-force",
+        "-name",
+        "-recurse",
+        "-directory",
+        "-file",
+        "-hidden",
+        "-readonly",
+        "-system",
+    ],
+    value: &["-filter", "-include", "-exclude", "-depth", "-attributes"],
+    path_value: &["-path", "-literalpath"],
+    pattern_first: false,
+    pattern_flags: &[],
+};
+
+const RULE_GET_CONTENT: PwshRule = PwshRule {
+    paths_allowed: true,
+    bare: &["-raw", "-force"],
+    value: &[
+        "-totalcount",
+        "-head",
+        "-first",
+        "-tail",
+        "-last",
+        "-readcount",
+        "-encoding",
+        "-delimiter",
+    ],
+    path_value: &["-path", "-literalpath"],
+    pattern_first: false,
+    pattern_flags: &[],
+};
+
+const RULE_SELECT_STRING: PwshRule = PwshRule {
+    paths_allowed: true,
+    bare: &[
+        "-simplematch",
+        "-casesensitive",
+        "-quiet",
+        "-list",
+        "-allmatches",
+        "-notmatch",
+        "-raw",
+    ],
+    value: &["-pattern", "-context", "-encoding", "-include", "-exclude"],
+    path_value: &["-path", "-literalpath"],
+    pattern_first: true,
+    pattern_flags: &["-pattern"],
+};
+
+const RULE_TEST_PATH: PwshRule = PwshRule {
+    paths_allowed: true,
+    bare: &["-isvalid"],
+    value: &[
+        "-pathtype",
+        "-newerthan",
+        "-olderthan",
+        "-exclude",
+        "-include",
+        "-filter",
+    ],
+    path_value: &["-path", "-literalpath"],
+    pattern_first: false,
+    pattern_flags: &[],
+};
+
+const RULE_RESOLVE_PATH: PwshRule = PwshRule {
+    paths_allowed: true,
+    bare: &["-relative"],
+    value: &[],
+    path_value: &["-path", "-literalpath", "-relativebasepath"],
+    pattern_first: false,
+    pattern_flags: &[],
+};
+
+const RULE_GET_ITEM: PwshRule = PwshRule {
+    paths_allowed: true,
+    bare: &["-force"],
+    value: &["-filter", "-include", "-exclude"],
+    path_value: &["-path", "-literalpath"],
+    pattern_first: false,
+    pattern_flags: &[],
+};
+
+const RULE_MEASURE_OBJECT: PwshRule = PwshRule {
+    paths_allowed: false,
+    bare: &[
+        "-line",
+        "-word",
+        "-character",
+        "-ignorewhitespace",
+        "-sum",
+        "-average",
+        "-maximum",
+        "-minimum",
+    ],
+    value: &["-property"],
+    path_value: &[],
+    pattern_first: false,
+    pattern_flags: &[],
+};
+
 fn rule_for(program_lower: &str) -> Option<PwshRule> {
     let rule = match program_lower {
-        "get-location" | "gl" | "pwd" => PwshRule {
-            paths_allowed: false,
-            bare: &[],
-            value: &[],
-            path_value: &[],
-            pattern_first: false,
-            pattern_flags: &[],
-        },
-        "get-childitem" | "gci" | "ls" | "dir" => PwshRule {
-            paths_allowed: true,
-            bare: &[
-                "-force",
-                "-name",
-                "-recurse",
-                "-directory",
-                "-file",
-                "-hidden",
-                "-readonly",
-                "-system",
-            ],
-            value: &["-filter", "-include", "-exclude", "-depth", "-attributes"],
-            path_value: &["-path", "-literalpath"],
-            pattern_first: false,
-            pattern_flags: &[],
-        },
-        "get-content" | "gc" | "cat" | "type" => PwshRule {
-            paths_allowed: true,
-            bare: &["-raw", "-force"],
-            value: &[
-                "-totalcount",
-                "-head",
-                "-first",
-                "-tail",
-                "-last",
-                "-readcount",
-                "-encoding",
-                "-delimiter",
-            ],
-            path_value: &["-path", "-literalpath"],
-            pattern_first: false,
-            pattern_flags: &[],
-        },
-        "select-string" | "sls" => PwshRule {
-            paths_allowed: true,
-            bare: &[
-                "-simplematch",
-                "-casesensitive",
-                "-quiet",
-                "-list",
-                "-allmatches",
-                "-notmatch",
-                "-raw",
-            ],
-            value: &["-pattern", "-context", "-encoding", "-include", "-exclude"],
-            path_value: &["-path", "-literalpath"],
-            pattern_first: true,
-            pattern_flags: &["-pattern"],
-        },
-        "test-path" => PwshRule {
-            paths_allowed: true,
-            bare: &["-isvalid"],
-            value: &[
-                "-pathtype",
-                "-newerthan",
-                "-olderthan",
-                "-exclude",
-                "-include",
-                "-filter",
-            ],
-            path_value: &["-path", "-literalpath"],
-            pattern_first: false,
-            pattern_flags: &[],
-        },
-        "resolve-path" | "rvpa" => PwshRule {
-            paths_allowed: true,
-            bare: &["-relative"],
-            value: &[],
-            path_value: &["-path", "-literalpath", "-relativebasepath"],
-            pattern_first: false,
-            pattern_flags: &[],
-        },
-        "get-item" | "gi" => PwshRule {
-            paths_allowed: true,
-            bare: &["-force"],
-            value: &["-filter", "-include", "-exclude"],
-            path_value: &["-path", "-literalpath"],
-            pattern_first: false,
-            pattern_flags: &[],
-        },
-        "measure-object" | "measure" => PwshRule {
-            paths_allowed: false,
-            bare: &[
-                "-line",
-                "-word",
-                "-character",
-                "-ignorewhitespace",
-                "-sum",
-                "-average",
-                "-maximum",
-                "-minimum",
-            ],
-            value: &["-property"],
-            path_value: &[],
-            pattern_first: false,
-            pattern_flags: &[],
-        },
+        "get-location" | "gl" | "pwd" => RULE_GET_LOCATION,
+        "get-childitem" | "gci" | "ls" | "dir" => RULE_GET_CHILDITEM,
+        "get-content" | "gc" | "cat" | "type" => RULE_GET_CONTENT,
+        "select-string" | "sls" => RULE_SELECT_STRING,
+        "test-path" => RULE_TEST_PATH,
+        "resolve-path" | "rvpa" => RULE_RESOLVE_PATH,
+        "get-item" | "gi" => RULE_GET_ITEM,
+        "measure-object" | "measure" => RULE_MEASURE_OBJECT,
         _ => return None,
     };
     Some(rule)

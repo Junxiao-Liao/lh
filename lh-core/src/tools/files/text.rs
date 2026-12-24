@@ -12,10 +12,9 @@ pub(crate) struct FileText {
 }
 
 pub(crate) fn normalize(bytes: &[u8]) -> Option<FileText> {
-    let (bom, body) = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        (true, &bytes[3..])
-    } else {
-        (false, bytes)
+    let (bom, body) = match bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        Some(rest) => (true, rest),
+        None => (false, bytes),
     };
     let text = std::str::from_utf8(body).ok()?;
     let newline = if text.contains("\r\n") {

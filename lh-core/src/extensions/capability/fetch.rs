@@ -72,81 +72,18 @@ pub(crate) async fn execute_fetch(
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| t!(crate::extensions::strings::FETCH_URL_REQUIRED).to_string())?;
     let options = parse_options(items.get(1))?;
-
-    let mut current_url = raw_url.trim().to_owned();
-    let initial_host = extract_host(&current_url)?;
-    let configured_base_host = context.configuration.as_ref().and_then(|shared| {
-        let key =
-            crate::extensions::config_keys::extension_config_key_name(extension_name, "base_url");
-        shared
-            .get()
-            .resolved_text(&key)
-            .and_then(|base_url| extract_host(base_url).ok())
-    });
-    let mut secret_values: HashMap<String, String> = HashMap::new();
-    let mut redacted_secrets: Vec<String> = Vec::new();
-
-    let secret_context = SecretSubstitutionContext {
+    let (mut current_url, mut headers, redacted_secrets) = prepare_fetch_secrets(
         extension_name,
-        target_host: &initial_host,
-        configured_base_host: configured_base_host.as_deref(),
         secrets,
         credentials,
-    };
-    current_url = substitute_secrets(
-        &secret_context,
-        &current_url,
-        &mut secret_values,
-        &mut redacted_secrets,
+        context,
+        raw_url.trim(),
+        RawFetchHeaders {
+            required: options.headers,
+            optional: options.optional_headers,
+        },
     )
-    .await
-    .map_err(SecretSubstitutionError::into_message)?
-    .0;
-
-    let mut headers = Vec::with_capacity(options.headers.len() + options.optional_headers.len());
-    for (name, value) in options.headers {
-        let (substituted, used_secret) = substitute_secrets(
-            &secret_context,
-            &value,
-            &mut secret_values,
-            &mut redacted_secrets,
-        )
-        .await
-        .map_err(SecretSubstitutionError::into_message)?;
-        let sensitive = used_secret
-            || name.eq_ignore_ascii_case("authorization")
-            || name.eq_ignore_ascii_case("proxy-authorization")
-            || name.eq_ignore_ascii_case("cookie");
-        headers.push(HeaderEntry {
-            name,
-            value: substituted,
-            sensitive,
-        });
-    }
-    for (name, value) in options.optional_headers {
-        match substitute_secrets(
-            &secret_context,
-            &value,
-            &mut secret_values,
-            &mut redacted_secrets,
-        )
-        .await
-        {
-            Ok((substituted, used_secret)) => {
-                let sensitive = used_secret
-                    || name.eq_ignore_ascii_case("authorization")
-                    || name.eq_ignore_ascii_case("proxy-authorization")
-                    || name.eq_ignore_ascii_case("cookie");
-                headers.push(HeaderEntry {
-                    name,
-                    value: substituted,
-                    sensitive,
-                });
-            }
-            Err(SecretSubstitutionError::Missing(_)) => {}
-            Err(SecretSubstitutionError::Fatal(message)) => return Err(message),
-        }
-    }
+    .await?;
 
     let mut method = options.method;
     let mut body = options.body;
@@ -158,27 +95,7 @@ pub(crate) async fn execute_fetch(
         }
         let host = extract_host(&current_url)?;
         let redacted_url = redact(&current_url, &redacted_secrets);
-        let action = Action::Egress(EgressAction {
-            host: host.clone(),
-            command: Some(format!("{method} {redacted_url}")),
-            location: ExecutionLocation::Host,
-        });
-        let decision = tokio::select! {
-            biased;
-            _ = context.cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
-            decision = context.approver.authorize(&action, context.call_entry, context.now, &context.cancel) => decision,
-        };
-        match decision {
-            Decision::Allowed { .. } => {}
-            Decision::Denied { reason } => {
-                return Err(t!(
-                    crate::extensions::strings::FETCH_DENIED,
-                    host = host.as_str(),
-                    reason = reason.as_str()
-                )
-                .to_string());
-            }
-        }
+        authorize_egress(context, &host, &method, &redacted_url).await?;
 
         let seq = FETCH_SPOOL_SEQ.fetch_add(1, Ordering::Relaxed);
         let spool_file_name = format!("ext-fetch-{}-{seq}.out", context.call_entry.0);
@@ -191,13 +108,12 @@ pub(crate) async fn execute_fetch(
             &context.session_id,
             &spool_file_name,
         );
-
         let request_headers: Vec<(String, String)> = headers
             .iter()
             .map(|entry| (entry.name.clone(), entry.value.clone()))
             .collect();
 
-        let outcome = perform_single_hop(HopRequest {
+        let mut outcome = perform_single_hop(HopRequest {
             url: &current_url,
             method: &method,
             headers: &request_headers,
@@ -221,8 +137,7 @@ pub(crate) async fn execute_fetch(
                 .to_string());
             }
             let next_url = resolve_redirect(&current_url, &location)?;
-            let next_host = extract_host(&next_url)?;
-            if next_host != host {
+            if extract_host(&next_url)? != host {
                 headers.retain(|entry| !entry.sensitive);
             }
             if matches!(outcome.status, 301..=303) && !matches!(method.as_str(), "GET" | "HEAD") {
@@ -234,44 +149,166 @@ pub(crate) async fn execute_fetch(
             continue;
         }
 
-        let output_file = if let Some(spool) = outcome.spool {
-            let output_file_id =
-                OutputFileId::new(format!("ext-fetch-{}-{seq}", context.call_entry.0))
-                    .map_err(|error| error.to_string())?;
-            let recorded = spool
-                .finish(
-                    context.output,
-                    &output_file_id,
-                    &spool_rel_path,
-                    context.now,
-                )
-                .await
-                .map_err(|error| error.to_string())?;
-            Some(recorded.path)
-        } else {
-            None
-        };
-
-        let mut response_obj = Map::new();
-        response_obj.insert("status".to_owned(), json!(outcome.status));
-        response_obj.insert(
-            "final_url".to_owned(),
-            json!(redact(&current_url, &redacted_secrets)),
-        );
-        response_obj.insert("content_type".to_owned(), json!(outcome.content_type));
-        let mut header_map = Map::new();
-        for (name, value) in outcome.headers {
-            header_map.insert(name, json!(value));
-        }
-        response_obj.insert("headers".to_owned(), Json::Object(header_map));
-        response_obj.insert("body".to_owned(), json!(outcome.body));
-        response_obj.insert("truncated".to_owned(), json!(outcome.truncated));
-        response_obj.insert("bytes_read".to_owned(), json!(outcome.bytes_read));
-        if let Some(path) = output_file {
-            response_obj.insert("output_file".to_owned(), json!(path));
-        }
-        return Ok(Json::Object(response_obj));
+        let spool = outcome.spool.take();
+        let output_file = finish_fetch_spool(context, seq, &spool_rel_path, spool).await?;
+        let final_url = redact(&current_url, &redacted_secrets);
+        return Ok(build_fetch_response(outcome, &final_url, output_file));
     }
+}
+
+struct RawFetchHeaders {
+    required: Vec<(String, String)>,
+    optional: Vec<(String, String)>,
+}
+
+async fn prepare_fetch_secrets(
+    extension_name: &str,
+    secrets: &[SecretDecl],
+    credentials: Option<&CredentialStore>,
+    context: &EffectContext<'_>,
+    initial_url: &str,
+    raw_headers: RawFetchHeaders,
+) -> Result<(String, Vec<HeaderEntry>, Vec<String>), String> {
+    let initial_host = extract_host(initial_url)?;
+    let configured_base_host = context.configuration.as_ref().and_then(|shared| {
+        let key =
+            crate::extensions::config_keys::extension_config_key_name(extension_name, "base_url");
+        shared
+            .get()
+            .resolved_text(&key)
+            .and_then(|base_url| extract_host(base_url).ok())
+    });
+    let mut secret_values: HashMap<String, String> = HashMap::new();
+    let mut redacted_secrets: Vec<String> = Vec::new();
+    let secret_context = SecretSubstitutionContext {
+        extension_name,
+        target_host: &initial_host,
+        configured_base_host: configured_base_host.as_deref(),
+        secrets,
+        credentials,
+    };
+    let current_url = substitute_secrets(
+        &secret_context,
+        initial_url,
+        &mut secret_values,
+        &mut redacted_secrets,
+    )
+    .await
+    .map_err(SecretSubstitutionError::into_message)?
+    .0;
+    let headers = resolve_fetch_headers(
+        &secret_context,
+        raw_headers.required,
+        raw_headers.optional,
+        &mut secret_values,
+        &mut redacted_secrets,
+    )
+    .await?;
+    Ok((current_url, headers, redacted_secrets))
+}
+
+fn is_sensitive_header(name: &str, used_secret: bool) -> bool {
+    used_secret
+        || name.eq_ignore_ascii_case("authorization")
+        || name.eq_ignore_ascii_case("proxy-authorization")
+        || name.eq_ignore_ascii_case("cookie")
+}
+
+async fn resolve_fetch_headers(
+    secret_context: &SecretSubstitutionContext<'_>,
+    required: Vec<(String, String)>,
+    optional: Vec<(String, String)>,
+    secret_values: &mut HashMap<String, String>,
+    redacted_secrets: &mut Vec<String>,
+) -> Result<Vec<HeaderEntry>, String> {
+    let mut headers = Vec::with_capacity(required.len() + optional.len());
+    for (name, value) in required {
+        let (substituted, used_secret) =
+            substitute_secrets(secret_context, &value, secret_values, redacted_secrets)
+                .await
+                .map_err(SecretSubstitutionError::into_message)?;
+        headers.push(HeaderEntry {
+            sensitive: is_sensitive_header(&name, used_secret),
+            name,
+            value: substituted,
+        });
+    }
+    for (name, value) in optional {
+        match substitute_secrets(secret_context, &value, secret_values, redacted_secrets).await {
+            Ok((substituted, used_secret)) => headers.push(HeaderEntry {
+                sensitive: is_sensitive_header(&name, used_secret),
+                name,
+                value: substituted,
+            }),
+            Err(SecretSubstitutionError::Missing(_)) => {}
+            Err(SecretSubstitutionError::Fatal(message)) => return Err(message),
+        }
+    }
+    Ok(headers)
+}
+
+async fn authorize_egress(
+    context: &EffectContext<'_>,
+    host: &str,
+    method: &str,
+    redacted_url: &str,
+) -> Result<(), String> {
+    let action = Action::Egress(EgressAction {
+        host: host.to_owned(),
+        command: Some(format!("{method} {redacted_url}")),
+        location: ExecutionLocation::Host,
+    });
+    let decision = tokio::select! {
+        biased;
+        _ = context.cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
+        decision = context.approver.authorize(&action, context.call_entry, context.now, &context.cancel) => decision,
+    };
+    match decision {
+        Decision::Allowed { .. } => Ok(()),
+        Decision::Denied { reason } => Err(t!(
+            crate::extensions::strings::FETCH_DENIED,
+            host = host,
+            reason = reason.as_str()
+        )
+        .to_string()),
+    }
+}
+
+async fn finish_fetch_spool(
+    context: &EffectContext<'_>,
+    seq: u64,
+    spool_rel_path: &str,
+    spool: Option<OutputSpool>,
+) -> Result<Option<String>, String> {
+    let Some(spool) = spool else {
+        return Ok(None);
+    };
+    let output_file_id = OutputFileId::new(format!("ext-fetch-{}-{seq}", context.call_entry.0))
+        .map_err(|error| error.to_string())?;
+    let recorded = spool
+        .finish(context.output, &output_file_id, spool_rel_path, context.now)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(Some(recorded.path))
+}
+
+fn build_fetch_response(outcome: HopOutcome, final_url: &str, output_file: Option<String>) -> Json {
+    let mut response_obj = Map::new();
+    response_obj.insert("status".to_owned(), json!(outcome.status));
+    response_obj.insert("final_url".to_owned(), json!(final_url));
+    response_obj.insert("content_type".to_owned(), json!(outcome.content_type));
+    let mut header_map = Map::new();
+    for (name, value) in outcome.headers {
+        header_map.insert(name, json!(value));
+    }
+    response_obj.insert("headers".to_owned(), Json::Object(header_map));
+    response_obj.insert("body".to_owned(), json!(outcome.body));
+    response_obj.insert("truncated".to_owned(), json!(outcome.truncated));
+    response_obj.insert("bytes_read".to_owned(), json!(outcome.bytes_read));
+    if let Some(path) = output_file {
+        response_obj.insert("output_file".to_owned(), json!(path));
+    }
+    Json::Object(response_obj)
 }
 
 struct HopRequest<'a> {
@@ -287,47 +324,45 @@ struct HopRequest<'a> {
     cancel: &'a CancellationToken,
 }
 
+fn parse_http_method(method: &str) -> Result<reqwest::Method, String> {
+    match method {
+        "GET" => Ok(reqwest::Method::GET),
+        "HEAD" => Ok(reqwest::Method::HEAD),
+        "DELETE" => Ok(reqwest::Method::DELETE),
+        "POST" => Ok(reqwest::Method::POST),
+        "PUT" => Ok(reqwest::Method::PUT),
+        "PATCH" => Ok(reqwest::Method::PATCH),
+        other => Err(t!(
+            crate::extensions::strings::FETCH_UNSUPPORTED_METHOD,
+            method = other
+        )
+        .to_string()),
+    }
+}
+
+fn spool_write_error(error: impl std::fmt::Display) -> String {
+    t!(
+        crate::extensions::strings::FETCH_SPOOL_WRITE_ERROR,
+        error = error.to_string()
+    )
+    .to_string()
+}
+
 async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, String> {
-    let HopRequest {
-        url,
-        method,
-        headers,
-        body,
-        timeout_seconds,
-        max_bytes,
-        max_spool_bytes,
-        spool_path,
-        interrupt,
-        cancel,
-    } = request;
     let client = shared_fetch_client();
-    let req_method = match method {
-        "GET" => reqwest::Method::GET,
-        "HEAD" => reqwest::Method::HEAD,
-        "DELETE" => reqwest::Method::DELETE,
-        "POST" => reqwest::Method::POST,
-        "PUT" => reqwest::Method::PUT,
-        "PATCH" => reqwest::Method::PATCH,
-        other => {
-            return Err(t!(
-                crate::extensions::strings::FETCH_UNSUPPORTED_METHOD,
-                method = other
-            )
-            .to_string());
-        }
-    };
+    let req_method = parse_http_method(request.method)?;
     let mut req = client
-        .request(req_method, url)
-        .timeout(Duration::from_secs(timeout_seconds));
-    for (name, value) in headers {
+        .request(req_method, request.url)
+        .timeout(Duration::from_secs(request.timeout_seconds));
+    for (name, value) in request.headers {
         req = req.header(name.as_str(), value.as_str());
     }
-    if let Some(payload) = body {
+    if let Some(payload) = request.body {
         req = req.body(payload.to_owned());
     }
     let mut response = tokio::select! {
         biased;
-        _ = cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
+        _ = request.cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
         response = req.send() => response.map_err(|error| {
             t!(crate::extensions::strings::FETCH_TRANSPORT_ERROR, error = error.to_string()).to_string()
         })?,
@@ -340,12 +375,16 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
         .and_then(|value| value.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_owned();
-    let mut resp_headers = Vec::new();
-    for (name, value) in response.headers() {
-        if let Ok(text) = value.to_str() {
-            resp_headers.push((name.as_str().to_ascii_lowercase(), text.to_owned()));
-        }
-    }
+    let resp_headers: Vec<(String, String)> = response
+        .headers()
+        .iter()
+        .filter_map(|(name, value)| {
+            value
+                .to_str()
+                .ok()
+                .map(|text| (name.as_str().to_ascii_lowercase(), text.to_owned()))
+        })
+        .collect();
     if matches!(status, 301 | 302 | 303 | 307 | 308)
         && let Some(location) = response
             .headers()
@@ -364,6 +403,23 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
         });
     }
 
+    let (body, truncated, bytes_read, spool) = read_hop_body(&mut response, &request).await?;
+    Ok(HopOutcome {
+        status,
+        content_type,
+        headers: resp_headers,
+        body,
+        truncated,
+        bytes_read,
+        redirect_location: None,
+        spool,
+    })
+}
+
+async fn read_hop_body(
+    response: &mut reqwest::Response,
+    request: &HopRequest<'_>,
+) -> Result<(String, bool, u64, Option<OutputSpool>), String> {
     let mut preview = Vec::new();
     let mut spool: Option<OutputSpool> = None;
     let mut total_bytes: u64 = 0;
@@ -372,7 +428,7 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
     loop {
         let chunk = tokio::select! {
             biased;
-            _ = cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
+            _ = request.cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
             chunk = response.chunk() => chunk.map_err(|error| {
                 t!(crate::extensions::strings::FETCH_READ_ERROR, error = error.to_string()).to_string()
             })?,
@@ -380,7 +436,7 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
         let Some(chunk) = chunk else {
             break;
         };
-        if interrupt.load(Ordering::Relaxed) {
+        if request.interrupt.load(Ordering::Relaxed) {
             return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string());
         }
         let read = chunk.len();
@@ -390,62 +446,40 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
         total_bytes = total_bytes.saturating_add(read as u64);
 
         if let Some(active_spool) = spool.as_mut() {
-            active_spool.write(&chunk).map_err(|error| {
-                t!(
-                    crate::extensions::strings::FETCH_SPOOL_WRITE_ERROR,
-                    error = error.to_string()
-                )
-                .to_string()
-            })?;
+            active_spool.write(&chunk).map_err(spool_write_error)?;
             continue;
         }
-
-        if preview.len() + read <= max_bytes {
+        if preview.len() + read <= request.max_bytes {
             preview.extend_from_slice(&chunk);
-        } else {
-            truncated = true;
-            let room = max_bytes.saturating_sub(preview.len());
-            if room > 0 {
-                preview.extend_from_slice(&chunk[..room]);
-            }
-            let mut created =
-                OutputSpool::create_with_cap(spool_path, SpoolCap::external(max_spool_bytes))
-                    .map_err(|error| {
-                        t!(
-                            crate::extensions::strings::FETCH_SPOOL_CREATE_ERROR,
-                            error = error.to_string()
-                        )
-                        .to_string()
-                    })?;
-            created.write(&preview).map_err(|error| {
-                t!(
-                    crate::extensions::strings::FETCH_SPOOL_WRITE_ERROR,
-                    error = error.to_string()
-                )
-                .to_string()
-            })?;
-            if room < read {
-                created.write(&chunk[room..]).map_err(|error| {
-                    t!(
-                        crate::extensions::strings::FETCH_SPOOL_WRITE_ERROR,
-                        error = error.to_string()
-                    )
-                    .to_string()
-                })?;
-            }
-            spool = Some(created);
+            continue;
         }
+        truncated = true;
+        let room = request.max_bytes.saturating_sub(preview.len());
+        if let Some(head) = chunk.get(..room)
+            && !head.is_empty()
+        {
+            preview.extend_from_slice(head);
+        }
+        let mut created = OutputSpool::create_with_cap(
+            request.spool_path,
+            SpoolCap::external(request.max_spool_bytes),
+        )
+        .map_err(|error| {
+            t!(
+                crate::extensions::strings::FETCH_SPOOL_CREATE_ERROR,
+                error = error.to_string()
+            )
+            .to_string()
+        })?;
+        created.write(&preview).map_err(spool_write_error)?;
+        if let Some(tail) = chunk.get(room..)
+            && !tail.is_empty()
+        {
+            created.write(tail).map_err(spool_write_error)?;
+        }
+        spool = Some(created);
     }
 
     let body = String::from_utf8_lossy(&preview).into_owned();
-    Ok(HopOutcome {
-        status,
-        content_type,
-        headers: resp_headers,
-        body,
-        truncated,
-        bytes_read: total_bytes,
-        redirect_location: None,
-        spool,
-    })
+    Ok((body, truncated, total_bytes, spool))
 }

@@ -9,7 +9,7 @@ use crate::{
     deep_research::{
         error::DeepResearchError,
         json_call::{JsonCallContext, complete_json_with_retry},
-        prompt_build::build_plan_request,
+        prompt_build::{PlanRequestInput, build_plan_request},
         response_parse::parse_plan_reply,
         runner::DeepResearchUsageRecorder,
         store::DeepResearchStore,
@@ -46,15 +46,15 @@ pub(in crate::deep_research) async fn ensure_initial_plan(
     {
         return Ok(());
     }
-    let model_req = build_plan_request(
-        stage.model,
-        stage.thinking,
-        &run_record.question,
-        run_record.context_brief.as_deref(),
+    let model_req = build_plan_request(&PlanRequestInput {
+        model: stage.model,
+        thinking: stage.thinking,
+        question: &run_record.question,
+        context_brief: run_record.context_brief.as_deref(),
         profile,
         search_tools,
         fetch_tools,
-    );
+    });
     let call = complete_json_with_retry(
         &JsonCallContext {
             provider: stage.provider,

@@ -88,10 +88,11 @@ impl BashExecutor for GuestBashExecutor {
             });
         }
         let progress = Arc::clone(&request.progress);
-        let guest = match self
-            .sandbox
-            .guest(&request.cancel, &move |status| progress(status))
-            .await
+        let guest = match Box::pin(
+            self.sandbox
+                .guest(&request.cancel, &move |status| progress(status)),
+        )
+        .await
         {
             Ok(guest) => guest,
             Err(SandboxError::Interrupted) => {
@@ -137,7 +138,7 @@ impl BashExecutor for GuestBashExecutor {
         let mut handle = match handle {
             Ok(handle) => handle,
             Err(error) => {
-                self.sandbox.invalidate().await;
+                Box::pin(self.sandbox.invalidate()).await;
                 return CommandStart::Failed(RawRun {
                     tail: OutputTail::new(limits),
                     exit: RawExit::SpawnFailed {
@@ -158,7 +159,15 @@ impl BashExecutor for GuestBashExecutor {
         let sandbox = Arc::clone(&self.sandbox);
         let (tx, rx) = oneshot::channel();
         tokio::spawn(async move {
-            let run = wait_guest(&mut handle, control, capture, &request, terminate, sandbox).await;
+            let run = Box::pin(wait_guest(
+                &mut handle,
+                control,
+                capture,
+                &request,
+                terminate,
+                sandbox,
+            ))
+            .await;
             let _ = tx.send(run);
         });
         CommandStart::Running {
@@ -235,7 +244,7 @@ async fn wait_guest(
         }
     }
     if vm_died {
-        sandbox.invalidate().await;
+        Box::pin(sandbox.invalidate()).await;
     }
     let (tail, spool, spool_failed) = finish_capture(&capture, request.limits);
     RawRun {

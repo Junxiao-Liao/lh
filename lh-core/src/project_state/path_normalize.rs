@@ -4,8 +4,8 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-pub(crate) fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
-    dunce::simplified(&path).to_path_buf()
+pub(crate) fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    dunce::simplified(path).to_path_buf()
 }
 
 pub(crate) fn canonicalize_clean(path: &Path) -> io::Result<PathBuf> {
@@ -33,19 +33,19 @@ pub(crate) fn normalize_lexically(path: &Path) -> PathBuf {
 }
 
 pub(crate) fn canonicalize_deepest_existing_ancestor(path: &Path) -> PathBuf {
-    let clean = strip_windows_verbatim_prefix(normalize_lexically(path));
+    let clean = strip_windows_verbatim_prefix(&normalize_lexically(path));
     if let Ok(canonical) = canonicalize_clean(&clean) {
-        return strip_windows_verbatim_prefix(canonical);
+        return strip_windows_verbatim_prefix(&canonical);
     }
     let mut tail: Vec<OsString> = Vec::new();
     let mut current = clean.clone();
     loop {
         if let Ok(canonical) = canonicalize_clean(&current) {
-            let mut resolved = strip_windows_verbatim_prefix(canonical);
+            let mut resolved = strip_windows_verbatim_prefix(&canonical);
             for segment in tail.iter().rev() {
                 resolved.push(segment);
             }
-            return strip_windows_verbatim_prefix(resolved);
+            return strip_windows_verbatim_prefix(&resolved);
         }
         let Some(name) = current.file_name().map(|name| name.to_os_string()) else {
             return clean;

@@ -149,7 +149,7 @@ pub(super) fn spawn_command(spec: SpawnCommandSpec<'_>) -> std::io::Result<HostC
         Some(spool) => OutputCapture::with_spool(limits, spool),
         None => OutputCapture::new(limits),
     }));
-    let pipes = spawn_readers(child.as_mut(), Arc::clone(&capture), spool_path, progress);
+    let pipes = spawn_readers(child.as_mut(), &capture, spool_path, progress);
     Ok(HostCommand {
         child: Some(child),
         capture,
@@ -261,7 +261,7 @@ pub(crate) fn run_program(spec: RunProgramSpec<'_>) -> RawRun {
         }
     };
     let capture = Arc::new(Mutex::new(OutputCapture::new(limits)));
-    let pipes = spawn_readers(child.as_mut(), Arc::clone(&capture), spool_path, progress);
+    let pipes = spawn_readers(child.as_mut(), &capture, spool_path, progress);
     HostCommand {
         child: Some(child),
         capture,
@@ -298,7 +298,7 @@ fn spawn(
 
 fn spawn_readers(
     child: &mut dyn ChildWrapper,
-    capture: Arc<Mutex<OutputCapture>>,
+    capture: &Arc<Mutex<OutputCapture>>,
     spool_path: &Path,
     progress: ProgressFn,
 ) -> u8 {
@@ -307,7 +307,7 @@ fn spawn_readers(
         pipes += 1;
         spawn_reader(
             stream,
-            Arc::clone(&capture),
+            Arc::clone(capture),
             spool_path.to_path_buf(),
             Arc::clone(&progress),
         );
@@ -316,7 +316,7 @@ fn spawn_readers(
         pipes += 1;
         spawn_reader(
             stream,
-            Arc::clone(&capture),
+            Arc::clone(capture),
             spool_path.to_path_buf(),
             progress,
         );
@@ -336,10 +336,9 @@ fn spawn_reader(
             match stream.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(read) => {
-                    let chunk = buffer[..read].to_vec();
-                    let mut capture = match capture.lock() {
-                        Ok(capture) => capture,
-                        Err(_) => break,
+                    let chunk = buffer.get(..read).unwrap_or_default().to_vec();
+                    let Ok(mut capture) = capture.lock() else {
+                        break;
                     };
                     capture.append(&chunk, &spool_path);
                     if let Some(window) = capture.progress_window() {

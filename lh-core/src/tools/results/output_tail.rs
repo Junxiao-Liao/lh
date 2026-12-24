@@ -39,7 +39,7 @@ impl OutputTail {
             return;
         }
         let drop = self.window.len() - max_bytes;
-        self.window_starts_mid_line = self.window[drop - 1] != b'\n';
+        self.window_starts_mid_line = self.window.get(drop.saturating_sub(1)) != Some(&b'\n');
         self.window.drain(0..drop);
     }
 

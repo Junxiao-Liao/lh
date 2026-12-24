@@ -49,37 +49,36 @@ pub(crate) struct SpawnApprover<'a> {
     pub now: TimestampMs,
 }
 
+pub(crate) struct SpawnApprovalRequest<'a> {
+    pub configuration: &'a Configuration,
+    pub agent: &'a AgentDefinition,
+    pub task_label: &'a str,
+    pub providers: &'a ProviderSet,
+    pub catalog: &'a CatalogStore,
+}
+
 impl SpawnApprover<'_> {
     pub(crate) async fn authorize(
         &self,
-        configuration: &Configuration,
-        agent: &AgentDefinition,
+        request: &SpawnApprovalRequest<'_>,
         requested: Option<&ModelReference>,
-        task_label: &str,
-        providers: &ProviderSet,
-        catalog: &CatalogStore,
     ) -> Result<ModelReference, SpawnFailure> {
-        let resolved = resolve_model(configuration, agent.name, requested);
-        self.authorize_resolved(
-            configuration,
-            agent,
-            resolved,
-            task_label,
-            providers,
-            catalog,
-        )
-        .await
+        let resolved = resolve_model(request.configuration, request.agent.name, requested);
+        self.authorize_resolved(request, resolved).await
     }
 
     pub(crate) async fn authorize_resolved(
         &self,
-        configuration: &Configuration,
-        agent: &AgentDefinition,
+        request: &SpawnApprovalRequest<'_>,
         resolved: ResolvedModel,
-        task_label: &str,
-        providers: &ProviderSet,
-        catalog: &CatalogStore,
     ) -> Result<ModelReference, SpawnFailure> {
+        let SpawnApprovalRequest {
+            configuration,
+            agent,
+            task_label,
+            providers,
+            catalog,
+        } = *request;
         if !enabled(configuration, agent.name) {
             return Err(SpawnFailure::Disabled {
                 agent: agent.name.to_owned(),

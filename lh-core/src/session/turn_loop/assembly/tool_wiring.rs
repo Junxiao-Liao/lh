@@ -12,7 +12,7 @@ use crate::{
     },
     project_memory::ProjectMemory,
     provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, Usage},
-    session::{ChildRegistry, RequestUsages},
+    session::{ChildRegistry, RequestUsages, UsageRecord},
     session_debug_log::SessionDebugLog,
     session_events::{EventSink, SessionEvent},
     session_plan::PlanWriter,
@@ -40,7 +40,7 @@ pub(in crate::session::turn_loop) struct PrimaryToolsRequest<'a> {
 
 pub(in crate::session::turn_loop) fn register_primary_tools(
     tools: &mut ToolRegistry,
-    request: PrimaryToolsRequest<'_>,
+    request: &PrimaryToolsRequest<'_>,
 ) {
     let PrimaryToolsRequest {
         workspace_root,
@@ -51,7 +51,7 @@ pub(in crate::session::turn_loop) fn register_primary_tools(
         asker,
         memory,
         events,
-    } = request;
+    } = *request;
     tools.register(Arc::new(PlanTool::new(Arc::clone(plan_writer))));
     if asker.supports_questions() {
         tools.register(Arc::new(AskTool::new(Arc::clone(asker))));
@@ -177,7 +177,7 @@ pub(in crate::session::turn_loop) struct ExtensionToolsRequest<'a> {
 
 pub(in crate::session::turn_loop) fn register_extension_tools(
     tools: &mut ToolRegistry,
-    request: ExtensionToolsRequest<'_>,
+    request: &ExtensionToolsRequest<'_>,
 ) {
     let ExtensionToolsRequest {
         extensions,
@@ -188,7 +188,7 @@ pub(in crate::session::turn_loop) fn register_extension_tools(
         extension_credentials,
         mcp_manager,
         events,
-    } = request;
+    } = *request;
     for extension in &extensions.extensions {
         if !extension.enabled || extension.name == "mcp" {
             continue;
@@ -261,7 +261,7 @@ pub(in crate::session::turn_loop) struct DelegationToolsRequest<'a> {
 
 pub(in crate::session::turn_loop) fn register_delegation_tools(
     tools: &mut ToolRegistry,
-    request: DelegationToolsRequest<'_>,
+    request: &DelegationToolsRequest<'_>,
 ) {
     let DelegationToolsRequest {
         children,
@@ -270,7 +270,7 @@ pub(in crate::session::turn_loop) fn register_delegation_tools(
         catalog,
         database,
         events,
-    } = request;
+    } = *request;
     let spawner = Arc::clone(children) as Arc<dyn crate::agents::ChildSpawner>;
     tools.register(Arc::new(crate::agents::SubagentTool::new(
         Arc::clone(&spawner),
@@ -305,7 +305,7 @@ pub(in crate::session::turn_loop) struct DeepResearchToolRequest<'a> {
 
 pub(in crate::session::turn_loop) fn register_deep_research_tool(
     tools: &mut ToolRegistry,
-    request: DeepResearchToolRequest<'_>,
+    request: &DeepResearchToolRequest<'_>,
 ) {
     let DeepResearchToolRequest {
         workspace_root,
@@ -318,7 +318,7 @@ pub(in crate::session::turn_loop) fn register_deep_research_tool(
         deep_research_tools,
         events,
         usage_store,
-    } = request;
+    } = *request;
     let usage_recorder: Arc<dyn DeepResearchUsageRecorder> =
         Arc::new(SessionDeepResearchUsageRecorder::new(usage_store.clone()));
     tools.register(Arc::new(crate::deep_research::DeepResearchTool::new(
@@ -337,6 +337,128 @@ pub(in crate::session::turn_loop) fn register_deep_research_tool(
     )));
 }
 
+pub(in crate::session::turn_loop) struct ToolWiringContext<'a> {
+    pub child: Option<&'a ChildContext>,
+    pub workspace_root: &'a Path,
+    pub current_dir: Option<&'a PathBuf>,
+    pub extension_home: Option<&'a PathBuf>,
+    pub session_id: &'a str,
+    pub database: &'a SessionDatabase,
+    pub plan_writer: &'a Arc<dyn PlanWriter>,
+    pub asker: &'a Arc<dyn QuestionAsker>,
+    pub memory: &'a ProjectMemory,
+    pub configuration: &'a SharedConfiguration,
+    pub catalog: &'a CatalogStore,
+    pub tasks: &'a Arc<TaskRegistry>,
+    pub file_access: &'a Arc<dyn FileAccess>,
+    pub write_locks: &'a PathWriteLocks,
+    pub provider: &'a Arc<dyn Provider>,
+    pub model_lock: &'a Arc<RwLock<String>>,
+    pub apply_provider: Option<Arc<dyn Provider>>,
+    pub apply_model: Option<String>,
+    pub thinking: f64,
+    pub debug_log: &'a Arc<SessionDebugLog>,
+    pub extensions: &'a LoadedExtensions,
+    pub extension_credentials: Option<&'a CredentialStore>,
+    pub mcp_manager: Option<&'a Arc<crate::mcp::McpClientManager>>,
+    pub events: &'a Arc<dyn EventSink>,
+    pub children: Option<&'a Arc<ChildRegistry>>,
+    pub provider_factory: Option<&'a ProviderFactory>,
+    pub usage_store: &'a RequestUsages,
+}
+
+pub(in crate::session::turn_loop) fn wire_tools(
+    tools: &mut ToolRegistry,
+    ctx: ToolWiringContext<'_>,
+) -> Arc<ToolRegistry> {
+    if ctx.child.is_some() {
+        tools.register(Arc::new(MemoryTool::read_only(
+            ctx.memory.clone(),
+            ctx.workspace_root,
+            ctx.session_id,
+        )));
+    } else {
+        register_primary_tools(
+            tools,
+            &PrimaryToolsRequest {
+                workspace_root: ctx.workspace_root,
+                current_dir: ctx.current_dir,
+                extension_home: ctx.extension_home,
+                session_id: ctx.session_id,
+                plan_writer: ctx.plan_writer,
+                asker: ctx.asker,
+                memory: ctx.memory,
+                events: ctx.events,
+            },
+        );
+    }
+    register_workspace_tools(
+        tools,
+        WorkspaceToolsRequest {
+            child: ctx.child,
+            workspace_root: ctx.workspace_root,
+            session_id: ctx.session_id,
+            configuration: ctx.configuration,
+            tasks: ctx.tasks,
+            file_access: ctx.file_access,
+            write_locks: ctx.write_locks,
+            provider: ctx.provider,
+            model: ctx.model_lock,
+            apply_provider: ctx.apply_provider,
+            apply_model: ctx.apply_model,
+            thinking: ctx.thinking,
+            debug_log: ctx.debug_log,
+        },
+    );
+    if ctx.child.is_none() {
+        register_extension_tools(
+            tools,
+            &ExtensionToolsRequest {
+                extensions: ctx.extensions,
+                workspace_root: ctx.workspace_root,
+                session_id: ctx.session_id,
+                write_locks: ctx.write_locks,
+                configuration: ctx.configuration,
+                extension_credentials: ctx.extension_credentials,
+                mcp_manager: ctx.mcp_manager,
+                events: ctx.events,
+            },
+        );
+    }
+    if let (Some(children), Some(factory)) = (ctx.children, ctx.provider_factory) {
+        register_delegation_tools(
+            tools,
+            &DelegationToolsRequest {
+                children,
+                factory,
+                configuration: ctx.configuration,
+                catalog: ctx.catalog,
+                database: ctx.database,
+                events: ctx.events,
+            },
+        );
+    }
+    let deep_research_tools = Arc::new(tools.clone());
+    if ctx.child.is_none() {
+        register_deep_research_tool(
+            tools,
+            &DeepResearchToolRequest {
+                workspace_root: ctx.workspace_root,
+                database: ctx.database,
+                provider: ctx.provider,
+                model_lock: ctx.model_lock,
+                thinking: ctx.thinking,
+                provider_factory: ctx.provider_factory,
+                configuration: ctx.configuration,
+                deep_research_tools: &deep_research_tools,
+                events: ctx.events,
+                usage_store: ctx.usage_store,
+            },
+        );
+    }
+    deep_research_tools
+}
+
 pub(in crate::session::turn_loop) struct SessionDeepResearchUsageRecorder {
     usage: RequestUsages,
 }
@@ -352,14 +474,14 @@ impl DeepResearchUsageRecorder for SessionDeepResearchUsageRecorder {
     async fn record(&self, model: &str, usage: Option<Usage>, duration_ms: u64, now: TimestampMs) {
         let _ = self
             .usage
-            .record(
-                crate::session_events::RequestKind::DeepResearch,
+            .record(UsageRecord {
+                kind: crate::session_events::RequestKind::DeepResearch,
                 model,
-                None,
+                leaf: None,
                 usage,
                 duration_ms,
                 now,
-            )
+            })
             .await;
     }
 }

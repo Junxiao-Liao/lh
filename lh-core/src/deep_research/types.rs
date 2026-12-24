@@ -80,19 +80,27 @@ impl DepthProfile {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PassageId(String);
 
+fn valid_passage_id(value: &str) -> bool {
+    value.strip_prefix("p-").is_some_and(|hex| {
+        (8..=32).contains(&hex.len())
+            && hex
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    })
+}
+
 impl PassageId {
     pub fn new(value: impl Into<String>) -> Result<Self, DeepResearchError> {
         let value = value.into();
-        let valid = value.strip_prefix("p-").is_some_and(|hex| {
-            (8..=32).contains(&hex.len())
-                && hex
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        });
-        if !valid {
+        if !valid_passage_id(&value) {
             return Err(DeepResearchError::InvalidPassageId { value });
         }
         Ok(Self(value))
+    }
+
+    pub(crate) fn trusted(value: String) -> Self {
+        debug_assert!(valid_passage_id(&value));
+        Self(value)
     }
 
     pub fn as_str(&self) -> &str {

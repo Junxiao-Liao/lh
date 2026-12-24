@@ -75,36 +75,45 @@ pub(super) fn resolve(
         {
             positions.push(text.len() - trimmed.len());
         }
-        match positions.len() {
-            0 => {
+        match positions.as_slice() {
+            [] => {
                 return Err(ExactError::NotFound {
                     index,
                     span: fresh_span(text, first_non_empty_line(&old), None),
                 });
             }
-            1 => {
-                let end = (positions[0] + old.len()).min(text.len());
-                if positions[0] == 0 && end == text.len() && !whole_file_read {
+            &[start] => {
+                let end = (start + old.len()).min(text.len());
+                if start == 0 && end == text.len() && !whole_file_read {
                     return Err(ExactError::WholeFileUnread);
                 }
-                spans.push((positions[0], end, index));
+                spans.push((start, end, index));
             }
-            count => return Err(ExactError::Duplicate { index, count }),
+            many => {
+                return Err(ExactError::Duplicate {
+                    index,
+                    count: many.len(),
+                });
+            }
         }
     }
     let mut ordered = spans.clone();
     ordered.sort_by_key(|(start, _, _)| *start);
     for pair in ordered.windows(2) {
-        if pair[1].0 < pair[0].1 {
-            let first = pair[0].2.min(pair[1].2);
-            let second = pair[0].2.max(pair[1].2);
+        if let [prev, next] = pair
+            && next.0 < prev.1
+        {
+            let first = prev.2.min(next.2);
+            let second = prev.2.max(next.2);
             return Err(ExactError::Overlap { first, second });
         }
     }
     spans.sort_by_key(|(start, _, _)| *start);
     let mut result = text.to_owned();
     for (start, end, index) in spans.into_iter().rev() {
-        result.replace_range(start..end, &replacements[index].new_text);
+        if let Some(replacement) = replacements.get(index) {
+            result.replace_range(start..end, &replacement.new_text);
+        }
     }
     if result == text {
         return Err(ExactError::NoChange);
@@ -219,7 +228,7 @@ fn occurrences(text: &str, target: &str) -> Vec<usize> {
     }
     let mut positions = Vec::new();
     let mut from = 0;
-    while let Some(found) = text[from..].find(target) {
+    while let Some(found) = text.get(from..).and_then(|rest| rest.find(target)) {
         positions.push(from + found);
         from += found + 1;
     }
