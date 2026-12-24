@@ -18,6 +18,37 @@ use crate::{
 pub fn output_lines(task: &TaskOutput, width: usize, theme: &Theme) -> Vec<Line<'static>> {
     let width = width.max(1);
     let inner_width = width.saturating_sub(4).max(1);
+    let mut lines = render_metadata_box(task, width, inner_width, theme);
+    if !task.command.trim().is_empty() {
+        let command_style = Style::default().fg(theme.text);
+        let command_body = task
+            .command
+            .lines()
+            .flat_map(|line| crate::transcript::wrap_line(line, inner_width))
+            .map(|wrapped| Line::from(Span::styled(wrapped, command_style)))
+            .collect();
+        lines.push(Line::default());
+        lines.extend(box_lines(
+            Some(t!(OUTPUT_COMMAND_TITLE).as_ref()),
+            None,
+            command_body,
+            width,
+            false,
+            PanelTone::Default,
+            theme,
+        ));
+    }
+    lines.push(Line::default());
+    lines.extend(render_output_box(task, width, inner_width, theme));
+    lines
+}
+
+fn render_metadata_box(
+    task: &TaskOutput,
+    width: usize,
+    inner_width: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     let summary = &task.summary;
     let color = status_color(summary.state, theme);
     let label_line = summary.label.lines().next().unwrap_or("");
@@ -34,19 +65,22 @@ pub fn output_lines(task: &TaskOutput, width: usize, theme: &Theme) -> Vec<Line<
             Style::default().fg(theme.text_faint),
         ),
     ];
-    let mut metadata_rows: Vec<Line<'static>> = crate::ui::wrap_spans(&heading_spans, inner_width)
+    let mut rows: Vec<Line<'static>> = crate::ui::wrap_spans(&heading_spans, inner_width)
         .into_iter()
         .map(Line::from)
         .collect();
+    let state_label = if summary.state == TaskState::Running {
+        let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+            .get(((crate::engine::now_ms().0 / 120) % 10) as usize)
+            .copied()
+            .unwrap_or("⠋");
+        format!("{spinner} {}", summary.state.as_str())
+    } else {
+        summary.state.as_str().to_owned()
+    };
     let mut details = vec![
         Span::styled(
-            if summary.state == TaskState::Running {
-                let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
-                    [((crate::engine::now_ms().0 / 120) % 10) as usize];
-                format!("{spinner} {}", summary.state.as_str())
-            } else {
-                summary.state.as_str().to_owned()
-            },
+            state_label,
             Style::default().fg(color).add_modifier(Modifier::BOLD),
         ),
         Span::raw("  "),
@@ -73,23 +107,30 @@ pub fn output_lines(task: &TaskOutput, width: usize, theme: &Theme) -> Vec<Line<
             Style::default().fg(theme.text_faint),
         ));
     }
-    metadata_rows.push(Line::from(details));
-    let metadata = box_lines(
+    rows.push(Line::from(details));
+    box_lines(
         Some(t!("tasks.output_box_title").as_ref()),
         None,
-        metadata_rows,
+        rows,
         width,
         false,
         PanelTone::Default,
         theme,
-    );
+    )
+}
 
+fn render_output_box(
+    task: &TaskOutput,
+    width: usize,
+    inner_width: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     let mut body = Vec::new();
     match task.output.as_deref().filter(|text| !text.is_empty()) {
         Some(text) => {
             let body_style = Style::default().fg(theme.text);
             for line in text.lines() {
-                for wrapped in crate::transcript::wrap_line(line, inner_width.max(1)) {
+                for wrapped in crate::transcript::wrap_line(line, inner_width) {
                     body.push(Line::from(Span::styled(wrapped, body_style)));
                 }
             }
@@ -99,7 +140,7 @@ pub fn output_lines(task: &TaskOutput, width: usize, theme: &Theme) -> Vec<Line<
             Style::default().fg(theme.text_muted),
         ))),
     }
-    let output = box_lines(
+    box_lines(
         Some(t!("tasks.output_body_title").as_ref()),
         None,
         body,
@@ -107,31 +148,7 @@ pub fn output_lines(task: &TaskOutput, width: usize, theme: &Theme) -> Vec<Line<
         false,
         PanelTone::Default,
         theme,
-    );
-    let mut lines = metadata;
-    if !task.command.trim().is_empty() {
-        let command_style = Style::default().fg(theme.text);
-        let command_body: Vec<Line<'static>> = task
-            .command
-            .lines()
-            .flat_map(|line| crate::transcript::wrap_line(line, inner_width.max(1)))
-            .map(|wrapped| Line::from(Span::styled(wrapped, command_style)))
-            .collect();
-        let command_box = box_lines(
-            Some(t!(OUTPUT_COMMAND_TITLE).as_ref()),
-            None,
-            command_body,
-            width,
-            false,
-            PanelTone::Default,
-            theme,
-        );
-        lines.push(Line::default());
-        lines.extend(command_box);
-    }
-    lines.push(Line::default());
-    lines.extend(output);
-    lines
+    )
 }
 
 fn format_duration_ms(duration_ms: u64) -> String {

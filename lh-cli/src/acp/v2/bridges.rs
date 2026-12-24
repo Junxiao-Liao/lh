@@ -21,7 +21,7 @@ use crate::acp::{
 };
 
 pub(super) fn run_inserted_prompt_v2(
-    session: Arc<AcpSession>,
+    session: &Arc<AcpSession>,
     prompt_text: String,
     prompt_blocks: Vec<schema::ContentBlock>,
     responder: Responder<schema::PromptResponse>,
@@ -50,9 +50,9 @@ pub(super) fn run_inserted_prompt_v2(
         )),
     );
     let prompt_conn = connection.clone();
-    let spawn_session = Arc::clone(&session);
+    let spawn_session = Arc::clone(session);
     if let Err(error) = connection.spawn(async move {
-        let stop_reason = match execute_prompt_turn(&spawn_session, &prompt_text).await {
+        let stop_reason = match Box::pin(execute_prompt_turn(&spawn_session, &prompt_text)).await {
             TurnExecutionResult::Completed { usage, cancelled } => {
                 if let Some(usage) = usage {
                     let _ = send_update(
@@ -115,8 +115,18 @@ pub(super) fn run_inserted_prompt_v2(
 pub(super) fn spawn_session_bridges(
     connection: &ConnectionTo<Client>,
     session: &Arc<AcpSession>,
-    mut perm_rx: mpsc::UnboundedReceiver<OwnedPermissionRequest>,
-    mut quest_rx: mpsc::UnboundedReceiver<OwnedQuestionRequest>,
+    perm_rx: mpsc::UnboundedReceiver<OwnedPermissionRequest>,
+    quest_rx: mpsc::UnboundedReceiver<OwnedQuestionRequest>,
+    updates_rx: mpsc::UnboundedReceiver<DomainUpdate>,
+) {
+    spawn_updates_bridge(connection, session, updates_rx);
+    spawn_permissions_bridge(connection, session, perm_rx);
+    spawn_questions_bridge(connection, session, quest_rx);
+}
+
+fn spawn_updates_bridge(
+    connection: &ConnectionTo<Client>,
+    session: &Arc<AcpSession>,
     mut updates_rx: mpsc::UnboundedReceiver<DomainUpdate>,
 ) {
     let update_conn = connection.clone();
@@ -129,7 +139,13 @@ pub(super) fn spawn_session_bridges(
         }
         Ok(())
     });
+}
 
+fn spawn_permissions_bridge(
+    connection: &ConnectionTo<Client>,
+    session: &Arc<AcpSession>,
+    mut perm_rx: mpsc::UnboundedReceiver<OwnedPermissionRequest>,
+) {
     let perm_conn = connection.clone();
     let perm_session = Arc::downgrade(session);
     let _ = connection.spawn(async move {
@@ -192,7 +208,13 @@ pub(super) fn spawn_session_bridges(
         }
         Ok(())
     });
+}
 
+fn spawn_questions_bridge(
+    connection: &ConnectionTo<Client>,
+    session: &Arc<AcpSession>,
+    mut quest_rx: mpsc::UnboundedReceiver<OwnedQuestionRequest>,
+) {
     let quest_conn = connection.clone();
     let quest_session = Arc::downgrade(session);
     let _ = connection.spawn(async move {

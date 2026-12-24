@@ -131,14 +131,14 @@ impl AcpHost {
         let raw_id = format!("s-{}-{}", now_ms().0, uuid::Uuid::new_v4().simple());
         let session_id = SessionId::new(&raw_id)
             .map_err(|error| Error::internal_error().data(error.to_string()))?;
-        self.open_session_internal(OpenSessionRequest {
+        Box::pin(self.open_session_internal(OpenSessionRequest {
             workspace,
             cwd: cwd.to_path_buf(),
             session_id,
             elicitation_supported,
             session_model: None,
             system_sections,
-        })
+        }))
         .await
     }
 
@@ -166,14 +166,14 @@ impl AcpHost {
                 .data(rust_i18n::t!(strings::ERROR_CHILD_ATTACH, id = raw_id).to_string()));
         }
         let session_model = meta.model.filter(|model| !model.trim().is_empty());
-        self.open_session_internal(OpenSessionRequest {
+        Box::pin(self.open_session_internal(OpenSessionRequest {
             workspace,
             cwd: cwd.to_path_buf(),
             session_id,
             elicitation_supported,
             session_model,
             system_sections,
-        })
+        }))
         .await
     }
 
@@ -205,14 +205,14 @@ impl AcpHost {
         let fork_id = bootstrap::fork_session(&workspace.root, &source_id, now_ms())
             .await
             .map_err(|error| Error::internal_error().data(error.to_string()))?;
-        self.open_session_internal(OpenSessionRequest {
+        Box::pin(self.open_session_internal(OpenSessionRequest {
             workspace,
             cwd: cwd.to_path_buf(),
             session_id: fork_id,
             elicitation_supported,
             session_model,
             system_sections: system_sections.or(inherited),
-        })
+        }))
         .await
     }
 
@@ -254,11 +254,11 @@ impl AcpHost {
                 event_sink,
                 request.session_model.as_deref(),
             );
-            let runner = runtime
-                .open_runner(&request.session_id, parts.capabilities, now_ms())
-                .await
-                .map(|runner| runner.with_extra_system_sections(effective_sections.clone()))
-                .map_err(|error| map_open_runner_error(error, request.session_id.as_str()))?;
+            let runner =
+                Box::pin(runtime.open_runner(&request.session_id, parts.capabilities, now_ms()))
+                    .await
+                    .map(|runner| runner.with_extra_system_sections(effective_sections.clone()))
+                    .map_err(|error| map_open_runner_error(error, request.session_id.as_str()))?;
             (runner, parts.reviewer, parts.reviewer_follows_main)
         };
 
@@ -326,7 +326,9 @@ impl AcpHost {
         let existed = removed.is_some();
         if let Some(session) = removed {
             let workspace_root = session.workspace.root.clone();
-            session.fail_closed_shutdown().await;
+            let shutdown: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> =
+                Box::pin(session.fail_closed_shutdown());
+            shutdown.await;
             drop(session);
             if let Ok(session_id) = SessionId::new(id) {
                 let _ = tokio::time::timeout(
@@ -358,7 +360,9 @@ impl AcpHost {
             (sessions, workspaces)
         };
         for session in sessions {
-            session.fail_closed_shutdown().await;
+            let shutdown: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> =
+                Box::pin(session.fail_closed_shutdown());
+            shutdown.await;
         }
         for workspace in workspaces {
             workspace.runtime.read().await.close_extensions().await;

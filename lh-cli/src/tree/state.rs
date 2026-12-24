@@ -100,7 +100,9 @@ impl TreeState {
         let Some(row) = self.rows.get(self.selected) else {
             return;
         };
-        let node = &self.nodes[row.node_index];
+        let Some(node) = self.nodes.get(row.node_index) else {
+            return;
+        };
         let ordinal = node.ordinal;
         if row.foldable && !row.folded {
             self.folded.insert(ordinal);
@@ -117,7 +119,9 @@ impl TreeState {
         let Some(row) = self.rows.get(self.selected) else {
             return;
         };
-        let ordinal = self.nodes[row.node_index].ordinal;
+        let Some(ordinal) = self.nodes.get(row.node_index).map(|node| node.ordinal) else {
+            return;
+        };
         if row.folded {
             self.folded.remove(&ordinal);
             self.rebuild_rows();
@@ -172,11 +176,11 @@ impl TreeState {
             return;
         }
         if let Some(ord) = anchor {
-            if let Some(pos) = self
-                .rows
-                .iter()
-                .position(|row| self.nodes[row.node_index].ordinal == ord)
-            {
+            if let Some(pos) = self.rows.iter().position(|row| {
+                self.nodes
+                    .get(row.node_index)
+                    .is_some_and(|n| n.ordinal == ord)
+            }) {
                 self.selected = pos;
                 return;
             }
@@ -201,16 +205,16 @@ impl TreeState {
             if !seen.insert(ord.0) {
                 break;
             }
-            if let Some(pos) = self
-                .rows
-                .iter()
-                .position(|row| self.nodes[row.node_index].ordinal == ord)
-            {
+            if let Some(pos) = self.rows.iter().position(|row| {
+                self.nodes
+                    .get(row.node_index)
+                    .is_some_and(|n| n.ordinal == ord)
+            }) {
                 return Some(pos);
             }
             current = ordinal_to_idx
                 .get(&ord.0)
-                .and_then(|&idx| self.nodes[idx].parent);
+                .and_then(|&idx| self.nodes.get(idx).and_then(|node| node.parent));
         }
         None
     }

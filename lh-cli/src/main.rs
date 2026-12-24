@@ -1,4 +1,7 @@
-use std::{io::IsTerminal, path::PathBuf};
+use std::{
+    io::{self, IsTerminal, Write},
+    path::PathBuf,
+};
 
 use lh_cli::{
     acp, app,
@@ -10,90 +13,96 @@ use lh_cli::{
 use ratatui::{Terminal, backend::CrosstermBackend};
 use tokio::sync::mpsc;
 
+fn write_stdout(text: &str) {
+    let _ = writeln!(io::stdout().lock(), "{text}");
+}
+
+fn write_stderr(text: &str) {
+    let _ = writeln!(io::stderr().lock(), "{text}");
+}
+
+fn finish_text_command(result: Result<String, String>) -> i32 {
+    match result {
+        Ok(output) => {
+            write_stdout(&output);
+            0
+        }
+        Err(error) => {
+            write_stderr(&format!("lh: {error}"));
+            1
+        }
+    }
+}
+
 fn main() {
     terminal::install_panic_hook();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match parse_args(&args) {
         Ok(command) => command,
         Err(error) => {
-            eprintln!("lh: {error}");
+            write_stderr(&format!("lh: {error}"));
             let topic = error_help_topic(&args);
-            eprintln!("\n{}", format_help(topic));
+            write_stderr(&format!("\n{}", format_help(topic)));
             std::process::exit(2);
         }
     };
+    let code = dispatch_command(command);
+    if code != 0 {
+        std::process::exit(code);
+    }
+}
+
+fn dispatch_command(command: CliCommand) -> i32 {
     match command {
-        CliCommand::Help(topic) => println!("{}", format_help(topic)),
-        CliCommand::Version => println!("{}", update::version_line()),
-        CliCommand::Login { provider } => {
-            let code = run_login(provider.as_deref());
-            std::process::exit(code);
+        CliCommand::Help(topic) => {
+            write_stdout(&format_help(topic));
+            0
         }
+        CliCommand::Version => {
+            write_stdout(&update::version_line());
+            0
+        }
+        CliCommand::Login { provider } => run_login(provider.as_deref()),
         CliCommand::Update(options) => {
             let home = paths::home();
-            match update::run_update(&options, &home) {
-                Ok(output) => println!("{output}"),
-                Err(error) => {
-                    eprintln!("lh: {error}");
-                    std::process::exit(1);
-                }
-            }
+            finish_text_command(
+                update::run_update(&options, &home).map_err(|error| error.to_string()),
+            )
         }
         CliCommand::Uninstall(options) => {
             let home = paths::home();
-            match update::run_uninstall(&options, &home) {
-                Ok(output) => println!("{output}"),
-                Err(error) => {
-                    eprintln!("lh: {error}");
-                    std::process::exit(1);
-                }
-            }
+            finish_text_command(
+                update::run_uninstall(&options, &home).map_err(|error| error.to_string()),
+            )
         }
-        CliCommand::Exec(options) => {
-            let code = run_exec(options);
-            std::process::exit(code);
-        }
-        CliCommand::Acp => {
-            let code = run_acp();
-            std::process::exit(code);
-        }
+        CliCommand::Exec(options) => run_exec(options),
+        CliCommand::Acp => run_acp(),
         CliCommand::SandboxSetup { image } => {
             let home = paths::home();
-            match sandbox_setup::run_sandbox_setup(image.as_deref(), &home) {
-                Ok(output) => println!("{output}"),
-                Err(error) => {
-                    eprintln!("lh: {error}");
-                    std::process::exit(1);
-                }
-            }
+            finish_text_command(sandbox_setup::run_sandbox_setup(image.as_deref(), &home))
         }
         CliCommand::StorageStatus { all_projects } => {
             let cwd = match std::env::current_dir() {
                 Ok(dir) => dir,
                 Err(error) => {
-                    eprintln!("lh: {error}");
-                    std::process::exit(1);
+                    write_stderr(&format!("lh: {error}"));
+                    return 1;
                 }
             };
             let home = paths::home();
-            match storage_cmd::run_storage_status(&cwd, &home, all_projects) {
-                Ok(output) => println!("{output}"),
-                Err(error) => {
-                    eprintln!("lh: {error}");
-                    std::process::exit(1);
-                }
-            }
+            finish_text_command(storage_cmd::run_storage_status(&cwd, &home, all_projects))
         }
         CliCommand::StoragePrune {
             caches,
             all_projects,
             dry_run,
-        } => {
-            if let Err(error) = run_storage_prune(caches, all_projects, dry_run) {
-                eprintln!("lh: {error}");
-                std::process::exit(1);
+        } => match run_storage_prune(caches, all_projects, dry_run) {
+            Ok(()) => 0,
+            Err(error) => {
+                write_stderr(&format!("lh: {error}"));
+                1
             }
-        }
+        },
         CliCommand::Install { .. }
         | CliCommand::List
         | CliCommand::Remove { .. }
@@ -108,32 +117,43 @@ fn main() {
         | CliCommand::ExtDiff { .. }
         | CliCommand::ExtRevert { .. }
         | CliCommand::ExtVerify { .. }
-        | CliCommand::ExtInspect { .. } => {
-            if let Err(error) = run_ext(command) {
-                eprintln!("lh: {error}");
-                std::process::exit(1);
+        | CliCommand::ExtInspect { .. } => match run_ext(command) {
+            Ok(()) => 0,
+            Err(error) => {
+                write_stderr(&format!("lh: {error}"));
+                1
             }
-        }
+        },
         CliCommand::Tui {
             explicit_extensions,
             resume,
             alt_screen,
             initial_prompt,
-        } => {
-            if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-                let topic = if resume.is_some() {
-                    HelpTopic::Resume
-                } else {
-                    HelpTopic::Main
-                };
-                eprintln!("{}", lh_cli::ui::tr("cli.tui_requires_terminal"));
-                eprintln!("{}", format_help(topic));
-                std::process::exit(2);
-            }
-            if let Err(error) = run_tui(explicit_extensions, resume, alt_screen, initial_prompt) {
-                eprintln!("lh: {error}");
-                std::process::exit(1);
-            }
+        } => launch_tui(explicit_extensions, resume, alt_screen, initial_prompt),
+    }
+}
+
+fn launch_tui(
+    explicit_extensions: Vec<PathBuf>,
+    resume: Option<ResumeTarget>,
+    alt_screen: bool,
+    initial_prompt: Option<String>,
+) -> i32 {
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        let topic = if resume.is_some() {
+            HelpTopic::Resume
+        } else {
+            HelpTopic::Main
+        };
+        write_stderr(&lh_cli::ui::tr("cli.tui_requires_terminal"));
+        write_stderr(&format_help(topic));
+        return 2;
+    }
+    match run_tui(explicit_extensions, resume, alt_screen, initial_prompt) {
+        Ok(()) => 0,
+        Err(error) => {
+            write_stderr(&format!("lh: {error}"));
+            1
         }
     }
 }
@@ -154,7 +174,7 @@ fn run_storage_prune(caches: bool, all_projects: bool, dry_run: bool) -> Result<
             dry_run,
         },
     ))?;
-    println!("{output}");
+    write_stdout(&output);
     Ok(())
 }
 
@@ -164,7 +184,7 @@ fn run_ext(command: CliCommand) -> Result<(), String> {
     if let Some(sync_result) = try_run_sync_cli_command(&command, &cwd, &home) {
         let output = sync_result?;
         if !output.is_empty() {
-            println!("{output}");
+            write_stdout(&output);
         }
         return Ok(());
     }
@@ -174,7 +194,7 @@ fn run_ext(command: CliCommand) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let output = runtime.block_on(run_cli_command(command, &cwd, &home))?;
     if !output.is_empty() {
-        println!("{output}");
+        write_stdout(&output);
     }
     Ok(())
 }
@@ -186,7 +206,7 @@ fn run_login(provider: Option<&str>) -> i32 {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("lh: {error}");
+            write_stderr(&format!("lh: {error}"));
             return 1;
         }
     };
@@ -200,7 +220,7 @@ fn run_exec(options: exec::ExecOptions) -> i32 {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("lh: {error}");
+            write_stderr(&format!("lh: {error}"));
             return exec::exit_code::FAILURE;
         }
     };
@@ -214,7 +234,7 @@ fn run_acp() -> i32 {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("lh: {error}");
+            write_stderr(&format!("lh: {error}"));
             return 1;
         }
     };

@@ -107,7 +107,9 @@ impl PlanEditor {
             return PlanOutcome::None;
         }
         self.editing_new = false;
-        self.entries[self.selected].content = content;
+        if let Some(entry) = self.entries.get_mut(self.selected) {
+            entry.content = content;
+        }
         self.write()
     }
 

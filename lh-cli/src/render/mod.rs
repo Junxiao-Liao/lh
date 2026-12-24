@@ -2,6 +2,7 @@ mod chrome;
 mod frame;
 mod hover;
 mod overlay;
+mod tasks_footer;
 mod welcome;
 
 pub use crate::ui::{

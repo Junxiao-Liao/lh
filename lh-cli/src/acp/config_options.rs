@@ -141,8 +141,8 @@ pub(crate) fn model_display_name(reference: &str, entry: &ModelEntry) -> String 
 }
 
 fn model_options_ir(models: &[ProviderModelChoices]) -> ConfigChoicesIr {
-    if models.len() == 1 {
-        return ConfigChoicesIr::Ungrouped(models[0].choices.clone());
+    if let [single] = models {
+        return ConfigChoicesIr::Ungrouped(single.choices.clone());
     }
     if models.is_empty() {
         return ConfigChoicesIr::Ungrouped(Vec::new());

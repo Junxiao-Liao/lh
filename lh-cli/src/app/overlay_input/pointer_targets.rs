@@ -13,10 +13,10 @@ use crate::{
 
 pub(super) fn handle_prompt_click(
     state: &mut AppState,
-    target: HitTarget,
+    target: &HitTarget,
     mut activate: bool,
 ) -> Vec<Effect> {
-    match target {
+    match *target {
         HitTarget::ApprovalChoice(index) => {
             let now = crate::engine::now_ms().0.max(0) as u64;
             if let Some(Overlay::Approval {
@@ -80,10 +80,10 @@ pub(super) fn handle_prompt_click(
 
 pub(super) fn handle_config_click(
     state: &mut AppState,
-    target: HitTarget,
+    target: &HitTarget,
     mut activate: bool,
 ) -> Vec<Effect> {
-    match target {
+    match *target {
         HitTarget::ConfigRailPage(index) => {
             let split = state.width >= 100;
             if let Some(Overlay::Config(surface)) = state.active_overlay_mut()
@@ -172,8 +172,8 @@ pub(super) fn handle_config_click(
     }
 }
 
-pub(super) fn handle_form_click(state: &mut AppState, target: HitTarget) -> Vec<Effect> {
-    match target {
+pub(super) fn handle_form_click(state: &mut AppState, target: &HitTarget) -> Vec<Effect> {
+    match *target {
         HitTarget::FormField(field) => match state.active_overlay_mut() {
             Some(Overlay::Login(flow)) => {
                 if let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage {

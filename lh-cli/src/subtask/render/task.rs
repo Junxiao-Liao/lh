@@ -18,15 +18,23 @@ use crate::{
     },
 };
 
+pub(super) struct TaskDrawSpec<'a> {
+    pub(super) area: Rect,
+    pub(super) flow: &'a SubtaskFlow,
+    pub(super) agent: &'a str,
+    pub(super) editor: &'a Editor,
+}
+
 pub(super) fn draw_task(
     frame: &mut Frame<'_>,
-    area: Rect,
-    flow: &SubtaskFlow,
-    agent: &str,
-    editor: &Editor,
+    spec: &TaskDrawSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
+    let area = spec.area;
+    let flow = spec.flow;
+    let agent = spec.agent;
+    let editor = spec.editor;
     let input_height = if area.height >= 3 { 3 } else { 1 };
     let title = tr(strings::TASK_TITLE);
     let placeholder = tr(strings::TASK_PLACEHOLDER);

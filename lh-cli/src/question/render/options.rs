@@ -39,31 +39,7 @@ pub(super) fn render_question_entry(
     theme: &Theme,
 ) -> (Vec<Line<'static>>, Vec<RowSpan>) {
     let inner = width.saturating_sub(4).max(1);
-    let mut question_lines = Vec::new();
-    for raw in entry.item.question.lines() {
-        for wrapped in wrap_line(raw, inner) {
-            question_lines.push(Line::from(Span::styled(
-                wrapped,
-                Style::default()
-                    .fg(theme.text_strong)
-                    .add_modifier(Modifier::BOLD),
-            )));
-        }
-    }
-    if question_lines.is_empty() {
-        question_lines.push(Line::default());
-    }
-    let panel_title = t!(PANEL_TITLE).to_string();
-    let mut lines = box_lines(
-        Some(&panel_title),
-        None,
-        question_lines,
-        width,
-        false,
-        PanelTone::Accent,
-        theme,
-    );
-
+    let mut lines = render_question_prompt_box(&entry.item.question, width, inner, theme);
     let mut row_spans = Vec::new();
     if entry.has_options() {
         let body_options_start = base_offset + lines.len() + 1;
@@ -72,7 +48,7 @@ pub(super) fn render_question_entry(
             let start = body_options_start + option_lines.len();
             push_option_lines(
                 &mut option_lines,
-                OptionLineSpec {
+                &OptionLineSpec {
                     index,
                     label: &option.label,
                     description: option.description.as_deref(),
@@ -91,63 +67,17 @@ pub(super) fn render_question_entry(
                 index,
             });
         }
-        if let Some(other_index) = entry.other_index() {
-            let start = body_options_start + option_lines.len();
-            let other_label = match entry.trimmed_custom() {
-                Some(text) => t!(OTHER_FILLED, text = text.as_str()).to_string(),
-                None => t!(OTHER_LABEL).to_string(),
-            };
-            push_option_lines(
-                &mut option_lines,
-                OptionLineSpec {
-                    index: other_index,
-                    label: &other_label,
-                    description: None,
-                    checkbox: entry
-                        .item
-                        .allow_multiple
-                        .then(|| entry.is_option_checked(other_index)),
-                    focused: options_focused && entry.cursor == other_index,
-                    inner,
-                },
-                theme,
-            );
-            row_spans.push(RowSpan {
-                start_line: start,
-                end_line: body_options_start + option_lines.len(),
-                index: other_index,
-            });
-        }
-        if let Some(next_index) = entry.next_button_index() {
-            let start = body_options_start + option_lines.len();
-            let focused = options_focused && entry.cursor == next_index;
-            let label = format!("{} →", t!(NEXT_BUTTON));
-            if focused {
-                option_lines.push(Line::from(Span::styled(
-                    format!("▸ [ {label} ]"),
-                    Style::default()
-                        .fg(theme.pill_active_fg)
-                        .bg(theme.pill_active_bg)
-                        .add_modifier(Modifier::BOLD),
-                )));
-            } else {
-                option_lines.push(Line::from(vec![
-                    Span::raw("  "),
-                    Span::styled(
-                        format!("[ {label} ]"),
-                        Style::default()
-                            .fg(theme.accent)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                ]));
-            }
-            row_spans.push(RowSpan {
-                start_line: start,
-                end_line: body_options_start + option_lines.len(),
-                index: next_index,
-            });
-        }
-
+        push_extra_option_rows(
+            &mut option_lines,
+            &mut row_spans,
+            &ExtraOptionRowsSpec {
+                entry,
+                options_focused,
+                body_options_start,
+                inner,
+            },
+            theme,
+        );
         let options_title = t!(OPTIONS_TITLE).to_string();
         let badge = entry
             .item
@@ -166,7 +96,116 @@ pub(super) fn render_question_entry(
     (lines, row_spans)
 }
 
-fn push_option_lines(out: &mut Vec<Line<'static>>, spec: OptionLineSpec<'_>, theme: &Theme) {
+fn render_question_prompt_box(
+    question: &str,
+    width: usize,
+    inner: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let mut question_lines = Vec::new();
+    for raw in question.lines() {
+        for wrapped in wrap_line(raw, inner) {
+            question_lines.push(Line::from(Span::styled(
+                wrapped,
+                Style::default()
+                    .fg(theme.text_strong)
+                    .add_modifier(Modifier::BOLD),
+            )));
+        }
+    }
+    if question_lines.is_empty() {
+        question_lines.push(Line::default());
+    }
+    let panel_title = t!(PANEL_TITLE).to_string();
+    box_lines(
+        Some(&panel_title),
+        None,
+        question_lines,
+        width,
+        false,
+        PanelTone::Accent,
+        theme,
+    )
+}
+
+struct ExtraOptionRowsSpec<'a> {
+    entry: &'a QuestionEntryState,
+    options_focused: bool,
+    body_options_start: usize,
+    inner: usize,
+}
+
+fn push_extra_option_rows(
+    option_lines: &mut Vec<Line<'static>>,
+    row_spans: &mut Vec<RowSpan>,
+    spec: &ExtraOptionRowsSpec<'_>,
+    theme: &Theme,
+) {
+    let ExtraOptionRowsSpec {
+        entry,
+        options_focused,
+        body_options_start,
+        inner,
+    } = *spec;
+    if let Some(other_index) = entry.other_index() {
+        let start = body_options_start + option_lines.len();
+        let other_label = match entry.trimmed_custom() {
+            Some(text) => t!(OTHER_FILLED, text = text.as_str()).to_string(),
+            None => t!(OTHER_LABEL).to_string(),
+        };
+        push_option_lines(
+            option_lines,
+            &OptionLineSpec {
+                index: other_index,
+                label: &other_label,
+                description: None,
+                checkbox: entry
+                    .item
+                    .allow_multiple
+                    .then(|| entry.is_option_checked(other_index)),
+                focused: options_focused && entry.cursor == other_index,
+                inner,
+            },
+            theme,
+        );
+        row_spans.push(RowSpan {
+            start_line: start,
+            end_line: body_options_start + option_lines.len(),
+            index: other_index,
+        });
+    }
+    if let Some(next_index) = entry.next_button_index() {
+        let start = body_options_start + option_lines.len();
+        let focused = options_focused && entry.cursor == next_index;
+        let label = format!("{} →", t!(NEXT_BUTTON));
+        if focused {
+            option_lines.push(Line::from(Span::styled(
+                format!("▸ [ {label} ]"),
+                Style::default()
+                    .fg(theme.pill_active_fg)
+                    .bg(theme.pill_active_bg)
+                    .add_modifier(Modifier::BOLD),
+            )));
+        } else {
+            option_lines.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(
+                    format!("[ {label} ]"),
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ]));
+        }
+        row_spans.push(RowSpan {
+            start_line: start,
+            end_line: body_options_start + option_lines.len(),
+            index: next_index,
+        });
+    }
+}
+
+fn push_option_lines(out: &mut Vec<Line<'static>>, spec: &OptionLineSpec<'_>, theme: &Theme) {
     let number_prefix = format!("[{}] ", spec.index + 1);
     let checkbox_prefix = match spec.checkbox {
         Some(true) => "[x] ",

@@ -98,6 +98,41 @@ pub(crate) fn render_tree_row(
             chevron_end: 0,
         };
     }
+    let (mut spans, mut used, chevron_start, chevron_end) = build_tree_prefix(row, focused, theme);
+    let (right_spans, right_width) = build_tree_right_meta(row, node, theme);
+    let right_limit = width.saturating_sub(1).max(1);
+    let show_right = right_limit > used + right_width + 6;
+    let body_limit = if show_right {
+        right_limit - right_width - 2
+    } else {
+        right_limit
+    };
+    used += push_tree_body(
+        &mut spans,
+        node,
+        focused,
+        body_limit.saturating_sub(used),
+        theme,
+    );
+    if show_right && used < right_limit && right_limit - used >= right_width {
+        spans.push(Span::raw(" ".repeat(right_limit - used - right_width)));
+        spans.extend(right_spans);
+    }
+    if focused {
+        apply_focus_fill(&mut spans, width, theme);
+    }
+    RenderedTreeRow {
+        line: Line::from(spans),
+        chevron_start,
+        chevron_end,
+    }
+}
+
+fn build_tree_prefix(
+    row: &FlatTreeRow,
+    focused: bool,
+    theme: &Theme,
+) -> (Vec<Span<'static>>, usize, usize, usize) {
     let mut spans = Vec::new();
     let (cursor, cursor_style) = if focused {
         (
@@ -111,7 +146,6 @@ pub(crate) fn render_tree_row(
     };
     spans.push(Span::styled(cursor, cursor_style));
     let mut used = display_width(cursor);
-
     let pipe_style = Style::default().fg(theme.text_faint);
     for &(_, draw_pipe) in &row.gutters {
         let seg = if draw_pipe {
@@ -131,7 +165,6 @@ pub(crate) fn render_tree_row(
         spans.push(Span::styled(connector, pipe_style));
         used += display_width(connector);
     }
-
     let chevron_start = used;
     if row.foldable {
         let fold_glyph = if row.folded {
@@ -139,18 +172,15 @@ pub(crate) fn render_tree_row(
         } else {
             glyphs::EXPANDED
         };
-        spans.push(Span::styled(
-            fold_glyph,
-            Style::default().fg(if focused {
-                theme.text_muted
-            } else {
-                theme.text_faint
-            }),
-        ));
+        let color = if focused {
+            theme.text_muted
+        } else {
+            theme.text_faint
+        };
+        spans.push(Span::styled(fold_glyph, Style::default().fg(color)));
         used += display_width(fold_glyph);
     }
     let chevron_end = used;
-
     if row.on_active_path {
         spans.push(Span::styled(
             "▌ ",
@@ -162,97 +192,86 @@ pub(crate) fn render_tree_row(
         spans.push(Span::raw(glyphs::EMPTY_GUTTER));
     }
     used += display_width("▌ ");
+    (spans, used, chevron_start, chevron_end)
+}
 
-    let time_text = format_hh_mm(node.timestamp_ms);
+fn build_tree_right_meta(
+    row: &FlatTreeRow,
+    node: &TreeNode,
+    theme: &Theme,
+) -> (Vec<Span<'static>>, usize) {
     let mut right_spans = Vec::new();
     let mut right_width = 0usize;
     if row.is_active_leaf {
         let here = tr(strings::HERE);
-        right_spans.push(Span::styled(
-            here.clone(),
-            Style::default().fg(theme.accent),
-        ));
-        right_spans.push(Span::raw("    "));
         right_width += display_width(&here) + 4;
+        right_spans.push(Span::styled(here, Style::default().fg(theme.accent)));
+        right_spans.push(Span::raw("    "));
     }
+    let time_text = format_hh_mm(node.timestamp_ms);
+    right_width += display_width(&time_text);
     right_spans.push(Span::styled(
-        time_text.clone(),
+        time_text,
         Style::default().fg(theme.text_faint),
     ));
-    right_width += display_width(&time_text);
+    (right_spans, right_width)
+}
 
-    let right_limit = width.saturating_sub(1).max(1);
-    let show_right = right_limit > used + right_width + 6;
-    let body_limit = if show_right {
-        right_limit - right_width - 2
-    } else {
-        right_limit
-    };
+fn push_tree_body(
+    spans: &mut Vec<Span<'static>>,
+    node: &TreeNode,
+    focused: bool,
+    budget: usize,
+    theme: &Theme,
+) -> usize {
     if node.kind == TreeRowKind::Compaction {
-        let marker = format!(
-            "{}{}{} {} {}{}{}",
-            glyphs::HAIRLINE,
-            glyphs::HAIRLINE,
-            glyphs::HAIRLINE,
-            node.summary,
-            glyphs::HAIRLINE,
-            glyphs::HAIRLINE,
-            glyphs::HAIRLINE
-        );
-        let clipped = truncate_ellipsis(&marker, body_limit.saturating_sub(used));
-        used += display_width(&clipped);
+        let marker = format!("{h}{h}{h} {} {h}{h}{h}", node.summary, h = glyphs::HAIRLINE);
+        let clipped = truncate_ellipsis(&marker, budget);
+        let used = display_width(&clipped);
         spans.push(Span::styled(clipped, Style::default().fg(theme.text_muted)));
-    } else {
-        let (tag_label, tag_style, text_style) = row_styles(node.kind, focused, theme);
-        spans.push(Span::styled(tag_label.clone(), tag_style));
-        used += display_width(&tag_label);
-        if matches!(
-            node.kind,
-            TreeRowKind::Tool | TreeRowKind::ToolResult | TreeRowKind::SubtaskReport
-        ) {
-            let (status_glyph, status_color) = match node.tool_ok {
-                Some(true) => (glyphs::OK, theme.success),
-                Some(false) => (glyphs::FAIL, theme.error),
-                None => (glyphs::INFO, theme.text_muted),
-            };
-            let status_token = format!("{status_glyph} ");
-            spans.push(Span::styled(
-                status_token.clone(),
-                Style::default().fg(status_color),
-            ));
-            used += display_width(&status_token);
-        }
-        let summary_budget = body_limit.saturating_sub(used);
-        if summary_budget > 0 {
-            let summary = truncate_ellipsis(&node.summary, summary_budget);
-            used += display_width(&summary);
-            spans.push(Span::styled(summary, text_style));
-        }
+        return used;
     }
-    if show_right && used < right_limit && right_limit - used >= right_width {
-        let gap = right_limit - used - right_width;
-        spans.push(Span::raw(" ".repeat(gap)));
-        spans.extend(right_spans);
+    let (tag_label, tag_style, text_style) = row_styles(node.kind, focused, theme);
+    let mut used = display_width(&tag_label);
+    spans.push(Span::styled(tag_label, tag_style));
+    if matches!(
+        node.kind,
+        TreeRowKind::Tool | TreeRowKind::ToolResult | TreeRowKind::SubtaskReport
+    ) {
+        let (status_glyph, status_color) = match node.tool_ok {
+            Some(true) => (glyphs::OK, theme.success),
+            Some(false) => (glyphs::FAIL, theme.error),
+            None => (glyphs::INFO, theme.text_muted),
+        };
+        let status_token = format!("{status_glyph} ");
+        used += display_width(&status_token);
+        spans.push(Span::styled(
+            status_token,
+            Style::default().fg(status_color),
+        ));
     }
-    if focused {
-        for span in &mut spans {
-            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
-        }
-        let used_width: usize = spans
-            .iter()
-            .map(|span| display_width(span.content.as_ref()))
-            .sum();
-        if used_width < width {
-            spans.push(Span::styled(
-                " ".repeat(width - used_width),
-                Style::default().bg(theme.row_focus_bg),
-            ));
-        }
+    let summary_budget = budget.saturating_sub(used);
+    if summary_budget > 0 {
+        let summary = truncate_ellipsis(&node.summary, summary_budget);
+        used += display_width(&summary);
+        spans.push(Span::styled(summary, text_style));
     }
-    RenderedTreeRow {
-        line: Line::from(spans),
-        chevron_start,
-        chevron_end,
+    used
+}
+
+fn apply_focus_fill(spans: &mut Vec<Span<'static>>, width: usize, theme: &Theme) {
+    for span in spans.iter_mut() {
+        span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
+    }
+    let used_width: usize = spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum();
+    if used_width < width {
+        spans.push(Span::styled(
+            " ".repeat(width - used_width),
+            Style::default().bg(theme.row_focus_bg),
+        ));
     }
 }
 

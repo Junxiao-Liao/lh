@@ -39,7 +39,10 @@ struct TaskRowSpec<'a> {
 fn status_glyph(state: TaskState, tick: u64, background: bool) -> &'static str {
     match state {
         TaskState::Running if background => BACKGROUND,
-        TaskState::Running => SPINNER_FRAMES[(tick as usize / 2) % SPINNER_FRAMES.len()],
+        TaskState::Running => SPINNER_FRAMES
+            .get((tick as usize / 2) % SPINNER_FRAMES.len())
+            .copied()
+            .unwrap_or("⠋"),
         TaskState::Queued => QUEUED,
         TaskState::Completed => OK,
         TaskState::Failed => FAIL,
@@ -48,7 +51,7 @@ fn status_glyph(state: TaskState, tick: u64, background: bool) -> &'static str {
     }
 }
 
-fn render_task_row(spec: TaskRowSpec<'_>, theme: &Theme) -> Line<'static> {
+fn render_task_row(spec: &TaskRowSpec<'_>, theme: &Theme) -> Line<'static> {
     let color = status_color(spec.state, theme);
     let glyph = status_glyph(spec.state, spec.tick, spec.background);
     let marker = if spec.selected {
@@ -133,14 +136,14 @@ pub struct FooterRenderSpec<'a> {
     pub max_height: usize,
 }
 
-pub fn footer_lines(spec: FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> RenderedFooter {
+pub fn footer_lines(spec: &FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> RenderedFooter {
     let FooterRenderSpec {
         tasks,
         children,
         footer,
         width,
         max_height,
-    } = spec;
+    } = *spec;
     let len = tasks.len() + children.len();
     let show_detail = footer.focused && max_height >= 4;
     let chrome_rows = if footer.focused {
@@ -162,20 +165,61 @@ pub fn footer_lines(spec: FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Ren
         .unwrap_or(follow)
         .min(len.saturating_sub(item_budget));
     let visible_count = len.saturating_sub(start).min(item_budget);
-    let overflow = len > item_budget && visible_count > 0;
-    let row_width = if overflow {
+    let row_width = if len > item_budget && visible_count > 0 {
         width.saturating_sub(1).max(1)
     } else {
         width
     };
+    let (mut rows, mut visible) =
+        render_visible_items(spec, start, visible_count, row_width, theme, tick);
+    let hidden = len.saturating_sub(visible.len());
+    visible.insert(
+        0,
+        footer_header_line(footer.focused, len, hidden, width, theme),
+    );
+    for row in &mut rows {
+        row.0 += 1;
+    }
+    let action_bar = if footer.focused {
+        Some(append_focused_footer(
+            &mut visible,
+            spec,
+            show_detail,
+            theme,
+        ))
+    } else {
+        None
+    };
+    RenderedFooter {
+        lines: visible,
+        rows,
+        offset: start,
+        total_items: len,
+        action_bar,
+    }
+}
 
+fn render_visible_items(
+    spec: &FooterRenderSpec<'_>,
+    start: usize,
+    visible_count: usize,
+    row_width: usize,
+    theme: &Theme,
+    tick: u64,
+) -> (Vec<(usize, usize)>, Vec<Line<'static>>) {
     let mut visible_items = Vec::new();
-    for (index, task) in tasks.iter().enumerate().skip(start).take(visible_count) {
-        let selected = footer.focused && index == footer.selection;
+    for (index, task) in spec
+        .tasks
+        .iter()
+        .enumerate()
+        .skip(start)
+        .take(visible_count)
+    {
+        let selected = spec.footer.focused && index == spec.footer.selection;
         visible_items.push((
             index,
             render_task_row(
-                TaskRowSpec {
+                &TaskRowSpec {
                     selected,
                     state: task.state,
                     state_label: task.state.as_str(),
@@ -189,19 +233,20 @@ pub fn footer_lines(spec: FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Ren
             ),
         ));
     }
-    let child_start = start.saturating_sub(tasks.len());
+    let child_start = start.saturating_sub(spec.tasks.len());
     let child_end = start
         .saturating_add(visible_count)
-        .saturating_sub(tasks.len())
-        .min(children.len());
-    for (child_index, child) in children
+        .saturating_sub(spec.tasks.len())
+        .min(spec.children.len());
+    for (child_index, child) in spec
+        .children
         .iter()
         .enumerate()
         .skip(child_start)
         .take(child_end.saturating_sub(child_start))
     {
-        let index = tasks.len() + child_index;
-        let selected = footer.focused && index == footer.selection;
+        let index = spec.tasks.len() + child_index;
+        let selected = spec.footer.focused && index == spec.footer.selection;
         let tag = if child.attempt > 1 {
             format!("{} #{}", child.agent, child.attempt)
         } else {
@@ -217,7 +262,7 @@ pub fn footer_lines(spec: FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Ren
         visible_items.push((
             index,
             render_task_row(
-                TaskRowSpec {
+                &TaskRowSpec {
                     selected,
                     state: child.state,
                     state_label: &state_label,
@@ -231,20 +276,28 @@ pub fn footer_lines(spec: FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Ren
             ),
         ));
     }
-
-    let mut rows: Vec<(usize, usize)> = visible_items
+    let rows = visible_items
         .iter()
         .enumerate()
         .map(|(row, (index, _))| (row, *index))
         .collect();
-    let mut visible: Vec<Line<'static>> = visible_items.into_iter().map(|(_, line)| line).collect();
-    let hidden = len.saturating_sub(visible.len());
+    let lines = visible_items.into_iter().map(|(_, line)| line).collect();
+    (rows, lines)
+}
+
+fn footer_header_line(
+    focused: bool,
+    len: usize,
+    hidden: usize,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
     let title = if hidden > 0 {
         format!(" {} ", t!(HEADER_MORE, count = len, hidden = hidden))
     } else {
         format!(" {} ", t!(HEADER, count = len))
     };
-    let cue = if !footer.focused && len > 0 && width >= 10 {
+    let cue = if !focused && len > 0 && width >= 10 {
         t!("tasks.cue").to_string()
     } else {
         String::new()
@@ -252,7 +305,7 @@ pub fn footer_lines(spec: FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Ren
     let cue_width = UnicodeWidthStr::width(cue.as_str());
     let title_width = UnicodeWidthStr::width(title.as_str());
     let title_budget = width.saturating_sub(cue_width + 2).max(1);
-    let header_border = if footer.focused {
+    let header_border = if focused {
         theme.border_focus
     } else {
         theme.border
@@ -262,7 +315,7 @@ pub fn footer_lines(spec: FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Ren
         Span::styled(
             truncate_ellipsis(&title, title_budget),
             Style::default()
-                .fg(if footer.focused {
+                .fg(if focused {
                     theme.accent
                 } else {
                     theme.text_muted
@@ -280,99 +333,96 @@ pub fn footer_lines(spec: FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Ren
     if !cue.is_empty() {
         header.push(Span::styled(cue, Style::default().fg(theme.text_faint)));
     }
-    visible.insert(0, Line::from(header));
-    for row in &mut rows {
-        row.0 += 1;
-    }
-    if footer.focused {
-        let selected_task = tasks.get(footer.selection);
-        let selected_child = footer
-            .selection
-            .checked_sub(tasks.len())
-            .and_then(|idx| children.get(idx));
-        if show_detail {
-            let detail = match (selected_task, selected_child) {
-                (Some(task), _) => Some(task.label.clone()),
-                (None, Some(child)) => {
-                    let mut text = if child.attempt > 1 {
-                        format!("{} #{}  {}", child.agent, child.attempt, child.label)
-                    } else {
-                        format!("{}  {}", child.agent, child.label)
-                    };
-                    if let Some(reason) = child.failure_reason.as_deref()
-                        && !reason.trim().is_empty()
-                    {
-                        text.push_str(" — ");
-                        text.push_str(reason.trim());
-                    }
-                    Some(text)
+    Line::from(header)
+}
+
+fn append_focused_footer(
+    visible: &mut Vec<Line<'static>>,
+    spec: &FooterRenderSpec<'_>,
+    show_detail: bool,
+    theme: &Theme,
+) -> RenderedActionBar {
+    let FooterRenderSpec {
+        tasks,
+        children,
+        footer,
+        width,
+        ..
+    } = *spec;
+    let selection = footer.selection;
+    let selected_task = tasks.get(selection);
+    let selected_child = selection
+        .checked_sub(tasks.len())
+        .and_then(|idx| children.get(idx));
+    if show_detail {
+        let detail = match (selected_task, selected_child) {
+            (Some(task), _) => Some(task.label.clone()),
+            (None, Some(child)) => {
+                let mut text = if child.attempt > 1 {
+                    format!("{} #{}  {}", child.agent, child.attempt, child.label)
+                } else {
+                    format!("{}  {}", child.agent, child.label)
+                };
+                if let Some(reason) = child.failure_reason.as_deref()
+                    && !reason.trim().is_empty()
+                {
+                    text.push_str(" — ");
+                    text.push_str(reason.trim());
                 }
-                _ => None,
-            };
-            if let Some(detail) = detail {
-                let first_line = crate::ui::wrap_line(&detail, width.saturating_sub(2).max(1))
-                    .into_iter()
-                    .next()
-                    .unwrap_or_default();
-                visible.push(Line::from(vec![
-                    Span::raw(EMPTY_GUTTER),
-                    Span::styled(first_line, Style::default().fg(theme.text_muted)),
-                ]));
+                Some(text)
             }
+            _ => None,
+        };
+        if let Some(detail) = detail {
+            let first_line = crate::ui::wrap_line(&detail, width.saturating_sub(2).max(1))
+                .into_iter()
+                .next()
+                .unwrap_or_default();
+            visible.push(Line::from(vec![
+                Span::raw(EMPTY_GUTTER),
+                Span::styled(first_line, Style::default().fg(theme.text_muted)),
+            ]));
         }
-        let enter_label = if selected_child.is_some() {
-            t!(HINT_INSPECT).to_string()
-        } else {
-            t!("tasks.hint_expand").to_string()
-        };
-        let resume_label = t!(HINT_RESUME).to_string();
-        let return_label = t!("tasks.hint_return").to_string();
-        let can_resume = selected_child.is_some_and(|child| {
-            child.resumable && matches!(child.state, TaskState::Interrupted | TaskState::Failed)
-        });
-        let action_bar = if can_resume {
-            let hints = [
-                KeyHint {
-                    key: "enter",
-                    label: &enter_label,
-                },
-                KeyHint {
-                    key: "r",
-                    label: &resume_label,
-                },
-                KeyHint {
-                    key: "esc",
-                    label: &return_label,
-                },
-            ];
-            render_action_bar_with_hits(&hints, width, theme)
-        } else {
-            let hints = [
-                KeyHint {
-                    key: "enter",
-                    label: &enter_label,
-                },
-                KeyHint {
-                    key: "esc",
-                    label: &return_label,
-                },
-            ];
-            render_action_bar_with_hits(&hints, width, theme)
-        };
-        visible.push(action_bar.line.clone());
-        return RenderedFooter {
-            lines: visible,
-            rows,
-            offset: start,
-            total_items: len,
-            action_bar: Some(action_bar),
-        };
     }
-    RenderedFooter {
-        lines: visible,
-        rows,
-        offset: start,
-        total_items: len,
-        action_bar: None,
-    }
+    let enter_label = if selected_child.is_some() {
+        t!(HINT_INSPECT).to_string()
+    } else {
+        t!("tasks.hint_expand").to_string()
+    };
+    let resume_label = t!(HINT_RESUME).to_string();
+    let return_label = t!("tasks.hint_return").to_string();
+    let can_resume = selected_child.is_some_and(|child| {
+        child.resumable && matches!(child.state, TaskState::Interrupted | TaskState::Failed)
+    });
+    let action_bar = if can_resume {
+        let hints = [
+            KeyHint {
+                key: "enter",
+                label: &enter_label,
+            },
+            KeyHint {
+                key: "r",
+                label: &resume_label,
+            },
+            KeyHint {
+                key: "esc",
+                label: &return_label,
+            },
+        ];
+        render_action_bar_with_hits(&hints, width, theme)
+    } else {
+        let hints = [
+            KeyHint {
+                key: "enter",
+                label: &enter_label,
+            },
+            KeyHint {
+                key: "esc",
+                label: &return_label,
+            },
+        ];
+        render_action_bar_with_hits(&hints, width, theme)
+    };
+    visible.push(action_bar.line.clone());
+    action_bar
 }

@@ -68,8 +68,10 @@ pub fn wrap_spans(spans: &[Span<'static>], width: usize) -> Vec<Vec<Span<'static
             for _ in 0..repeat_count {
                 if current_width + char_w > width && !current.is_empty() {
                     if let Some(space) = last_space {
-                        lines.push(collect_styled_graphemes(&current[..space]));
-                        let remainder = current[space + 1..].to_vec();
+                        lines.push(collect_styled_graphemes(
+                            current.get(..space).unwrap_or(&[]),
+                        ));
+                        let remainder = current.get(space + 1..).unwrap_or(&[]).to_vec();
                         current = remainder;
                         current_width = current
                             .iter()
@@ -220,7 +222,7 @@ pub fn wrap_with_joins(text: &str, width: usize) -> Vec<(String, Option<&'static
         let char_w = grapheme_display_width(grapheme);
         if current_width + char_w > width && !current.is_empty() {
             if let Some(space) = last_space {
-                let remainder = current[space + 1..].to_owned();
+                let remainder = current.get(space + 1..).unwrap_or("").to_owned();
                 current.truncate(space);
                 lines.push((std::mem::take(&mut current), pending_join));
                 pending_join = Some(" ");

@@ -14,34 +14,24 @@ pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionU
     match update {
         DomainUpdate::UserMessage { message_id, text } => {
             vec![v2::schema::SessionUpdate::UserMessage(
-                v2::schema::UserMessage::new(v2::schema::MessageId::new(message_id)).content(vec![
-                    v2::schema::ContentBlock::Text(v2::schema::TextContent::new(text)),
-                ]),
+                v2::schema::UserMessage::new(v2::schema::MessageId::new(message_id))
+                    .content(vec![text_block(text)]),
             )]
         }
         DomainUpdate::AgentMessage { message_id, text } => {
             vec![v2::schema::SessionUpdate::AgentMessage(
-                v2::schema::AgentMessage::new(v2::schema::MessageId::new(message_id)).content(
-                    vec![v2::schema::ContentBlock::Text(
-                        v2::schema::TextContent::new(text),
-                    )],
-                ),
+                v2::schema::AgentMessage::new(v2::schema::MessageId::new(message_id))
+                    .content(vec![text_block(text)]),
             )]
         }
         DomainUpdate::AgentMessageChunk { message_id, delta } => {
             vec![v2::schema::SessionUpdate::AgentMessageChunk(
-                v2::schema::ContentChunk::new(
-                    v2::schema::ContentBlock::Text(v2::schema::TextContent::new(delta)),
-                    message_id,
-                ),
+                v2::schema::ContentChunk::new(text_block(delta), message_id),
             )]
         }
         DomainUpdate::AgentThoughtChunk { message_id, delta } => {
             vec![v2::schema::SessionUpdate::AgentThoughtChunk(
-                v2::schema::ContentChunk::new(
-                    v2::schema::ContentBlock::Text(v2::schema::TextContent::new(delta)),
-                    message_id,
-                ),
+                v2::schema::ContentChunk::new(text_block(delta), message_id),
             )]
         }
         DomainUpdate::ToolCall {
@@ -51,38 +41,19 @@ pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionU
             status,
             raw_input,
             terminal_command,
-        } => {
-            let mut tool_update = v2::schema::ToolCallUpdate::new(call_id.clone())
-                .name(tool_name.clone())
-                .title(tool_name)
-                .kind(v2_tool_kind(kind))
-                .status(v2_tool_status(status));
-            if let Some(raw) = raw_input {
-                tool_update = tool_update.raw_input(raw);
-            }
-            if let Some(command) = terminal_command {
-                let terminal_id = v2::schema::TerminalId::new(call_id);
-                tool_update = tool_update.content(vec![v2::schema::ToolCallContent::Terminal(
-                    v2::schema::Terminal::new(terminal_id.clone()),
-                )]);
-                vec![
-                    v2::schema::SessionUpdate::ToolCallUpdate(tool_update),
-                    v2::schema::SessionUpdate::TerminalUpdate(
-                        v2::schema::TerminalUpdate::new(terminal_id).command(command),
-                    ),
-                ]
-            } else {
-                vec![v2::schema::SessionUpdate::ToolCallUpdate(tool_update)]
-            }
-        }
+        } => encode_v2_tool_call(
+            call_id,
+            tool_name,
+            kind,
+            status,
+            raw_input,
+            terminal_command,
+        ),
         DomainUpdate::ToolProgress {
             call_id,
             output_tail,
         } => vec![v2::schema::SessionUpdate::ToolCallContentChunk(
-            v2::schema::ToolCallContentChunk::new(
-                call_id,
-                v2::schema::ContentBlock::Text(v2::schema::TextContent::new(output_tail)),
-            ),
+            v2::schema::ToolCallContentChunk::new(call_id, text_block(output_tail)),
         )],
         DomainUpdate::ToolFinished {
             call_id,
@@ -91,45 +62,14 @@ pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionU
             bounded_output,
             output_file,
             raw_output,
-        } => {
-            let mut tool_update =
-                v2::schema::ToolCallUpdate::new(call_id.clone()).status(v2_tool_status(status));
-            if let Some(text) = bounded_output.as_deref() {
-                tool_update = tool_update.content(vec![v2::schema::ToolCallContent::Content(
-                    Box::new(v2::schema::Content::new(v2::schema::ContentBlock::Text(
-                        v2::schema::TextContent::new(text),
-                    ))),
-                )]);
-            }
-            if let Some(raw) = raw_output {
-                tool_update = tool_update.raw_output(raw);
-            } else if let Some(path) = output_file.as_deref() {
-                tool_update = tool_update.raw_output(serde_json::json!({
-                    "boundedOutput": bounded_output,
-                    "outputFile": path,
-                }));
-            }
-            let mut out = vec![v2::schema::SessionUpdate::ToolCallUpdate(tool_update)];
-            if tool_name == "bash" {
-                let exit_code = match status {
-                    ToolStatusIr::Completed => Some(0),
-                    ToolStatusIr::Failed => Some(1),
-                    _ => None,
-                };
-                let mut terminal_update = v2::schema::TerminalUpdate::new(call_id);
-                if let Some(text) = bounded_output.as_deref() {
-                    let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
-                    terminal_update =
-                        terminal_update.output(v2::schema::TerminalOutput::new(encoded));
-                }
-                if let Some(code) = exit_code {
-                    terminal_update = terminal_update
-                        .exit_status(v2::schema::TerminalExitStatus::new().exit_code(code));
-                }
-                out.push(v2::schema::SessionUpdate::TerminalUpdate(terminal_update));
-            }
-            out
-        }
+        } => encode_v2_tool_finished(
+            call_id,
+            &tool_name,
+            status,
+            bounded_output.as_deref(),
+            output_file.as_deref(),
+            raw_output,
+        ),
         DomainUpdate::Plan { entries } => {
             vec![v2::schema::SessionUpdate::PlanUpdate(
                 v2::schema::PlanUpdate::new(v2::schema::PlanUpdateContent::Items(
@@ -140,16 +80,7 @@ pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionU
                 )),
             )]
         }
-        DomainUpdate::Notice { severity, message } => {
-            let sev = match severity {
-                NoticeSeverityIr::Info => v2::schema::NoticeSeverity::Info,
-                NoticeSeverityIr::Warning => v2::schema::NoticeSeverity::Warning,
-                NoticeSeverityIr::Error => v2::schema::NoticeSeverity::Error,
-            };
-            vec![v2::schema::SessionUpdate::Notice(v2::schema::Notice::new(
-                sev, message,
-            ))]
-        }
+        DomainUpdate::Notice { severity, message } => vec![encode_v2_notice(severity, message)],
         DomainUpdate::CompactionCompleted { id } => {
             vec![v2::schema::SessionUpdate::CompactionUpdate(
                 v2::schema::CompactionUpdate::new(id, v2::schema::CompactionStatus::Completed),
@@ -169,6 +100,95 @@ pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionU
             )]
         }
     }
+}
+
+fn text_block(text: impl Into<String>) -> v2::schema::ContentBlock {
+    v2::schema::ContentBlock::Text(v2::schema::TextContent::new(text.into()))
+}
+
+fn encode_v2_notice(severity: NoticeSeverityIr, message: String) -> v2::schema::SessionUpdate {
+    let sev = match severity {
+        NoticeSeverityIr::Info => v2::schema::NoticeSeverity::Info,
+        NoticeSeverityIr::Warning => v2::schema::NoticeSeverity::Warning,
+        NoticeSeverityIr::Error => v2::schema::NoticeSeverity::Error,
+    };
+    v2::schema::SessionUpdate::Notice(v2::schema::Notice::new(sev, message))
+}
+
+fn encode_v2_tool_call(
+    call_id: String,
+    tool_name: String,
+    kind: ToolKindIr,
+    status: ToolStatusIr,
+    raw_input: Option<serde_json::Value>,
+    terminal_command: Option<String>,
+) -> Vec<v2::schema::SessionUpdate> {
+    let mut tool_update = v2::schema::ToolCallUpdate::new(call_id.clone())
+        .name(tool_name.clone())
+        .title(tool_name)
+        .kind(v2_tool_kind(kind))
+        .status(v2_tool_status(status));
+    if let Some(raw) = raw_input {
+        tool_update = tool_update.raw_input(raw);
+    }
+    if let Some(command) = terminal_command {
+        let terminal_id = v2::schema::TerminalId::new(call_id);
+        tool_update = tool_update.content(vec![v2::schema::ToolCallContent::Terminal(
+            v2::schema::Terminal::new(terminal_id.clone()),
+        )]);
+        vec![
+            v2::schema::SessionUpdate::ToolCallUpdate(tool_update),
+            v2::schema::SessionUpdate::TerminalUpdate(
+                v2::schema::TerminalUpdate::new(terminal_id).command(command),
+            ),
+        ]
+    } else {
+        vec![v2::schema::SessionUpdate::ToolCallUpdate(tool_update)]
+    }
+}
+
+fn encode_v2_tool_finished(
+    call_id: String,
+    tool_name: &str,
+    status: ToolStatusIr,
+    bounded_output: Option<&str>,
+    output_file: Option<&str>,
+    raw_output: Option<serde_json::Value>,
+) -> Vec<v2::schema::SessionUpdate> {
+    let mut tool_update =
+        v2::schema::ToolCallUpdate::new(call_id.clone()).status(v2_tool_status(status));
+    if let Some(text) = bounded_output {
+        tool_update = tool_update.content(vec![v2::schema::ToolCallContent::Content(Box::new(
+            v2::schema::Content::new(text_block(text)),
+        ))]);
+    }
+    if let Some(raw) = raw_output {
+        tool_update = tool_update.raw_output(raw);
+    } else if let Some(path) = output_file {
+        tool_update = tool_update.raw_output(serde_json::json!({
+            "boundedOutput": bounded_output,
+            "outputFile": path,
+        }));
+    }
+    let mut out = vec![v2::schema::SessionUpdate::ToolCallUpdate(tool_update)];
+    if tool_name == "bash" {
+        let exit_code = match status {
+            ToolStatusIr::Completed => Some(0),
+            ToolStatusIr::Failed => Some(1),
+            _ => None,
+        };
+        let mut terminal_update = v2::schema::TerminalUpdate::new(call_id);
+        if let Some(text) = bounded_output {
+            let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
+            terminal_update = terminal_update.output(v2::schema::TerminalOutput::new(encoded));
+        }
+        if let Some(code) = exit_code {
+            terminal_update =
+                terminal_update.exit_status(v2::schema::TerminalExitStatus::new().exit_code(code));
+        }
+        out.push(v2::schema::SessionUpdate::TerminalUpdate(terminal_update));
+    }
+    out
 }
 
 pub(crate) fn v2_tool_kind(kind: ToolKindIr) -> v2::schema::ToolKind {

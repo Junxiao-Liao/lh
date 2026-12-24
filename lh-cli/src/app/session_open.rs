@@ -50,13 +50,13 @@ pub(super) async fn apply_startup_resume(
             let listings = sessions::load(handles.workspace_root()).await;
             match listings.first() {
                 Some(listing) => {
-                    execute_one(
+                    Box::pin(execute_one(
                         Effect::OpenSession {
                             id: listing.id.as_str().to_owned(),
                         },
                         state,
                         handles,
-                    )
+                    ))
                     .await;
                 }
                 None => {
@@ -65,7 +65,7 @@ pub(super) async fn apply_startup_resume(
             }
         }
         crate::cli::ResumeTarget::Session(id) => {
-            execute_one(Effect::OpenSession { id }, state, handles).await;
+            Box::pin(execute_one(Effect::OpenSession { id }, state, handles)).await;
         }
     }
 }

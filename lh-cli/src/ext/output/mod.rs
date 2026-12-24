@@ -11,7 +11,9 @@ use lh_core::api::extensions::{
 use rust_i18n::t;
 
 pub(crate) use self::{
-    config_summary::{ConfigFieldDisplay, SecretFieldDisplay, format_config_summary},
+    config_summary::{
+        ConfigFieldDisplay, ConfigSummaryDisplay, SecretFieldDisplay, format_config_summary,
+    },
     details::{format_inspected, format_verified},
     listing::format_listed_with_status,
 };

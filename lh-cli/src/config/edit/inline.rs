@@ -103,7 +103,7 @@ impl ConfigSurface {
                 }
                 Some(ConfigOutcome::Write {
                     key,
-                    value: options[next].clone(),
+                    value: options.get(next)?.clone(),
                     scope: self.target_scope,
                 })
             }
@@ -119,7 +119,7 @@ impl ConfigSurface {
                 if position == Some(next) {
                     return None;
                 }
-                let value = options[next].clone();
+                let value = options.get(next)?.clone();
                 if value == WireProtocol::Auto.as_str() {
                     Some(ConfigOutcome::ClearModelProtocol {
                         model_ref,

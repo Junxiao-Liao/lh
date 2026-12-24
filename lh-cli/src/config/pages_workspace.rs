@@ -142,10 +142,12 @@ fn extension_summary_row(ext: &ExtensionSummary) -> ConfigItem {
             super::strings::FORMAT_ROLE_PROVIDER,
             &[("{id}", provider_id)],
         )
-    } else if ext.tools.len() == 1 {
+    } else if ext.tools.len() == 1
+        && let Some(only) = ext.tools.first()
+    {
         tr_replace(
             super::strings::FORMAT_ROLE_TOOL,
-            &[("{role}", &tool_role_suffix(&ext.tools[0]))],
+            &[("{role}", &tool_role_suffix(only))],
         )
     } else if !ext.tools.is_empty() {
         let count = ext.tools.len().to_string();

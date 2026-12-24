@@ -47,7 +47,7 @@ pub(crate) async fn execute_prompt_turn(
     session: &Arc<AcpSession>,
     prompt_text: &str,
 ) -> TurnExecutionResult {
-    match session.run_prompt_text(prompt_text).await {
+    match Box::pin(session.run_prompt_text(prompt_text)).await {
         Ok(PromptRunOutcome::Completed) => {
             let usage = session.usage_snapshot().await;
             let cancelled = session.finish_foreground_work();

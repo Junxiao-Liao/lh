@@ -62,40 +62,17 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
         5
     };
     status.start_spinner(1, total_stages, &check_label);
-    let metadata_result = match requested_tag.as_deref() {
-        Some(tag) => {
-            client
-                .fetch_tag_release_metadata(&endpoints.tag_metadata_url(tag))
-                .await
-        }
-        None => {
-            client
-                .fetch_latest_release_metadata(&endpoints.releases_url())
-                .await
-        }
+    let ctx = UpdateRunCtx {
+        client: &client,
+        endpoints: &endpoints,
+        status: &status,
+        total_stages,
+        variant,
+        target,
     };
-    let metadata = match metadata_result {
-        Ok(metadata) => metadata,
-        Err(error) => {
-            status.finish_err(1, total_stages, &check_label);
-            return Err(error);
-        }
-    };
-    let target_tag = match validate_tag(&metadata.tag_name) {
-        Ok(tag) => tag,
-        Err(error) => {
-            status.finish_err(1, total_stages, &check_label);
-            return Err(error);
-        }
-    };
+    let (target_tag, binary_path) =
+        resolve_release_target(&ctx, requested_tag.as_deref(), &check_label).await?;
     let current_tag = current_version().to_owned();
-    let binary_path = match resolve_target_executable() {
-        Ok(path) => path,
-        Err(error) => {
-            status.finish_err(1, total_stages, &check_label);
-            return Err(error);
-        }
-    };
     let user_data_dir = user_data_directory(home);
     let checked_label = t!(CHECKED_RELEASE, tag = target_tag.as_str()).to_string();
 
@@ -114,67 +91,18 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
             updated: false,
             check_only: options.check_only,
         };
-        let mut output = format_update_outcome(&outcome, &user_data_dir, stdout_styled);
-        if !options.check_only {
-            let official_total = crate::ext::OFFICIAL_EXTENSIONS.len() as u64;
-            status.start_items(0, 0, t!(STAGE_REFRESH).as_ref(), official_total);
-            match crate::ext::reconcile_official_extensions_with_progress(
-                home,
-                &mut |current, total_count, name| {
-                    let detail = t!(
-                        crate::ext::strings::PROGRESS_OFFICIAL_ITEM,
-                        current = current.to_string(),
-                        total = total_count.to_string(),
-                        name = name
-                    )
-                    .to_string();
-                    status.set_item_progress(current as u64, total_count as u64, &detail);
-                },
-            ) {
-                Ok(report) => {
-                    status.finish_ok(0, 0, t!(STAGE_REFRESH_DONE).as_ref());
-                    if let Some(summary) =
-                        crate::ext::format_official_sync_summary(&report, stdout_styled, false)
-                    {
-                        output.push('\n');
-                        output.push_str(&summary);
-                    }
-                }
-                Err(error) => {
-                    status.finish_warn(0, 0, t!(STAGE_REFRESH_SKIPPED).as_ref());
-                    let note = t!(EXTENSION_REFRESH_SKIPPED, error = error.as_str()).to_string();
-                    output.push('\n');
-                    output.push_str(&cli_ui::format_warn(&note, stdout_styled));
-                }
-            }
-            if let Some(note) =
-                ensure_sandbox_after_update(&outcome.binary_path, stdout_styled, &status, None)
-            {
-                output.push('\n');
-                output.push_str(&note);
-            }
-        }
-        return Ok(output);
+        return Ok(finish_up_to_date(
+            options,
+            home,
+            &outcome,
+            &user_data_dir,
+            stdout_styled,
+            &status,
+        ));
     }
 
     let asset = asset_name(variant, target);
-    let checksums_text = match client
-        .fetch_checksums(&endpoints.checksums_url(&target_tag))
-        .await
-    {
-        Ok(text) => text,
-        Err(error) => {
-            status.finish_err(1, total_stages, &check_label);
-            return Err(error);
-        }
-    };
-    let expected_sha256 = match find_expected_checksum(&checksums_text, &asset) {
-        Ok(sum) => sum,
-        Err(error) => {
-            status.finish_err(1, total_stages, &check_label);
-            return Err(error);
-        }
-    };
+    let expected_sha256 = fetch_expected_checksum(&ctx, &target_tag, &asset, &check_label).await?;
     status.finish_ok(1, total_stages, &checked_label);
 
     let staging_root = user_staging_directory(home);
@@ -183,87 +111,16 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
     let archive_path = _staging.path().join("archive.tmp");
     let staged_path = _staging.path().join(target.binary_name);
 
-    let download_label = t!(
-        DOWNLOADING,
-        tag = target_tag.as_str(),
-        variant = variant.as_str()
-    )
-    .to_string();
-    status.start_bytes(2, total_stages, &download_label, None);
-    let mut final_downloaded: u64 = 0;
-    let mut final_total: Option<u64> = None;
-    let download_result = client
-        .download_archive_to_file(
-            &endpoints.asset_url(&target_tag, &asset),
-            &archive_path,
-            &mut |downloaded, total| {
-                final_downloaded = downloaded;
-                final_total = total;
-                status.set_bytes(downloaded, total);
-            },
-        )
-        .await;
-    let actual_sha256 = match download_result {
-        Ok(digest) => {
-            let size_bytes = final_total.unwrap_or(final_downloaded);
-            let done_label = if size_bytes > 0 {
-                t!(
-                    DOWNLOADED_WITH_SIZE,
-                    tag = target_tag.as_str(),
-                    variant = variant.as_str(),
-                    size = cli_ui::format_bytes(size_bytes)
-                )
-                .to_string()
-            } else {
-                t!(
-                    DOWNLOADED,
-                    tag = target_tag.as_str(),
-                    variant = variant.as_str()
-                )
-                .to_string()
-            };
-            status.finish_ok(2, total_stages, &done_label);
-            digest
-        }
-        Err(error) => {
-            let _ = fs::remove_file(&archive_path);
-            status.finish_err(2, total_stages, &download_label);
-            return Err(error);
-        }
-    };
-
-    status.start_spinner(3, total_stages, t!(STAGE_VERIFY).as_ref());
-    if actual_sha256 != expected_sha256.to_ascii_lowercase() {
-        let _ = fs::remove_file(&archive_path);
-        status.finish_err(3, total_stages, t!(STAGE_VERIFY).as_ref());
-        return Err(UpdateError::ChecksumMismatch {
-            asset,
-            expected: expected_sha256.to_ascii_lowercase(),
-            actual: actual_sha256,
-        });
-    }
-    status.finish_ok(3, total_stages, t!(STAGE_VERIFY_DONE).as_ref());
-
-    status.start_spinner(4, total_stages, t!(STAGE_REPLACE).as_ref());
-    let extract_result = extract_binary_to_file(
+    let actual_sha256 = download_release_archive(&ctx, &target_tag, &asset, &archive_path).await?;
+    verify_and_install_archive(
+        &ctx,
         &archive_path,
-        target.format,
-        target.binary_name,
         &staged_path,
-    );
-    let _ = fs::remove_file(&archive_path);
-    if let Err(error) = extract_result {
-        let _ = fs::remove_file(&staged_path);
-        status.finish_err(4, total_stages, t!(STAGE_REPLACE).as_ref());
-        return Err(error);
-    }
-    if let Err(error) = replace_executable_from_staged(&binary_path, &staged_path) {
-        status.finish_err(4, total_stages, t!(STAGE_REPLACE).as_ref());
-        return Err(error);
-    }
-    status.finish_ok(4, total_stages, t!(STAGE_REPLACE_DONE).as_ref());
+        &binary_path,
+        &asset,
+        (&expected_sha256, &actual_sha256),
+    )?;
 
-    status.start_spinner(5, total_stages, t!(STAGE_REFRESH).as_ref());
     let outcome = UpdateOutcome {
         current_tag,
         target_tag,
@@ -272,8 +129,249 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
         updated: true,
         check_only: false,
     };
-    let mut output = format_update_outcome(&outcome, &user_data_dir, stdout_styled);
-    let mut sync_command = std::process::Command::new(&binary_path);
+    Ok(refresh_after_install(
+        &outcome,
+        &user_data_dir,
+        stdout_styled,
+        &status,
+        total_stages,
+    ))
+}
+
+struct UpdateRunCtx<'a> {
+    client: &'a UpdateHttpClient,
+    endpoints: &'a ReleaseEndpoints,
+    status: &'a cli_ui::CliStatusBar,
+    total_stages: usize,
+    variant: crate::update::types::ReleaseVariant,
+    target: crate::update::plan::PlatformTarget,
+}
+
+async fn resolve_release_target(
+    ctx: &UpdateRunCtx<'_>,
+    requested_tag: Option<&str>,
+    check_label: &str,
+) -> Result<(String, std::path::PathBuf), UpdateError> {
+    let metadata_result = match requested_tag {
+        Some(tag) => {
+            ctx.client
+                .fetch_tag_release_metadata(&ctx.endpoints.tag_metadata_url(tag))
+                .await
+        }
+        None => {
+            ctx.client
+                .fetch_latest_release_metadata(&ctx.endpoints.releases_url())
+                .await
+        }
+    };
+    let metadata = match metadata_result {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            ctx.status.finish_err(1, ctx.total_stages, check_label);
+            return Err(error);
+        }
+    };
+    let target_tag = match validate_tag(&metadata.tag_name) {
+        Ok(tag) => tag,
+        Err(error) => {
+            ctx.status.finish_err(1, ctx.total_stages, check_label);
+            return Err(error);
+        }
+    };
+    let binary_path = match resolve_target_executable() {
+        Ok(path) => path,
+        Err(error) => {
+            ctx.status.finish_err(1, ctx.total_stages, check_label);
+            return Err(error);
+        }
+    };
+    Ok((target_tag, binary_path))
+}
+
+fn finish_up_to_date(
+    options: &UpdateOptions,
+    home: &Path,
+    outcome: &UpdateOutcome,
+    user_data_dir: &Path,
+    stdout_styled: bool,
+    status: &cli_ui::CliStatusBar,
+) -> String {
+    let mut output = format_update_outcome(outcome, user_data_dir, stdout_styled);
+    if options.check_only {
+        return output;
+    }
+    let official_total = crate::ext::OFFICIAL_EXTENSIONS.len() as u64;
+    status.start_items(0, 0, t!(STAGE_REFRESH).as_ref(), official_total);
+    match crate::ext::reconcile_official_extensions_with_progress(
+        home,
+        &mut |current, total_count, name| {
+            let detail = t!(
+                crate::ext::strings::PROGRESS_OFFICIAL_ITEM,
+                current = current.to_string(),
+                total = total_count.to_string(),
+                name = name
+            )
+            .to_string();
+            status.set_item_progress(current as u64, total_count as u64, &detail);
+        },
+    ) {
+        Ok(report) => {
+            status.finish_ok(0, 0, t!(STAGE_REFRESH_DONE).as_ref());
+            if let Some(summary) =
+                crate::ext::format_official_sync_summary(&report, stdout_styled, false)
+            {
+                output.push('\n');
+                output.push_str(&summary);
+            }
+        }
+        Err(error) => {
+            status.finish_warn(0, 0, t!(STAGE_REFRESH_SKIPPED).as_ref());
+            let note = t!(EXTENSION_REFRESH_SKIPPED, error = error.as_str()).to_string();
+            output.push('\n');
+            output.push_str(&cli_ui::format_warn(&note, stdout_styled));
+        }
+    }
+    if let Some(note) =
+        ensure_sandbox_after_update(&outcome.binary_path, stdout_styled, status, None)
+    {
+        output.push('\n');
+        output.push_str(&note);
+    }
+    output
+}
+
+async fn fetch_expected_checksum(
+    ctx: &UpdateRunCtx<'_>,
+    target_tag: &str,
+    asset: &str,
+    check_label: &str,
+) -> Result<String, UpdateError> {
+    let checksums_text = match ctx
+        .client
+        .fetch_checksums(&ctx.endpoints.checksums_url(target_tag))
+        .await
+    {
+        Ok(text) => text,
+        Err(error) => {
+            ctx.status.finish_err(1, ctx.total_stages, check_label);
+            return Err(error);
+        }
+    };
+    match find_expected_checksum(&checksums_text, asset) {
+        Ok(sum) => Ok(sum),
+        Err(error) => {
+            ctx.status.finish_err(1, ctx.total_stages, check_label);
+            Err(error)
+        }
+    }
+}
+
+async fn download_release_archive(
+    ctx: &UpdateRunCtx<'_>,
+    target_tag: &str,
+    asset: &str,
+    archive_path: &Path,
+) -> Result<String, UpdateError> {
+    let variant = ctx.variant;
+    let download_label = t!(DOWNLOADING, tag = target_tag, variant = variant.as_str()).to_string();
+    ctx.status
+        .start_bytes(2, ctx.total_stages, &download_label, None);
+    let mut final_downloaded: u64 = 0;
+    let mut final_total: Option<u64> = None;
+    let asset_url = ctx.endpoints.asset_url(target_tag, asset);
+    let download_result = ctx
+        .client
+        .download_archive_to_file(&asset_url, archive_path, &mut |downloaded, total| {
+            final_downloaded = downloaded;
+            final_total = total;
+            ctx.status.set_bytes(downloaded, total);
+        })
+        .await;
+    match download_result {
+        Ok(digest) => {
+            let size_bytes = final_total.unwrap_or(final_downloaded);
+            let done_label = if size_bytes > 0 {
+                t!(
+                    DOWNLOADED_WITH_SIZE,
+                    tag = target_tag,
+                    variant = variant.as_str(),
+                    size = cli_ui::format_bytes(size_bytes)
+                )
+                .to_string()
+            } else {
+                t!(DOWNLOADED, tag = target_tag, variant = variant.as_str()).to_string()
+            };
+            ctx.status.finish_ok(2, ctx.total_stages, &done_label);
+            Ok(digest)
+        }
+        Err(error) => {
+            let _ = fs::remove_file(archive_path);
+            ctx.status.finish_err(2, ctx.total_stages, &download_label);
+            Err(error)
+        }
+    }
+}
+
+fn verify_and_install_archive(
+    ctx: &UpdateRunCtx<'_>,
+    archive_path: &Path,
+    staged_path: &Path,
+    binary_path: &Path,
+    asset: &str,
+    digests: (&str, &str),
+) -> Result<(), UpdateError> {
+    let (expected_sha256, actual_sha256) = digests;
+    ctx.status
+        .start_spinner(3, ctx.total_stages, t!(STAGE_VERIFY).as_ref());
+    let expected_lower = expected_sha256.to_ascii_lowercase();
+    if actual_sha256 != expected_lower {
+        let _ = fs::remove_file(archive_path);
+        ctx.status
+            .finish_err(3, ctx.total_stages, t!(STAGE_VERIFY).as_ref());
+        return Err(UpdateError::ChecksumMismatch {
+            asset: asset.to_owned(),
+            expected: expected_lower,
+            actual: actual_sha256.to_owned(),
+        });
+    }
+    ctx.status
+        .finish_ok(3, ctx.total_stages, t!(STAGE_VERIFY_DONE).as_ref());
+
+    ctx.status
+        .start_spinner(4, ctx.total_stages, t!(STAGE_REPLACE).as_ref());
+    let extract_result = extract_binary_to_file(
+        archive_path,
+        ctx.target.format,
+        ctx.target.binary_name,
+        staged_path,
+    );
+    let _ = fs::remove_file(archive_path);
+    if let Err(error) = extract_result {
+        let _ = fs::remove_file(staged_path);
+        ctx.status
+            .finish_err(4, ctx.total_stages, t!(STAGE_REPLACE).as_ref());
+        return Err(error);
+    }
+    if let Err(error) = replace_executable_from_staged(binary_path, staged_path) {
+        ctx.status
+            .finish_err(4, ctx.total_stages, t!(STAGE_REPLACE).as_ref());
+        return Err(error);
+    }
+    ctx.status
+        .finish_ok(4, ctx.total_stages, t!(STAGE_REPLACE_DONE).as_ref());
+    Ok(())
+}
+
+fn refresh_after_install(
+    outcome: &UpdateOutcome,
+    user_data_dir: &Path,
+    stdout_styled: bool,
+    status: &cli_ui::CliStatusBar,
+    total_stages: usize,
+) -> String {
+    status.start_spinner(5, total_stages, t!(STAGE_REFRESH).as_ref());
+    let mut output = format_update_outcome(outcome, user_data_dir, stdout_styled);
+    let mut sync_command = std::process::Command::new(&outcome.binary_path);
     sync_command.args(["ext", "sync", "--official"]);
     if !stdout_styled {
         sync_command.env("NO_COLOR", "1");
@@ -298,15 +396,15 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
         }
     }
     if let Some(note) = ensure_sandbox_after_update(
-        &binary_path,
+        &outcome.binary_path,
         stdout_styled,
-        &status,
+        status,
         Some((6, total_stages)),
     ) {
         output.push('\n');
         output.push_str(&note);
     }
-    Ok(output)
+    output
 }
 
 #[cfg(feature = "bundled")]

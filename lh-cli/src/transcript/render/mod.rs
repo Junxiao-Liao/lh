@@ -104,15 +104,24 @@ fn theme_fingerprint(theme: &Theme) -> u64 {
     hasher.finish()
 }
 
-pub fn render_viewport(
-    transcript: &Transcript,
-    width: usize,
-    height: usize,
-    brief_mode: bool,
-    theme: &Theme,
-    cache: &mut RenderCache,
-    tick: u64,
-) -> RenderedViewport {
+pub struct ViewportSpec<'a> {
+    pub transcript: &'a Transcript,
+    pub width: usize,
+    pub height: usize,
+    pub brief_mode: bool,
+    pub theme: &'a Theme,
+    pub tick: u64,
+}
+
+pub fn render_viewport(spec: &ViewportSpec<'_>, cache: &mut RenderCache) -> RenderedViewport {
+    let ViewportSpec {
+        transcript,
+        width,
+        height,
+        brief_mode,
+        theme,
+        tick,
+    } = *spec;
     let theme_id = theme_fingerprint(theme);
     let mut runs = Vec::with_capacity(transcript.blocks().len());
     let mut toggleable_rows = Vec::new();
@@ -159,7 +168,7 @@ pub fn render_viewport(
         let first_run = runs
             .partition_point(|run| run.start_line <= start_line)
             .saturating_sub(1);
-        for run in &runs[first_run..] {
+        for run in runs.get(first_run..).unwrap_or(&[]) {
             if run.start_line >= end {
                 break;
             }
@@ -169,7 +178,9 @@ pub fn render_viewport(
             }
             let slice_start = start_line.saturating_sub(run.start_line);
             let slice_end = end.min(run_end).saturating_sub(run.start_line);
-            lines.extend(run.lines[slice_start..slice_end].iter().cloned());
+            if let Some(slice) = run.lines.get(slice_start..slice_end) {
+                lines.extend(slice.iter().cloned());
+            }
         }
     }
     let line_index = RenderedLineIndex {

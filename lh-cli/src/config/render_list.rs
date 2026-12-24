@@ -112,7 +112,7 @@ struct SectionAccumulator<'a> {
 impl<'a> SectionAccumulator<'a> {
     fn finish(
         &mut self,
-        title: Option<String>,
+        title: Option<&str>,
         section_lines: &mut Vec<Line<'static>>,
         section_hits: &mut Vec<(usize, usize)>,
         section_focus: &mut Option<usize>,
@@ -126,7 +126,7 @@ impl<'a> SectionAccumulator<'a> {
         let base = self.lines.len();
         let section_is_focused = self.focus_rows && section_focus.is_some();
         let boxed = crate::ui::box_lines(
-            title.as_deref(),
+            title,
             Some(""),
             std::mem::take(section_lines),
             self.width,
@@ -161,15 +161,24 @@ impl<'a> SectionAccumulator<'a> {
     }
 }
 
-pub(super) fn build_items_window(
-    items: &[ConfigItem],
-    selectable_items: &[usize],
-    selected_position: Option<usize>,
-    focus_rows: bool,
-    width: usize,
-    theme: &Theme,
-    inline_choice: Option<&super::model::InlineChoice>,
-) -> LineWindow {
+pub(super) struct ItemsWindowSpec<'a> {
+    pub items: &'a [ConfigItem],
+    pub selectable_items: &'a [usize],
+    pub selected_position: Option<usize>,
+    pub focus_rows: bool,
+    pub width: usize,
+    pub inline_choice: Option<&'a super::model::InlineChoice>,
+}
+
+pub(super) fn build_items_window(spec: &ItemsWindowSpec<'_>, theme: &Theme) -> LineWindow {
+    let ItemsWindowSpec {
+        items,
+        selectable_items,
+        selected_position,
+        focus_rows,
+        width,
+        inline_choice,
+    } = *spec;
     let label_width = items
         .iter()
         .filter(|item| !item.is_section_header())
@@ -202,7 +211,7 @@ pub(super) fn build_items_window(
     for (item_index, item) in items.iter().enumerate() {
         if item.is_section_header() {
             acc.finish(
-                section_title.take(),
+                section_title.as_deref(),
                 &mut section_lines,
                 &mut section_hits,
                 &mut section_focus,
@@ -218,36 +227,8 @@ pub(super) fn build_items_window(
         if focused {
             section_focus = Some(section_lines.len());
         }
-        let muted_value = item.value == crate::ui::tr(super::strings::STATE_UNSET)
-            || item.value == crate::ui::tr(super::strings::STATE_NONE)
-            || item.value.as_str() == "none"
-            || item.value == crate::ui::tr(super::strings::STATE_NONE_INSTALLED)
-            || item
-                .value
-                .ends_with(crate::ui::tr(super::strings::STATE_OFF).as_str());
-        let is_choice = matches!(
-            item.action,
-            super::model::ConfigItemAction::PickChoice { .. }
-                | super::model::ConfigItemAction::PickModelProtocol { .. }
-        );
-        let decorated_value;
-        let row = KvRow {
-            label: &item.label,
-            value: if is_choice {
-                decorated_value = format!("\u{2039} {} \u{25be} \u{203a}", item.value);
-                &decorated_value
-            } else {
-                &item.value
-            },
-            meta: item.meta.as_deref().unwrap_or(""),
-            inherited: item.inherited,
-            focused,
-            muted_value,
-            warning: item.warning,
-            prefix: item.prefix.as_deref(),
-        };
-        let mut line = render_kv_row(&row, label_width, content_width, theme);
-        tint_toggle_value(&mut line, theme);
+        let (line, is_choice) =
+            render_config_item_line(item, label_width, content_width, focused, theme);
         if item.is_selectable()
             && let Some(position) = selection_position
         {
@@ -258,37 +239,17 @@ pub(super) fn build_items_window(
             && let Some(choice) = inline_choice
             && is_choice
         {
-            for (option_index, option) in choice.options.iter().enumerate() {
-                let highlighted = option_index == choice.position;
-                let marker = if option == &choice.current {
-                    "\u{2713}"
-                } else {
-                    " "
-                };
-                let gutter = if highlighted { "\u{25b8}" } else { " " };
-                let style = if highlighted {
-                    Style::default()
-                        .fg(theme.accent)
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(theme.text_muted)
-                };
-                let indent = " ".repeat(label_width);
-                let line_index = section_lines.len();
-                section_lines.push(Line::from(vec![
-                    Span::raw(format!(
-                        "{}{indent}{gutter} {marker} ",
-                        glyphs::EMPTY_GUTTER
-                    )),
-                    Span::styled(option.clone(), style),
-                ]));
-                acc.extra_hits
-                    .push((line_index, HitTarget::ConfigChoiceRow(option_index)));
-            }
+            append_inline_choice_lines(
+                &mut section_lines,
+                &mut acc.extra_hits,
+                choice,
+                label_width,
+                theme,
+            );
         }
     }
     acc.finish(
-        section_title.take(),
+        section_title.as_deref(),
         &mut section_lines,
         &mut section_hits,
         &mut section_focus,
@@ -305,6 +266,81 @@ pub(super) fn build_items_window(
         hits: acc.hits,
         cursor: None,
         follow_line: acc.follow_line,
+    }
+}
+
+fn render_config_item_line(
+    item: &ConfigItem,
+    label_width: usize,
+    content_width: usize,
+    focused: bool,
+    theme: &Theme,
+) -> (Line<'static>, bool) {
+    let muted_value = item.value == crate::ui::tr(super::strings::STATE_UNSET)
+        || item.value == crate::ui::tr(super::strings::STATE_NONE)
+        || item.value.as_str() == "none"
+        || item.value == crate::ui::tr(super::strings::STATE_NONE_INSTALLED)
+        || item
+            .value
+            .ends_with(crate::ui::tr(super::strings::STATE_OFF).as_str());
+    let is_choice = matches!(
+        item.action,
+        super::model::ConfigItemAction::PickChoice { .. }
+            | super::model::ConfigItemAction::PickModelProtocol { .. }
+    );
+    let decorated_value;
+    let row = KvRow {
+        label: &item.label,
+        value: if is_choice {
+            decorated_value = format!("\u{2039} {} \u{25be} \u{203a}", item.value);
+            &decorated_value
+        } else {
+            &item.value
+        },
+        meta: item.meta.as_deref().unwrap_or(""),
+        inherited: item.inherited,
+        focused,
+        muted_value,
+        warning: item.warning,
+        prefix: item.prefix.as_deref(),
+    };
+    let mut line = render_kv_row(&row, label_width, content_width, theme);
+    tint_toggle_value(&mut line, theme);
+    (line, is_choice)
+}
+
+fn append_inline_choice_lines(
+    section_lines: &mut Vec<Line<'static>>,
+    extra_hits: &mut Vec<(usize, HitTarget)>,
+    choice: &super::model::InlineChoice,
+    label_width: usize,
+    theme: &Theme,
+) {
+    for (option_index, option) in choice.options.iter().enumerate() {
+        let highlighted = option_index == choice.position;
+        let marker = if option == &choice.current {
+            "\u{2713}"
+        } else {
+            " "
+        };
+        let gutter = if highlighted { "\u{25b8}" } else { " " };
+        let style = if highlighted {
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.text_muted)
+        };
+        let indent = " ".repeat(label_width);
+        let line_index = section_lines.len();
+        section_lines.push(Line::from(vec![
+            Span::raw(format!(
+                "{}{indent}{gutter} {marker} ",
+                glyphs::EMPTY_GUTTER
+            )),
+            Span::styled(option.clone(), style),
+        ]));
+        extra_hits.push((line_index, HitTarget::ConfigChoiceRow(option_index)));
     }
 }
 

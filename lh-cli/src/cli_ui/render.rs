@@ -78,9 +78,12 @@ pub(super) struct SpinnerLineSpec<'a> {
     pub(super) max_cols: usize,
 }
 
-pub(super) fn render_spinner_line(spec: SpinnerLineSpec<'_>) -> String {
+pub(super) fn render_spinner_line(spec: &SpinnerLineSpec<'_>) -> String {
     let (prefix_plain, prefix_styled) = stage_prefix(spec.step, spec.total, true);
-    let frame = SPINNER_FRAMES[spec.frame_index % SPINNER_FRAMES.len()];
+    let frame = SPINNER_FRAMES
+        .get(spec.frame_index % SPINNER_FRAMES.len())
+        .copied()
+        .unwrap_or("|");
     let frame_styled = ansi_wrap("36", frame, true);
     let frame_width = frame.width() + 1;
     let body = match spec.extra {
@@ -121,7 +124,7 @@ pub(super) struct ByteBarLineSpec<'a> {
     pub(super) max_cols: usize,
 }
 
-pub(super) fn render_byte_bar_line(spec: ByteBarLineSpec<'_>) -> String {
+pub(super) fn render_byte_bar_line(spec: &ByteBarLineSpec<'_>) -> String {
     let clamped = spec.downloaded.min(spec.total_bytes);
     let ratio = if spec.total_bytes > 0 {
         clamped as f64 / spec.total_bytes as f64
@@ -134,7 +137,7 @@ pub(super) fn render_byte_bar_line(spec: ByteBarLineSpec<'_>) -> String {
         format_bytes(spec.total_bytes)
     );
     let rate = spec.rate_bps.map(|bps| format!("({})", format_rate(bps)));
-    render_determinate_line(DeterminateLineSpec {
+    render_determinate_line(&DeterminateLineSpec {
         step: spec.step,
         total: spec.total,
         label: spec.label,
@@ -155,7 +158,7 @@ pub(super) struct ItemBarLineSpec<'a> {
     pub(super) max_cols: usize,
 }
 
-pub(super) fn render_item_bar_line(spec: ItemBarLineSpec<'_>) -> String {
+pub(super) fn render_item_bar_line(spec: &ItemBarLineSpec<'_>) -> String {
     let clamped = spec.current.min(spec.total_items);
     let ratio = if spec.total_items > 0 {
         clamped as f64 / spec.total_items as f64
@@ -169,7 +172,7 @@ pub(super) fn render_item_bar_line(spec: ItemBarLineSpec<'_>) -> String {
     } else {
         spec.detail
     };
-    render_determinate_line(DeterminateLineSpec {
+    render_determinate_line(&DeterminateLineSpec {
         step: spec.step,
         total: spec.total,
         label: spec.label,
@@ -190,7 +193,7 @@ struct DeterminateLineSpec<'a> {
     max_cols: usize,
 }
 
-fn render_determinate_line(spec: DeterminateLineSpec<'_>) -> String {
+fn render_determinate_line(spec: &DeterminateLineSpec<'_>) -> String {
     let (prefix_plain, prefix_styled) = stage_prefix(spec.step, spec.total, true);
     let pct = ((spec.ratio.clamp(0.0, 1.0) * 100.0).round() as usize).min(100);
     let pct_text = format!("{pct:>3}%");

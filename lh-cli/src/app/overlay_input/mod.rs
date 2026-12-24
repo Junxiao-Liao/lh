@@ -127,7 +127,17 @@ pub(super) fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             answer,
             selection,
             scroll,
-        }) => prompt::handle_trust(state, name, summary, answer, selection, scroll, key),
+        }) => prompt::handle_trust(
+            state,
+            prompt::TrustOverlay {
+                name,
+                summary,
+                answer,
+                selection,
+                scroll,
+            },
+            key,
+        ),
         Some(Overlay::Help { scroll }) => flows::handle_help(state, scroll, key, is_interrupt),
         Some(Overlay::Skills(view)) => flows::handle_skills(state, view, key, is_interrupt),
         Some(Overlay::Context {

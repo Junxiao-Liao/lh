@@ -24,6 +24,37 @@ struct FoundPath {
     low_priority: bool,
 }
 
+struct DirectoryQueue {
+    high: VecDeque<PendingDirectory>,
+    low: VecDeque<PendingDirectory>,
+    queued: HashSet<PathBuf>,
+}
+
+impl DirectoryQueue {
+    fn new() -> Self {
+        Self {
+            high: VecDeque::new(),
+            low: VecDeque::new(),
+            queued: HashSet::new(),
+        }
+    }
+
+    fn enqueue(&mut self, workspace_root: &Path, directory: PendingDirectory) {
+        if !self.queued.insert(directory.path.clone()) {
+            return;
+        }
+        if directory.path == workspace_root || directory.probe_boosted || !directory.low_priority {
+            self.high.push_back(directory);
+        } else {
+            self.low.push_back(directory);
+        }
+    }
+
+    fn pop(&mut self) -> Option<PendingDirectory> {
+        self.high.pop_front().or_else(|| self.low.pop_front())
+    }
+}
+
 pub fn complete_files(
     workspace_root: &Path,
     query: &str,
@@ -34,9 +65,7 @@ pub fn complete_files(
         return Vec::new();
     }
     let matcher = root_gitignore(workspace_root);
-    let mut high = VecDeque::new();
-    let mut low = VecDeque::new();
-    let mut queued = HashSet::new();
+    let mut queue = DirectoryQueue::new();
     if let Some(seed) = probe_seed(workspace_root, query) {
         let seed_low = seed
             .strip_prefix(workspace_root)
@@ -49,30 +78,28 @@ pub fn complete_files(
                     matches!(part, Component::Normal(name) if name.to_str().is_some_and(|name| HEAVY.contains(&name)))
                 })
             });
-        enqueue_directory(
-            seed,
-            seed_low,
-            true,
+        queue.enqueue(
             workspace_root,
-            &mut high,
-            &mut low,
-            &mut queued,
+            PendingDirectory {
+                path: seed,
+                low_priority: seed_low,
+                probe_boosted: true,
+            },
         );
     }
-    enqueue_directory(
-        workspace_root.to_path_buf(),
-        false,
-        false,
+    queue.enqueue(
         workspace_root,
-        &mut high,
-        &mut low,
-        &mut queued,
+        PendingDirectory {
+            path: workspace_root.to_path_buf(),
+            low_priority: false,
+            probe_boosted: false,
+        },
     );
 
     let mut found = Vec::new();
     let mut visited = 0usize;
     while visited < MAX_VISITED && !cancellation.is_cancelled() {
-        let Some(directory) = high.pop_front().or_else(|| low.pop_front()) else {
+        let Some(directory) = queue.pop() else {
             break;
         };
         let Ok(entries) = std::fs::read_dir(&directory.path) else {
@@ -108,14 +135,13 @@ pub fn complete_files(
             });
             let low_priority = directory.low_priority || ignored || HEAVY.contains(&name.as_str());
             if file_type.is_dir() {
-                enqueue_directory(
-                    path,
-                    low_priority,
-                    directory.probe_boosted,
+                queue.enqueue(
                     workspace_root,
-                    &mut high,
-                    &mut low,
-                    &mut queued,
+                    PendingDirectory {
+                        path,
+                        low_priority,
+                        probe_boosted: directory.probe_boosted,
+                    },
                 );
             } else if file_type.is_file() {
                 found.push(FoundPath {
@@ -135,30 +161,6 @@ fn root_gitignore(workspace_root: &Path) -> Option<ignore::gitignore::Gitignore>
         builder.add(path);
     }
     builder.build().ok()
-}
-
-fn enqueue_directory(
-    path: PathBuf,
-    low_priority: bool,
-    probe_boosted: bool,
-    workspace_root: &Path,
-    high: &mut VecDeque<PendingDirectory>,
-    low: &mut VecDeque<PendingDirectory>,
-    queued: &mut HashSet<PathBuf>,
-) {
-    if !queued.insert(path.clone()) {
-        return;
-    }
-    let directory = PendingDirectory {
-        path,
-        low_priority,
-        probe_boosted,
-    };
-    if directory.path == workspace_root || probe_boosted || !low_priority {
-        high.push_back(directory);
-    } else {
-        low.push_back(directory);
-    }
 }
 
 fn pruned_name(name: &str) -> bool {

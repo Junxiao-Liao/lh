@@ -26,7 +26,7 @@ pub(crate) fn write_report(
     let mut metrics = serde_json::Map::new();
     for ((scenario, metric), mut values) in groups {
         values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        let median = values[values.len() / 2];
+        let median = values.get(values.len() / 2).copied().unwrap_or(0.0);
         let entry = serde_json::json!({
             "median": median,
             "min": values.first().copied().unwrap_or(0.0),

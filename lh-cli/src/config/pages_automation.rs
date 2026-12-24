@@ -27,7 +27,7 @@ pub(super) fn build_deep_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigI
     add_tool_section(
         &mut items,
         snapshot,
-        ToolSectionSpec {
+        &ToolSectionSpec {
             key: "deep_research.search_tools",
             available: &snapshot.search_tools,
             behavior: &tr(super::strings::DESC_SEARCH_BEHAVIOR),
@@ -40,7 +40,7 @@ pub(super) fn build_deep_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigI
     add_tool_section(
         &mut items,
         snapshot,
-        ToolSectionSpec {
+        &ToolSectionSpec {
             key: "deep_research.fetch_tools",
             available: &snapshot.fetch_tools,
             behavior: &tr(super::strings::DESC_FETCH_BEHAVIOR),
@@ -64,7 +64,7 @@ struct ToolSectionSpec<'a> {
 fn add_tool_section(
     items: &mut Vec<ConfigItem>,
     snapshot: &ConfigSnapshot,
-    spec: ToolSectionSpec<'_>,
+    spec: &ToolSectionSpec<'_>,
 ) {
     let key = spec.key;
     let available = spec.available;

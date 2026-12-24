@@ -103,7 +103,7 @@ impl AcpSession {
         }
         self.turn_notify.notify_waiters();
         self.runner.terminate_background(now_ms()).await;
-        self.runner.end_session().await;
+        Box::pin(self.runner.end_session()).await;
     }
 
     pub(crate) fn admit_prompt_slot(&self) -> PromptSlot {
@@ -251,16 +251,18 @@ impl AcpSession {
                 .data(rust_i18n::t!(strings::ERROR_PROMPT_EMPTY).to_string()));
         }
         if prompt.trim_start().starts_with('/') {
-            return match try_execute_slash(prompt, self, now_ms()).await {
-                SlashDisposition::NotSlash => self.execute_model_turn(prompt).await,
+            return match Box::pin(try_execute_slash(prompt, self, now_ms())).await {
+                SlashDisposition::NotSlash => Box::pin(self.execute_model_turn(prompt)).await,
                 SlashDisposition::Handled { output } => {
                     Ok(PromptRunOutcome::CommandOutput { text: output })
                 }
                 SlashDisposition::Failed { message } => Err(Error::invalid_params().data(message)),
-                SlashDisposition::ForwardPrompt { text } => self.execute_model_turn(&text).await,
+                SlashDisposition::ForwardPrompt { text } => {
+                    Box::pin(self.execute_model_turn(&text)).await
+                }
             };
         }
-        self.execute_model_turn(prompt).await
+        Box::pin(self.execute_model_turn(prompt)).await
     }
 
     async fn execute_model_turn(&self, prompt: &str) -> Result<PromptRunOutcome> {
@@ -268,7 +270,7 @@ impl AcpSession {
             .submit(prompt, now_ms())
             .await
             .map_err(|error| internal_error_with_detail(error.to_string()))?;
-        match self.runner.run_turns(&mut now_ms).await {
+        match Box::pin(self.runner.run_turns(&mut now_ms)).await {
             Ok(_) => Ok(PromptRunOutcome::Completed),
             Err(TurnLoopError::Interrupted) => Ok(PromptRunOutcome::Cancelled),
             Err(error) => Err(internal_error_with_detail(error.to_string())),

@@ -32,11 +32,11 @@ pub fn draw_skills_screen(
     frame: &mut Frame<'_>,
     area: Rect,
     view: &SkillsView,
-    workspace_root: &Path,
-    home: &Path,
+    roots: (&Path, &Path),
     theme: &Theme,
     hit_map: &mut HitMap,
 ) -> ScreenRenderMetrics {
+    let (workspace_root, home) = roots;
     let width = area.width as usize;
     let viewport_height = area.height.saturating_sub(4) as usize;
     let mut layout = build_layout(view, width, workspace_root, home, theme);

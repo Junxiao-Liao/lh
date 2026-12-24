@@ -22,20 +22,24 @@ pub fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(usize, 
                     .position(|(start, end, _)| previous >= *start && previous < *end)
             })
         })?;
-    let (_, _, ch) = cells[index];
+    let &(_, _, ch) = cells.get(index)?;
     if !is_word_char(ch) {
-        let (start, end, _) = cells[index];
+        let &(start, end, _) = cells.get(index)?;
         return (end > start).then_some((start, end));
     }
     let mut first = index;
-    while first > 0 && is_word_char(cells[first - 1].2) {
+    while first > 0
+        && cells
+            .get(first - 1)
+            .is_some_and(|cell| is_word_char(cell.2))
+    {
         first -= 1;
     }
     let mut last = index;
-    while last + 1 < cells.len() && is_word_char(cells[last + 1].2) {
+    while cells.get(last + 1).is_some_and(|cell| is_word_char(cell.2)) {
         last += 1;
     }
-    Some((cells[first].0, cells[last].1))
+    Some((cells.get(first)?.0, cells.get(last)?.1))
 }
 
 pub fn line_selection(rendered: &RenderedLine) -> Option<(usize, usize)> {

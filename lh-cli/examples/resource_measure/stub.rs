@@ -59,7 +59,9 @@ fn serve(mut stream: std::net::TcpStream) {
         match stream.read(&mut chunk) {
             Ok(0) => return,
             Ok(n) => {
-                buffer.extend_from_slice(&chunk[..n]);
+                if let Some(slice) = chunk.get(..n) {
+                    buffer.extend_from_slice(slice);
+                }
                 if let Some(position) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
                     break position;
                 }
@@ -67,7 +69,7 @@ fn serve(mut stream: std::net::TcpStream) {
             Err(_) => return,
         }
     };
-    let headers = String::from_utf8_lossy(&buffer[..header_end]).to_string();
+    let headers = String::from_utf8_lossy(buffer.get(..header_end).unwrap_or_default()).to_string();
     let path = headers
         .lines()
         .next()
@@ -82,11 +84,15 @@ fn serve(mut stream: std::net::TcpStream) {
                 .then(|| value.trim().parse().ok())?
         })
         .unwrap_or(0);
-    let mut body = buffer[header_end + 4..].to_vec();
+    let mut body = buffer.get(header_end + 4..).unwrap_or_default().to_vec();
     while body.len() < content_length {
         match stream.read(&mut chunk) {
             Ok(0) | Err(_) => break,
-            Ok(n) => body.extend_from_slice(&chunk[..n]),
+            Ok(n) => {
+                if let Some(slice) = chunk.get(..n) {
+                    body.extend_from_slice(slice);
+                }
+            }
         }
     }
     let body = String::from_utf8_lossy(&body).to_string();

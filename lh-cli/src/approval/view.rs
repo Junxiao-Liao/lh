@@ -75,31 +75,7 @@ impl ApprovalView {
             Action::MemoryWrite(write) => Some(write.entry_text.clone()),
             _ => None,
         };
-        let (action_panel_title, review_panel_title) = match &request.action {
-            Action::Command(_) => (t!(PANEL_COMMAND).to_string(), None),
-            Action::PathRead(_) => (t!(PANEL_READ_PATH).to_string(), None),
-            Action::PathWrite(_) => (t!(PANEL_WRITE_PATH).to_string(), None),
-            Action::Egress(egress) => (
-                t!(PANEL_EGRESS).to_string(),
-                egress
-                    .command
-                    .as_ref()
-                    .map(|_| t!(PANEL_COMMAND).to_string()),
-            ),
-            Action::MemoryWrite(_) => (
-                t!(PANEL_MEMORY_WRITE).to_string(),
-                Some(t!(PANEL_MEMORY_ENTRY).to_string()),
-            ),
-            Action::SubagentSpawn(_) | Action::SubagentWrite(_) => {
-                (t!(PANEL_SUBAGENT).to_string(), None)
-            }
-            Action::DynamicWorkflowScript(_) => (
-                t!(PANEL_DYNAMIC_WORKFLOW).to_string(),
-                Some(t!(PANEL_SCRIPT).to_string()),
-            ),
-            Action::DynamicWorkflowFanout(_) => (t!(PANEL_DYNAMIC_WORKFLOW).to_string(), None),
-            Action::McpToolCall(_) => (t!(PANEL_MCP_TOOL).to_string(), None),
-        };
+        let (action_panel_title, review_panel_title) = panel_titles(&request.action);
         let working_directory = match &request.action {
             Action::Command(command) if command.working_directory != workspace_root => {
                 Some(command.working_directory.display().to_string())
@@ -140,6 +116,34 @@ impl ApprovalView {
             return self.options.get((digit - 1) as usize).copied();
         }
         None
+    }
+}
+
+fn panel_titles(action: &Action) -> (String, Option<String>) {
+    match action {
+        Action::Command(_) => (t!(PANEL_COMMAND).to_string(), None),
+        Action::PathRead(_) => (t!(PANEL_READ_PATH).to_string(), None),
+        Action::PathWrite(_) => (t!(PANEL_WRITE_PATH).to_string(), None),
+        Action::Egress(egress) => (
+            t!(PANEL_EGRESS).to_string(),
+            egress
+                .command
+                .as_ref()
+                .map(|_| t!(PANEL_COMMAND).to_string()),
+        ),
+        Action::MemoryWrite(_) => (
+            t!(PANEL_MEMORY_WRITE).to_string(),
+            Some(t!(PANEL_MEMORY_ENTRY).to_string()),
+        ),
+        Action::SubagentSpawn(_) | Action::SubagentWrite(_) => {
+            (t!(PANEL_SUBAGENT).to_string(), None)
+        }
+        Action::DynamicWorkflowScript(_) => (
+            t!(PANEL_DYNAMIC_WORKFLOW).to_string(),
+            Some(t!(PANEL_SCRIPT).to_string()),
+        ),
+        Action::DynamicWorkflowFanout(_) => (t!(PANEL_DYNAMIC_WORKFLOW).to_string(), None),
+        Action::McpToolCall(_) => (t!(PANEL_MCP_TOOL).to_string(), None),
     }
 }
 

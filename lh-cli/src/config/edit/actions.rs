@@ -60,31 +60,7 @@ impl ConfigSurface {
                 key,
                 tool_name,
                 enabled,
-            } => {
-                let available = if key == "deep_research.search_tools" {
-                    &self.snapshot.search_tools
-                } else {
-                    &self.snapshot.fetch_tools
-                };
-                let selection =
-                    DeepResearchToolSelection::parse(&self.key_value(&key)).unwrap_or_default();
-                let mut current = selection.into_names(|| available.clone());
-                if enabled {
-                    current.retain(|item| item != &tool_name);
-                } else if !current.iter().any(|item| item == &tool_name) {
-                    current.push(tool_name);
-                }
-                let value = if current.is_empty() {
-                    "none".to_owned()
-                } else {
-                    current.join(",")
-                };
-                ConfigOutcome::Write {
-                    key,
-                    value,
-                    scope: self.target_scope,
-                }
-            }
+            } => self.toggle_tool_in_list(key, tool_name, enabled),
             ConfigItemAction::UseAllInstalled { key } => self.use_all_installed_outcome(&key),
             ConfigItemAction::AddExtension => ConfigOutcome::OpenExtensionSetup,
             ConfigItemAction::OpenExtensionConfig(name) => {
@@ -149,6 +125,31 @@ impl ConfigSurface {
             }
         } else {
             ConfigOutcome::None
+        }
+    }
+
+    fn toggle_tool_in_list(&self, key: String, tool_name: String, enabled: bool) -> ConfigOutcome {
+        let available = if key == "deep_research.search_tools" {
+            &self.snapshot.search_tools
+        } else {
+            &self.snapshot.fetch_tools
+        };
+        let selection = DeepResearchToolSelection::parse(&self.key_value(&key)).unwrap_or_default();
+        let mut current = selection.into_names(|| available.clone());
+        if enabled {
+            current.retain(|item| item != &tool_name);
+        } else if !current.iter().any(|item| item == &tool_name) {
+            current.push(tool_name);
+        }
+        let value = if current.is_empty() {
+            "none".to_owned()
+        } else {
+            current.join(",")
+        };
+        ConfigOutcome::Write {
+            key,
+            value,
+            scope: self.target_scope,
         }
     }
 }

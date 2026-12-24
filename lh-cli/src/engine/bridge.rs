@@ -41,9 +41,15 @@ impl SessionBridge {
         capabilities: SessionCapabilities,
         engine_tx: mpsc::UnboundedSender<EngineMessage>,
     ) -> Result<Self, String> {
-        let runner = bootstrap::open_runner(workspace_root, project, id, capabilities, now_ms())
-            .await
-            .map_err(|error| error.to_string())?;
+        let runner = Box::pin(bootstrap::open_runner(
+            workspace_root,
+            project,
+            id,
+            capabilities,
+            now_ms(),
+        ))
+        .await
+        .map_err(|error| error.to_string())?;
         let interrupt = runner.interrupt();
         let submit = runner.submit_handle();
         Ok(Self {
@@ -116,7 +122,7 @@ impl SessionBridge {
         let turn_running = Arc::clone(&self.turn_running);
         tokio::spawn(async move {
             let mut clock = now_ms;
-            let outcome = match runner.run_turns(&mut clock).await {
+            let outcome = match Box::pin(runner.run_turns(&mut clock)).await {
                 Ok(turns) => TurnOutcome::Completed(turns.len()),
                 Err(TurnLoopError::Interrupted) => TurnOutcome::Interrupted,
                 Err(error) => TurnOutcome::Failed(error.to_string()),
@@ -134,7 +140,7 @@ impl SessionBridge {
     pub async fn close(&self) {
         self.interrupt.request();
         self.runner.terminate_background(now_ms()).await;
-        self.runner.end_session().await;
+        Box::pin(self.runner.end_session()).await;
     }
 }
 

@@ -13,19 +13,19 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, CliParseError> {
     let argv = std::iter::once("lh").chain(args.iter().map(String::as_str));
     match Cli::try_parse_from(argv) {
         Ok(cli) => cli.into_command(),
-        Err(error) => map_clap_error(error, args),
+        Err(error) => map_clap_error(&error, args),
     }
 }
 
-fn map_clap_error(error: clap::Error, args: &[String]) -> Result<CliCommand, CliParseError> {
+fn map_clap_error(error: &clap::Error, args: &[String]) -> Result<CliCommand, CliParseError> {
     match error.kind() {
         ErrorKind::DisplayHelp | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
             Ok(CliCommand::Help(error_help_topic(args)))
         }
         ErrorKind::DisplayVersion => Ok(CliCommand::Version),
         ErrorKind::UnknownArgument => {
-            let arg = context_string(&error, ContextKind::InvalidArg)
-                .unwrap_or_else(|| error.to_string());
+            let arg =
+                context_string(error, ContextKind::InvalidArg).unwrap_or_else(|| error.to_string());
             if arg.starts_with('-') {
                 Err(CliParseError::UnknownOption(arg))
             } else {
@@ -33,7 +33,7 @@ fn map_clap_error(error: clap::Error, args: &[String]) -> Result<CliCommand, Cli
             }
         }
         ErrorKind::InvalidSubcommand => {
-            let name = context_string(&error, ContextKind::InvalidSubcommand)
+            let name = context_string(error, ContextKind::InvalidSubcommand)
                 .unwrap_or_else(|| error.to_string());
             if args.iter().any(|arg| arg == "ext") {
                 Err(CliParseError::UnknownExtSubcommand(name))
@@ -42,14 +42,14 @@ fn map_clap_error(error: clap::Error, args: &[String]) -> Result<CliCommand, Cli
             }
         }
         ErrorKind::MissingRequiredArgument | ErrorKind::MissingSubcommand => {
-            let item = context_string(&error, ContextKind::InvalidArg)
-                .unwrap_or_else(|| error.to_string());
+            let item =
+                context_string(error, ContextKind::InvalidArg).unwrap_or_else(|| error.to_string());
             Err(CliParseError::MissingValue(item))
         }
         ErrorKind::ArgumentConflict => Err(CliParseError::ConflictingOptions(error.to_string())),
         ErrorKind::InvalidValue | ErrorKind::ValueValidation | ErrorKind::TooFewValues => {
-            let item = context_string(&error, ContextKind::InvalidArg)
-                .or_else(|| context_string(&error, ContextKind::InvalidValue))
+            let item = context_string(error, ContextKind::InvalidArg)
+                .or_else(|| context_string(error, ContextKind::InvalidValue))
                 .unwrap_or_else(|| error.to_string());
             if error.kind() == ErrorKind::TooFewValues {
                 Err(CliParseError::MissingValue(item))

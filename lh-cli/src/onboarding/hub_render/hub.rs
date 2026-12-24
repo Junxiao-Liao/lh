@@ -30,55 +30,13 @@ pub(super) fn draw_setup_hub(
     hit_map: &mut HitMap,
 ) -> (Option<(u16, u16, usize, usize)>, ScreenRenderMetrics) {
     let width = area.width as usize;
-    let hint_pairs: Vec<(&str, String)> = if flow.confirm_quit {
-        vec![
-            ("enter", tr(strings::QUIT_EXIT)),
-            ("esc", tr(strings::QUIT_STAY)),
-        ]
-    } else {
-        vec![
-            ("tab", tr(strings::HINT_STEPS)),
-            ("↑↓", tr(strings::HINT_MOVE)),
-            ("enter", tr(strings::HINT_OPEN)),
-            ("ctrl+s", tr(strings::HINT_SCOPE)),
-            ("esc", tr(strings::HINT_BACK)),
-        ]
-    };
+    let hint_pairs = hub_hint_pairs(flow);
     let hints = hint_pairs
         .iter()
         .map(|(key, label)| KeyHint { key, label })
         .collect::<Vec<_>>();
     let action_bar = render_action_bar_with_hits(&hints, width, theme);
-    let scope_text = match flow.scope {
-        lh_core::api::config::WriteScope::Project => {
-            rust_i18n::t!("onboarding.scope_project").to_string()
-        }
-        lh_core::api::config::WriteScope::Global => {
-            rust_i18n::t!("onboarding.scope_global").to_string()
-        }
-    };
-    let breadcrumb_setup = rust_i18n::t!("onboarding.breadcrumb_setup").to_string();
-    let breadcrumbs = ["lh", breadcrumb_setup.as_str()];
-    let base = render_screen_with_metrics_hits(
-        frame,
-        area,
-        ScreenFrame {
-            breadcrumbs: &breadcrumbs,
-            right_chips: vec![Span::styled(
-                scope_text,
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
-            )],
-            body: Vec::new(),
-            callout: None,
-            bottom_line: action_bar.line.clone(),
-            scroll: 0,
-        },
-        theme,
-        hit_map,
-    );
+    let base = draw_hub_chrome(frame, area, flow, action_bar.line.clone(), theme, hit_map);
     register_action_bar_keys(area, base.bottom_row_y, &action_bar, &hints, hit_map);
     let body = base.body_area;
     if body.height < 5 {
@@ -88,7 +46,17 @@ pub(super) fn draw_setup_hub(
     let has_provider = !status.connected_providers.is_empty();
     let has_model = !status.active_model.is_empty()
         && status.active_model != rust_i18n::t!("app.no_model").as_ref();
-    let mut y = draw_hub_banner(frame, body, flow, has_provider, has_model, theme, hit_map);
+    let mut y = draw_hub_banner(
+        frame,
+        body,
+        &HubBannerSpec {
+            flow,
+            has_provider,
+            has_model,
+        },
+        theme,
+        hit_map,
+    );
     y = y.saturating_add(1);
     if y >= body.bottom() {
         return (None, base);
@@ -114,7 +82,7 @@ pub(super) fn draw_setup_hub(
     }
     draw_hub_rows(
         frame,
-        HubRowsSpec {
+        &HubRowsSpec {
             inner,
             flow,
             status,
@@ -127,15 +95,81 @@ pub(super) fn draw_setup_hub(
     (None, base)
 }
 
+fn hub_hint_pairs(flow: &OnboardingFlow) -> Vec<(&'static str, String)> {
+    if flow.confirm_quit {
+        vec![
+            ("enter", tr(strings::QUIT_EXIT)),
+            ("esc", tr(strings::QUIT_STAY)),
+        ]
+    } else {
+        vec![
+            ("tab", tr(strings::HINT_STEPS)),
+            ("↑↓", tr(strings::HINT_MOVE)),
+            ("enter", tr(strings::HINT_OPEN)),
+            ("ctrl+s", tr(strings::HINT_SCOPE)),
+            ("esc", tr(strings::HINT_BACK)),
+        ]
+    }
+}
+
+fn draw_hub_chrome(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    flow: &OnboardingFlow,
+    bottom_line: Line<'static>,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) -> ScreenRenderMetrics {
+    let scope_text = match flow.scope {
+        lh_core::api::config::WriteScope::Project => {
+            rust_i18n::t!("onboarding.scope_project").to_string()
+        }
+        lh_core::api::config::WriteScope::Global => {
+            rust_i18n::t!("onboarding.scope_global").to_string()
+        }
+    };
+    let breadcrumb_setup = rust_i18n::t!("onboarding.breadcrumb_setup").to_string();
+    let breadcrumbs = ["lh", breadcrumb_setup.as_str()];
+    render_screen_with_metrics_hits(
+        frame,
+        area,
+        ScreenFrame {
+            breadcrumbs: &breadcrumbs,
+            right_chips: vec![Span::styled(
+                scope_text,
+                Style::default()
+                    .fg(theme.pill_active_fg)
+                    .bg(theme.pill_active_bg)
+                    .add_modifier(Modifier::BOLD),
+            )],
+            body: Vec::new(),
+            callout: None,
+            bottom_line,
+            scroll: 0,
+        },
+        theme,
+        hit_map,
+    )
+}
+
+pub(super) struct HubBannerSpec<'a> {
+    pub(super) flow: &'a OnboardingFlow,
+    pub(super) has_provider: bool,
+    pub(super) has_model: bool,
+}
+
 fn draw_hub_banner(
     frame: &mut Frame<'_>,
     body: Rect,
-    flow: &OnboardingFlow,
-    has_provider: bool,
-    has_model: bool,
+    spec: &HubBannerSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
 ) -> u16 {
+    let HubBannerSpec {
+        flow,
+        has_provider,
+        has_model,
+    } = *spec;
     let mut y = body.y;
     if flow.confirm_quit {
         let text = format!(
@@ -235,7 +269,7 @@ struct HubRowsSpec<'a> {
 
 fn draw_hub_rows(
     frame: &mut Frame<'_>,
-    spec: HubRowsSpec<'_>,
+    spec: &HubRowsSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
 ) {
@@ -245,54 +279,10 @@ fn draw_hub_rows(
         status,
         has_provider,
         has_model,
-    } = spec;
-    let required = rust_i18n::t!(strings::REQUIRED).to_string();
-    let optional = rust_i18n::t!(strings::OPTIONAL).to_string();
-    let connected = rust_i18n::t!(strings::PROVIDER_CONNECTED).to_string();
+    } = *spec;
+    let details = build_hub_details(status, has_model);
     let not_connected = rust_i18n::t!(strings::PROVIDER_NOT_CONNECTED).to_string();
     let not_selected = rust_i18n::t!(strings::HUB_NOT_SELECTED).to_string();
-    let provider_value = status.connected_providers.first().map_or_else(
-        || not_connected.clone(),
-        |provider| format!("{provider} ({connected})"),
-    );
-    let model_value = if has_model {
-        status.active_model.to_owned()
-    } else {
-        not_selected.clone()
-    };
-    let general = if status.subagent_general_enabled {
-        rust_i18n::t!("onboarding.on")
-    } else {
-        rust_i18n::t!("onboarding.off")
-    };
-    let details = [
-        (
-            OnboardingStep::Provider.label(),
-            provider_value,
-            required.clone(),
-        ),
-        (OnboardingStep::Model.label(), model_value, required),
-        (
-            OnboardingStep::Permissions.label(),
-            status.permission_mode.to_owned(),
-            optional.clone(),
-        ),
-        (
-            OnboardingStep::Editing.label(),
-            status.edit_mode.to_owned(),
-            optional.clone(),
-        ),
-        (
-            OnboardingStep::Subagents.label(),
-            rust_i18n::t!("onboarding.hub_subagents_detail", state = general.as_ref()).to_string(),
-            optional.clone(),
-        ),
-        (
-            OnboardingStep::Extensions.label(),
-            rust_i18n::t!(strings::HUB_EXTENSIONS_DETAIL).to_string(),
-            optional,
-        ),
-    ];
     for (index, (label, value, meta)) in details.iter().enumerate() {
         if index as u16 >= inner.height {
             break;
@@ -357,4 +347,57 @@ fn draw_hub_rows(
             HitTarget::OnboardingRow(start_index),
         );
     }
+}
+
+fn build_hub_details(
+    status: &OnboardingStatus<'_>,
+    has_model: bool,
+) -> [(String, String, String); 6] {
+    let required = rust_i18n::t!(strings::REQUIRED).to_string();
+    let optional = rust_i18n::t!(strings::OPTIONAL).to_string();
+    let connected = rust_i18n::t!(strings::PROVIDER_CONNECTED).to_string();
+    let not_connected = rust_i18n::t!(strings::PROVIDER_NOT_CONNECTED).to_string();
+    let not_selected = rust_i18n::t!(strings::HUB_NOT_SELECTED).to_string();
+    let provider_value = status.connected_providers.first().map_or_else(
+        || not_connected,
+        |provider| format!("{provider} ({connected})"),
+    );
+    let model_value = if has_model {
+        status.active_model.to_owned()
+    } else {
+        not_selected
+    };
+    let general = if status.subagent_general_enabled {
+        rust_i18n::t!("onboarding.on")
+    } else {
+        rust_i18n::t!("onboarding.off")
+    };
+    [
+        (
+            OnboardingStep::Provider.label(),
+            provider_value,
+            required.clone(),
+        ),
+        (OnboardingStep::Model.label(), model_value, required),
+        (
+            OnboardingStep::Permissions.label(),
+            status.permission_mode.to_owned(),
+            optional.clone(),
+        ),
+        (
+            OnboardingStep::Editing.label(),
+            status.edit_mode.to_owned(),
+            optional.clone(),
+        ),
+        (
+            OnboardingStep::Subagents.label(),
+            rust_i18n::t!("onboarding.hub_subagents_detail", state = general.as_ref()).to_string(),
+            optional.clone(),
+        ),
+        (
+            OnboardingStep::Extensions.label(),
+            rust_i18n::t!(strings::HUB_EXTENSIONS_DETAIL).to_string(),
+            optional,
+        ),
+    ]
 }

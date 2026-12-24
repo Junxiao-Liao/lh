@@ -43,7 +43,10 @@ pub(super) fn status_glyph(
 ) -> (&'static str, ratatui::style::Color) {
     match status {
         ToolStatus::Running => (
-            glyphs::SPINNER_FRAMES[(tick as usize / 2) % glyphs::SPINNER_FRAMES.len()],
+            glyphs::SPINNER_FRAMES
+                .get((tick as usize / 2) % glyphs::SPINNER_FRAMES.len())
+                .copied()
+                .unwrap_or("⠋"),
             theme.accent,
         ),
         ToolStatus::Background => (glyphs::BACKGROUND, theme.text_muted),

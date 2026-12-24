@@ -49,7 +49,7 @@ pub fn inline_cursor_at(
     let max_body = width.saturating_sub(prefix_cols + 2).max(10);
     let view_start = cursor.saturating_sub(max_body.saturating_sub(1));
     let view_end = (view_start + max_body).min(display_chars.len());
-    let visible = &display_chars[view_start..view_end];
+    let visible = display_chars.get(view_start..view_end).unwrap_or_default();
     let body_col = rel_col.saturating_sub(prefix_cols);
     view_start + col_to_char_offset(visible, body_col)
 }

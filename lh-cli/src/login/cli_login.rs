@@ -19,6 +19,14 @@ use super::strings::{
 
 use super::store::{begin_subscription, complete_subscription, saved_tokens, store_api_key};
 
+fn write_stdout(message: impl std::fmt::Display) {
+    let _ = writeln!(io::stdout().lock(), "{message}");
+}
+
+fn write_stderr(message: impl std::fmt::Display) {
+    let _ = writeln!(io::stderr().lock(), "{message}");
+}
+
 pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
     let home = paths::home();
     let home_for_sync = home.clone();
@@ -27,7 +35,7 @@ pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
     let cwd = match std::env::current_dir() {
         Ok(dir) => dir,
         Err(error) => {
-            eprintln!("{}", t!(CLI_ERROR, error = error.to_string()));
+            write_stderr(t!(CLI_ERROR, error = error.to_string()));
             return 1;
         }
     };
@@ -45,7 +53,7 @@ pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("{}", t!(CLI_ERROR, error = error.to_string()));
+            write_stderr(t!(CLI_ERROR, error = error.to_string()));
             return 1;
         }
     };
@@ -58,7 +66,7 @@ pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
         .collect();
     providers.sort_by(|left, right| left.id.cmp(&right.id));
     if providers.is_empty() {
-        eprintln!("{}", t!(CLI_ERROR, error = t!(CLI_NO_PROVIDERS).as_ref()));
+        write_stderr(t!(CLI_ERROR, error = t!(CLI_NO_PROVIDERS).as_ref()));
         runtime.close_extensions().await;
         return 1;
     }
@@ -66,7 +74,7 @@ pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
     let selected = match select_provider(&providers, provider_filter) {
         Ok(provider) => provider,
         Err(message) => {
-            eprintln!("{}", t!(CLI_ERROR, error = message.as_str()));
+            write_stderr(t!(CLI_ERROR, error = message.as_str()));
             runtime.close_extensions().await;
             return 1;
         }
@@ -99,9 +107,14 @@ fn select_provider(
                 .to_string()
             });
     }
-    println!("{}", t!(CLI_AVAILABLE_HEADING));
+    write_stdout(t!(CLI_AVAILABLE_HEADING));
     for (index, decl) in providers.iter().enumerate() {
-        println!("  {}. {} ({})", index + 1, decl.id, decl.auth.method_name());
+        write_stdout(format_args!(
+            "  {}. {} ({})",
+            index + 1,
+            decl.id,
+            decl.auth.method_name()
+        ));
     }
     let choice = prompt_line(t!(CLI_SELECT_PROMPT).as_ref())?;
     let trimmed = choice.trim();
@@ -110,9 +123,9 @@ fn select_provider(
     }
     if let Ok(number) = trimmed.parse::<usize>()
         && number >= 1
-        && number <= providers.len()
+        && let Some(provider) = providers.get(number - 1)
     {
-        return Ok(providers[number - 1].clone());
+        return Ok(provider.clone());
     }
     providers
         .iter()
@@ -129,22 +142,22 @@ async fn run_api_key_login(
     let line = match prompt_line(&prompt) {
         Ok(line) => line,
         Err(message) => {
-            eprintln!("{}", t!(CLI_ERROR, error = message.as_str()));
+            write_stderr(t!(CLI_ERROR, error = message.as_str()));
             return 1;
         }
     };
     let key = line.trim();
     if key.is_empty() {
-        eprintln!("{}", t!(CLI_ERROR, error = t!(CLI_API_KEY_EMPTY).as_ref()));
+        write_stderr(t!(CLI_ERROR, error = t!(CLI_API_KEY_EMPTY).as_ref()));
         return 1;
     }
     match store_api_key(runtime.credentials(), &declaration.id, key, now_ms()).await {
         Ok(()) => {
-            println!("{}", t!(CLI_SAVED, provider = declaration.id.as_str()));
+            write_stdout(t!(CLI_SAVED, provider = declaration.id.as_str()));
             0
         }
         Err(error) => {
-            eprintln!("{}", t!(CLI_ERROR, error = error.clone()));
+            write_stderr(t!(CLI_ERROR, error = error));
             1
         }
     }
@@ -163,27 +176,28 @@ async fn run_subscription_login(
     let attempt = match begin_subscription(runtime.openai_login(), saved.as_ref()).await {
         Ok(attempt) => attempt,
         Err(error) => {
-            eprintln!("{}", t!(CLI_ERROR, error = error.clone()));
+            write_stderr(t!(CLI_ERROR, error = error));
             return 1;
         }
     };
-    println!("{}", t!(CLI_OPEN_URL));
-    println!("  {}", attempt.authorize_url);
+    write_stdout(t!(CLI_OPEN_URL));
+    write_stdout(format_args!("  {}", attempt.authorize_url));
     match complete_subscription(runtime.openai_login(), attempt, &declaration.id, now_ms()).await {
         Ok(()) => {
-            println!("{}", t!(CLI_SIGNED_IN, provider = declaration.id.as_str()));
+            write_stdout(t!(CLI_SIGNED_IN, provider = declaration.id.as_str()));
             0
         }
         Err(error) => {
-            eprintln!("{}", t!(CLI_ERROR, error = error.clone()));
+            write_stderr(t!(CLI_ERROR, error = error));
             1
         }
     }
 }
 
 fn prompt_line(prompt: &str) -> Result<String, String> {
-    print!("{prompt}");
-    io::stdout().flush().map_err(|error| error.to_string())?;
+    let mut stdout = io::stdout().lock();
+    write!(stdout, "{prompt}").map_err(|error| error.to_string())?;
+    stdout.flush().map_err(|error| error.to_string())?;
     let mut line = String::new();
     let bytes = io::stdin()
         .lock()

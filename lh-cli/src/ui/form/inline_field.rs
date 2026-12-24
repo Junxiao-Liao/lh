@@ -13,6 +13,7 @@ use crate::{
     ui::{HitMap, OverlayInputMetrics, PanelSpec, PanelTone, render_section_box},
 };
 
+#[derive(Clone, Copy)]
 pub struct InlineFieldSpec<'a> {
     pub area: Rect,
     pub title: &'a str,
@@ -101,15 +102,19 @@ pub fn render_input_line(
     let view_start = cursor.saturating_sub(max_body.saturating_sub(1));
     let view_end = (view_start + max_body).min(display_chars.len());
     let local_cursor = cursor.saturating_sub(view_start);
-    let visible = &display_chars[view_start..view_end];
+    let visible = display_chars.get(view_start..view_end).unwrap_or(&[]);
 
-    let before: String = visible[..local_cursor.min(visible.len())].iter().collect();
+    let before: String = visible
+        .get(..local_cursor.min(visible.len()))
+        .unwrap_or(&[])
+        .iter()
+        .collect();
     let cursor_ch = visible.get(local_cursor).copied().unwrap_or(' ');
-    let after: String = if local_cursor + 1 < visible.len() {
-        visible[local_cursor + 1..].iter().collect()
-    } else {
-        String::new()
-    };
+    let after: String = visible
+        .get(local_cursor + 1..)
+        .unwrap_or(&[])
+        .iter()
+        .collect();
 
     let mut spans = vec![Span::styled(
         prefix.to_owned(),

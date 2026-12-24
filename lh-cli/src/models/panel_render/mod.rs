@@ -71,68 +71,19 @@ pub(crate) fn render_model_list_panel_at(
     content.push(Line::default());
 
     if picker.loading {
-        content.push(Line::from(Span::styled(
-            t!(LOADING).to_string(),
-            Style::default().fg(theme.text_muted),
-        )));
-        let lines = box_lines(
-            Some(t!(LIST_TITLE).as_ref()),
-            None,
-            content,
-            width,
-            focused,
-            PanelTone::Default,
-            theme,
-        );
-        return ModelListRender {
-            lines,
-            cursor,
-            row_hits: Vec::new(),
-            list_start_line: 3,
-            list_height: 0,
-            total_items: 0,
-            list_offset: 0,
-        };
+        return empty_model_list(content, width, focused, cursor, theme);
     }
 
     if picker.providers.is_empty() || picker.models.is_empty() || picker.selection.is_empty() {
-        let message = if picker.providers.is_empty() {
-            t!(NO_PROVIDERS)
-        } else if picker.models.is_empty() {
-            t!(NO_MODELS)
-        } else {
-            t!(NO_MATCH)
-        };
-        content.push(Line::from(Span::styled(
-            format!("{} {message}", glyphs::WARN),
-            Style::default().fg(theme.warning),
-        )));
-        for warning in picker.warnings.iter().take(2) {
-            for wrapped in wrap_line(warning, content_width.saturating_sub(2).max(12)) {
-                content.push(Line::from(Span::styled(
-                    wrapped,
-                    Style::default().fg(theme.text_faint),
-                )));
-            }
-        }
-        let lines = box_lines(
-            Some(t!(LIST_TITLE).as_ref()),
-            None,
+        return no_models_list(
+            picker,
             content,
             width,
+            content_width,
             focused,
-            PanelTone::Default,
+            cursor,
             theme,
         );
-        return ModelListRender {
-            lines,
-            cursor,
-            row_hits: Vec::new(),
-            list_start_line: 3,
-            list_height: 0,
-            total_items: 0,
-            list_offset: 0,
-        };
     }
 
     let effective_budget = list_budget.max(1);
@@ -149,16 +100,7 @@ pub(crate) fn render_model_list_panel_at(
         let is_selected = position == focused_pos && content_focused;
         let row = if picker.has_inherit_row && orig_idx == 0 {
             if is_selected {
-                let parent_name = picker.slot.parent().map_or_else(
-                    || t!(SLOT_PRIMARY).to_ascii_lowercase(),
-                    |parent| parent.label().to_ascii_lowercase(),
-                );
-                let unset = t!(UNSET).to_string();
-                let summary = picker.inherited_summary.as_deref().unwrap_or(&unset);
-                selected_detail = Some(format!(
-                    "{}  {summary}",
-                    t!(INHERIT_ROW, parent = parent_name)
-                ));
+                selected_detail = Some(inherit_detail_summary(picker));
             }
             render_inherit_row(picker, is_selected, content_width, theme)
         } else {
@@ -172,23 +114,7 @@ pub(crate) fn render_model_list_panel_at(
                 .get(model_idx)
                 .map_or_default(|(provider, entry)| {
                     if is_selected {
-                        let mut parts = vec![format!("{provider}/{}", entry.id)];
-                        if let Some(ctx) = entry.context_window {
-                            parts.push(format_context_compact(ctx));
-                        }
-                        if !entry.thinking_levels.is_empty() {
-                            parts.push(entry.thinking_levels.join("/"));
-                        } else if entry.thinking_style.is_some()
-                            || !lh_core::api::models::infer_thinking(
-                                &format!("{provider}/{}", entry.id),
-                                None,
-                            )
-                            .0
-                            .is_empty()
-                        {
-                            parts.push(t!(REASONING).to_string());
-                        }
-                        selected_detail = Some(parts.join("  "));
+                        selected_detail = Some(model_detail_summary(provider, entry));
                     }
                     render_model_row(picker, provider, entry, is_selected, content_width, theme)
                 })
@@ -235,4 +161,114 @@ pub(crate) fn render_model_list_panel_at(
         total_items: total,
         list_offset: start,
     }
+}
+
+fn empty_model_list(
+    mut content: Vec<Line<'static>>,
+    width: usize,
+    focused: bool,
+    cursor: Option<(usize, usize)>,
+    theme: &Theme,
+) -> ModelListRender {
+    content.push(Line::from(Span::styled(
+        t!(LOADING).to_string(),
+        Style::default().fg(theme.text_muted),
+    )));
+    let lines = box_lines(
+        Some(t!(LIST_TITLE).as_ref()),
+        None,
+        content,
+        width,
+        focused,
+        PanelTone::Default,
+        theme,
+    );
+    ModelListRender {
+        lines,
+        cursor,
+        row_hits: Vec::new(),
+        list_start_line: 3,
+        list_height: 0,
+        total_items: 0,
+        list_offset: 0,
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal helper capturing list-panel layout state"
+)]
+fn no_models_list(
+    picker: &ModelEffortPicker,
+    mut content: Vec<Line<'static>>,
+    width: usize,
+    content_width: usize,
+    focused: bool,
+    cursor: Option<(usize, usize)>,
+    theme: &Theme,
+) -> ModelListRender {
+    let message = if picker.providers.is_empty() {
+        t!(NO_PROVIDERS)
+    } else if picker.models.is_empty() {
+        t!(NO_MODELS)
+    } else {
+        t!(NO_MATCH)
+    };
+    content.push(Line::from(Span::styled(
+        format!("{} {message}", glyphs::WARN),
+        Style::default().fg(theme.warning),
+    )));
+    for warning in picker.warnings.iter().take(2) {
+        for wrapped in wrap_line(warning, content_width.saturating_sub(2).max(12)) {
+            content.push(Line::from(Span::styled(
+                wrapped,
+                Style::default().fg(theme.text_faint),
+            )));
+        }
+    }
+    let lines = box_lines(
+        Some(t!(LIST_TITLE).as_ref()),
+        None,
+        content,
+        width,
+        focused,
+        PanelTone::Default,
+        theme,
+    );
+    ModelListRender {
+        lines,
+        cursor,
+        row_hits: Vec::new(),
+        list_start_line: 3,
+        list_height: 0,
+        total_items: 0,
+        list_offset: 0,
+    }
+}
+
+fn model_detail_summary(provider: &str, entry: &lh_core::api::models::ModelEntry) -> String {
+    let mut parts = vec![format!("{provider}/{}", entry.id)];
+    if let Some(ctx) = entry.context_window {
+        parts.push(format_context_compact(ctx));
+    }
+    if !entry.thinking_levels.is_empty() {
+        parts.push(entry.thinking_levels.join("/"));
+    } else if entry.thinking_style.is_some()
+        || !lh_core::api::models::infer_thinking(&format!("{provider}/{}", entry.id), None)
+            .0
+            .is_empty()
+    {
+        parts.push(t!(REASONING).to_string());
+    }
+    parts.join("  ")
+}
+
+fn inherit_detail_summary(picker: &ModelEffortPicker) -> String {
+    let parent_name = picker.slot.parent().map_or_else(
+        || t!(SLOT_PRIMARY).to_ascii_lowercase(),
+        |parent| parent.label().to_ascii_lowercase(),
+    );
+    let unset = t!(UNSET).to_string();
+    let summary = picker.inherited_summary.as_deref().unwrap_or(&unset);
+    format!("{}  {summary}", t!(INHERIT_ROW, parent = parent_name))
 }

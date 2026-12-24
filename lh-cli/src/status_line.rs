@@ -190,7 +190,10 @@ fn build_left_segments(
     }
 
     if info.running {
-        let frame = SPINNER[(info.tick as usize) % SPINNER.len()];
+        let frame = SPINNER
+            .get((info.tick as usize) % SPINNER.len())
+            .copied()
+            .unwrap_or("⠋");
         segments.push(Segment::single(
             format!(
                 "{frame} {} {}",

@@ -206,7 +206,7 @@ pub(super) async fn handle_prompt(
     let notices_supported = conn_state.lock().await.notices_supported;
     match session.admit_prompt_slot() {
         PromptSlot::Immediate => spawn_prompt_v1(
-            session,
+            &session,
             prompt_text,
             responder,
             &connection,
@@ -221,7 +221,7 @@ pub(super) async fn handle_prompt(
                 match session.wait_for_turn_slot(ticket, cancel_epoch).await {
                     Ok(()) => {
                         let _ = spawn_prompt_v1(
-                            session,
+                            &session,
                             prompt_text,
                             responder,
                             &held_conn,

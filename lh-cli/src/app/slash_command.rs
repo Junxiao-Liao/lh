@@ -63,196 +63,19 @@ pub(super) fn execute_command_with_typed(
             }
         }
         "new" => vec![Effect::NewSession],
-        "tree" => {
-            if state
-                .active_session()
-                .is_some_and(|session| session.running_turn)
-            {
-                state.set_toast(t!("app.tree_busy"), ToastKind::Warning);
-                return Vec::new();
-            }
-            let session = state.active_id.clone();
-            vec![Effect::LoadTree { session }]
+        "tree" | "fork" | "plan" | "btw" | "context" | "export" | "compact" => {
+            execute_session_command(state, command.name, args)
         }
-        "fork" => {
-            if state.switching_busy() {
-                state.set_toast(t!("app.session_copy_busy"), ToastKind::Warning);
-                return Vec::new();
-            }
-            let session = state.active_id.clone();
-            vec![Effect::ForkSession { session }]
-        }
-        "plan" => {
-            if state
-                .active_session()
-                .is_some_and(|session| session.read_only)
-            {
-                state.set_toast(t!("app.plan_read_only"), ToastKind::Warning);
-                return Vec::new();
-            }
-            let session = state.active_id.clone();
-            vec![Effect::LoadPlan { session }]
-        }
-        "btw" => {
-            if args.trim().is_empty() {
-                state.set_toast(t!(crate::btw::EMPTY_QUESTION), ToastKind::Warning);
-                return Vec::new();
-            }
-            let session = state.active_id.clone();
-            let cancel = tokio_util::sync::CancellationToken::new();
-            state.push_overlay(Overlay::Btw(Box::new(crate::btw::BtwOverlay::new(
-                args,
-                cancel.clone(),
-            ))));
-            vec![Effect::SideRequest {
-                session,
-                question: args.to_owned(),
-                cancel,
-            }]
-        }
-        "context" => {
-            let session = state.active_id.clone();
-            vec![Effect::LoadContext { session }]
-        }
-        "export" => {
-            let session = state.active_id.clone();
-            let trimmed = args.trim();
-            let path = (!trimmed.is_empty()).then(|| trimmed.to_owned());
-            vec![Effect::ExportTranscript { session, path }]
-        }
-        "compact" => {
-            let session = state.active_id.clone();
-            let instructions = if args.trim().is_empty() {
-                None
-            } else {
-                Some(args.to_owned())
-            };
-            vec![Effect::RequestCompaction {
-                session,
-                instructions,
-            }]
-        }
-        "model" => {
-            let trimmed = args.trim();
-            let provider_filter = (!trimmed.is_empty()).then(|| trimmed.to_owned());
-            let active_model = state
-                .active_session()
-                .map(|session| session.model.clone())
-                .filter(|model| {
-                    model != rust_i18n::t!("app.no_model").as_ref() && !model.is_empty()
-                });
-            let provider_names: Vec<String> =
-                state.providers.iter().map(|p| p.id.clone()).collect();
-            let target = ModelPickerTarget::SessionModel {
-                continuation: PickerContinuation::Close,
-            };
-            state.push_overlay(Overlay::ModelEffort(Box::new(
-                crate::models::ModelEffortPicker::loading(crate::models::ModelPickerInit {
-                    slot: crate::models::ModelSlot::Primary,
-                    active_model,
-                    inherited_summary: None,
-                    initial_effort: state.thinking,
-                    providers: provider_names,
-                    scope: WriteScope::Project,
-                    stage: crate::models::ModelEffortStage::ChooseModel,
-                    continuation: PickerContinuation::Close,
-                }),
-            )));
-            vec![Effect::LoadModels {
-                target,
-                provider_filter,
-                scope: WriteScope::Project,
-                focus_effort: false,
-            }]
-        }
-        "effort" => {
-            let trimmed = args.trim();
-            if trimmed.is_empty() {
-                let active_model = state
-                    .active_session()
-                    .map(|session| session.model.clone())
-                    .filter(|model| {
-                        model != rust_i18n::t!("app.no_model").as_ref() && !model.is_empty()
-                    });
-                let provider_names: Vec<String> =
-                    state.providers.iter().map(|p| p.id.clone()).collect();
-                let target = ModelPickerTarget::SessionModel {
-                    continuation: PickerContinuation::Close,
-                };
-                state.push_overlay(Overlay::ModelEffort(Box::new(
-                    crate::models::ModelEffortPicker::loading(crate::models::ModelPickerInit {
-                        slot: crate::models::ModelSlot::Primary,
-                        active_model,
-                        inherited_summary: None,
-                        initial_effort: state.thinking,
-                        providers: provider_names,
-                        scope: WriteScope::Project,
-                        stage: crate::models::ModelEffortStage::ChooseEffort,
-                        continuation: PickerContinuation::Close,
-                    }),
-                )));
-                vec![Effect::LoadModels {
-                    target,
-                    provider_filter: None,
-                    scope: WriteScope::Project,
-                    focus_effort: true,
-                }]
-            } else if let Some((label, value)) = crate::models::parse_effort_arg(trimmed) {
-                state.set_toast(
-                    t!(
-                        "models.effort_set",
-                        label = label.as_str(),
-                        value = value.as_str()
-                    ),
-                    ToastKind::Success,
-                );
-                vec![Effect::WriteSetting {
-                    key: "thinking".to_owned(),
-                    value,
-                    scope: WriteScope::Project,
-                }]
-            } else {
-                state.set_toast(
-                    t!("models.effort_invalid", value = trimmed),
-                    ToastKind::Warning,
-                );
-                Vec::new()
-            }
-        }
-        "login" => {
+        "model" => open_model_picker(state, args, false),
+        "effort" => command_effort(state, args),
+        "login" | "logout" => {
             state.push_overlay(Overlay::Login(crate::login::LoginFlow::new(
                 state.providers.clone(),
-                false,
+                command.name == "logout",
             )));
             Vec::new()
         }
-        "logout" => {
-            state.push_overlay(Overlay::Login(crate::login::LoginFlow::new(
-                state.providers.clone(),
-                true,
-            )));
-            Vec::new()
-        }
-        "copy" => {
-            let text = state
-                .active_session()
-                .and_then(|session| session.transcript.last_assistant_text())
-                .map(str::to_owned);
-            match text {
-                Some(text) => {
-                    let lines = text.lines().count().max(1);
-                    state.set_toast(
-                        t!("app.copied_reply", lines = lines).to_string(),
-                        ToastKind::Success,
-                    );
-                    vec![Effect::Copy { text }]
-                }
-                None => {
-                    state.set_toast(t!("app.nothing_to_copy"), ToastKind::Info);
-                    Vec::new()
-                }
-            }
-        }
+        "copy" => command_copy(state),
         "subtask" => {
             let direct_args = (!args.trim().is_empty()).then(|| args.trim().to_owned());
             vec![Effect::LoadAgents { direct_args }]
@@ -268,84 +91,236 @@ pub(super) fn execute_command_with_typed(
             }
             vec![Effect::ReloadExtensions]
         }
-        "deep-research" => match crate::deep_research::parse_direct_args(args) {
-            crate::deep_research::DirectDeepResearchArgs::OpenOverlay(depth) => {
-                let mut flow = crate::deep_research::DeepResearchFlow::with_depth(depth);
-                flow.web_tools_available = state.extensions.iter().any(|extension| {
-                    extension.tools.iter().any(|tool| {
-                        matches!(
-                            tool.role,
-                            lh_core::api::tools::ToolRole::WebSearch
-                                | lh_core::api::tools::ToolRole::WebFetch
-                        )
-                    })
-                });
-                state.push_overlay(Overlay::DeepResearch(flow));
-                Vec::new()
+        "deep-research" => command_deep_research(state, args),
+        _ => Vec::new(),
+    }
+}
+
+fn execute_session_command(state: &mut AppState, command: &str, args: &str) -> Vec<Effect> {
+    let session = state.active_id.clone();
+    match command {
+        "tree" => {
+            if state
+                .active_session()
+                .is_some_and(|session| session.running_turn)
+            {
+                state.set_toast(t!("app.tree_busy"), ToastKind::Warning);
+                return Vec::new();
             }
-            crate::deep_research::DirectDeepResearchArgs::MissingResumeId => {
-                state.set_toast(
-                    t!(
-                        "command.usage",
-                        name = "deep-research",
-                        args = "resume <run-id>"
+            vec![Effect::LoadTree { session }]
+        }
+        "fork" => {
+            if state.switching_busy() {
+                state.set_toast(t!("app.session_copy_busy"), ToastKind::Warning);
+                return Vec::new();
+            }
+            vec![Effect::ForkSession { session }]
+        }
+        "plan" => {
+            if state
+                .active_session()
+                .is_some_and(|session| session.read_only)
+            {
+                state.set_toast(t!("app.plan_read_only"), ToastKind::Warning);
+                return Vec::new();
+            }
+            vec![Effect::LoadPlan { session }]
+        }
+        "btw" => {
+            if args.trim().is_empty() {
+                state.set_toast(t!(crate::btw::EMPTY_QUESTION), ToastKind::Warning);
+                return Vec::new();
+            }
+            let cancel = tokio_util::sync::CancellationToken::new();
+            state.push_overlay(Overlay::Btw(Box::new(crate::btw::BtwOverlay::new(
+                args,
+                cancel.clone(),
+            ))));
+            vec![Effect::SideRequest {
+                session,
+                question: args.to_owned(),
+                cancel,
+            }]
+        }
+        "context" => vec![Effect::LoadContext { session }],
+        "export" => {
+            let trimmed = args.trim();
+            let path = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+            vec![Effect::ExportTranscript { session, path }]
+        }
+        "compact" => {
+            let instructions = (!args.trim().is_empty()).then(|| args.to_owned());
+            vec![Effect::RequestCompaction {
+                session,
+                instructions,
+            }]
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn open_model_picker(state: &mut AppState, args: &str, focus_effort: bool) -> Vec<Effect> {
+    let trimmed = args.trim();
+    let provider_filter = (!focus_effort && !trimmed.is_empty()).then(|| trimmed.to_owned());
+    let active_model = state
+        .active_session()
+        .map(|session| session.model.clone())
+        .filter(|model| model != rust_i18n::t!("app.no_model").as_ref() && !model.is_empty());
+    let provider_names: Vec<String> = state.providers.iter().map(|p| p.id.clone()).collect();
+    let target = ModelPickerTarget::SessionModel {
+        continuation: PickerContinuation::Close,
+    };
+    let stage = if focus_effort {
+        crate::models::ModelEffortStage::ChooseEffort
+    } else {
+        crate::models::ModelEffortStage::ChooseModel
+    };
+    state.push_overlay(Overlay::ModelEffort(Box::new(
+        crate::models::ModelEffortPicker::loading(crate::models::ModelPickerInit {
+            slot: crate::models::ModelSlot::Primary,
+            active_model,
+            inherited_summary: None,
+            initial_effort: state.thinking,
+            providers: provider_names,
+            scope: WriteScope::Project,
+            stage,
+            continuation: PickerContinuation::Close,
+        }),
+    )));
+    vec![Effect::LoadModels {
+        target,
+        provider_filter,
+        scope: WriteScope::Project,
+        focus_effort,
+    }]
+}
+
+fn command_effort(state: &mut AppState, args: &str) -> Vec<Effect> {
+    let trimmed = args.trim();
+    if trimmed.is_empty() {
+        return open_model_picker(state, "", true);
+    }
+    if let Some((label, value)) = crate::models::parse_effort_arg(trimmed) {
+        state.set_toast(
+            t!(
+                "models.effort_set",
+                label = label.as_str(),
+                value = value.as_str()
+            ),
+            ToastKind::Success,
+        );
+        vec![Effect::WriteSetting {
+            key: "thinking".to_owned(),
+            value,
+            scope: WriteScope::Project,
+        }]
+    } else {
+        state.set_toast(
+            t!("models.effort_invalid", value = trimmed),
+            ToastKind::Warning,
+        );
+        Vec::new()
+    }
+}
+
+fn command_copy(state: &mut AppState) -> Vec<Effect> {
+    let text = state
+        .active_session()
+        .and_then(|session| session.transcript.last_assistant_text())
+        .map(str::to_owned);
+    match text {
+        Some(text) => {
+            let lines = text.lines().count().max(1);
+            state.set_toast(
+                t!("app.copied_reply", lines = lines).to_string(),
+                ToastKind::Success,
+            );
+            vec![Effect::Copy { text }]
+        }
+        None => {
+            state.set_toast(t!("app.nothing_to_copy"), ToastKind::Info);
+            Vec::new()
+        }
+    }
+}
+
+fn command_deep_research(state: &mut AppState, args: &str) -> Vec<Effect> {
+    match crate::deep_research::parse_direct_args(args) {
+        crate::deep_research::DirectDeepResearchArgs::OpenOverlay(depth) => {
+            let mut flow = crate::deep_research::DeepResearchFlow::with_depth(depth);
+            flow.web_tools_available = state.extensions.iter().any(|extension| {
+                extension.tools.iter().any(|tool| {
+                    matches!(
+                        tool.role,
+                        lh_core::api::tools::ToolRole::WebSearch
+                            | lh_core::api::tools::ToolRole::WebFetch
                     )
-                    .to_string(),
-                    ToastKind::Warning,
-                );
-                Vec::new()
-            }
-            crate::deep_research::DirectDeepResearchArgs::Resume(raw_id) => {
-                match lh_core::api::deep_research::DeepResearchRunId::new(raw_id.clone()) {
-                    Ok(run_id) => {
-                        let session = state.active_id.clone();
-                        vec![Effect::RunDeepResearch {
-                            session,
-                            launch: Box::new(lh_core::api::deep_research::DeepResearchLaunch {
-                                resume: Some(run_id),
-                                question: None,
-                                depth: None,
-                                context_brief: None,
-                                parent_session_id: None,
-                                parallel: None,
-                                token_budget: None,
-                                search_tools: None,
-                                fetch_tools: None,
-                            }),
-                        }]
-                    }
-                    Err(_) => {
-                        state.set_toast(
-                            t!("deep_research.invalid_run_id", run_id = raw_id.as_str()),
-                            ToastKind::Warning,
-                        );
-                        Vec::new()
-                    }
+                })
+            });
+            state.push_overlay(Overlay::DeepResearch(flow));
+            Vec::new()
+        }
+        crate::deep_research::DirectDeepResearchArgs::MissingResumeId => {
+            state.set_toast(
+                t!(
+                    "command.usage",
+                    name = "deep-research",
+                    args = "resume <run-id>"
+                )
+                .to_string(),
+                ToastKind::Warning,
+            );
+            Vec::new()
+        }
+        crate::deep_research::DirectDeepResearchArgs::Resume(raw_id) => {
+            match lh_core::api::deep_research::DeepResearchRunId::new(raw_id.clone()) {
+                Ok(run_id) => {
+                    let session = state.active_id.clone();
+                    vec![Effect::RunDeepResearch {
+                        session,
+                        launch: Box::new(lh_core::api::deep_research::DeepResearchLaunch {
+                            resume: Some(run_id),
+                            question: None,
+                            depth: None,
+                            context_brief: None,
+                            parent_session_id: None,
+                            parallel: None,
+                            token_budget: None,
+                            search_tools: None,
+                            fetch_tools: None,
+                        }),
+                    }]
+                }
+                Err(_) => {
+                    state.set_toast(
+                        t!("deep_research.invalid_run_id", run_id = raw_id.as_str()),
+                        ToastKind::Warning,
+                    );
+                    Vec::new()
                 }
             }
-            crate::deep_research::DirectDeepResearchArgs::Launch { depth, question } => {
-                let session = state.active_id.clone();
-                let context_brief = state
-                    .active_session()
-                    .and_then(|s| s.transcript.last_assistant_text())
-                    .map(str::to_owned);
-                vec![Effect::RunDeepResearch {
-                    session,
-                    launch: Box::new(lh_core::api::deep_research::DeepResearchLaunch {
-                        resume: None,
-                        question: Some(question),
-                        depth,
-                        context_brief,
-                        parent_session_id: None,
-                        parallel: None,
-                        token_budget: None,
-                        search_tools: None,
-                        fetch_tools: None,
-                    }),
-                }]
-            }
-        },
-        _ => Vec::new(),
+        }
+        crate::deep_research::DirectDeepResearchArgs::Launch { depth, question } => {
+            let session = state.active_id.clone();
+            let context_brief = state
+                .active_session()
+                .and_then(|s| s.transcript.last_assistant_text())
+                .map(str::to_owned);
+            vec![Effect::RunDeepResearch {
+                session,
+                launch: Box::new(lh_core::api::deep_research::DeepResearchLaunch {
+                    resume: None,
+                    question: Some(question),
+                    depth,
+                    context_brief,
+                    parent_session_id: None,
+                    parallel: None,
+                    token_budget: None,
+                    search_tools: None,
+                    fetch_tools: None,
+                }),
+            }]
+        }
     }
 }
 

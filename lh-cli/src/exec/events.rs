@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::{
+    io::{self, Write},
+    sync::{Arc, Mutex},
+};
 
 use lh_core::api::models::Usage;
 use lh_core::api::session::{EventSink, SessionEvent, ToolOutcome};
@@ -38,7 +41,7 @@ impl HeadlessEventSink {
                 .stdout_lock
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            println!("{clean}");
+            let _ = writeln!(io::stdout().lock(), "{clean}");
         }
     }
 
@@ -51,11 +54,31 @@ impl HeadlessEventSink {
             .stderr_lock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        eprintln!("{clean}");
+        let _ = writeln!(io::stderr().lock(), "{clean}");
     }
 
     fn clean_opt(&self, text: Option<&str>) -> Option<String> {
         text.map(|value| redact_text(&strip_ansi(value), &self.secrets))
+    }
+
+    fn emit_task_event(&self, task: &lh_core::api::session::TaskSummary) {
+        self.emit_jsonl(&ExecJsonlEvent::Task {
+            task_id: task.task_id.as_str().to_owned(),
+            disposition: task.disposition.as_str(),
+            state: task.state.as_str().to_owned(),
+            label: redact_text(&strip_ansi(&task.label), &self.secrets),
+            exit_code: task.exit_code,
+        });
+    }
+
+    fn emit_child_event(&self, child: lh_core::api::session::ChildSummary) {
+        self.emit_jsonl(&ExecJsonlEvent::Child {
+            child_id: child.child_id.as_str().to_owned(),
+            agent: child.agent,
+            disposition: child.disposition.as_str(),
+            state: child.state.as_str().to_owned(),
+            model: child.model,
+        });
     }
 }
 
@@ -142,53 +165,20 @@ impl EventSink for HeadlessEventSink {
                 });
             }
             SessionEvent::BackgroundTaskStarted { task }
-            | SessionEvent::BackgroundTaskUpdated { task } => {
-                self.emit_jsonl(&ExecJsonlEvent::Task {
-                    task_id: task.task_id.as_str().to_owned(),
-                    disposition: task.disposition.as_str(),
-                    state: task.state.as_str().to_owned(),
-                    label: redact_text(&strip_ansi(&task.label), &self.secrets),
-                    exit_code: task.exit_code,
-                });
-            }
+            | SessionEvent::BackgroundTaskUpdated { task } => self.emit_task_event(&task),
             SessionEvent::BackgroundTaskCompleted { task, notification }
             | SessionEvent::BackgroundTaskStalled { task, notification } => {
                 self.emit_diagnostic(&notification);
-                self.emit_jsonl(&ExecJsonlEvent::Task {
-                    task_id: task.task_id.as_str().to_owned(),
-                    disposition: task.disposition.as_str(),
-                    state: task.state.as_str().to_owned(),
-                    label: redact_text(&strip_ansi(&task.label), &self.secrets),
-                    exit_code: task.exit_code,
-                });
+                self.emit_task_event(&task);
             }
-            SessionEvent::ChildStarted { child } | SessionEvent::ChildUpdated { child } => {
-                self.emit_jsonl(&ExecJsonlEvent::Child {
-                    child_id: child.child_id.as_str().to_owned(),
-                    agent: child.agent,
-                    disposition: child.disposition.as_str(),
-                    state: child.state.as_str().to_owned(),
-                    model: child.model,
-                });
-            }
-            SessionEvent::ChildCompleted { child, .. } => {
-                self.emit_jsonl(&ExecJsonlEvent::Child {
-                    child_id: child.child_id.as_str().to_owned(),
-                    agent: child.agent,
-                    disposition: child.disposition.as_str(),
-                    state: child.state.as_str().to_owned(),
-                    model: child.model,
-                });
-            }
-            SessionEvent::SystemNotice { message } => {
-                self.emit_diagnostic(&message);
-            }
+            SessionEvent::ChildStarted { child }
+            | SessionEvent::ChildUpdated { child }
+            | SessionEvent::ChildCompleted { child, .. } => self.emit_child_event(child),
+            SessionEvent::SystemNotice { message }
+            | SessionEvent::MemoryRebuildFailed { message }
+            | SessionEvent::CompactionFailed { message } => self.emit_diagnostic(&message),
             SessionEvent::Diagnostic { source, message } => {
                 self.emit_diagnostic(&format!("[{source}] {message}"));
-            }
-            SessionEvent::MemoryRebuildFailed { message }
-            | SessionEvent::CompactionFailed { message } => {
-                self.emit_diagnostic(&message);
             }
             _ => {}
         }

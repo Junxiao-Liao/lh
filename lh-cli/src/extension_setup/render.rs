@@ -82,28 +82,48 @@ pub fn draw_extension_setup_screen(
     }
     if let Some(dialog) = flow.form_dialog() {
         render_form_dialog(frame, body, dialog, theme, hit_map);
-        if let Some((message, is_error)) = &flow.status_message {
-            let color = if *is_error {
-                theme.error
-            } else {
-                theme.success
-            };
-            frame.render_widget(
-                Paragraph::new(Line::from(Span::styled(
-                    message.clone(),
-                    Style::default().fg(color),
-                ))),
-                Rect::new(
-                    body.x + 2,
-                    body.bottom().saturating_sub(2),
-                    body.width.saturating_sub(4),
-                    1,
-                ),
-            );
-        }
+        render_status_message(frame, body, flow.status_message.as_ref(), theme);
         return metrics;
     }
+    render_extension_menu(frame, body, flow, theme, hit_map);
+    metrics
+}
 
+fn render_status_message(
+    frame: &mut Frame<'_>,
+    container: Rect,
+    status: Option<&(String, bool)>,
+    theme: &Theme,
+) {
+    let Some((message, is_error)) = status else {
+        return;
+    };
+    let color = if *is_error {
+        theme.error
+    } else {
+        theme.success
+    };
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            message.clone(),
+            Style::default().fg(color),
+        ))),
+        Rect::new(
+            container.x + 2,
+            container.bottom().saturating_sub(2),
+            container.width.saturating_sub(4),
+            1,
+        ),
+    );
+}
+
+fn render_extension_menu(
+    frame: &mut Frame<'_>,
+    body: Rect,
+    flow: &ExtensionSetupFlow,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
     let mut y = body.y;
     let intro = rust_i18n::t!(strings::MENU_INTRO).to_string();
     frame.render_widget(
@@ -116,7 +136,7 @@ pub fn draw_extension_setup_screen(
     y = y.saturating_add(2);
     let panel_height = body.bottom().saturating_sub(y);
     if panel_height < 3 {
-        return metrics;
+        return;
     }
     let title = rust_i18n::t!(strings::TITLE).to_string();
     let (inner, _) = render_section_box(
@@ -163,25 +183,7 @@ pub fn draw_extension_setup_screen(
             HitTarget::ExtensionSetupRow(position),
         );
     }
-    if let Some((message, is_error)) = &flow.status_message {
-        let color = if *is_error {
-            theme.error
-        } else {
-            theme.success
-        };
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                message.clone(),
-                Style::default().fg(color),
-            ))),
-            Rect::new(
-                inner.x + 2,
-                inner.bottom().saturating_sub(2),
-                inner.width.saturating_sub(4),
-                1,
-            ),
-        );
-    }
+    render_status_message(frame, inner, flow.status_message.as_ref(), theme);
     let reference_y = inner.bottom().saturating_sub(4);
     if reference_y > inner.y + flow.selection.len() as u16 {
         let reference = rust_i18n::t!(strings::REFERENCE).to_string();
@@ -195,5 +197,4 @@ pub fn draw_extension_setup_screen(
             Rect::new(inner.x + 2, reference_y, inner.width.saturating_sub(4), 3),
         );
     }
-    metrics
 }

@@ -46,9 +46,17 @@ pub fn flatten_visible(
         ));
     }
 
-    vis_roots.sort_by_key(|&idx| !active_path.contains(&nodes[idx].ordinal.0));
+    vis_roots.sort_by_key(|&idx| {
+        nodes
+            .get(idx)
+            .is_none_or(|node| !active_path.contains(&node.ordinal.0))
+    });
     for children in &mut vis_children {
-        children.sort_by_key(|&idx| !active_path.contains(&nodes[idx].ordinal.0));
+        children.sort_by_key(|&idx| {
+            nodes
+                .get(idx)
+                .is_none_or(|node| !active_path.contains(&node.ordinal.0))
+        });
     }
 
     let ctx = EmitContext {
@@ -75,8 +83,13 @@ fn emit_siblings(
 
     for (pos, &node_index) in siblings.iter().enumerate() {
         let is_last = pos + 1 == total;
-        let node = &ctx.nodes[node_index];
-        let children = &ctx.vis_children[node_index];
+        let Some(node) = ctx.nodes.get(node_index) else {
+            continue;
+        };
+        let children = ctx
+            .vis_children
+            .get(node_index)
+            .map_or(&[][..], Vec::as_slice);
         let foldable = !children.is_empty();
         let is_folded = foldable && ctx.folded.contains(&node.ordinal);
         let on_active_path = ctx.active_path.contains(&node.ordinal.0);
@@ -115,8 +128,11 @@ fn collect_visible_subtree(
     query_lower: &str,
     vis_children: &mut [Vec<usize>],
 ) -> Vec<usize> {
+    let Some(node) = nodes.get(idx) else {
+        return Vec::new();
+    };
     let mut promoted = Vec::new();
-    for &child in &nodes[idx].children {
+    for &child in &node.children {
         promoted.extend(collect_visible_subtree(
             nodes,
             child,
@@ -126,8 +142,10 @@ fn collect_visible_subtree(
         ));
     }
 
-    if is_node_visible(&nodes[idx], filter_mode, query_lower) {
-        vis_children[idx] = promoted;
+    if is_node_visible(node, filter_mode, query_lower) {
+        if let Some(slot) = vis_children.get_mut(idx) {
+            *slot = promoted;
+        }
         vec![idx]
     } else {
         promoted
@@ -148,7 +166,7 @@ fn collect_active_path(nodes: &[TreeNode], active_leaf: Option<EntryOrdinal>) ->
         let Some(&idx) = ordinal_to_idx.get(&current.0) else {
             break;
         };
-        let Some(parent) = nodes[idx].parent else {
+        let Some(parent) = nodes.get(idx).and_then(|node| node.parent) else {
             break;
         };
         current = parent;

@@ -13,7 +13,7 @@ use crate::{startup::Handles, terminal};
 
 pub(super) async fn execute(effects: Vec<Effect>, state: &mut AppState, handles: &mut Handles) {
     for effect in effects {
-        execute_one(effect, state, handles).await;
+        Box::pin(execute_one(effect, state, handles)).await;
     }
 }
 
@@ -29,7 +29,7 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         | Effect::SideRequest { .. }
         | Effect::OpenChildSession { .. }
         | Effect::ResumeChild { .. } => {
-            session_effects::execute(effect, state, handles).await;
+            Box::pin(session_effects::execute(effect, state, handles)).await;
         }
         Effect::WriteConfig { .. }
         | Effect::WriteConfigMany { .. }
@@ -44,7 +44,7 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         | Effect::SetModel { .. }
         | Effect::ApplyExtensionConfig(_)
         | Effect::ReloadExtensions => {
-            config_effects::execute(effect, state, handles).await;
+            Box::pin(config_effects::execute(effect, state, handles)).await;
         }
         Effect::CreateCustomProvider(_)
         | Effect::CreateStarterExtension { .. }
@@ -57,6 +57,17 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         | Effect::RunDeepResearch { .. } => {
             workflow_effects::execute(effect, state, handles);
         }
+        Effect::EnsureTurn { session } => {
+            if let Some(bridge) = handles.bridges.get(&session) {
+                bridge.ensure_turn().await;
+            }
+        }
+        other => execute_background_or_ui(other, state, handles),
+    }
+}
+
+fn execute_background_or_ui(effect: Effect, state: &mut AppState, handles: &mut Handles) {
+    match effect {
         Effect::StoreApiKey { provider, key } => {
             background::spawn_store_api_key(handles, provider, key);
         }
@@ -111,11 +122,6 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         Effect::LoadTaskOutput { session, task_id } => {
             background::spawn_load_task_output(handles, session, task_id);
         }
-        Effect::EnsureTurn { session } => {
-            if let Some(bridge) = handles.bridges.get(&session) {
-                bridge.ensure_turn().await;
-            }
-        }
         Effect::Copy { text } => {
             let _ = terminal::copy_text(&text);
         }
@@ -145,6 +151,7 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         Effect::Quit => {
             state.running = false;
         }
+        _ => {}
     }
 }
 

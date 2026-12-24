@@ -35,84 +35,7 @@ pub fn render(diff: &Diff, width: usize, theme: &Theme) -> Vec<Line<'static>> {
         let mut body = Vec::new();
         for hunk in &file.hunks {
             body.extend(render_hunk_header(&hunk.header, inner_width, theme));
-            let mut numbers = parse_hunk_header(&hunk.header);
-            let mut index = 0;
-            while index < hunk.lines.len() {
-                let line = &hunk.lines[index];
-                let is_marker = line.text.starts_with("\\ No newline");
-                let (old_number, new_number) = if is_marker || numbers.is_none() {
-                    (None, None)
-                } else {
-                    let current = numbers.unwrap_or((0, 0));
-                    match line.kind {
-                        LineKind::Context => (Some(current.0), Some(current.1)),
-                        LineKind::Remove => (Some(current.0), None),
-                        LineKind::Add => (None, Some(current.1)),
-                    }
-                };
-                if !is_marker && let Some((old, new)) = numbers.as_mut() {
-                    match line.kind {
-                        LineKind::Context => {
-                            *old = old.saturating_add(1);
-                            *new = new.saturating_add(1);
-                        }
-                        LineKind::Remove => *old = old.saturating_add(1),
-                        LineKind::Add => *new = new.saturating_add(1),
-                    }
-                }
-                let paired = next_is_pair(&hunk.lines, index);
-                if paired {
-                    let next = &hunk.lines[index + 1];
-                    let (old_span, new_span) = changed_spans(&line.text, &next.text);
-                    body.extend(render_line(
-                        line,
-                        Some(old_span),
-                        old_number,
-                        new_number,
-                        inner_width,
-                        theme,
-                    ));
-                    let next_numbers = if numbers.is_none() {
-                        (None, None)
-                    } else {
-                        let current = numbers.unwrap_or((0, 0));
-                        match next.kind {
-                            LineKind::Context => (Some(current.0), Some(current.1)),
-                            LineKind::Remove => (Some(current.0), None),
-                            LineKind::Add => (None, Some(current.1)),
-                        }
-                    };
-                    if let Some((old, new)) = numbers.as_mut() {
-                        match next.kind {
-                            LineKind::Context => {
-                                *old = old.saturating_add(1);
-                                *new = new.saturating_add(1);
-                            }
-                            LineKind::Remove => *old = old.saturating_add(1),
-                            LineKind::Add => *new = new.saturating_add(1),
-                        }
-                    }
-                    body.extend(render_line(
-                        next,
-                        Some(new_span),
-                        next_numbers.0,
-                        next_numbers.1,
-                        inner_width,
-                        theme,
-                    ));
-                    index += 2;
-                } else {
-                    body.extend(render_line(
-                        line,
-                        None,
-                        old_number,
-                        new_number,
-                        inner_width,
-                        theme,
-                    ));
-                    index += 1;
-                }
-            }
+            render_hunk_lines(hunk, inner_width, theme, &mut body);
         }
         lines.extend(file_box_lines(
             &file.path, additions, removals, body, width, theme,
@@ -120,6 +43,82 @@ pub fn render(diff: &Diff, width: usize, theme: &Theme) -> Vec<Line<'static>> {
         lines.push(Line::default());
     }
     lines
+}
+
+fn next_line_numbers(
+    numbers: &mut Option<(u64, u64)>,
+    kind: LineKind,
+    is_marker: bool,
+) -> (Option<u64>, Option<u64>) {
+    if is_marker {
+        return (None, None);
+    }
+    let Some((old, new)) = numbers.as_mut() else {
+        return (None, None);
+    };
+    let current = (*old, *new);
+    match kind {
+        LineKind::Context => {
+            *old = old.saturating_add(1);
+            *new = new.saturating_add(1);
+            (Some(current.0), Some(current.1))
+        }
+        LineKind::Remove => {
+            *old = old.saturating_add(1);
+            (Some(current.0), None)
+        }
+        LineKind::Add => {
+            *new = new.saturating_add(1);
+            (None, Some(current.1))
+        }
+    }
+}
+
+fn render_hunk_lines(
+    hunk: &super::parse::Hunk,
+    inner_width: usize,
+    theme: &Theme,
+    body: &mut Vec<Line<'static>>,
+) {
+    let mut numbers = parse_hunk_header(&hunk.header);
+    let mut index = 0;
+    while let Some(line) = hunk.lines.get(index) {
+        let is_marker = line.text.starts_with("\\ No newline");
+        let (old_number, new_number) = next_line_numbers(&mut numbers, line.kind, is_marker);
+        if next_is_pair(&hunk.lines, index)
+            && let Some(next) = hunk.lines.get(index + 1)
+        {
+            let (old_span, new_span) = changed_spans(&line.text, &next.text);
+            body.extend(render_line(
+                line,
+                Some(old_span),
+                old_number,
+                new_number,
+                inner_width,
+                theme,
+            ));
+            let (next_old, next_new) = next_line_numbers(&mut numbers, next.kind, false);
+            body.extend(render_line(
+                next,
+                Some(new_span),
+                next_old,
+                next_new,
+                inner_width,
+                theme,
+            ));
+            index += 2;
+        } else {
+            body.extend(render_line(
+                line,
+                None,
+                old_number,
+                new_number,
+                inner_width,
+                theme,
+            ));
+            index += 1;
+        }
+    }
 }
 
 fn file_box_lines(
@@ -156,78 +155,9 @@ fn file_box_lines(
         );
     }
     let border_style = Style::default().fg(theme.border);
-    let add_text = format!("+{additions}");
-    let remove_text = format!("-{removals}");
-    let add_width = display_width(&add_text);
-    let remove_width = display_width(&remove_text);
     let content_width = width.saturating_sub(4);
-    let title_budget = width.saturating_sub(add_width + remove_width + 9);
-    let path_width = display_width(path);
     let mut full_body = Vec::new();
-    let top = if path_width <= title_budget {
-        let filler_width = width.saturating_sub(path_width + add_width + remove_width + 8);
-        Line::from(vec![
-            Span::styled(BOX_TOP_LEFT, border_style),
-            Span::styled(format!("{HAIRLINE} "), border_style),
-            Span::styled(
-                path.to_owned(),
-                Style::default()
-                    .fg(theme.title)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(" "),
-            Span::styled(HAIRLINE.repeat(filler_width), border_style),
-            Span::styled(
-                add_text,
-                Style::default()
-                    .fg(theme.diff_add)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(" "),
-            Span::styled(
-                remove_text,
-                Style::default()
-                    .fg(theme.diff_remove)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(format!(" {HAIRLINE}"), border_style),
-            Span::styled(BOX_TOP_RIGHT, border_style),
-        ])
-    } else {
-        for segment in wrap_line(path, content_width.max(1)) {
-            full_body.push(Line::from(Span::styled(
-                segment,
-                Style::default()
-                    .fg(theme.title)
-                    .add_modifier(Modifier::BOLD),
-            )));
-        }
-        full_body.push(Line::from(Span::styled(
-            HAIRLINE.repeat(content_width),
-            border_style,
-        )));
-        let filler_width = width.saturating_sub(add_width + remove_width + 7);
-        Line::from(vec![
-            Span::styled(BOX_TOP_LEFT, border_style),
-            Span::styled(HAIRLINE.repeat(filler_width), border_style),
-            Span::raw(" "),
-            Span::styled(
-                add_text,
-                Style::default()
-                    .fg(theme.diff_add)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(" "),
-            Span::styled(
-                remove_text,
-                Style::default()
-                    .fg(theme.diff_remove)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(format!(" {HAIRLINE}"), border_style),
-            Span::styled(BOX_TOP_RIGHT, border_style),
-        ])
-    };
+    let top = file_box_top_line(path, additions, removals, width, theme, &mut full_body);
     full_body.extend(body);
     let mut output = vec![top];
     for line in full_body {
@@ -250,10 +180,81 @@ fn file_box_lines(
     output
 }
 
+fn file_box_top_line(
+    path: &str,
+    additions: usize,
+    removals: usize,
+    width: usize,
+    theme: &Theme,
+    full_body: &mut Vec<Line<'static>>,
+) -> Line<'static> {
+    let border_style = Style::default().fg(theme.border);
+    let add_text = format!("+{additions}");
+    let remove_text = format!("-{removals}");
+    let add_width = display_width(&add_text);
+    let remove_width = display_width(&remove_text);
+    let content_width = width.saturating_sub(4);
+    let title_budget = width.saturating_sub(add_width + remove_width + 9);
+    let path_width = display_width(path);
+    let stats = vec![
+        Span::styled(
+            add_text,
+            Style::default()
+                .fg(theme.diff_add)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" "),
+        Span::styled(
+            remove_text,
+            Style::default()
+                .fg(theme.diff_remove)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(format!(" {HAIRLINE}"), border_style),
+        Span::styled(BOX_TOP_RIGHT, border_style),
+    ];
+    let mut top = if path_width <= title_budget {
+        let filler_width = width.saturating_sub(path_width + add_width + remove_width + 8);
+        vec![
+            Span::styled(BOX_TOP_LEFT, border_style),
+            Span::styled(format!("{HAIRLINE} "), border_style),
+            Span::styled(
+                path.to_owned(),
+                Style::default()
+                    .fg(theme.title)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(" "),
+            Span::styled(HAIRLINE.repeat(filler_width), border_style),
+        ]
+    } else {
+        for segment in wrap_line(path, content_width.max(1)) {
+            full_body.push(Line::from(Span::styled(
+                segment,
+                Style::default()
+                    .fg(theme.title)
+                    .add_modifier(Modifier::BOLD),
+            )));
+        }
+        full_body.push(Line::from(Span::styled(
+            HAIRLINE.repeat(content_width),
+            border_style,
+        )));
+        let filler_width = width.saturating_sub(add_width + remove_width + 7);
+        vec![
+            Span::styled(BOX_TOP_LEFT, border_style),
+            Span::styled(HAIRLINE.repeat(filler_width), border_style),
+            Span::raw(" "),
+        ]
+    };
+    top.extend(stats);
+    Line::from(top)
+}
+
 fn parse_hunk_header(header: &str) -> Option<(u64, u64)> {
     let rest = header.strip_prefix("@@")?.trim_start();
     let end = rest.find("@@")?;
-    let inner = rest[..end].trim();
+    let inner = rest.get(..end)?.trim();
     let mut parts = inner.split_whitespace();
     let old = parse_range(parts.next()?.strip_prefix('-')?)?;
     let new = parse_range(parts.next()?.strip_prefix('+')?)?;
@@ -287,7 +288,9 @@ fn render_hunk_header(header: &str, width: usize, theme: &Theme) -> Vec<Line<'st
 }
 
 fn next_is_pair(lines: &[DiffLine], index: usize) -> bool {
-    lines[index].kind == LineKind::Remove
+    lines
+        .get(index)
+        .is_some_and(|line| line.kind == LineKind::Remove)
         && lines
             .get(index + 1)
             .is_some_and(|next| next.kind == LineKind::Add)
@@ -325,9 +328,17 @@ fn render_line(
         Some((start, end)) if start < characters.len() => {
             let clamped_end = end.min(characters.len());
             if start < clamped_end {
-                let before: String = characters[..start].iter().collect();
-                let middle: String = characters[start..clamped_end].iter().collect();
-                let after: String = characters[clamped_end..].iter().collect();
+                let before: String = characters.get(..start).unwrap_or(&[]).iter().collect();
+                let middle: String = characters
+                    .get(start..clamped_end)
+                    .unwrap_or(&[])
+                    .iter()
+                    .collect();
+                let after: String = characters
+                    .get(clamped_end..)
+                    .unwrap_or(&[])
+                    .iter()
+                    .collect();
                 let mut spans = Vec::new();
                 if !before.is_empty() {
                     spans.push(Span::styled(before, base));
@@ -379,14 +390,15 @@ fn changed_spans(old: &str, new: &str) -> ((usize, usize), (usize, usize)) {
     let mut prefix = 0;
     while prefix < old_chars.len()
         && prefix < new_chars.len()
-        && old_chars[prefix] == new_chars[prefix]
+        && old_chars.get(prefix) == new_chars.get(prefix)
     {
         prefix += 1;
     }
     let mut suffix = 0;
     while suffix < old_chars.len() - prefix
         && suffix < new_chars.len() - prefix
-        && old_chars[old_chars.len() - 1 - suffix] == new_chars[new_chars.len() - 1 - suffix]
+        && old_chars.get(old_chars.len() - 1 - suffix)
+            == new_chars.get(new_chars.len() - 1 - suffix)
     {
         suffix += 1;
     }

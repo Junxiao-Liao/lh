@@ -202,7 +202,6 @@ pub(crate) fn draw_dock(
         return OverlayRenderResult::default();
     }
     let width = area.width as usize;
-    let body_width = width.saturating_sub(1).max(1);
     let mut result = OverlayRenderResult::default();
     match overlay {
         Overlay::Approval {
@@ -210,76 +209,7 @@ pub(crate) fn draw_dock(
             scroll,
             opened_at_ms,
             ..
-        } => {
-            let now = crate::engine::now_ms().0.max(0) as u64;
-            let in_grace = crate::ui::is_approval_in_grace(*opened_at_ms, now);
-            let mut title_left = vec![
-                Span::styled(
-                    t!("approval.dock_title").to_string(),
-                    Style::default()
-                        .fg(state.theme.warning)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(" · ", Style::default().fg(state.theme.text_faint)),
-                Span::styled(
-                    view.action_kind.clone(),
-                    Style::default()
-                        .fg(state.theme.text_strong)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            ];
-            if !state.pending_approvals.is_empty() {
-                title_left.push(Span::styled(
-                    t!(
-                        "approval.pending_of",
-                        count = state.pending_approvals.len() + 1
-                    )
-                    .to_string(),
-                    Style::default().fg(state.theme.text_muted),
-                ));
-            }
-            if in_grace {
-                title_left.push(Span::styled(
-                    t!("approval.review_suffix").to_string(),
-                    Style::default().fg(state.theme.text_faint),
-                ));
-            }
-            let lines = crate::approval::render_scrollable_panels(view, body_width, &state.theme);
-            let (pinned, hits) = crate::approval::render_pinned_choices(view, width, &state.theme);
-            let scrollable =
-                lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
-            let hint_pairs = crate::approval::action_hints(scrollable);
-            let hints: Vec<KeyHint<'_>> = hint_pairs
-                .iter()
-                .map(|(key, label)| KeyHint { key, label })
-                .collect();
-            let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
-            let bottom = action_bar.line.clone();
-            let metrics = crate::ui::render_dock_with_pinned(
-                frame,
-                area,
-                crate::ui::PinnedDockFrame {
-                    title_left,
-                    title_right: Vec::new(),
-                    body: lines,
-                    pinned_footer: pinned,
-                    bottom_line: bottom,
-                    scroll: *scroll,
-                    dragging_scrollbar: state.active_scrollbar_drag
-                        == Some(crate::ui::ScrollbarZone::OverlayPrimary),
-                },
-                &state.theme,
-                hit_map,
-            );
-            register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
-            register_choice_hits(
-                hit_map,
-                metrics.pinned_area,
-                hits,
-                HitTarget::ApprovalChoice,
-            );
-            register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
-        }
+        } => draw_approval_dock(frame, state, view, *scroll, *opened_at_ms, area, hit_map),
         Overlay::Question {
             view, opened_at_ms, ..
         } => {
@@ -287,7 +217,7 @@ pub(crate) fn draw_dock(
             let in_grace = crate::ui::is_approval_in_grace(*opened_at_ms, now);
             let rendered = crate::question::draw_question_dock(
                 frame,
-                crate::question::QuestionDockSpec {
+                &crate::question::QuestionDockSpec {
                     area,
                     view,
                     pending_count: state.pending_questions.len(),
@@ -305,78 +235,9 @@ pub(crate) fn draw_dock(
             selection,
             scroll,
             ..
-        } => {
-            let title_left = vec![
-                Span::styled(
-                    t!("trust.title").to_string(),
-                    Style::default()
-                        .fg(state.theme.warning)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(" · ", Style::default().fg(state.theme.text_faint)),
-                Span::styled(
-                    name.clone(),
-                    Style::default()
-                        .fg(state.theme.text_strong)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            ];
-            let lines = trust_body(summary, body_width, &state.theme);
-            let (pinned, hits) = trust_pinned(selection, width, &state.theme);
-            let scrollable =
-                lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
-            let scroll_label = t!("trust.hint_scroll").to_string();
-            let choose_label = t!("trust.hint_choose").to_string();
-            let quick_label = t!("trust.hint_quick").to_string();
-            let confirm_label = t!("trust.hint_confirm").to_string();
-            let deny_label = t!("trust.hint_deny").to_string();
-            let mut hints = Vec::new();
-            if scrollable {
-                hints.push(KeyHint {
-                    key: "pgup/pgdn",
-                    label: &scroll_label,
-                });
-            }
-            hints.extend([
-                KeyHint {
-                    key: "←→/↑↓",
-                    label: &choose_label,
-                },
-                KeyHint {
-                    key: "1-2",
-                    label: &quick_label,
-                },
-                KeyHint {
-                    key: "enter",
-                    label: &confirm_label,
-                },
-                KeyHint {
-                    key: "esc",
-                    label: &deny_label,
-                },
-            ]);
-            let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
-            let bottom = action_bar.line.clone();
-            let metrics = crate::ui::render_dock_with_pinned(
-                frame,
-                area,
-                crate::ui::PinnedDockFrame {
-                    title_left,
-                    title_right: Vec::new(),
-                    body: lines,
-                    pinned_footer: pinned,
-                    bottom_line: bottom,
-                    scroll: *scroll,
-                    dragging_scrollbar: state.active_scrollbar_drag
-                        == Some(crate::ui::ScrollbarZone::OverlayPrimary),
-                },
-                &state.theme,
-                hit_map,
-            );
-            register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
-            register_choice_hits(hit_map, metrics.pinned_area, hits, HitTarget::TrustChoice);
-            register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
-        }
+        } => draw_trust_dock(
+            frame, state, name, summary, selection, *scroll, area, hit_map,
+        ),
         Overlay::ModelEffort(picker) => {
             let input = crate::models::render_model_effort_dock(
                 frame,
@@ -406,4 +267,175 @@ pub(crate) fn draw_dock(
         _ => {}
     }
     result
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal helper rendering approval dock"
+)]
+fn draw_approval_dock(
+    frame: &mut Frame<'_>,
+    state: &AppState,
+    view: &crate::approval::ApprovalView,
+    scroll: usize,
+    opened_at_ms: u64,
+    area: Rect,
+    hit_map: &mut HitMap,
+) {
+    let width = area.width as usize;
+    let body_width = width.saturating_sub(1).max(1);
+    let now = crate::engine::now_ms().0.max(0) as u64;
+    let in_grace = crate::ui::is_approval_in_grace(opened_at_ms, now);
+    let mut title_left = vec![
+        Span::styled(
+            t!("approval.dock_title").to_string(),
+            Style::default()
+                .fg(state.theme.warning)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(" · ", Style::default().fg(state.theme.text_faint)),
+        Span::styled(
+            view.action_kind.clone(),
+            Style::default()
+                .fg(state.theme.text_strong)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ];
+    if !state.pending_approvals.is_empty() {
+        title_left.push(Span::styled(
+            t!(
+                "approval.pending_of",
+                count = state.pending_approvals.len() + 1
+            )
+            .to_string(),
+            Style::default().fg(state.theme.text_muted),
+        ));
+    }
+    if in_grace {
+        title_left.push(Span::styled(
+            t!("approval.review_suffix").to_string(),
+            Style::default().fg(state.theme.text_faint),
+        ));
+    }
+    let lines = crate::approval::render_scrollable_panels(view, body_width, &state.theme);
+    let (pinned, hits) = crate::approval::render_pinned_choices(view, width, &state.theme);
+    let scrollable = lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
+    let hint_pairs = crate::approval::action_hints(scrollable);
+    let hints: Vec<KeyHint<'_>> = hint_pairs
+        .iter()
+        .map(|(key, label)| KeyHint { key, label })
+        .collect();
+    let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
+    let bottom = action_bar.line.clone();
+    let metrics = crate::ui::render_dock_with_pinned(
+        frame,
+        area,
+        crate::ui::PinnedDockFrame {
+            title_left,
+            title_right: Vec::new(),
+            body: lines,
+            pinned_footer: pinned,
+            bottom_line: bottom,
+            scroll,
+            dragging_scrollbar: state.active_scrollbar_drag
+                == Some(crate::ui::ScrollbarZone::OverlayPrimary),
+        },
+        &state.theme,
+        hit_map,
+    );
+    register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
+    register_choice_hits(
+        hit_map,
+        metrics.pinned_area,
+        hits,
+        HitTarget::ApprovalChoice,
+    );
+    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal helper rendering trust dock"
+)]
+fn draw_trust_dock(
+    frame: &mut Frame<'_>,
+    state: &AppState,
+    name: &str,
+    summary: &str,
+    selection: &crate::selection::Selection,
+    scroll: usize,
+    area: Rect,
+    hit_map: &mut HitMap,
+) {
+    let width = area.width as usize;
+    let body_width = width.saturating_sub(1).max(1);
+    let title_left = vec![
+        Span::styled(
+            t!("trust.title").to_string(),
+            Style::default()
+                .fg(state.theme.warning)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(" · ", Style::default().fg(state.theme.text_faint)),
+        Span::styled(
+            name.to_owned(),
+            Style::default()
+                .fg(state.theme.text_strong)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ];
+    let lines = trust_body(summary, body_width, &state.theme);
+    let (pinned, hits) = trust_pinned(selection, width, &state.theme);
+    let scrollable = lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
+    let scroll_label = t!("trust.hint_scroll").to_string();
+    let choose_label = t!("trust.hint_choose").to_string();
+    let quick_label = t!("trust.hint_quick").to_string();
+    let confirm_label = t!("trust.hint_confirm").to_string();
+    let deny_label = t!("trust.hint_deny").to_string();
+    let mut hints = Vec::new();
+    if scrollable {
+        hints.push(KeyHint {
+            key: "pgup/pgdn",
+            label: &scroll_label,
+        });
+    }
+    hints.extend([
+        KeyHint {
+            key: "←→/↑↓",
+            label: &choose_label,
+        },
+        KeyHint {
+            key: "1-2",
+            label: &quick_label,
+        },
+        KeyHint {
+            key: "enter",
+            label: &confirm_label,
+        },
+        KeyHint {
+            key: "esc",
+            label: &deny_label,
+        },
+    ]);
+    let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
+    let bottom = action_bar.line.clone();
+    let metrics = crate::ui::render_dock_with_pinned(
+        frame,
+        area,
+        crate::ui::PinnedDockFrame {
+            title_left,
+            title_right: Vec::new(),
+            body: lines,
+            pinned_footer: pinned,
+            bottom_line: bottom,
+            scroll,
+            dragging_scrollbar: state.active_scrollbar_drag
+                == Some(crate::ui::ScrollbarZone::OverlayPrimary),
+        },
+        &state.theme,
+        hit_map,
+    );
+    register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
+    register_choice_hits(hit_map, metrics.pinned_area, hits, HitTarget::TrustChoice);
+    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
 }

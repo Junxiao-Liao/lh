@@ -1,6 +1,9 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    io::{self, Write},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use lh_core::api::agents::render_subtask_report;
@@ -30,7 +33,7 @@ pub async fn run(options: ExecOptions) -> i32 {
         events,
         runtime,
         runner,
-    } = match prepare(&options).await {
+    } = match Box::pin(prepare(&options)).await {
         Ok(prepared) => prepared,
         Err(failure) => return failure.emit(&options),
     };
@@ -44,7 +47,7 @@ pub async fn run(options: ExecOptions) -> i32 {
 
     if let Err(error) = runner.submit(&prompt, now_ms()).await {
         runner.terminate_background(now_ms()).await;
-        runner.end_session().await;
+        Box::pin(runner.end_session()).await;
         runtime.close_extensions().await;
         return ExecFailure::failed(error.to_string())
             .with_session(session_id.as_str())
@@ -63,10 +66,10 @@ pub async fn run(options: ExecOptions) -> i32 {
         }
     });
 
-    let turn_result = runner.run_turns(&mut now_ms).await;
+    let turn_result = Box::pin(runner.run_turns(&mut now_ms)).await;
     signal_task.abort();
     runner.terminate_background(now_ms()).await;
-    runner.end_session().await;
+    Box::pin(runner.end_session()).await;
     runtime.close_extensions().await;
 
     let effective_model = Some(runner.model());
@@ -75,70 +78,17 @@ pub async fn run(options: ExecOptions) -> i32 {
     let final_text = extract_final_assistant_text(&branch_entries, &secrets);
     let any_tool_failed = has_failed_tool_after_last_user(&branch_entries);
     let children = collect_bounded_children(&branch_entries, &secrets);
-    let tasks = runner
-        .background_tasks()
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .map(|task| BoundedTaskOutput {
-            task_id: task.task_id.as_str().to_owned(),
-            disposition: task.disposition.as_str(),
-            state: task.state.as_str().to_owned(),
-            label: redact_text(&strip_ansi(&task.label), &secrets),
-            exit_code: task.exit_code,
-        })
-        .collect();
-
+    let tasks = collect_bounded_tasks(&runner, &secrets).await;
     let pending_approval = answerer.take_pending();
 
-    let (status, reason, error, code) = match turn_result {
-        Err(TurnLoopError::Interrupted) => interrupted_outcome(&secrets),
-        _ if sig_done.load(Ordering::Relaxed) => interrupted_outcome(&secrets),
-        Ok(_) if pending_approval.is_some() => {
-            let approval_desc = pending_approval
-                .as_ref()
-                .map_or_default(|a| format!("{}: {}", a.action_kind, a.resource));
-            let msg = rust_i18n::t!(
-                crate::strings::EXEC_APPROVAL_REQUIRED,
-                detail = approval_desc.as_str()
-            )
-            .to_string();
-            (
-                ExecStatus::ApprovalRequired,
-                Some(msg.clone()),
-                Some(TypedExecError {
-                    kind: ExecErrorKind::ApprovalRequired,
-                    message: msg,
-                }),
-                exit_code::NEEDS_ACTION,
-            )
-        }
-        Err(err) => {
-            let clean = redact_text(&strip_ansi(&err.to_string()), &secrets);
-            (
-                ExecStatus::Failed,
-                Some(clean.clone()),
-                Some(TypedExecError {
-                    kind: ExecErrorKind::Provider,
-                    message: clean,
-                }),
-                exit_code::FAILURE,
-            )
-        }
-        Ok(_) if any_tool_failed && final_text.is_empty() => {
-            let msg = rust_i18n::t!(crate::strings::EXEC_TOOL_EXECUTION_FAILED).to_string();
-            (
-                ExecStatus::Failed,
-                Some(msg.clone()),
-                Some(TypedExecError {
-                    kind: ExecErrorKind::ToolFailure,
-                    message: msg,
-                }),
-                exit_code::FAILURE,
-            )
-        }
-        Ok(_) => (ExecStatus::Completed, None, None, exit_code::SUCCESS),
-    };
+    let (status, reason, error, code) = classify_outcome(
+        turn_result,
+        sig_done.load(Ordering::Relaxed),
+        pending_approval.as_ref(),
+        any_tool_failed,
+        &final_text,
+        &secrets,
+    );
 
     if let Some(ref typed_err) = error {
         events.emit_jsonl(&ExecJsonlEvent::Error {
@@ -162,10 +112,98 @@ pub async fn run(options: ExecOptions) -> i32 {
         error,
     };
 
+    emit_final_output(&options, &events, &final_text, reason, result, &secrets);
+    code
+}
+
+async fn collect_bounded_tasks(
+    runner: &lh_core::api::session::SessionRunner,
+    secrets: &[String],
+) -> Vec<BoundedTaskOutput> {
+    runner
+        .background_tasks()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|task| BoundedTaskOutput {
+            task_id: task.task_id.as_str().to_owned(),
+            disposition: task.disposition.as_str(),
+            state: task.state.as_str().to_owned(),
+            label: redact_text(&strip_ansi(&task.label), secrets),
+            exit_code: task.exit_code,
+        })
+        .collect()
+}
+
+fn classify_outcome(
+    turn_result: Result<Vec<lh_core::api::session::CompletedTurn>, TurnLoopError>,
+    signaled: bool,
+    pending_approval: Option<&super::output::PendingApproval>,
+    any_tool_failed: bool,
+    final_text: &str,
+    secrets: &[String],
+) -> (ExecStatus, Option<String>, Option<TypedExecError>, i32) {
+    match turn_result {
+        Err(TurnLoopError::Interrupted) => interrupted_outcome(secrets),
+        _ if signaled => interrupted_outcome(secrets),
+        Ok(_) if pending_approval.is_some() => {
+            let approval_desc =
+                pending_approval.map_or_default(|a| format!("{}: {}", a.action_kind, a.resource));
+            let msg = rust_i18n::t!(
+                crate::strings::EXEC_APPROVAL_REQUIRED,
+                detail = approval_desc.as_str()
+            )
+            .to_string();
+            (
+                ExecStatus::ApprovalRequired,
+                Some(msg.clone()),
+                Some(TypedExecError {
+                    kind: ExecErrorKind::ApprovalRequired,
+                    message: msg,
+                }),
+                exit_code::NEEDS_ACTION,
+            )
+        }
+        Err(err) => {
+            let clean = redact_text(&strip_ansi(&err.to_string()), secrets);
+            (
+                ExecStatus::Failed,
+                Some(clean.clone()),
+                Some(TypedExecError {
+                    kind: ExecErrorKind::Provider,
+                    message: clean,
+                }),
+                exit_code::FAILURE,
+            )
+        }
+        Ok(_) if any_tool_failed && final_text.is_empty() => {
+            let msg = rust_i18n::t!(crate::strings::EXEC_TOOL_EXECUTION_FAILED).to_string();
+            (
+                ExecStatus::Failed,
+                Some(msg.clone()),
+                Some(TypedExecError {
+                    kind: ExecErrorKind::ToolFailure,
+                    message: msg,
+                }),
+                exit_code::FAILURE,
+            )
+        }
+        Ok(_) => (ExecStatus::Completed, None, None, exit_code::SUCCESS),
+    }
+}
+
+fn emit_final_output(
+    options: &ExecOptions,
+    events: &super::events::HeadlessEventSink,
+    final_text: &str,
+    reason: Option<String>,
+    result: ExecJsonResult,
+    secrets: &[String],
+) {
     match options.output {
         ExecOutputMode::Text => {
             if !final_text.is_empty() {
-                println!("{final_text}");
+                let _ = writeln!(io::stdout().lock(), "{final_text}");
             }
             if let Some(reason_text) = reason {
                 events.emit_diagnostic(&reason_text);
@@ -173,7 +211,11 @@ pub async fn run(options: ExecOptions) -> i32 {
         }
         ExecOutputMode::Json => {
             if let Ok(encoded) = serde_json::to_string(&result) {
-                println!("{}", redact_text(&strip_ansi(&encoded), &secrets));
+                let _ = writeln!(
+                    io::stdout().lock(),
+                    "{}",
+                    redact_text(&strip_ansi(&encoded), secrets)
+                );
             }
         }
         ExecOutputMode::Jsonl => {
@@ -182,8 +224,6 @@ pub async fn run(options: ExecOptions) -> i32 {
             });
         }
     }
-
-    code
 }
 
 fn interrupted_outcome(
@@ -230,7 +270,7 @@ fn entries_after_last_user(entries: &[MessageEntry]) -> &[MessageEntry] {
         .iter()
         .rposition(|entry| entry.kind == EntryKind::UserMessage)
     {
-        Some(idx) => &entries[idx + 1..],
+        Some(idx) => entries.get(idx + 1..).unwrap_or_default(),
         None => entries,
     }
 }

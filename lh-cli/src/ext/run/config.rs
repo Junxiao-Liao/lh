@@ -154,62 +154,14 @@ pub(super) async fn run_config(
 
     if sets.is_empty() && unsets.is_empty() {
         let state_store = bootstrap::open_extension_state_store(&project, &user);
-        let enabled = state_store
-            .resolve(&manifest.name)
-            .await
-            .map_err(|error| error.to_string())?
-            .map_or(manifest.default_enabled, |record| record.enabled);
-        let configuration = writer.configuration();
-        let config_values = read_manifest_config_values(&manifest, configuration);
-        let configured_secrets = resolve_configured_secrets(&manifest, &credentials).await;
-        let issues = validate_extension_config(
-            &manifest.config_keys,
-            &manifest.secrets,
-            &config_values,
-            &configured_secrets,
-        );
-        let field_displays: Vec<ConfigFieldDisplay<'_>> = manifest
-            .config_keys
-            .iter()
-            .map(|decl| {
-                let full_key = extension_config_key_name(&manifest.name, &decl.name);
-                ConfigFieldDisplay {
-                    decl,
-                    value: config_values.get(&decl.name).map_or("", String::as_str),
-                    source: configuration.source(&full_key),
-                }
-            })
-            .collect();
-        let env_vars: Vec<String> = manifest
-            .secrets
-            .iter()
-            .map(|secret| {
-                secret
-                    .env_var
-                    .clone()
-                    .unwrap_or_else(|| default_secret_env_var(&manifest.name, &secret.name))
-            })
-            .collect();
-        let secret_displays: Vec<SecretFieldDisplay<'_>> = manifest
-            .secrets
-            .iter()
-            .zip(env_vars.iter())
-            .map(|(decl, env_var)| SecretFieldDisplay {
-                decl,
-                env_var: env_var.as_str(),
-                configured: configured_secrets.contains(&decl.name),
-            })
-            .collect();
-        let issue_messages: Vec<String> = issues.into_iter().map(|issue| issue.message).collect();
-        return Ok(format_config_summary(
-            &manifest.name,
-            enabled,
-            !issue_messages.is_empty(),
-            list_source_tag(&manifest.name, located_scope),
-            &field_displays,
-            &secret_displays,
-            &issue_messages,
-        ));
+        return render_config_summary(
+            &manifest,
+            located_scope,
+            &state_store,
+            writer.configuration(),
+            &credentials,
+        )
+        .await;
     }
 
     validate_requested_sets(&manifest, sets)?;
@@ -273,5 +225,71 @@ pub(super) async fn run_config(
         &manifest.name,
         scope,
         warning.as_deref(),
+    ))
+}
+
+async fn render_config_summary(
+    manifest: &lh_core::api::extensions::ExtensionManifest,
+    located_scope: lh_core::api::extensions::InstallScope,
+    state_store: &lh_core::api::extensions::ExtensionStateStore,
+    configuration: &lh_core::api::config::Configuration,
+    credentials: &lh_core::api::models::CredentialStore,
+) -> Result<String, String> {
+    let enabled = state_store
+        .resolve(&manifest.name)
+        .await
+        .map_err(|error| error.to_string())?
+        .map_or(manifest.default_enabled, |record| record.enabled);
+    let config_values = read_manifest_config_values(manifest, configuration);
+    let configured_secrets = resolve_configured_secrets(manifest, credentials).await;
+    let issues = validate_extension_config(
+        &manifest.config_keys,
+        &manifest.secrets,
+        &config_values,
+        &configured_secrets,
+    );
+    let field_displays: Vec<ConfigFieldDisplay<'_>> = manifest
+        .config_keys
+        .iter()
+        .map(|decl| {
+            let full_key = extension_config_key_name(&manifest.name, &decl.name);
+            ConfigFieldDisplay {
+                decl,
+                value: config_values.get(&decl.name).map_or("", String::as_str),
+                source: configuration.source(&full_key),
+            }
+        })
+        .collect();
+    let env_vars: Vec<String> = manifest
+        .secrets
+        .iter()
+        .map(|secret| {
+            secret
+                .env_var
+                .clone()
+                .unwrap_or_else(|| default_secret_env_var(&manifest.name, &secret.name))
+        })
+        .collect();
+    let secret_displays: Vec<SecretFieldDisplay<'_>> = manifest
+        .secrets
+        .iter()
+        .zip(env_vars.iter())
+        .map(|(decl, env_var)| SecretFieldDisplay {
+            decl,
+            env_var: env_var.as_str(),
+            configured: configured_secrets.contains(&decl.name),
+        })
+        .collect();
+    let issue_messages: Vec<String> = issues.into_iter().map(|issue| issue.message).collect();
+    Ok(format_config_summary(
+        &crate::ext::output::ConfigSummaryDisplay {
+            name: &manifest.name,
+            enabled,
+            needs_config: !issue_messages.is_empty(),
+            source_tag: list_source_tag(&manifest.name, located_scope),
+            fields: &field_displays,
+            secrets: &secret_displays,
+            issues: &issue_messages,
+        },
     ))
 }

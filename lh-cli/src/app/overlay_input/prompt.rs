@@ -153,44 +153,50 @@ pub(super) fn handle_question(
     Vec::new()
 }
 
+pub(super) struct TrustOverlay {
+    pub(super) name: String,
+    pub(super) summary: String,
+    pub(super) answer: oneshot::Sender<bool>,
+    pub(super) selection: Selection,
+    pub(super) scroll: usize,
+}
+
 pub(super) fn handle_trust(
     state: &mut AppState,
-    name: String,
-    summary: String,
-    answer: oneshot::Sender<bool>,
-    mut selection: Selection,
-    mut scroll: usize,
+    mut overlay: TrustOverlay,
     key: Key,
 ) -> Vec<Effect> {
     if matches!(state.keymap.resolve(key), Some(Action::Interrupt)) || matches!(key, Key::Esc) {
-        let _ = answer.send(false);
+        let _ = overlay.answer.send(false);
         return Vec::new();
     }
     match key {
-        Key::Up | Key::Left => selection.move_up(),
-        Key::Down | Key::Right => selection.move_down(),
-        Key::PageUp => scroll = scroll.saturating_sub(6),
-        Key::PageDown => scroll = scroll.saturating_add(6),
+        Key::Up | Key::Left => overlay.selection.move_up(),
+        Key::Down | Key::Right => overlay.selection.move_down(),
+        Key::PageUp => overlay.scroll = overlay.scroll.saturating_sub(6),
+        Key::PageDown => overlay.scroll = overlay.scroll.saturating_add(6),
         Key::Enter => {
-            let _ = answer.send(selection.selected_index() == Some(0));
+            let _ = overlay
+                .answer
+                .send(overlay.selection.selected_index() == Some(0));
             return Vec::new();
         }
         Key::Char('1') => {
-            let _ = answer.send(true);
+            let _ = overlay.answer.send(true);
             return Vec::new();
         }
         Key::Char('2') | Key::Char('n') | Key::Char('N') => {
-            let _ = answer.send(false);
+            let _ = overlay.answer.send(false);
             return Vec::new();
         }
         _ => {}
     }
     state.push_overlay(Overlay::Trust {
-        name,
-        summary,
-        answer,
-        selection,
-        scroll,
+        name: overlay.name,
+        summary: overlay.summary,
+        answer: overlay.answer,
+        selection: overlay.selection,
+        scroll: overlay.scroll,
     });
     Vec::new()
 }

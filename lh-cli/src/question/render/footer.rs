@@ -49,52 +49,7 @@ pub(super) fn render_pinned_footer(
         )));
     }
     if view.is_in_review() {
-        let row = lines.len() as u16;
-        let labels = [t!(REVIEW_SUBMIT).to_string(), t!(REVIEW_CANCEL).to_string()];
-        let mut spans = vec![Span::raw(" ")];
-        let mut col = 1usize;
-        let mut choice_hits = Vec::new();
-        for (index, label) in labels.iter().enumerate() {
-            if index > 0 {
-                spans.push(Span::raw("  "));
-                col += 2;
-            }
-            let focused = view.review_selected == index;
-            let token = format!("[{}] {}", index + 1, label);
-            let start = col as u16;
-            if focused {
-                let text = format!(" ▸ {token} ");
-                col += display_width(&text);
-                spans.push(Span::styled(
-                    text,
-                    Style::default()
-                        .fg(theme.pill_active_fg)
-                        .bg(theme.pill_active_bg)
-                        .add_modifier(Modifier::BOLD),
-                ));
-            } else {
-                let prefix = format!("[{}] ", index + 1);
-                col += display_width(&prefix) + display_width(label);
-                spans.push(Span::styled(prefix, Style::default().fg(theme.border)));
-                spans.push(Span::styled(
-                    label.clone(),
-                    Style::default().fg(theme.text_muted),
-                ));
-            }
-            choice_hits.push(PinnedChoiceHit {
-                row,
-                start_col: start,
-                end_col: col.min(u16::MAX as usize) as u16,
-                index,
-            });
-        }
-        lines.push(Line::from(spans));
-        return PinnedFooter {
-            lines,
-            input_row_offset: None,
-            note_preview_row_offset: None,
-            choice_hits,
-        };
+        return render_review_footer(lines, view, theme);
     }
     let Some(entry) = view.current_entry() else {
         return PinnedFooter {
@@ -130,60 +85,125 @@ pub(super) fn render_pinned_footer(
                     Style::default().fg(theme.accent_secondary),
                 )));
             }
-            let input_row_offset = Some(lines.len() as u16 + 1);
-            let placeholder = t!(ANSWER_PLACEHOLDER).to_string();
-            let input_line = render_input_line(
-                INPUT_PREFIX,
-                Some(&placeholder),
-                &entry.custom_editor,
-                false,
-                inner,
-                theme,
-            );
-            let answer_title = t!(ANSWER_TITLE).to_string();
-            lines.extend(box_lines(
-                Some(&answer_title),
-                None,
-                vec![input_line],
-                width,
-                true,
-                PanelTone::Accent,
-                theme,
-            ));
-            PinnedFooter {
+            push_input_box_footer(
                 lines,
-                input_row_offset,
-                note_preview_row_offset,
-                choice_hits: Vec::new(),
-            }
+                &InputBoxFooterSpec {
+                    editor: &entry.custom_editor,
+                    title_key: ANSWER_TITLE,
+                    placeholder_key: ANSWER_PLACEHOLDER,
+                    width,
+                    inner,
+                    note_preview_row_offset,
+                },
+                theme,
+            )
         }
-        QuestionFocus::Note => {
-            let input_row_offset = Some(lines.len() as u16 + 1);
-            let placeholder = t!(NOTE_PLACEHOLDER).to_string();
-            let input_line = render_input_line(
-                INPUT_PREFIX,
-                Some(&placeholder),
-                &entry.note_editor,
-                false,
-                inner,
-                theme,
-            );
-            let note_title = t!(NOTE_TITLE).to_string();
-            lines.extend(box_lines(
-                Some(&note_title),
-                None,
-                vec![input_line],
+        QuestionFocus::Note => push_input_box_footer(
+            lines,
+            &InputBoxFooterSpec {
+                editor: &entry.note_editor,
+                title_key: NOTE_TITLE,
+                placeholder_key: NOTE_PLACEHOLDER,
                 width,
-                true,
-                PanelTone::Accent,
-                theme,
-            ));
-            PinnedFooter {
-                lines,
-                input_row_offset,
+                inner,
                 note_preview_row_offset: None,
-                choice_hits: Vec::new(),
-            }
+            },
+            theme,
+        ),
+    }
+}
+
+struct InputBoxFooterSpec<'a> {
+    editor: &'a crate::composer::Editor,
+    title_key: &'a str,
+    placeholder_key: &'a str,
+    width: usize,
+    inner: usize,
+    note_preview_row_offset: Option<u16>,
+}
+
+fn push_input_box_footer(
+    mut lines: Vec<Line<'static>>,
+    spec: &InputBoxFooterSpec<'_>,
+    theme: &Theme,
+) -> PinnedFooter {
+    let input_row_offset = Some(lines.len() as u16 + 1);
+    let placeholder = t!(spec.placeholder_key).to_string();
+    let input_line = render_input_line(
+        INPUT_PREFIX,
+        Some(&placeholder),
+        spec.editor,
+        false,
+        spec.inner,
+        theme,
+    );
+    let title = t!(spec.title_key).to_string();
+    lines.extend(box_lines(
+        Some(&title),
+        None,
+        vec![input_line],
+        spec.width,
+        true,
+        PanelTone::Accent,
+        theme,
+    ));
+    PinnedFooter {
+        lines,
+        input_row_offset,
+        note_preview_row_offset: spec.note_preview_row_offset,
+        choice_hits: Vec::new(),
+    }
+}
+
+fn render_review_footer(
+    mut lines: Vec<Line<'static>>,
+    view: &QuestionView,
+    theme: &Theme,
+) -> PinnedFooter {
+    let row = lines.len() as u16;
+    let labels = [t!(REVIEW_SUBMIT).to_string(), t!(REVIEW_CANCEL).to_string()];
+    let mut spans = vec![Span::raw(" ")];
+    let mut col = 1usize;
+    let mut choice_hits = Vec::new();
+    for (index, label) in labels.iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::raw("  "));
+            col += 2;
         }
+        let focused = view.review_selected == index;
+        let token = format!("[{}] {}", index + 1, label);
+        let start = col as u16;
+        if focused {
+            let text = format!(" ▸ {token} ");
+            col += display_width(&text);
+            spans.push(Span::styled(
+                text,
+                Style::default()
+                    .fg(theme.pill_active_fg)
+                    .bg(theme.pill_active_bg)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        } else {
+            let prefix = format!("[{}] ", index + 1);
+            col += display_width(&prefix) + display_width(label);
+            spans.push(Span::styled(prefix, Style::default().fg(theme.border)));
+            spans.push(Span::styled(
+                label.clone(),
+                Style::default().fg(theme.text_muted),
+            ));
+        }
+        choice_hits.push(PinnedChoiceHit {
+            row,
+            start_col: start,
+            end_col: col.min(u16::MAX as usize) as u16,
+            index,
+        });
+    }
+    lines.push(Line::from(spans));
+    PinnedFooter {
+        lines,
+        input_row_offset: None,
+        note_preview_row_offset: None,
+        choice_hits,
     }
 }

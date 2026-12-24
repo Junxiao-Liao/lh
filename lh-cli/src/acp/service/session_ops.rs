@@ -50,8 +50,7 @@ pub(crate) async fn open_new_session(
     elicitation_supported: bool,
     system_sections: Option<Vec<String>>,
 ) -> Result<OpenedSession> {
-    host.create_session(cwd, elicitation_supported, system_sections)
-        .await
+    Box::pin(host.create_session(cwd, elicitation_supported, system_sections)).await
 }
 
 pub(crate) async fn open_existing_session(
@@ -61,7 +60,7 @@ pub(crate) async fn open_existing_session(
     elicitation_supported: bool,
     system_sections: Option<Vec<String>>,
 ) -> Result<OpenedSession> {
-    host.attach_existing_session(session_id, cwd, elicitation_supported, system_sections)
+    Box::pin(host.attach_existing_session(session_id, cwd, elicitation_supported, system_sections))
         .await
 }
 
@@ -72,6 +71,5 @@ pub(crate) async fn open_forked_session(
     elicitation_supported: bool,
     system_sections: Option<Vec<String>>,
 ) -> Result<OpenedSession> {
-    host.fork_session(session_id, cwd, elicitation_supported, system_sections)
-        .await
+    Box::pin(host.fork_session(session_id, cwd, elicitation_supported, system_sections)).await
 }

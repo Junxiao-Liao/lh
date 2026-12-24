@@ -98,7 +98,7 @@ pub fn draw_dynamic_workflow_screen(
         } => {
             let input = draw_select(
                 frame,
-                SelectWorkflowSpec {
+                &SelectWorkflowSpec {
                     area: body,
                     flow,
                     selection,
@@ -115,7 +115,17 @@ pub fn draw_dynamic_workflow_screen(
             }
         }
         DynamicWorkflowStage::EnterArguments { file, editor } => {
-            let input = draw_arguments(frame, body, flow, &file.name, editor, theme, hit_map);
+            let input = draw_arguments(
+                frame,
+                &args::ArgumentsDrawSpec {
+                    area: body,
+                    flow,
+                    name: &file.name,
+                    editor,
+                },
+                theme,
+                hit_map,
+            );
             DynamicWorkflowOverlayRender {
                 input,
                 screen: metrics,

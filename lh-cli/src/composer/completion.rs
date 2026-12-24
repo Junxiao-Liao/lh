@@ -115,9 +115,11 @@ pub fn detect_trigger(editor: &Editor) -> Option<InlineTrigger> {
     if line_index == 0
         && cursor > 0
         && chars.first() == Some(&'/')
-        && !chars[..cursor].iter().any(|ch| ch.is_whitespace())
+        && chars
+            .get(..cursor)
+            .is_some_and(|prefix| !prefix.iter().any(|ch| ch.is_whitespace()))
     {
-        let query: String = chars[1..cursor].iter().collect();
+        let query: String = chars.get(1..cursor).unwrap_or_default().iter().collect();
         return Some(InlineTrigger {
             kind: MenuKind::Commands,
             line_index: 0,
@@ -129,15 +131,24 @@ pub fn detect_trigger(editor: &Editor) -> Option<InlineTrigger> {
 
     let mut pos = cursor;
     while pos > 0 {
-        let ch = chars[pos - 1];
+        let Some(&ch) = chars.get(pos - 1) else {
+            break;
+        };
         if ch.is_whitespace() {
             break;
         }
         if ch == '@' {
             let at_idx = pos - 1;
-            let preceded_by_boundary = at_idx == 0 || chars[at_idx - 1].is_whitespace();
+            let preceded_by_boundary = at_idx == 0
+                || chars
+                    .get(at_idx - 1)
+                    .is_some_and(|prev| prev.is_whitespace());
             if preceded_by_boundary {
-                let query: String = chars[at_idx + 1..cursor].iter().collect();
+                let query: String = chars
+                    .get(at_idx + 1..cursor)
+                    .unwrap_or_default()
+                    .iter()
+                    .collect();
                 return Some(InlineTrigger {
                     kind: MenuKind::Files,
                     line_index,

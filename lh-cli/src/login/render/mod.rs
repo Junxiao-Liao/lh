@@ -38,15 +38,24 @@ fn hint_text(key: &str) -> String {
     tr(key)
 }
 
+pub struct LoginDrawSpec<'a> {
+    pub flow: &'a LoginFlow,
+    pub tick: usize,
+    pub dragging: bool,
+}
+
 pub fn draw_login_screen(
     frame: &mut Frame<'_>,
     area: Rect,
-    flow: &LoginFlow,
-    tick: usize,
+    spec: &LoginDrawSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
-    dragging: bool,
 ) -> LoginOverlayRender {
+    let LoginDrawSpec {
+        flow,
+        tick,
+        dragging,
+    } = *spec;
     let width = area.width as usize;
     let hint_pairs = hint_pairs(flow);
     let hints: Vec<KeyHint<'_>> = hint_pairs
@@ -94,7 +103,7 @@ pub fn draw_login_screen(
             filter_editor,
         } => draw_provider_select(
             frame,
-            ProviderSelectSpec {
+            &ProviderSelectSpec {
                 area: body,
                 flow,
                 selection,
@@ -108,9 +117,29 @@ pub fn draw_login_screen(
         LoginStage::EnterCredential {
             provider_id,
             editor,
-        } => draw_credential(frame, body, flow, provider_id, editor, theme, hit_map),
+        } => draw_credential(
+            frame,
+            body,
+            &stages::CredentialDrawSpec {
+                flow,
+                provider_id,
+                editor,
+                theme,
+            },
+            hit_map,
+        ),
         LoginStage::Subscription { url, .. } => {
-            draw_subscription(frame, body, flow, url, tick, theme, hit_map);
+            draw_subscription(
+                frame,
+                body,
+                &stages::SubscriptionDrawSpec {
+                    flow,
+                    url,
+                    tick,
+                    theme,
+                },
+                hit_map,
+            );
             None
         }
         LoginStage::CustomProvider(form) => {
@@ -141,7 +170,7 @@ fn login_right_chips(flow: &LoginFlow, theme: &Theme) -> Vec<Span<'static>> {
             let id = values.text("id").unwrap_or_default().trim();
             (!id.is_empty()).then(|| id.to_owned())
         }
-        _ => None,
+        LoginStage::SelectProvider { .. } => None,
     };
     provider.map_or_default(|provider| {
         vec![Span::styled(

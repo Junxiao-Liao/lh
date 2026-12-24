@@ -9,7 +9,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use self::rows::{draw_session_list, relative_age};
+use self::rows::{SessionListSpec, draw_session_list, relative_age};
 use crate::{
     sessions::{
         picker::{SessionPicker, listing_preview, listing_title},
@@ -41,15 +41,24 @@ pub(super) fn tr_replace(key: &str, replacements: &[(&str, String)]) -> String {
     text
 }
 
+pub struct SessionPickerDrawSpec<'a> {
+    pub picker: &'a SessionPicker,
+    pub active_id: &'a str,
+    pub dragging: bool,
+}
+
 pub fn draw_session_picker_screen(
     frame: &mut Frame<'_>,
     area: Rect,
-    picker: &SessionPicker,
-    active_id: &str,
+    spec: &SessionPickerDrawSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
-    dragging: bool,
 ) -> SessionPickerOverlayRender {
+    let SessionPickerDrawSpec {
+        picker,
+        active_id,
+        dragging,
+    } = *spec;
     let width = area.width as usize;
     let mut hint_pairs = Vec::new();
     if !picker.selection.is_empty() {
@@ -91,34 +100,7 @@ pub fn draw_session_picker_screen(
     let input = draw_search(frame, search_area, picker, theme, hit_map);
     let list_y = body.y.saturating_add(search_area.height);
     let remaining_height = body.height.saturating_sub(search_area.height);
-    let selected_detail = picker.selected().map(|listing| {
-        let title = listing_title(listing);
-        let metadata = tr_replace(
-            strings::ROW_METADATA,
-            &[
-                ("%{age}", relative_age(listing.updated_at.0)),
-                ("%{count}", listing.message_count.to_string()),
-            ],
-        );
-        let mut text = format!("{title}  {}  {metadata}", listing.id.as_str());
-        if let Some(preview) = listing_preview(listing)
-            && !preview.trim().is_empty()
-        {
-            text.push('\n');
-            text.push_str(preview.trim());
-        }
-        text
-    });
-    let detail_lines: Vec<String> = if remaining_height >= 8 {
-        selected_detail.as_deref().map_or_default(|text| {
-            wrap_line(text, body.width.saturating_sub(4).max(1) as usize)
-                .into_iter()
-                .take(3)
-                .collect()
-        })
-    } else {
-        Vec::new()
-    };
+    let detail_lines = selected_detail_lines(picker, body.width, remaining_height);
     let detail_height = if detail_lines.is_empty() {
         0
     } else {
@@ -128,11 +110,13 @@ pub fn draw_session_picker_screen(
     draw_session_list(
         frame,
         Rect::new(body.x, list_y, body.width, list_height),
-        picker,
-        active_id,
+        &SessionListSpec {
+            picker,
+            active_id,
+            dragging,
+        },
         theme,
         hit_map,
-        dragging,
     );
     if detail_height >= 3 {
         let detail_area = Rect::new(
@@ -166,6 +150,38 @@ pub fn draw_session_picker_screen(
         input,
         screen: metrics,
     }
+}
+
+fn selected_detail_lines(
+    picker: &SessionPicker,
+    body_width: u16,
+    remaining_height: u16,
+) -> Vec<String> {
+    if remaining_height < 8 {
+        return Vec::new();
+    }
+    let Some(listing) = picker.selected() else {
+        return Vec::new();
+    };
+    let title = listing_title(listing);
+    let metadata = tr_replace(
+        strings::ROW_METADATA,
+        &[
+            ("%{age}", relative_age(listing.updated_at.0)),
+            ("%{count}", listing.message_count.to_string()),
+        ],
+    );
+    let mut text = format!("{title}  {}  {metadata}", listing.id.as_str());
+    if let Some(preview) = listing_preview(listing)
+        && !preview.trim().is_empty()
+    {
+        text.push('\n');
+        text.push_str(preview.trim());
+    }
+    wrap_line(&text, body_width.saturating_sub(4).max(1) as usize)
+        .into_iter()
+        .take(3)
+        .collect()
 }
 
 fn draw_search(

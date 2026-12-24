@@ -253,26 +253,26 @@ impl CliStatusBar {
     }
 
     pub fn finish_ok(&self, step: usize, total: usize, label: &str) {
-        self.finish_with_glyph(step, total, "32", "✓", label, false);
+        self.finish_with_glyph(step, total, ("32", "✓"), label, false);
     }
 
     pub fn finish_warn(&self, step: usize, total: usize, label: &str) {
-        self.finish_with_glyph(step, total, "33", "!", label, true);
+        self.finish_with_glyph(step, total, ("33", "!"), label, true);
     }
 
     pub fn finish_err(&self, step: usize, total: usize, label: &str) {
-        self.finish_with_glyph(step, total, "31", "✗", label, true);
+        self.finish_with_glyph(step, total, ("31", "✗"), label, true);
     }
 
     fn finish_with_glyph(
         &self,
         step: usize,
         total: usize,
-        code: &str,
-        glyph: &str,
+        badge: (&str, &str),
         label: &str,
         always_if_distinct: bool,
     ) {
+        let (code, glyph) = badge;
         self.stop_spinner();
         let mut state = lock_unpoisoned(&self.state);
         let clean = sanitize_single_line(label);

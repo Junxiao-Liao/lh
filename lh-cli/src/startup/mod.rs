@@ -1,3 +1,5 @@
+mod initial_state;
+
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -10,27 +12,25 @@ use lh_core::api::models::{
     CredentialStore, ModelKey, ModelProtocolStore, ModelReference, OpenAiLogin, ProviderSet,
     ThinkingKey,
 };
-use lh_core::api::skills::SkillCatalog;
 use lh_core::api::storage::SessionId;
 use lh_core::api::tools::{
-    ApplyModelKey, ApprovalModeKey, EditModeKey, ModelReviewer, ReviewerEffortKey,
-    ReviewerModelKey, ToolRegistry,
+    ApplyModelKey, ModelReviewer, ReviewerEffortKey, ReviewerModelKey, ToolRegistry,
 };
 use lh_core::bootstrap;
 use tokio::sync::mpsc;
 
+use self::initial_state::{InitialStateInputs, build_initial_state};
+pub use self::initial_state::{lookup_cached_window, summarize_extensions};
 use crate::{
     app::{
         background::resolve_provider_choices,
-        state::{AppState, EngineMessage, SessionState, Toast, ToastKind},
+        state::{AppState, EngineMessage},
     },
     approval::InteractiveAnswerer,
-    config::ScopePolicy,
     engine::{ChannelEventSink, SessionBridge, now_ms},
-    keymap::Keymap,
     paths,
     question::InteractiveAsker,
-    theme::{ThemeKey, active_theme},
+    theme::ThemeKey,
 };
 
 pub struct PendingSessionOpen {
@@ -147,13 +147,13 @@ impl Handles {
             return Ok(());
         }
         let pending = self.prepare_open_session(id)?;
-        let bridge = SessionBridge::open(
+        let bridge = Box::pin(SessionBridge::open(
             &pending.workspace_root,
             pending.project,
             &pending.session_id,
             pending.capabilities,
             pending.engine_tx,
-        )
+        ))
         .await?;
         self.bridges.insert(id.to_owned(), bridge);
         Ok(())
@@ -193,7 +193,7 @@ impl Handles {
         self.loaded_extensions = loaded_extensions;
 
         for (_, bridge) in self.bridges.drain() {
-            bridge.close().await;
+            Box::pin(bridge.close()).await;
         }
 
         let declarations: Vec<lh_core::api::models::ProviderDeclaration> =
@@ -315,20 +315,6 @@ pub async fn initialize(
     let default_model =
         ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());
     let thinking = ThinkingKey::resolve(configuration).as_f64();
-    let mode = ApprovalModeKey::resolve(configuration)
-        .resolved_for_variant(is_bundled_variant())
-        .as_str()
-        .to_owned();
-    let reviewer_model = ReviewerModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
-    let reviewer_model_configured = reviewer_model.is_some() || default_model.is_some();
-    let edit_mode = EditModeKey::resolve(configuration).as_str().to_owned();
-    let edit_apply_model = ApplyModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
-    let subagent_general_enabled =
-        lh_core::api::agents::SubagentsGeneralEnabledKey::resolve(configuration);
-    let (theme, theme_diagnostic) =
-        active_theme(&workspace_root, &ThemeKey::resolve(configuration));
-    let keymap = Keymap::defaults();
-
     let declarations: Vec<lh_core::api::models::ProviderDeclaration> =
         runtime.providers().declarations().cloned().collect();
     let (initial_ctx_window, providers_choices) = tokio::join!(
@@ -340,94 +326,22 @@ pub async fn initialize(
         },
         resolve_provider_choices(&declarations, runtime.credentials()),
     );
-
-    let current_provider = default_model
-        .as_deref()
-        .and_then(|model| model.split('/').next())
-        .or_else(|| providers_choices.first().map(|choice| choice.id.as_str()))
-        .unwrap_or("")
-        .to_owned();
-    let workspace_name = workspace_root.file_name().map_or_else(
-        || "workspace".to_owned(),
-        |name| name.to_string_lossy().to_string(),
+    let state = build_initial_state(
+        configuration,
+        &workspace_root,
+        &home,
+        &start,
+        &engine_tx,
+        InitialStateInputs {
+            default_model: default_model.as_deref(),
+            thinking,
+            alt_screen,
+            initial_ctx_window,
+            providers_choices,
+            loaded_extensions: loaded_extensions.clone(),
+            official_sync,
+        },
     );
-
-    let session_id = format!("s-{}", now_ms().0);
-    let model_label = default_model
-        .clone()
-        .unwrap_or_else(|| rust_i18n::t!("app.no_model").to_string());
-    let mut sessions = HashMap::new();
-    let mut initial_session = SessionState::new(&session_id, &model_label);
-    initial_session.ctx_window = initial_ctx_window;
-    sessions.insert(session_id.clone(), initial_session);
-
-    let skipped_toast = official_sync
-        .filter(|report| !report.skipped_modified.is_empty())
-        .map(|report| {
-            rust_i18n::t!(
-                "app.official_extensions_skipped",
-                names = report.skipped_modified.join(", ")
-            )
-            .to_string()
-        });
-    let toast = theme_diagnostic
-        .or(skipped_toast)
-        .map(|message| Toast::temporary(message, ToastKind::Warning, 6000));
-
-    let (width, height) = crossterm::terminal::size().unwrap_or((80, 24));
-
-    let skills_root = workspace_root.clone();
-    let skills_dir = start.clone();
-    let skills_home = home.clone();
-    let skills_tx = engine_tx.clone();
-    tokio::task::spawn_blocking(move || {
-        let skills =
-            bootstrap::discover_skills(&skills_root, Some(&skills_dir), Some(&skills_home));
-        let _ = skills_tx.send(EngineMessage::SkillsLoaded(skills));
-    });
-
-    let state = AppState {
-        active_id: session_id,
-        view_stack: Vec::new(),
-        sessions,
-        overlay_stack: Vec::new(),
-        pending_approvals: std::collections::VecDeque::new(),
-        pending_questions: std::collections::VecDeque::new(),
-        footer: crate::tasks::FooterState::new(),
-        theme,
-        keymap,
-        width,
-        height,
-        running: true,
-        toast,
-        brief_mode: true,
-        alt_screen,
-        tick: 0,
-        last_empty_esc_ms: None,
-        last_ctrl_c_ms: None,
-        drag_selection: None,
-        screen_selection: None,
-        hover_target: None,
-        active_scrollbar_drag: None,
-        scope_policy: ScopePolicy::new(),
-        mode,
-        reviewer_model_configured,
-        reviewer_model,
-        edit_mode,
-        edit_apply_model,
-        subagent_general_enabled,
-        extensions: loaded_extensions.clone(),
-        workspace_name,
-        providers: providers_choices,
-        current_provider,
-        thinking,
-        workspace_root,
-        home,
-        skills: SkillCatalog::default(),
-        file_completion_request_id: 0,
-        child_view_refreshed_ms: 0,
-        child_view_generation: 0,
-    };
 
     let handles = Handles {
         runtime,
@@ -446,39 +360,4 @@ pub async fn initialize(
 
 fn frontend_config_keys() -> Vec<KeyEntry> {
     vec![KeyEntry::of::<ThemeKey>()]
-}
-
-#[cfg(feature = "bundled")]
-fn is_bundled_variant() -> bool {
-    true
-}
-
-#[cfg(not(feature = "bundled"))]
-fn is_bundled_variant() -> bool {
-    false
-}
-
-pub async fn lookup_cached_window(
-    catalog_store: &lh_core::api::models::CatalogStore,
-    reference: &str,
-) -> Option<u64> {
-    let (provider_id, model_id) = reference.split_once('/')?;
-    let cached = catalog_store.read(provider_id).await.ok()??;
-    cached
-        .entries
-        .iter()
-        .find(|entry| entry.id == model_id)
-        .and_then(|entry| entry.context_window)
-}
-
-pub fn summarize_extensions(
-    loaded: &lh_core::api::extensions::LoadedExtensions,
-) -> Vec<crate::config::ExtensionSummary> {
-    let mut items: Vec<crate::config::ExtensionSummary> = loaded
-        .extensions
-        .iter()
-        .map(crate::config::ExtensionSummary::from_loaded)
-        .collect();
-    items.sort_by(|a, b| a.name.cmp(&b.name));
-    items
 }

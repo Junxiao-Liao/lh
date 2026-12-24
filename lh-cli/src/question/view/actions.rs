@@ -361,10 +361,10 @@ impl QuestionView {
     }
 
     fn format_all_answers(&self) -> String {
-        if self.items.len() == 1 {
-            return self.items[0]
-                .formatted_single_question_reply()
-                .unwrap_or_default();
+        if self.items.len() == 1
+            && let Some(first) = self.items.first()
+        {
+            return first.formatted_single_question_reply().unwrap_or_default();
         }
         let unanswered = t!(REVIEW_UNANSWERED).to_string();
         self.items
@@ -373,7 +373,7 @@ impl QuestionView {
                 let mut block = format!("Q: {}\n", entry.item.question);
                 match entry.formatted_base_answer() {
                     Some(answer) if answer.contains('\n') => {
-                        block.push_str(&format!("A:\n{answer}"))
+                        block.push_str(&format!("A:\n{answer}"));
                     }
                     Some(answer) => block.push_str(&format!("A: {answer}")),
                     None => block.push_str(&format!("A: {unanswered}")),

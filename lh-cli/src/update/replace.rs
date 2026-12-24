@@ -140,39 +140,39 @@ fn remove_tree(
     removed: &mut DirectoryStats,
     on_progress: &mut dyn FnMut(DirectoryStats),
 ) -> Result<(), UpdateError> {
-    let meta = fs::symlink_metadata(path).map_err(|error| remove_data_error(root, error))?;
+    let meta = fs::symlink_metadata(path).map_err(|error| remove_data_error(root, &error))?;
     if meta.file_type().is_symlink() {
         fs::remove_file(path)
             .or_else(|_| fs::remove_dir(path))
-            .map_err(|error| remove_data_error(root, error))?;
+            .map_err(|error| remove_data_error(root, &error))?;
         removed.files = removed.files.saturating_add(1);
         on_progress(*removed);
         return Ok(());
     }
     if meta.is_file() {
         let bytes = file_allocated_bytes(&meta);
-        fs::remove_file(path).map_err(|error| remove_data_error(root, error))?;
+        fs::remove_file(path).map_err(|error| remove_data_error(root, &error))?;
         removed.files = removed.files.saturating_add(1);
         removed.bytes = removed.bytes.saturating_add(bytes);
         on_progress(*removed);
         return Ok(());
     }
     if meta.is_dir() {
-        let entries = fs::read_dir(path).map_err(|error| remove_data_error(root, error))?;
+        let entries = fs::read_dir(path).map_err(|error| remove_data_error(root, &error))?;
         for entry in entries {
-            let entry = entry.map_err(|error| remove_data_error(root, error))?;
+            let entry = entry.map_err(|error| remove_data_error(root, &error))?;
             remove_tree(root, &entry.path(), removed, on_progress)?;
         }
-        fs::remove_dir(path).map_err(|error| remove_data_error(root, error))?;
+        fs::remove_dir(path).map_err(|error| remove_data_error(root, &error))?;
         return Ok(());
     }
-    fs::remove_file(path).map_err(|error| remove_data_error(root, error))?;
+    fs::remove_file(path).map_err(|error| remove_data_error(root, &error))?;
     removed.files = removed.files.saturating_add(1);
     on_progress(*removed);
     Ok(())
 }
 
-fn remove_data_error(directory: &Path, error: std::io::Error) -> UpdateError {
+fn remove_data_error(directory: &Path, error: &std::io::Error) -> UpdateError {
     UpdateError::Uninstall(
         t!(
             ERR_REMOVE_DATA_FAILED,

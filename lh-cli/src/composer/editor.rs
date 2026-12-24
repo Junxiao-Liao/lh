@@ -1,27 +1,7 @@
-use super::paste_chips::PasteChips;
-use crate::{keymap::Action, terminal::Key};
-
-pub fn apply_editing_key(editor: &mut Editor, key: Key, action: Option<Action>) -> bool {
-    match (key, action) {
-        (Key::Left, _) | (_, Some(Action::CursorLeft)) => editor.move_left(),
-        (Key::Right, _) | (_, Some(Action::CursorRight)) => editor.move_right(),
-        (Key::Home, _) | (_, Some(Action::CursorHome)) => editor.move_home(),
-        (Key::End, _) | (_, Some(Action::CursorEnd)) => editor.move_end(),
-        (Key::Delete, _) | (_, Some(Action::DeleteForward)) => editor.delete_forward(),
-        (_, Some(Action::CursorWordLeft)) => editor.move_word_left(),
-        (_, Some(Action::CursorWordRight)) => editor.move_word_right(),
-        (_, Some(Action::CursorBufferStart)) => editor.move_buffer_start(),
-        (_, Some(Action::CursorBufferEnd)) => editor.move_buffer_end(),
-        (Key::CtrlBackspace | Key::AltBackspace | Key::Ctrl('w') | Key::Ctrl('h'), _)
-        | (_, Some(Action::DeleteWordBackward)) => editor.delete_word_backward(),
-        (Key::CtrlDelete | Key::AltDelete | Key::Alt('d') | Key::Alt('D'), _)
-        | (_, Some(Action::DeleteWordForward)) => editor.delete_word_forward(),
-        (_, Some(Action::Undo)) => editor.undo(),
-        (_, Some(Action::Redo)) => editor.redo(),
-        _ => return false,
-    }
-    true
-}
+use super::{
+    editor_motion::{word_boundary_left, word_boundary_right},
+    paste_chips::PasteChips,
+};
 
 #[derive(Clone, Debug)]
 struct Snapshot {
@@ -71,7 +51,10 @@ impl Editor {
 
     pub fn set_cursor(&mut self, line: usize, offset: usize) {
         let clamped_line = line.min(self.lines.len().saturating_sub(1));
-        let max_offset = self.lines[clamped_line].chars().count();
+        let max_offset = self
+            .lines
+            .get(clamped_line)
+            .map_or(0, |text| text.chars().count());
         self.cursor = (clamped_line, offset.min(max_offset));
     }
 
@@ -184,11 +167,17 @@ impl Editor {
         let clamped_start = start_char.min(chars.len());
         let clamped_end = end_char.min(chars.len()).max(clamped_start);
         self.snapshot();
-        let mut updated: String = chars[..clamped_start].iter().collect();
+        let mut updated: String = chars
+            .get(..clamped_start)
+            .unwrap_or_default()
+            .iter()
+            .collect();
         updated.push_str(replacement);
         let new_offset = clamped_start + replacement.chars().count();
-        updated.extend(chars[clamped_end..].iter());
-        self.lines[line_index] = updated;
+        updated.extend(chars.get(clamped_end..).unwrap_or_default().iter());
+        if let Some(slot) = self.lines.get_mut(line_index) {
+            *slot = updated;
+        }
         self.cursor = (line_index, new_offset);
     }
 
@@ -203,7 +192,10 @@ impl Editor {
 
     pub fn delete_forward(&mut self) {
         let (line, offset) = self.cursor;
-        let characters: Vec<char> = self.lines[line].chars().collect();
+        let Some(current) = self.lines.get(line) else {
+            return;
+        };
+        let characters: Vec<char> = current.chars().collect();
         if offset == characters.len() && line + 1 >= self.lines.len() {
             return;
         }
@@ -211,10 +203,14 @@ impl Editor {
         if offset < characters.len() {
             let mut removed = characters;
             removed.remove(offset);
-            self.lines[line] = removed.into_iter().collect();
+            if let Some(slot) = self.lines.get_mut(line) {
+                *slot = removed.into_iter().collect();
+            }
         } else if line + 1 < self.lines.len() {
             let next = self.lines.remove(line + 1);
-            self.lines[line].push_str(&next);
+            if let Some(slot) = self.lines.get_mut(line) {
+                slot.push_str(&next);
+            }
         }
     }
 
@@ -228,34 +224,51 @@ impl Editor {
             self.backspace_inner();
             return;
         }
-        let characters: Vec<char> = self.lines[line].chars().collect();
-        let start = word_boundary_left(&characters, offset);
-        let kept: String = characters[..start]
+        let Some(current) = self.lines.get(line) else {
+            return;
+        };
+        let characters: Vec<char> = current.chars().collect();
+        let clamped_offset = offset.min(characters.len());
+        let start = word_boundary_left(&characters, clamped_offset);
+        let kept: String = characters
+            .get(..start)
+            .unwrap_or_default()
             .iter()
-            .chain(characters[offset..].iter())
+            .chain(characters.get(clamped_offset..).unwrap_or_default().iter())
             .collect();
-        self.lines[line] = kept;
+        if let Some(slot) = self.lines.get_mut(line) {
+            *slot = kept;
+        }
         self.cursor.1 = start;
     }
 
     pub fn delete_word_forward(&mut self) {
         let (line, offset) = self.cursor;
-        let characters: Vec<char> = self.lines[line].chars().collect();
+        let Some(current) = self.lines.get(line) else {
+            return;
+        };
+        let characters: Vec<char> = current.chars().collect();
         if offset >= characters.len() {
             if line + 1 < self.lines.len() {
                 self.snapshot();
                 let next = self.lines.remove(line + 1);
-                self.lines[line].push_str(&next);
+                if let Some(slot) = self.lines.get_mut(line) {
+                    slot.push_str(&next);
+                }
             }
             return;
         }
         self.snapshot();
         let end = word_boundary_right(&characters, offset);
-        let kept: String = characters[..offset]
+        let kept: String = characters
+            .get(..offset)
+            .unwrap_or_default()
             .iter()
-            .chain(characters[end..].iter())
+            .chain(characters.get(end..).unwrap_or_default().iter())
             .collect();
-        self.lines[line] = kept;
+        if let Some(slot) = self.lines.get_mut(line) {
+            *slot = kept;
+        }
     }
 
     pub fn move_left(&mut self) {
@@ -263,13 +276,18 @@ impl Editor {
         if offset > 0 {
             self.cursor.1 -= 1;
         } else if line > 0 {
-            self.cursor = (line - 1, self.lines[line - 1].chars().count());
+            let prev_len = self
+                .lines
+                .get(line - 1)
+                .map_or(0, |text| text.chars().count());
+            self.cursor = (line - 1, prev_len);
         }
     }
 
     pub fn move_right(&mut self) {
         let (line, offset) = self.cursor;
-        if offset < self.lines[line].chars().count() {
+        let line_len = self.lines.get(line).map_or(0, |text| text.chars().count());
+        if offset < line_len {
             self.cursor.1 += 1;
         } else if line + 1 < self.lines.len() {
             self.cursor = (line + 1, 0);
@@ -279,14 +297,22 @@ impl Editor {
     pub fn move_up(&mut self) {
         let (line, offset) = self.cursor;
         if line > 0 {
-            self.cursor = (line - 1, offset.min(self.lines[line - 1].chars().count()));
+            let prev_len = self
+                .lines
+                .get(line - 1)
+                .map_or(0, |text| text.chars().count());
+            self.cursor = (line - 1, offset.min(prev_len));
         }
     }
 
     pub fn move_down(&mut self) {
         let (line, offset) = self.cursor;
         if line + 1 < self.lines.len() {
-            self.cursor = (line + 1, offset.min(self.lines[line + 1].chars().count()));
+            let next_len = self
+                .lines
+                .get(line + 1)
+                .map_or(0, |text| text.chars().count());
+            self.cursor = (line + 1, offset.min(next_len));
         }
     }
 
@@ -296,13 +322,19 @@ impl Editor {
             self.move_left();
             return;
         }
-        let characters: Vec<char> = self.lines[line].chars().collect();
-        self.cursor.1 = word_boundary_left(&characters, offset);
+        let Some(current) = self.lines.get(line) else {
+            return;
+        };
+        let characters: Vec<char> = current.chars().collect();
+        self.cursor.1 = word_boundary_left(&characters, offset.min(characters.len()));
     }
 
     pub fn move_word_right(&mut self) {
         let (line, offset) = self.cursor;
-        let characters: Vec<char> = self.lines[line].chars().collect();
+        let Some(current) = self.lines.get(line) else {
+            return;
+        };
+        let characters: Vec<char> = current.chars().collect();
         if offset >= characters.len() {
             self.move_right();
             return;
@@ -315,7 +347,10 @@ impl Editor {
     }
 
     pub fn move_end(&mut self) {
-        self.cursor.1 = self.lines[self.cursor.0].chars().count();
+        self.cursor.1 = self
+            .lines
+            .get(self.cursor.0)
+            .map_or(0, |text| text.chars().count());
     }
 
     pub fn move_buffer_start(&mut self) {
@@ -324,7 +359,8 @@ impl Editor {
 
     pub fn move_buffer_end(&mut self) {
         let last = self.lines.len().saturating_sub(1);
-        self.cursor = (last, self.lines[last].chars().count());
+        let last_len = self.lines.get(last).map_or(0, |text| text.chars().count());
+        self.cursor = (last, last_len);
     }
 
     pub fn at_first_line(&self) -> bool {
@@ -352,17 +388,17 @@ impl Editor {
             Some(index) => index - 1,
         };
         self.history_index = Some(index);
-        let text = self.history[index].clone();
-        self.set_text(&text);
+        if let Some(text) = self.history.get(index).cloned() {
+            self.set_text(&text);
+        }
     }
 
     pub fn history_next(&mut self) {
         let Some(index) = self.history_index else {
             return;
         };
-        if index + 1 < self.history.len() {
+        if let Some(text) = self.history.get(index + 1).cloned() {
             self.history_index = Some(index + 1);
-            let text = self.history[index + 1].clone();
             self.set_text(&text);
         } else {
             self.history_index = None;
@@ -387,18 +423,36 @@ impl Editor {
 
     fn insert_char_inner(&mut self, character: char) {
         let (line, offset) = self.cursor;
-        let mut characters: Vec<char> = self.lines[line].chars().collect();
-        characters.insert(offset, character);
-        self.lines[line] = characters.into_iter().collect();
-        self.cursor.1 += 1;
+        let Some(slot) = self.lines.get_mut(line) else {
+            return;
+        };
+        let mut characters: Vec<char> = slot.chars().collect();
+        let insert_at = offset.min(characters.len());
+        characters.insert(insert_at, character);
+        *slot = characters.into_iter().collect();
+        self.cursor.1 = insert_at + 1;
     }
 
     fn newline_inner(&mut self) {
         let (line, offset) = self.cursor;
-        let characters: Vec<char> = self.lines[line].chars().collect();
-        let before: String = characters[..offset].iter().collect();
-        let after: String = characters[offset..].iter().collect();
-        self.lines[line] = before;
+        let Some(current) = self.lines.get(line) else {
+            return;
+        };
+        let characters: Vec<char> = current.chars().collect();
+        let split_at = offset.min(characters.len());
+        let before: String = characters
+            .get(..split_at)
+            .unwrap_or_default()
+            .iter()
+            .collect();
+        let after: String = characters
+            .get(split_at..)
+            .unwrap_or_default()
+            .iter()
+            .collect();
+        if let Some(slot) = self.lines.get_mut(line) {
+            *slot = before;
+        }
         self.lines.insert(line + 1, after);
         self.cursor = (line + 1, 0);
     }
@@ -406,16 +460,21 @@ impl Editor {
     fn backspace_inner(&mut self) {
         let (line, offset) = self.cursor;
         if offset > 0 {
-            let characters: Vec<char> = self.lines[line].chars().collect();
-            let mut removed = characters;
-            removed.remove(offset - 1);
-            self.lines[line] = removed.into_iter().collect();
+            if let Some(slot) = self.lines.get_mut(line) {
+                let mut characters: Vec<char> = slot.chars().collect();
+                if offset <= characters.len() {
+                    characters.remove(offset - 1);
+                    *slot = characters.into_iter().collect();
+                }
+            }
             self.cursor.1 -= 1;
-        } else if line > 0 {
+        } else if line > 0 && line < self.lines.len() {
             let current = self.lines.remove(line);
-            let previous_len = self.lines[line - 1].chars().count();
-            self.lines[line - 1].push_str(&current);
-            self.cursor = (line - 1, previous_len);
+            if let Some(prev) = self.lines.get_mut(line - 1) {
+                let previous_len = prev.chars().count();
+                prev.push_str(&current);
+                self.cursor = (line - 1, previous_len);
+            }
         }
     }
 
@@ -438,43 +497,4 @@ impl Editor {
         self.lines = snapshot.lines;
         self.cursor = snapshot.cursor;
     }
-}
-
-fn is_word_char(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '_'
-}
-
-fn word_boundary_left(characters: &[char], offset: usize) -> usize {
-    let mut pos = offset;
-    while pos > 0 && characters[pos - 1].is_whitespace() {
-        pos -= 1;
-    }
-    if pos == 0 {
-        return 0;
-    }
-    let want_word = is_word_char(characters[pos - 1]);
-    while pos > 0
-        && !characters[pos - 1].is_whitespace()
-        && is_word_char(characters[pos - 1]) == want_word
-    {
-        pos -= 1;
-    }
-    pos
-}
-
-fn word_boundary_right(characters: &[char], offset: usize) -> usize {
-    let mut pos = offset;
-    if pos < characters.len() && !characters[pos].is_whitespace() {
-        let want_word = is_word_char(characters[pos]);
-        while pos < characters.len()
-            && !characters[pos].is_whitespace()
-            && is_word_char(characters[pos]) == want_word
-        {
-            pos += 1;
-        }
-    }
-    while pos < characters.len() && characters[pos].is_whitespace() {
-        pos += 1;
-    }
-    pos
 }

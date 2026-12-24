@@ -57,35 +57,7 @@ pub fn summarize_tool(tool_name: &str, operation: &str) -> String {
                 None => "plan".to_owned(),
             }
         }
-        "ask" => {
-            if let Some(items) = object
-                .get("questions")
-                .and_then(serde_json::Value::as_array)
-            {
-                let first = items
-                    .first()
-                    .and_then(serde_json::Value::as_object)
-                    .and_then(|item| str_field(item, &["question"]))
-                    .unwrap_or("");
-                if items.len() > 1 {
-                    format!(
-                        "ask {}",
-                        rust_i18n::t!(ASK_QUESTIONS, count = items.len().to_string())
-                    )
-                } else if first.is_empty() {
-                    "ask".to_owned()
-                } else {
-                    format!("ask {}", first_line_compact(first, 72))
-                }
-            } else {
-                let question = str_field(object, &["question"]).unwrap_or("");
-                if question.is_empty() {
-                    "ask".to_owned()
-                } else {
-                    format!("ask {}", first_line_compact(question, 72))
-                }
-            }
-        }
+        "ask" => summarize_ask(object),
         "subtask" => {
             let agent = str_field(object, &["agent"]).unwrap_or("agent");
             let task = str_field(object, &["label", "task"]).unwrap_or("");
@@ -95,20 +67,56 @@ pub fn summarize_tool(tool_name: &str, operation: &str) -> String {
                 format!("subtask {agent}: {}", first_line_compact(task, 50))
             }
         }
-        _ => {
-            let mut pairs = Vec::new();
-            for (key, val) in object.iter().take(2) {
-                let text = match val {
-                    serde_json::Value::String(s) => first_line_compact(s, 36),
-                    other => first_line_compact(&other.to_string(), 24),
-                };
-                pairs.push(format!("{key}={text}"));
-            }
-            if pairs.is_empty() {
-                tool_name.to_owned()
-            } else {
-                format!("{tool_name} {}", pairs.join(" "))
-            }
+        _ => summarize_generic(tool_name, object),
+    }
+}
+
+fn summarize_ask(object: &serde_json::Map<String, serde_json::Value>) -> String {
+    if let Some(items) = object
+        .get("questions")
+        .and_then(serde_json::Value::as_array)
+    {
+        if items.len() > 1 {
+            return format!(
+                "ask {}",
+                rust_i18n::t!(ASK_QUESTIONS, count = items.len().to_string())
+            );
         }
+        let first = items
+            .first()
+            .and_then(serde_json::Value::as_object)
+            .and_then(|item| str_field(item, &["question"]))
+            .unwrap_or("");
+        if first.is_empty() {
+            "ask".to_owned()
+        } else {
+            format!("ask {}", first_line_compact(first, 72))
+        }
+    } else {
+        let question = str_field(object, &["question"]).unwrap_or("");
+        if question.is_empty() {
+            "ask".to_owned()
+        } else {
+            format!("ask {}", first_line_compact(question, 72))
+        }
+    }
+}
+
+fn summarize_generic(
+    tool_name: &str,
+    object: &serde_json::Map<String, serde_json::Value>,
+) -> String {
+    let mut pairs = Vec::new();
+    for (key, val) in object.iter().take(2) {
+        let text = match val {
+            serde_json::Value::String(s) => first_line_compact(s, 36),
+            other => first_line_compact(&other.to_string(), 24),
+        };
+        pairs.push(format!("{key}={text}"));
+    }
+    if pairs.is_empty() {
+        tool_name.to_owned()
+    } else {
+        format!("{tool_name} {}", pairs.join(" "))
     }
 }

@@ -29,7 +29,6 @@ pub fn render_with_totals(
     theme: &Theme,
 ) -> Vec<Line<'static>> {
     let width = width.max(1);
-    let inner_width = width.saturating_sub(4).max(1);
     let section_labels: Vec<String> = report
         .sections
         .iter()
@@ -63,6 +62,25 @@ pub fn render_with_totals(
         .window
         .filter(|&w| w > 0)
         .unwrap_or_else(|| report.total_estimated.max(1));
+    let mut lines = render_breakdown_box(report, &section_labels, denom, label_width, width, theme);
+    lines.push(Line::default());
+    lines.extend(render_summary_box(report, label_width, width, theme));
+    if let Some(totals) = totals {
+        lines.push(Line::default());
+        lines.extend(render_usage_box(totals, label_width, width, theme));
+    }
+    lines
+}
+
+fn render_breakdown_box(
+    report: &ContextReport,
+    section_labels: &[String],
+    denom: u64,
+    label_width: usize,
+    width: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let inner_width = width.saturating_sub(4).max(1);
     let mut breakdown = Vec::new();
     let mut absent = Vec::new();
     for (section, label) in report.sections.iter().zip(section_labels.iter()) {
@@ -73,12 +91,14 @@ pub fn render_with_totals(
             )
             .to_string();
             breakdown.extend(measure_rows(
-                label,
-                &value,
-                section.estimated_tokens,
-                denom,
-                label_width,
-                inner_width,
+                &MeasureRowSpec {
+                    label,
+                    value: &value,
+                    part: section.estimated_tokens,
+                    total: denom,
+                    label_width,
+                    width: inner_width,
+                },
                 theme,
             ));
         } else {
@@ -94,7 +114,7 @@ pub fn render_with_totals(
             ]));
         }
     }
-    let mut lines = box_lines(
+    box_lines(
         Some(t!("context.breakdown_title").as_ref()),
         None,
         breakdown,
@@ -102,9 +122,16 @@ pub fn render_with_totals(
         false,
         PanelTone::Default,
         theme,
-    );
-    lines.push(Line::default());
+    )
+}
 
+fn render_summary_box(
+    report: &ContextReport,
+    label_width: usize,
+    width: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let inner_width = width.saturating_sub(4).max(1);
     let mut summary = Vec::new();
     let baseline_label = t!("context.label_baseline").to_string();
     let estimated_label = t!("context.label_estimated").to_string();
@@ -146,12 +173,14 @@ pub fn render_with_totals(
             )
             .to_string();
             summary.extend(measure_rows(
-                &window_label,
-                &window_value,
-                report.total_estimated,
-                window,
-                label_width,
-                inner_width,
+                &MeasureRowSpec {
+                    label: &window_label,
+                    value: &window_value,
+                    part: report.total_estimated,
+                    total: window,
+                    label_width,
+                    width: inner_width,
+                },
                 theme,
             ));
         }
@@ -173,7 +202,7 @@ pub fn render_with_totals(
             Style::default().fg(theme.text_faint),
         )));
     }
-    lines.extend(box_lines(
+    box_lines(
         Some(t!("context.summary_title").as_ref()),
         None,
         summary,
@@ -181,48 +210,52 @@ pub fn render_with_totals(
         false,
         PanelTone::Default,
         theme,
-    ));
+    )
+}
 
-    if let Some(totals) = totals {
-        lines.push(Line::default());
-        let requests = totals.requests().to_string();
-        let input = format_tokens(totals.total_input());
-        let output = format_tokens(totals.total_output());
-        let cache = totals.cache_share().map_or_else(
-            || SKIP.to_owned(),
-            |ratio| format!("{}%", (ratio.clamp(0.0, 1.0) * 100.0).round() as u64),
-        );
-        let requests_label = t!("context.usage_requests").to_string();
-        let input_label = t!("context.usage_input").to_string();
-        let output_label = t!("context.usage_output").to_string();
-        let cache_label = t!("context.usage_cache").to_string();
-        let rows = [
-            (requests_label.as_str(), requests.as_str(), false),
-            (input_label.as_str(), input.as_str(), false),
-            (output_label.as_str(), output.as_str(), false),
-            (
-                cache_label.as_str(),
-                cache.as_str(),
-                totals.cache_share().is_none(),
-            ),
-        ];
-        let usage = rows
-            .iter()
-            .flat_map(|(label, value, muted)| {
-                text_rows(label, value, *muted, label_width, inner_width, theme)
-            })
-            .collect();
-        lines.extend(box_lines(
-            Some(t!("context.usage_title").as_ref()),
-            None,
-            usage,
-            width,
-            false,
-            PanelTone::Default,
-            theme,
-        ));
-    }
-    lines
+fn render_usage_box(
+    totals: &UsageTotals,
+    label_width: usize,
+    width: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let inner_width = width.saturating_sub(4).max(1);
+    let requests = totals.requests().to_string();
+    let input = format_tokens(totals.total_input());
+    let output = format_tokens(totals.total_output());
+    let cache = totals.cache_share().map_or_else(
+        || SKIP.to_owned(),
+        |ratio| format!("{}%", (ratio.clamp(0.0, 1.0) * 100.0).round() as u64),
+    );
+    let requests_label = t!("context.usage_requests").to_string();
+    let input_label = t!("context.usage_input").to_string();
+    let output_label = t!("context.usage_output").to_string();
+    let cache_label = t!("context.usage_cache").to_string();
+    let rows = [
+        (requests_label.as_str(), requests.as_str(), false),
+        (input_label.as_str(), input.as_str(), false),
+        (output_label.as_str(), output.as_str(), false),
+        (
+            cache_label.as_str(),
+            cache.as_str(),
+            totals.cache_share().is_none(),
+        ),
+    ];
+    let usage = rows
+        .iter()
+        .flat_map(|(label, value, muted)| {
+            text_rows(label, value, *muted, label_width, inner_width, theme)
+        })
+        .collect();
+    box_lines(
+        Some(t!("context.usage_title").as_ref()),
+        None,
+        usage,
+        width,
+        false,
+        PanelTone::Default,
+        theme,
+    )
 }
 
 fn text_rows(
@@ -259,15 +292,24 @@ fn text_rows(
         .collect()
 }
 
-fn measure_rows(
-    label: &str,
-    value: &str,
+struct MeasureRowSpec<'a> {
+    label: &'a str,
+    value: &'a str,
     part: u64,
     total: u64,
     label_width: usize,
     width: usize,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
+}
+
+fn measure_rows(spec: &MeasureRowSpec<'_>, theme: &Theme) -> Vec<Line<'static>> {
+    let MeasureRowSpec {
+        label,
+        value,
+        part,
+        total,
+        label_width,
+        width,
+    } = *spec;
     let ratio = if total == 0 {
         0
     } else {

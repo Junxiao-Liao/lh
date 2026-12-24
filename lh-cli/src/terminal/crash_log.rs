@@ -32,9 +32,7 @@ pub(crate) struct CrashContext {
 static CRASH_CONTEXT: OnceLock<Arc<Mutex<CrashContext>>> = OnceLock::new();
 
 pub(crate) fn crash_context() -> Arc<Mutex<CrashContext>> {
-    CRASH_CONTEXT
-        .get_or_init(|| Arc::new(Mutex::new(CrashContext::default())))
-        .clone()
+    Arc::clone(CRASH_CONTEXT.get_or_init(|| Arc::new(Mutex::new(CrashContext::default()))))
 }
 
 fn lock_context(context: &Arc<Mutex<CrashContext>>) -> MutexGuard<'_, CrashContext> {
@@ -73,7 +71,9 @@ pub fn install_panic_hook() {
             "backtrace": Backtrace::force_capture().to_string(),
         });
         let paths = write_crash_logs(&context, &entry.to_string());
-        eprintln!(
+        let mut stderr = io::stderr().lock();
+        let _ = writeln!(
+            stderr,
             "{}",
             rust_i18n::t!(
                 "cli.crash_panicked",
@@ -82,14 +82,15 @@ pub fn install_panic_hook() {
             )
         );
         if paths.is_empty() {
-            eprintln!("{}", rust_i18n::t!("cli.crash_log_write_failed"));
+            let _ = writeln!(stderr, "{}", rust_i18n::t!("cli.crash_log_write_failed"));
         } else {
             let joined = paths
                 .iter()
                 .map(|path| path.display().to_string())
                 .collect::<Vec<_>>()
                 .join(", ");
-            eprintln!(
+            let _ = writeln!(
+                stderr,
                 "{}",
                 rust_i18n::t!("cli.crash_log_written", paths = joined.as_str())
             );

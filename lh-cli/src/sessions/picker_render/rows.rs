@@ -22,15 +22,24 @@ use crate::{
     },
 };
 
+pub(super) struct SessionListSpec<'a> {
+    pub(super) picker: &'a SessionPicker,
+    pub(super) active_id: &'a str,
+    pub(super) dragging: bool,
+}
+
 pub(super) fn draw_session_list(
     frame: &mut Frame<'_>,
     area: Rect,
-    picker: &SessionPicker,
-    active_id: &str,
+    spec: &SessionListSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
-    dragging: bool,
 ) {
+    let SessionListSpec {
+        picker,
+        active_id,
+        dragging,
+    } = *spec;
     if area.width < 8 || area.height < 3 {
         return;
     }
@@ -74,32 +83,49 @@ pub(super) fn draw_session_list(
         theme,
     );
     hit_map.push_selection_region(inner);
-    if picker.listings.is_empty() {
-        draw_empty(frame, inner, tr(strings::EMPTY_WORKSPACE), theme);
-        hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
-        return;
-    }
-    if picker.selection.is_empty() {
-        draw_empty(
-            frame,
-            inner,
+    if picker.listings.is_empty() || picker.selection.is_empty() {
+        let message = if picker.listings.is_empty() {
+            tr(strings::EMPTY_WORKSPACE)
+        } else {
             tr_replace(
                 strings::EMPTY_FILTER,
                 &[("%{filter}", picker.selection.filter().to_owned())],
-            ),
-            theme,
-        );
+            )
+        };
+        draw_empty(frame, inner, message, theme);
         hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
         return;
     }
 
-    let visible = picker.selection.visible();
-    let width = inner.width as usize;
+    let window = build_session_window(picker, active_id, inner.width as usize, theme);
+    draw_line_window(
+        frame,
+        inner,
+        &window,
+        LineWindowView {
+            scroll: picker.scroll_offset,
+            scroll_zone: ScrollZone::OverlayList,
+            scrollbar_zone: ScrollbarZone::OverlayList,
+            dragging,
+        },
+        hit_map,
+        theme,
+    );
+}
+
+fn build_session_window(
+    picker: &SessionPicker,
+    active_id: &str,
+    width: usize,
+    theme: &Theme,
+) -> LineWindow {
     let mut lines = Vec::new();
     let mut hits = Vec::new();
-    for (position, (listing_index, _)) in visible.iter().enumerate() {
+    for (position, (listing_index, _)) in picker.selection.visible().iter().enumerate() {
         let focused = position == picker.selection.selected_position();
-        let listing = &picker.listings[*listing_index];
+        let Some(listing) = picker.listings.get(*listing_index) else {
+            continue;
+        };
         let open = active_id == listing.id.as_str();
         lines.push(session_row(listing, open, focused, width, theme));
         hits.push(ViewportHit {
@@ -115,19 +141,7 @@ pub(super) fn draw_session_list(
         .scroll_offset
         .is_none()
         .then_some(picker.selection.selected_position());
-    draw_line_window(
-        frame,
-        inner,
-        &window,
-        LineWindowView {
-            scroll: picker.scroll_offset,
-            scroll_zone: ScrollZone::OverlayList,
-            scrollbar_zone: ScrollbarZone::OverlayList,
-            dragging,
-        },
-        hit_map,
-        theme,
-    );
+    window
 }
 
 fn draw_empty(frame: &mut Frame<'_>, area: Rect, text: String, theme: &Theme) {
@@ -200,36 +214,7 @@ fn session_row(
         used += id_budget;
     }
     if width >= 44 && used + 2 < width {
-        spans.push(Span::raw("  "));
-        used += 2;
-        let metadata = tr_replace(
-            strings::ROW_METADATA,
-            &[
-                ("%{age}", relative_age(listing.updated_at.0)),
-                ("%{count}", listing.message_count.to_string()),
-            ],
-        );
-        if open {
-            spans.push(Span::styled(
-                tr(strings::OPEN_BADGE),
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
-            ));
-            spans.push(Span::raw(" "));
-        }
-        let metadata_budget = if width < 72 { 16 } else { 24 };
-        let metadata_text = truncate_ellipsis(&metadata, metadata_budget);
-        let metadata_width = display_width(&metadata_text);
-        spans.push(Span::styled(
-            metadata_text,
-            Style::default().fg(theme.text_muted),
-        ));
-        if metadata_width < metadata_budget {
-            spans.push(Span::raw(" ".repeat(metadata_budget - metadata_width)));
-        }
-        used += metadata_budget + usize::from(open) * 7;
+        used = push_row_metadata(&mut spans, listing, open, width, used, theme);
     }
     if width >= 58 && used + 2 < width {
         spans.push(Span::raw("  "));
@@ -257,6 +242,46 @@ fn session_row(
         }
     }
     Line::from(spans)
+}
+
+fn push_row_metadata(
+    spans: &mut Vec<Span<'static>>,
+    listing: &SessionListing,
+    open: bool,
+    width: usize,
+    mut used: usize,
+    theme: &Theme,
+) -> usize {
+    spans.push(Span::raw("  "));
+    used += 2;
+    let metadata = tr_replace(
+        strings::ROW_METADATA,
+        &[
+            ("%{age}", relative_age(listing.updated_at.0)),
+            ("%{count}", listing.message_count.to_string()),
+        ],
+    );
+    if open {
+        spans.push(Span::styled(
+            tr(strings::OPEN_BADGE),
+            Style::default()
+                .fg(theme.pill_active_fg)
+                .bg(theme.pill_active_bg)
+                .add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::raw(" "));
+    }
+    let metadata_budget = if width < 72 { 16 } else { 24 };
+    let metadata_text = truncate_ellipsis(&metadata, metadata_budget);
+    let metadata_width = display_width(&metadata_text);
+    spans.push(Span::styled(
+        metadata_text,
+        Style::default().fg(theme.text_muted),
+    ));
+    if metadata_width < metadata_budget {
+        spans.push(Span::raw(" ".repeat(metadata_budget - metadata_width)));
+    }
+    used + metadata_budget + usize::from(open) * 7
 }
 
 pub(super) fn relative_age(timestamp_ms: i64) -> String {

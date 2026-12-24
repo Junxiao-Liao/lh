@@ -91,6 +91,72 @@ pub fn draw_tree_screen(
     }
 
     let search_area = Rect::new(body.x, body.y, body.width, 3.min(body.height));
+    let input = draw_tree_search_box(frame, search_area, state, &query, theme, hit_map);
+
+    let mut remaining_y = body.y.saturating_add(search_area.height);
+    let mut remaining_height = body.height.saturating_sub(search_area.height);
+    if remaining_height == 0 {
+        return TreeOverlayRender {
+            input,
+            screen: metrics,
+        };
+    }
+
+    let banner_height = draw_unavailable_banner(
+        frame,
+        Rect::new(body.x, remaining_y, body.width, remaining_height),
+        state,
+        theme,
+    );
+    remaining_y = remaining_y.saturating_add(banner_height);
+    remaining_height = remaining_height.saturating_sub(banner_height);
+    if remaining_height == 0 {
+        return TreeOverlayRender {
+            input,
+            screen: metrics,
+        };
+    }
+
+    let preview_lines = build_preview_lines(state, body.width as usize, theme);
+    let preview_candidate = (preview_lines.len() as u16 + 2)
+        .min(7)
+        .min(remaining_height / 3);
+    let preview_height =
+        if preview_lines.is_empty() || remaining_height < 10 || preview_candidate < 4 {
+            0
+        } else {
+            preview_candidate
+        };
+    let list_height = remaining_height.saturating_sub(preview_height);
+    draw_tree_list(
+        frame,
+        Rect::new(body.x, remaining_y, body.width, list_height),
+        state,
+        theme,
+        hit_map,
+        dragging,
+    );
+    remaining_y = remaining_y.saturating_add(list_height);
+
+    if preview_height >= 4 && remaining_y < body.y + body.height {
+        let preview_area = Rect::new(body.x, remaining_y, body.width, preview_height);
+        draw_tree_preview(frame, preview_area, preview_lines, theme, hit_map);
+    }
+
+    TreeOverlayRender {
+        input,
+        screen: metrics,
+    }
+}
+
+fn draw_tree_search_box(
+    frame: &mut Frame<'_>,
+    search_area: Rect,
+    state: &TreeState,
+    query: &str,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) -> Option<OverlayInputMetrics> {
     let (search_inner, _) = render_section_box(
         frame,
         search_area,
@@ -105,156 +171,130 @@ pub fn draw_tree_screen(
         theme,
     );
     hit_map.push_selection_region(search_inner);
-    let input = if search_inner.height > 0 && search_inner.width > 0 {
-        let input_width = search_inner.width as usize;
-        let field = if state.search_active {
-            render_input_line("/ ", None, &state.search_editor, false, input_width, theme)
-        } else if query.is_empty() {
-            Line::from(vec![
-                Span::styled(
-                    "/ ",
-                    Style::default()
-                        .fg(theme.accent)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(
-                    tr(strings::HINT_SEARCH),
-                    Style::default().fg(theme.text_faint),
-                ),
-            ])
-        } else {
-            Line::from(vec![
-                Span::styled(
-                    "/ ",
-                    Style::default()
-                        .fg(theme.accent)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(
-                    format!(
-                        " {} ",
-                        tr_replace(strings::ACTIVE_FILTER, &[("%{query}", &query)])
-                    ),
-                    Style::default()
-                        .fg(theme.pill_active_fg)
-                        .bg(theme.pill_active_bg)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            ])
-        };
-        frame.render_widget(Paragraph::new(field), search_inner);
-        let input = OverlayInputMetrics {
-            row: search_inner.y,
-            start_col: search_inner.x,
-            inner_width: input_width,
-            prefix_cols: display_width("/ "),
-            masked: false,
-        };
-        hit_map.push_target(
-            Rect::new(search_inner.x, search_inner.y, search_inner.width, 1),
-            HitTarget::InlineInput(input),
-        );
-        Some(input)
-    } else {
-        None
-    };
-
-    let mut remaining_y = body.y.saturating_add(search_area.height);
-    let mut remaining_height = body.height.saturating_sub(search_area.height);
-    if remaining_height == 0 {
-        return TreeOverlayRender {
-            input,
-            screen: metrics,
-        };
+    if search_inner.height == 0 || search_inner.width == 0 {
+        return None;
     }
+    let input_width = search_inner.width as usize;
+    let field = if state.search_active {
+        render_input_line("/ ", None, &state.search_editor, false, input_width, theme)
+    } else if query.is_empty() {
+        Line::from(vec![
+            Span::styled(
+                "/ ",
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                tr(strings::HINT_SEARCH),
+                Style::default().fg(theme.text_faint),
+            ),
+        ])
+    } else {
+        Line::from(vec![
+            Span::styled(
+                "/ ",
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(
+                    " {} ",
+                    tr_replace(strings::ACTIVE_FILTER, &[("%{query}", query)])
+                ),
+                Style::default()
+                    .fg(theme.pill_active_fg)
+                    .bg(theme.pill_active_bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ])
+    };
+    frame.render_widget(Paragraph::new(field), search_inner);
+    let input = OverlayInputMetrics {
+        row: search_inner.y,
+        start_col: search_inner.x,
+        inner_width: input_width,
+        prefix_cols: display_width("/ "),
+        masked: false,
+    };
+    hit_map.push_target(
+        Rect::new(search_inner.x, search_inner.y, search_inner.width, 1),
+        HitTarget::InlineInput(input),
+    );
+    Some(input)
+}
 
-    let unavailable_reason = state.selected_node().and_then(|node| match &node.rewind {
+fn draw_unavailable_banner(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &TreeState,
+    theme: &Theme,
+) -> u16 {
+    let Some(reason) = state.selected_node().and_then(|node| match &node.rewind {
         RewindAction::Unavailable(reason) => Some(tr(reason)),
         _ => None,
-    });
-    if let Some(reason) = unavailable_reason {
-        let message = tr_replace(
-            strings::UNAVAILABLE_BANNER,
-            &[("{reason}", reason.as_str())],
-        );
-        let wrapped = wrap_line(&message, body.width.saturating_sub(2).max(1) as usize);
-        let banner_height = (wrapped.len() as u16).min(2).min(remaining_height);
-        let banner_lines: Vec<Line<'static>> = wrapped
-            .into_iter()
-            .take(banner_height as usize)
-            .enumerate()
-            .map(|(index, segment)| {
-                let prefix = if index == 0 {
-                    Span::styled(
-                        format!("{} ", glyphs::WARN),
-                        Style::default().fg(theme.warning),
-                    )
-                } else {
-                    Span::raw("  ")
-                };
-                Line::from(vec![
-                    prefix,
-                    Span::styled(segment, Style::default().fg(theme.warning)),
-                ])
-            })
-            .collect();
-        frame.render_widget(
-            Paragraph::new(banner_lines),
-            Rect::new(body.x, remaining_y, body.width, banner_height),
-        );
-        remaining_y = remaining_y.saturating_add(banner_height);
-        remaining_height = remaining_height.saturating_sub(banner_height);
-        if remaining_height == 0 {
-            return TreeOverlayRender {
-                input,
-                screen: metrics,
+    }) else {
+        return 0;
+    };
+    let message = tr_replace(
+        strings::UNAVAILABLE_BANNER,
+        &[("{reason}", reason.as_str())],
+    );
+    let wrapped = wrap_line(&message, area.width.saturating_sub(2).max(1) as usize);
+    let banner_height = (wrapped.len() as u16).min(2).min(area.height);
+    let banner_lines: Vec<Line<'static>> = wrapped
+        .into_iter()
+        .take(banner_height as usize)
+        .enumerate()
+        .map(|(index, segment)| {
+            let prefix = if index == 0 {
+                Span::styled(
+                    format!("{} ", glyphs::WARN),
+                    Style::default().fg(theme.warning),
+                )
+            } else {
+                Span::raw("  ")
             };
-        }
-    }
+            Line::from(vec![
+                prefix,
+                Span::styled(segment, Style::default().fg(theme.warning)),
+            ])
+        })
+        .collect();
+    frame.render_widget(
+        Paragraph::new(banner_lines),
+        Rect::new(area.x, area.y, area.width, banner_height),
+    );
+    banner_height
+}
 
-    let preview_lines = build_preview_lines(state, body.width as usize, theme);
-    let preview_candidate = (preview_lines.len() as u16 + 2)
-        .min(7)
-        .min(remaining_height / 3);
-    let preview_height =
-        if preview_lines.is_empty() || remaining_height < 10 || preview_candidate < 4 {
-            0
-        } else {
-            preview_candidate
-        };
-    let list_height = remaining_height.saturating_sub(preview_height);
-    let list_area = Rect::new(body.x, remaining_y, body.width, list_height);
-    remaining_y = remaining_y.saturating_add(list_height);
-
-    draw_tree_list(frame, list_area, state, theme, hit_map, dragging);
-
-    if preview_height >= 4 && remaining_y < body.y + body.height {
-        let preview_area = Rect::new(body.x, remaining_y, body.width, preview_height);
-        let (preview_inner, _) = render_section_box(
-            frame,
-            preview_area,
-            &PanelSpec {
-                title: Some(&tr(strings::PREVIEW_TITLE)),
-                badge: None,
-                focused: false,
-                tone: PanelTone::Default,
-                fill_bg: Some(theme.surface_raised),
-            },
-            false,
-            theme,
-        );
-        hit_map.push_selection_region(preview_inner);
-        let visible: Vec<Line<'static>> = preview_lines
-            .into_iter()
-            .take(preview_inner.height as usize)
-            .collect();
-        frame.render_widget(Paragraph::new(visible), preview_inner);
-    }
-
-    TreeOverlayRender {
-        input,
-        screen: metrics,
-    }
+fn draw_tree_preview(
+    frame: &mut Frame<'_>,
+    preview_area: Rect,
+    preview_lines: Vec<Line<'static>>,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
+    let (preview_inner, _) = render_section_box(
+        frame,
+        preview_area,
+        &PanelSpec {
+            title: Some(&tr(strings::PREVIEW_TITLE)),
+            badge: None,
+            focused: false,
+            tone: PanelTone::Default,
+            fill_bg: Some(theme.surface_raised),
+        },
+        false,
+        theme,
+    );
+    hit_map.push_selection_region(preview_inner);
+    let visible: Vec<Line<'static>> = preview_lines
+        .into_iter()
+        .take(preview_inner.height as usize)
+        .collect();
+    frame.render_widget(Paragraph::new(visible), preview_inner);
 }
 
 fn filter_key(mode: TreeFilterMode) -> &'static str {

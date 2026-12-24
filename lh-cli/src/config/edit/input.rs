@@ -183,34 +183,7 @@ impl ConfigSurface {
                     scope: self.target_scope,
                 }
             }
-            Some(ConfigEdit::ModelEffort(mut picker)) => {
-                if picker.advance_to_effort_for_commit() {
-                    self.edit = Some(ConfigEdit::ModelEffort(picker));
-                    return ConfigOutcome::None;
-                }
-                match picker.commit() {
-                    Some(ModelEffortCommit::Inherit { slot }) => ConfigOutcome::ResetSlot {
-                        slot,
-                        scope: picker.scope,
-                    },
-                    Some(ModelEffortCommit::Set {
-                        slot,
-                        model,
-                        effort,
-                        ..
-                    }) => ConfigOutcome::WriteMany {
-                        entries: vec![
-                            (slot.model_key().to_owned(), model),
-                            (slot.effort_key().to_owned(), format_effort(effort)),
-                        ],
-                        scope: picker.scope,
-                    },
-                    None => {
-                        self.edit = Some(ConfigEdit::ModelEffort(picker));
-                        ConfigOutcome::None
-                    }
-                }
-            }
+            Some(ConfigEdit::ModelEffort(picker)) => self.confirm_model_effort(*picker),
             Some(ConfigEdit::ExtensionDrawer(mut drawer)) => {
                 drawer.activate_field();
                 self.edit = Some(ConfigEdit::ExtensionDrawer(drawer));
@@ -218,6 +191,38 @@ impl ConfigSurface {
             }
             Some(ConfigEdit::ConfirmRevoke(entry)) => ConfigOutcome::Revoke(entry),
             None => ConfigOutcome::None,
+        }
+    }
+
+    fn confirm_model_effort(
+        &mut self,
+        mut picker: crate::models::ModelEffortPicker,
+    ) -> ConfigOutcome {
+        if picker.advance_to_effort_for_commit() {
+            self.edit = Some(ConfigEdit::ModelEffort(Box::new(picker)));
+            return ConfigOutcome::None;
+        }
+        match picker.commit() {
+            Some(ModelEffortCommit::Inherit { slot }) => ConfigOutcome::ResetSlot {
+                slot,
+                scope: picker.scope,
+            },
+            Some(ModelEffortCommit::Set {
+                slot,
+                model,
+                effort,
+                ..
+            }) => ConfigOutcome::WriteMany {
+                entries: vec![
+                    (slot.model_key().to_owned(), model),
+                    (slot.effort_key().to_owned(), format_effort(effort)),
+                ],
+                scope: picker.scope,
+            },
+            None => {
+                self.edit = Some(ConfigEdit::ModelEffort(Box::new(picker)));
+                ConfigOutcome::None
+            }
         }
     }
 

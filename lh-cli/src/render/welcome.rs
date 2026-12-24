@@ -73,6 +73,43 @@ pub(super) fn draw_welcome(
     ];
 
     let panel_width = width.clamp(20, 76);
+    push_quick_start_panel(&mut lines, area, panel_width, theme, hit_map);
+    if !has_providers {
+        push_welcome_callout(
+            &mut lines,
+            area,
+            &WelcomeCalloutSpec {
+                tone: CalloutTone::Warning,
+                title_key: crate::strings::WELCOME_NO_PROVIDER_TITLE,
+                body_key: crate::strings::WELCOME_NO_PROVIDER_BODY,
+            },
+            theme,
+            hit_map,
+        );
+    } else if !has_model {
+        push_welcome_callout(
+            &mut lines,
+            area,
+            &WelcomeCalloutSpec {
+                tone: CalloutTone::Info,
+                title_key: crate::strings::WELCOME_NO_MODEL_TITLE,
+                body_key: crate::strings::WELCOME_NO_MODEL_BODY,
+            },
+            theme,
+            hit_map,
+        );
+    }
+
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn push_quick_start_panel(
+    lines: &mut Vec<Line<'static>>,
+    area: Rect,
+    panel_width: usize,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
     let (rows, item_width, two_columns) = quick_rows(panel_width.saturating_sub(4).max(1), theme);
     let panel_start = lines.len();
     let boxed = box_lines(
@@ -117,10 +154,9 @@ pub(super) fn draw_welcome(
             .intersection(area),
         );
     }
-    let quick_rows_len = rows.len();
     for (row_index, row) in rows.into_iter().enumerate() {
         let y = area.y.saturating_add((panel_start + 1 + row_index) as u16);
-        if row_index < quick_rows_len && y < area.y + area.height {
+        if y < area.y + area.height {
             for (col, hit_width, command) in row.hits {
                 hit_map.push_target(
                     Rect::new(
@@ -134,61 +170,45 @@ pub(super) fn draw_welcome(
             }
         }
     }
+}
 
-    if !has_providers {
-        lines.push(Line::default());
-        let callout_y = lines.len();
-        let no_provider_title =
-            rust_i18n::t!(crate::strings::WELCOME_NO_PROVIDER_TITLE).to_string();
-        let no_provider_body = rust_i18n::t!(crate::strings::WELCOME_NO_PROVIDER_BODY).to_string();
-        let callout_lines = render_callout(
-            &Callout {
-                tone: CalloutTone::Warning,
-                title: Some(no_provider_title.as_str()),
-                body: no_provider_body.as_str(),
-            },
-            width,
-            theme,
-        );
-        let callout_height = callout_lines.len().min(u16::MAX as usize) as u16;
-        lines.extend(callout_lines);
-        hit_map.push_selection_region(
-            Rect::new(
-                area.x,
-                area.y.saturating_add(callout_y as u16),
-                area.width,
-                callout_height,
-            )
-            .intersection(area),
-        );
-    } else if !has_model {
-        lines.push(Line::default());
-        let callout_y = lines.len();
-        let no_model_title = rust_i18n::t!(crate::strings::WELCOME_NO_MODEL_TITLE).to_string();
-        let no_model_body = rust_i18n::t!(crate::strings::WELCOME_NO_MODEL_BODY).to_string();
-        let callout_lines = render_callout(
-            &Callout {
-                tone: CalloutTone::Info,
-                title: Some(no_model_title.as_str()),
-                body: no_model_body.as_str(),
-            },
-            width,
-            theme,
-        );
-        let callout_height = callout_lines.len().min(u16::MAX as usize) as u16;
-        lines.extend(callout_lines);
-        hit_map.push_selection_region(
-            Rect::new(
-                area.x,
-                area.y.saturating_add(callout_y as u16),
-                area.width,
-                callout_height,
-            )
-            .intersection(area),
-        );
-    }
+struct WelcomeCalloutSpec {
+    tone: CalloutTone,
+    title_key: &'static str,
+    body_key: &'static str,
+}
 
-    frame.render_widget(Paragraph::new(lines), area);
+fn push_welcome_callout(
+    lines: &mut Vec<Line<'static>>,
+    area: Rect,
+    spec: &WelcomeCalloutSpec,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
+    lines.push(Line::default());
+    let callout_y = lines.len();
+    let title = rust_i18n::t!(spec.title_key).to_string();
+    let body = rust_i18n::t!(spec.body_key).to_string();
+    let callout_lines = render_callout(
+        &Callout {
+            tone: spec.tone,
+            title: Some(title.as_str()),
+            body: body.as_str(),
+        },
+        area.width as usize,
+        theme,
+    );
+    let callout_height = callout_lines.len().min(u16::MAX as usize) as u16;
+    lines.extend(callout_lines);
+    hit_map.push_selection_region(
+        Rect::new(
+            area.x,
+            area.y.saturating_add(callout_y as u16),
+            area.width,
+            callout_height,
+        )
+        .intersection(area),
+    );
 }
 
 fn quick_rows(width: usize, theme: &Theme) -> (Vec<QuickRow>, usize, bool) {
@@ -240,8 +260,12 @@ fn quick_rows(width: usize, theme: &Theme) -> (Vec<QuickRow>, usize, bool) {
                 spans.push(Span::raw(" ".repeat(padding)));
                 col += padding;
             }
-            let (command, _) = QUICK_COMMANDS[index];
-            let description = &descriptions[index];
+            let Some(&(command, _)) = QUICK_COMMANDS.get(index) else {
+                continue;
+            };
+            let Some(description) = descriptions.get(index) else {
+                continue;
+            };
             spans.push(Span::styled((*command).to_owned(), key_style));
             hits.push((col, display_width(command), command));
             col += display_width(command);

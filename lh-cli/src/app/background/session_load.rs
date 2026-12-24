@@ -226,10 +226,10 @@ async fn load_tree_entries(
         let Ok(page) = runner.history_page(after, PAGE_SIZE).await else {
             break;
         };
-        if page.is_empty() {
+        let Some(last) = page.last() else {
             break;
-        }
-        after = Some(page[page.len() - 1].ordinal);
+        };
+        after = Some(last.ordinal);
         entries.extend(page);
     }
     let active_leaf = runner.active_leaf().await.ok().flatten();

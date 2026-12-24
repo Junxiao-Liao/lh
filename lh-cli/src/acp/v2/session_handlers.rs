@@ -35,12 +35,12 @@ pub(super) async fn handle_new_session(
         Err(error) => return responder.respond_with_error(error),
     };
     let elicitation_supported = conn_state.lock().await.elicitation_supported;
-    let opened = match open_new_session(
+    let opened = match Box::pin(open_new_session(
         host,
         request.cwd.as_ref(),
         elicitation_supported,
         system_sections,
-    )
+    ))
     .await
     {
         Ok(opened) => opened,
@@ -105,20 +105,20 @@ pub(super) async fn handle_resume_session(
             );
         }
     };
-    let opened = match open_existing_session(
+    let opened = match Box::pin(open_existing_session(
         host,
         request.session_id.0.as_ref(),
         request.cwd.as_ref(),
         elicitation_supported,
         system_sections,
-    )
+    ))
     .await
     {
         Ok(opened) => opened,
         Err(error) => return responder.respond_with_error(error),
     };
     if replay_requested {
-        replay_session_history(host, &opened.session, &connection).await?;
+        Box::pin(replay_session_history(host, &opened.session, &connection)).await?;
     }
     let usage = opened.session.usage_snapshot().await;
     let (session_id, config_options, available_commands) =
@@ -158,14 +158,14 @@ async fn replay_session_history(
     let entries = match session.active_entries().await {
         Ok(entries) => entries,
         Err(error) => {
-            let _ = host.close_session(&session.id).await;
+            let _ = Box::pin(host.close_session(&session.id)).await;
             return Err(error);
         }
     };
     for domain_update in project_entries(&entries) {
         for wire in encode_v2_update(domain_update) {
             if let Err(error) = send_update(connection, &session.id, wire) {
-                let _ = host.close_session(&session.id).await;
+                let _ = Box::pin(host.close_session(&session.id)).await;
                 return Err(error);
             }
         }
@@ -196,13 +196,13 @@ pub(super) async fn handle_fork_session(
         Err(error) => return responder.respond_with_error(error),
     };
     let elicitation_supported = conn_state.lock().await.elicitation_supported;
-    let opened = match open_forked_session(
+    let opened = match Box::pin(open_forked_session(
         host,
         request.session_id.0.as_ref(),
         request.cwd.as_ref(),
         elicitation_supported,
         system_sections,
-    )
+    ))
     .await
     {
         Ok(opened) => opened,

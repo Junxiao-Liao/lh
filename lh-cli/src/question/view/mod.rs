@@ -53,7 +53,11 @@ impl QuestionView {
     }
 
     pub fn hide_submit_tab(&self) -> bool {
-        self.items.len() == 1 && !self.items[0].item.allow_multiple
+        self.items.len() == 1
+            && self
+                .items
+                .first()
+                .is_some_and(|entry| !entry.item.allow_multiple)
     }
 
     pub fn is_in_review(&self) -> bool {

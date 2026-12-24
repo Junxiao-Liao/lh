@@ -26,15 +26,24 @@ fn tr(key: &str) -> String {
     t!(key).to_string()
 }
 
+pub struct BtwDrawSpec<'a> {
+    pub overlay: &'a BtwOverlay,
+    pub tick: usize,
+    pub dragging: bool,
+}
+
 pub fn draw_btw_screen(
     frame: &mut Frame<'_>,
     area: Rect,
-    overlay: &BtwOverlay,
-    tick: usize,
+    spec: &BtwDrawSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
-    dragging: bool,
 ) -> BtwOverlayRender {
+    let BtwDrawSpec {
+        overlay,
+        tick,
+        dragging,
+    } = *spec;
     let hint_pairs = [
         ("↑↓/pgup/pgdn", tr(strings::HINT_SCROLL)),
         ("esc", tr(strings::HINT_CLOSE)),
@@ -111,7 +120,10 @@ fn btw_lines(overlay: &BtwOverlay, width: usize, tick: usize, theme: &Theme) -> 
         theme,
     );
     lines.push(Line::default());
-    let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][tick % 10];
+    let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+        .get(tick % 10)
+        .copied()
+        .unwrap_or("⠋");
     let answer_title = if overlay.pending {
         format!(
             "{} · {spinner} {}",

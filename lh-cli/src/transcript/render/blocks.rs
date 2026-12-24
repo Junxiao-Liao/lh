@@ -31,197 +31,14 @@ pub(super) fn render_block(
 ) -> Vec<RenderedLine> {
     let width = width.max(12);
     match block {
-        Block::User { text } => {
-            let mut lines = vec![RenderedLine::plain(
-                Line::from(Span::styled(
-                    HAIRLINE.repeat(width),
-                    Style::default().fg(theme.border),
-                )),
-                String::new(),
-                0,
-                None,
-            )];
-            let avail = width.saturating_sub(2).max(8);
-            let compact = crate::skills::compact_invocation(text);
-            let display = compact
-                .as_ref()
-                .map_or(text.as_str(), |(compact, _)| compact.as_str());
-            let badge = compact.as_ref().map(|(_, name)| {
-                rust_i18n::t!(crate::skills::strings::BADGE, name = name).to_string()
-            });
-            let mut pending_badge = badge;
-            for (index, (segment, join)) in wrap_with_joins(display, avail).into_iter().enumerate()
-            {
-                let prefix = if index == 0 { FOCUS_GUTTER } else { "  " };
-                let user_bg = theme.surface_raised;
-                let mut spans = vec![
-                    Span::styled(
-                        prefix,
-                        Style::default()
-                            .fg(theme.accent)
-                            .bg(user_bg)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    Span::styled(
-                        segment.clone(),
-                        Style::default()
-                            .fg(theme.text_strong)
-                            .bg(user_bg)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                ];
-                if index == 0
-                    && let Some(label) = pending_badge.as_ref()
-                {
-                    let inline = format!("  {label}");
-                    if display_width(&segment) + display_width(&inline) <= avail {
-                        spans.push(Span::styled(
-                            inline,
-                            Style::default().fg(theme.text_faint).bg(user_bg),
-                        ));
-                        pending_badge = None;
-                    }
-                }
-                let used: usize = spans
-                    .iter()
-                    .map(|span| display_width(span.content.as_ref()))
-                    .sum();
-                if used < width {
-                    spans.push(Span::styled(
-                        " ".repeat(width - used),
-                        Style::default().bg(user_bg),
-                    ));
-                }
-                lines.push(RenderedLine::plain(Line::from(spans), segment, 2, join));
-            }
-            if let Some(label) = pending_badge {
-                lines.push(RenderedLine::plain(
-                    Line::from(vec![
-                        Span::raw("  "),
-                        Span::styled(label, Style::default().fg(theme.text_faint)),
-                    ]),
-                    String::new(),
-                    2,
-                    None,
-                ));
-            }
-            lines.push(RenderedLine::empty());
-            lines
-        }
+        Block::User { text } => render_user_block(text, width, theme),
         Block::Assistant { thinking, text } => {
-            let mut lines = Vec::new();
-            if let Some(thought) = thinking
-                && !thought.trim().is_empty()
-            {
-                lines.extend(render_thinking(thought, width, brief_mode, theme));
-            }
-            if !text.is_empty() {
-                lines.extend(render_markdown(text, width, theme));
-            }
-            lines.push(RenderedLine::empty());
-            lines
+            render_assistant_block(thinking.as_deref(), text, width, brief_mode, theme)
         }
         Block::Streaming { thinking, text } => {
-            let mut lines = Vec::new();
-            if !thinking.trim().is_empty() {
-                lines.extend(render_thinking(thinking, width, brief_mode, theme));
-            }
-            if !text.is_empty() {
-                lines.extend(render_markdown(text, width, theme));
-            }
-            lines.push(RenderedLine::empty());
-            lines
+            render_assistant_block(Some(thinking.as_str()), text, width, brief_mode, theme)
         }
-        Block::System { text, visibility } => {
-            let mut lines = Vec::new();
-            match visibility {
-                SystemVisibility::CompactionDivider => {
-                    let divider_text = rust_i18n::t!(COMPACTED_DIVIDER).to_string();
-                    let divider = format!("{h}{h}{h} {divider_text} {h}{h}{h}", h = HAIRLINE);
-                    if display_width(&divider) <= width {
-                        let spans = vec![
-                            Span::styled(HAIRLINE.repeat(3), Style::default().fg(theme.border)),
-                            Span::styled(
-                                format!(" {divider_text} "),
-                                Style::default().fg(theme.text_muted),
-                            ),
-                            Span::styled(HAIRLINE.repeat(3), Style::default().fg(theme.border)),
-                        ];
-                        lines.push(RenderedLine::plain(Line::from(spans), divider, 0, None));
-                    } else {
-                        for (segment, join) in wrap_with_joins(&divider_text, width) {
-                            lines.push(RenderedLine::plain(
-                                Line::from(Span::styled(
-                                    segment.clone(),
-                                    Style::default().fg(theme.text_muted),
-                                )),
-                                segment,
-                                0,
-                                join,
-                            ));
-                        }
-                    }
-                    if !text.trim().is_empty() {
-                        for (segment, join) in wrap_with_joins(text, width) {
-                            lines.push(RenderedLine::plain(
-                                Line::from(Span::styled(
-                                    segment.clone(),
-                                    Style::default()
-                                        .fg(theme.text_muted)
-                                        .add_modifier(Modifier::ITALIC),
-                                )),
-                                segment,
-                                0,
-                                join,
-                            ));
-                        }
-                    }
-                }
-                SystemVisibility::LocalNotSent | SystemVisibility::SentToModel => {
-                    let (tag, tag_color) = match visibility {
-                        SystemVisibility::LocalNotSent => {
-                            (rust_i18n::t!(NOT_SENT_TAG).to_string(), theme.text_faint)
-                        }
-                        SystemVisibility::SentToModel => {
-                            (rust_i18n::t!(SENT_TAG).to_string(), theme.accent)
-                        }
-                        SystemVisibility::CompactionDivider => unreachable!(),
-                    };
-                    lines.push(RenderedLine::plain(
-                        Line::from(vec![
-                            Span::styled(CALLOUT_BAR, Style::default().fg(theme.border)),
-                            Span::styled(
-                                tag,
-                                Style::default()
-                                    .fg(tag_color)
-                                    .add_modifier(Modifier::ITALIC),
-                            ),
-                        ]),
-                        String::new(),
-                        2,
-                        None,
-                    ));
-                    for (segment, join) in wrap_with_joins(text, width.saturating_sub(2).max(8)) {
-                        lines.push(RenderedLine::plain(
-                            Line::from(vec![
-                                Span::styled(CALLOUT_BAR, Style::default().fg(theme.border)),
-                                Span::styled(
-                                    segment.clone(),
-                                    Style::default()
-                                        .fg(theme.text_muted)
-                                        .add_modifier(Modifier::ITALIC),
-                                ),
-                            ]),
-                            segment,
-                            2,
-                            join,
-                        ));
-                    }
-                }
-            }
-            lines.push(RenderedLine::empty());
-            lines
-        }
+        Block::System { text, visibility } => render_system_block(text, *visibility, width, theme),
         Block::Plan { entries } => render_plan(entries, width, theme),
         Block::Tool {
             tool_name,
@@ -235,7 +52,7 @@ pub(super) fn render_block(
             ..
         } => {
             let mut lines = render_tool(
-                ToolRenderSpec {
+                &ToolRenderSpec {
                     tool_name,
                     operation,
                     status: *status,
@@ -252,6 +69,197 @@ pub(super) fn render_block(
             );
             lines.push(RenderedLine::empty());
             lines
+        }
+    }
+}
+
+fn render_user_block(text: &str, width: usize, theme: &Theme) -> Vec<RenderedLine> {
+    let mut lines = vec![RenderedLine::plain(
+        Line::from(Span::styled(
+            HAIRLINE.repeat(width),
+            Style::default().fg(theme.border),
+        )),
+        String::new(),
+        0,
+        None,
+    )];
+    let avail = width.saturating_sub(2).max(8);
+    let compact = crate::skills::compact_invocation(text);
+    let display = compact
+        .as_ref()
+        .map_or(text, |(compact, _)| compact.as_str());
+    let mut pending_badge = compact
+        .as_ref()
+        .map(|(_, name)| rust_i18n::t!(crate::skills::strings::BADGE, name = name).to_string());
+    for (index, (segment, join)) in wrap_with_joins(display, avail).into_iter().enumerate() {
+        let prefix = if index == 0 { FOCUS_GUTTER } else { "  " };
+        let user_bg = theme.surface_raised;
+        let mut spans = vec![
+            Span::styled(
+                prefix,
+                Style::default()
+                    .fg(theme.accent)
+                    .bg(user_bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                segment.clone(),
+                Style::default()
+                    .fg(theme.text_strong)
+                    .bg(user_bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ];
+        if index == 0
+            && let Some(label) = pending_badge.as_ref()
+        {
+            let inline = format!("  {label}");
+            if display_width(&segment) + display_width(&inline) <= avail {
+                spans.push(Span::styled(
+                    inline,
+                    Style::default().fg(theme.text_faint).bg(user_bg),
+                ));
+                pending_badge = None;
+            }
+        }
+        let used: usize = spans
+            .iter()
+            .map(|span| display_width(span.content.as_ref()))
+            .sum();
+        if used < width {
+            spans.push(Span::styled(
+                " ".repeat(width - used),
+                Style::default().bg(user_bg),
+            ));
+        }
+        lines.push(RenderedLine::plain(Line::from(spans), segment, 2, join));
+    }
+    if let Some(label) = pending_badge {
+        lines.push(RenderedLine::plain(
+            Line::from(vec![
+                Span::raw("  "),
+                Span::styled(label, Style::default().fg(theme.text_faint)),
+            ]),
+            String::new(),
+            2,
+            None,
+        ));
+    }
+    lines.push(RenderedLine::empty());
+    lines
+}
+
+fn render_assistant_block(
+    thinking: Option<&str>,
+    text: &str,
+    width: usize,
+    brief_mode: bool,
+    theme: &Theme,
+) -> Vec<RenderedLine> {
+    let mut lines = Vec::new();
+    if let Some(thought) = thinking
+        && !thought.trim().is_empty()
+    {
+        lines.extend(render_thinking(thought, width, brief_mode, theme));
+    }
+    if !text.is_empty() {
+        lines.extend(render_markdown(text, width, theme));
+    }
+    lines.push(RenderedLine::empty());
+    lines
+}
+
+fn render_system_block(
+    text: &str,
+    visibility: SystemVisibility,
+    width: usize,
+    theme: &Theme,
+) -> Vec<RenderedLine> {
+    let mut lines = Vec::new();
+    let (tag, tag_color) = match visibility {
+        SystemVisibility::CompactionDivider => {
+            push_compaction_divider(text, width, theme, &mut lines);
+            lines.push(RenderedLine::empty());
+            return lines;
+        }
+        SystemVisibility::LocalNotSent => {
+            (rust_i18n::t!(NOT_SENT_TAG).to_string(), theme.text_faint)
+        }
+        SystemVisibility::SentToModel => (rust_i18n::t!(SENT_TAG).to_string(), theme.accent),
+    };
+    lines.push(RenderedLine::plain(
+        Line::from(vec![
+            Span::styled(CALLOUT_BAR, Style::default().fg(theme.border)),
+            Span::styled(
+                tag,
+                Style::default()
+                    .fg(tag_color)
+                    .add_modifier(Modifier::ITALIC),
+            ),
+        ]),
+        String::new(),
+        2,
+        None,
+    ));
+    for (segment, join) in wrap_with_joins(text, width.saturating_sub(2).max(8)) {
+        lines.push(RenderedLine::plain(
+            Line::from(vec![
+                Span::styled(CALLOUT_BAR, Style::default().fg(theme.border)),
+                Span::styled(
+                    segment.clone(),
+                    Style::default()
+                        .fg(theme.text_muted)
+                        .add_modifier(Modifier::ITALIC),
+                ),
+            ]),
+            segment,
+            2,
+            join,
+        ));
+    }
+    lines.push(RenderedLine::empty());
+    lines
+}
+
+fn push_compaction_divider(text: &str, width: usize, theme: &Theme, lines: &mut Vec<RenderedLine>) {
+    let divider_text = rust_i18n::t!(COMPACTED_DIVIDER).to_string();
+    let divider = format!("{h}{h}{h} {divider_text} {h}{h}{h}", h = HAIRLINE);
+    if display_width(&divider) <= width {
+        let spans = vec![
+            Span::styled(HAIRLINE.repeat(3), Style::default().fg(theme.border)),
+            Span::styled(
+                format!(" {divider_text} "),
+                Style::default().fg(theme.text_muted),
+            ),
+            Span::styled(HAIRLINE.repeat(3), Style::default().fg(theme.border)),
+        ];
+        lines.push(RenderedLine::plain(Line::from(spans), divider, 0, None));
+    } else {
+        for (segment, join) in wrap_with_joins(&divider_text, width) {
+            lines.push(RenderedLine::plain(
+                Line::from(Span::styled(
+                    segment.clone(),
+                    Style::default().fg(theme.text_muted),
+                )),
+                segment,
+                0,
+                join,
+            ));
+        }
+    }
+    if !text.trim().is_empty() {
+        for (segment, join) in wrap_with_joins(text, width) {
+            lines.push(RenderedLine::plain(
+                Line::from(Span::styled(
+                    segment.clone(),
+                    Style::default()
+                        .fg(theme.text_muted)
+                        .add_modifier(Modifier::ITALIC),
+                )),
+                segment,
+                0,
+                join,
+            ));
         }
     }
 }
@@ -365,11 +373,10 @@ fn render_plan(
     );
     let mut lines = Vec::new();
     for (index, line) in boxed.into_iter().enumerate() {
-        if index == 0 || index > content.len() {
-            lines.push(RenderedLine::plain(line, String::new(), 0, None));
-        } else {
-            let (_, source, gutter, join) = &content[index - 1];
+        if let Some((_, source, gutter, join)) = index.checked_sub(1).and_then(|i| content.get(i)) {
             lines.push(RenderedLine::plain(line, source.clone(), gutter + 2, *join));
+        } else {
+            lines.push(RenderedLine::plain(line, String::new(), 0, None));
         }
     }
     lines.push(RenderedLine::empty());

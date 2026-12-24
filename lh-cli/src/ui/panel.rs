@@ -128,16 +128,22 @@ pub fn register_box_line_regions(
         return;
     }
     let mut index = 0usize;
-    while index < lines.len() {
-        let Some(width) = box_top_width(&lines[index]) else {
+    while let Some(line) = lines.get(index) {
+        let Some(width) = box_top_width(line) else {
             index += 1;
             continue;
         };
         let mut bottom = index + 1;
-        while bottom < lines.len() && is_box_middle(&lines[bottom], width) {
+        while lines
+            .get(bottom)
+            .is_some_and(|candidate| is_box_middle(candidate, width))
+        {
             bottom += 1;
         }
-        if bottom < lines.len() && is_box_bottom(&lines[bottom], width) {
+        if lines
+            .get(bottom)
+            .is_some_and(|candidate| is_box_bottom(candidate, width))
+        {
             let content_start = index + 1;
             let content_end = bottom;
             let visible_start = content_start.max(offset);
@@ -198,6 +204,10 @@ fn line_ends_with(line: &Line<'static>, suffix: &str) -> bool {
         .is_some_and(|span| span.content.ends_with(suffix))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "box drawing primitive with orthogonal styling parameters"
+)]
 pub fn box_lines(
     title: Option<&str>,
     badge: Option<&str>,
@@ -258,55 +268,23 @@ pub fn box_lines(
         )));
         return output;
     }
-
-    let inner_width = width - 2;
-    let title_color = if focused {
-        tone_color(tone, theme).unwrap_or(theme.title)
+    let title_color = tone_color(tone, theme).unwrap_or(if focused {
+        theme.title
     } else {
-        tone_color(tone, theme).unwrap_or(theme.text_muted)
-    };
-    let title_text = title
-        .filter(|title| !title.is_empty())
-        .map(|title| format!(" {title} "));
-    let default_active_badge = super::tr(super::strings::ACTIVE_BADGE);
-    let active_badge = if focused && badge.is_none() {
-        Some(default_active_badge.as_str())
-    } else {
-        badge
-    };
-    let badge_text = active_badge
-        .filter(|badge| !badge.is_empty())
-        .map(|badge| format!(" {badge} "));
-    let (title_text, badge_text) = fit_top_labels(title_text, badge_text, inner_width);
-    let title_width = title_text.as_deref().map_or(0, display_width);
-    let badge_width = badge_text.as_deref().map_or(0, display_width);
-    let title_edge = usize::from(title_width > 0);
-    let badge_edge = usize::from(badge_width > 0);
-    let filler_width =
-        inner_width.saturating_sub(title_width + badge_width + title_edge + badge_edge);
-
-    let mut top_spans = vec![Span::styled(top_left, border_style)];
-    if title_width > 0 {
-        top_spans.push(Span::styled(horizontal, border_style));
-        top_spans.push(Span::styled(
-            title_text.unwrap_or_default(),
-            Style::default()
-                .fg(title_color)
-                .add_modifier(Modifier::BOLD),
-        ));
-    }
-    top_spans.push(Span::styled(horizontal.repeat(filler_width), border_style));
-    if badge_width > 0 {
-        top_spans.push(Span::styled(
-            badge_text.unwrap_or_default(),
-            Style::default().fg(theme.accent_secondary),
-        ));
-        top_spans.push(Span::styled(horizontal, border_style));
-    }
-    top_spans.push(Span::styled(top_right, border_style));
-
+        theme.text_muted
+    });
+    let top_line = build_box_top_line(
+        title,
+        badge,
+        width,
+        focused,
+        (top_left, top_right, horizontal),
+        border_style,
+        title_color,
+        theme,
+    );
     let content_width = width - 4;
-    let mut output = vec![exact_line(top_spans, width, border_style)];
+    let mut output = vec![top_line];
     for line in lines {
         for wrapped in wrap_spans(&line.spans, content_width) {
             let used = spans_display_width(&wrapped);
@@ -325,6 +303,62 @@ pub fn box_lines(
         Span::styled(bottom_right, border_style),
     ]));
     output
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal helper constructing styled top border line"
+)]
+fn build_box_top_line(
+    title: Option<&str>,
+    badge: Option<&str>,
+    width: usize,
+    focused: bool,
+    glyphs: (&str, &str, &str),
+    border_style: Style,
+    title_color: Color,
+    theme: &Theme,
+) -> Line<'static> {
+    let (top_left, top_right, horizontal) = glyphs;
+    let inner_width = width - 2;
+    let title_text = title
+        .filter(|title| !title.is_empty())
+        .map(|title| format!(" {title} "));
+    let default_active_badge = super::tr(super::strings::ACTIVE_BADGE);
+    let active_badge = if focused && badge.is_none() {
+        Some(default_active_badge.as_str())
+    } else {
+        badge
+    };
+    let badge_text = active_badge
+        .filter(|badge| !badge.is_empty())
+        .map(|badge| format!(" {badge} "));
+    let (title_text, badge_text) = fit_top_labels(title_text, badge_text, inner_width);
+    let title_width = title_text.as_deref().map_or(0, display_width);
+    let badge_width = badge_text.as_deref().map_or(0, display_width);
+    let filler_width = inner_width.saturating_sub(
+        title_width + badge_width + usize::from(title_width > 0) + usize::from(badge_width > 0),
+    );
+    let mut top_spans = vec![Span::styled(top_left.to_owned(), border_style)];
+    if title_width > 0 {
+        top_spans.push(Span::styled(horizontal.to_owned(), border_style));
+        top_spans.push(Span::styled(
+            title_text.unwrap_or_default(),
+            Style::default()
+                .fg(title_color)
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    top_spans.push(Span::styled(horizontal.repeat(filler_width), border_style));
+    if badge_width > 0 {
+        top_spans.push(Span::styled(
+            badge_text.unwrap_or_default(),
+            Style::default().fg(theme.accent_secondary),
+        ));
+        top_spans.push(Span::styled(horizontal.to_owned(), border_style));
+    }
+    top_spans.push(Span::styled(top_right.to_owned(), border_style));
+    exact_line(top_spans, width, border_style)
 }
 
 fn narrow_horizontal(width: usize, left: &str, right: &str, horizontal: &str) -> String {

@@ -3,7 +3,10 @@ mod host;
 mod interactions;
 mod session;
 
-use std::sync::Arc;
+use std::{
+    io::{self, Write},
+    sync::Arc,
+};
 
 use agent_client_protocol::{Agent, ConnectTo, Error, Stdio};
 
@@ -16,14 +19,15 @@ pub async fn run() -> i32 {
     let host = Arc::new(AcpHost::new());
     let router = Agent
         .protocol_router()
-        .with_v1(acp_v1::build_agent(Arc::clone(&host)))
-        .with_v2(acp_v2::build_agent(Arc::clone(&host)));
+        .with_v1(acp_v1::build_agent(&host))
+        .with_v2(acp_v2::build_agent(&host));
     let result = router.connect_to(Stdio::new()).await;
-    host.shutdown_all().await;
+    Box::pin(host.shutdown_all()).await;
     match result {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!(
+            let _ = writeln!(
+                io::stderr().lock(),
                 "{}",
                 rust_i18n::t!(strings::RUN_ERROR, error = error.to_string())
             );

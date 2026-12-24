@@ -202,7 +202,7 @@ pub(super) fn validate_provider_id(id: &str) -> Result<(), String> {
     let valid = id
         .bytes()
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'));
-    if !valid || !id.as_bytes()[0].is_ascii_alphanumeric() {
+    if !valid || !id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric) {
         return Err(rust_i18n::t!(super::strings::ERROR_PROVIDER_ID_INVALID).to_string());
     }
     Ok(())

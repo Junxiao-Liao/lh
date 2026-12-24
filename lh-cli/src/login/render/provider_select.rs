@@ -39,18 +39,16 @@ pub(super) struct ProviderSelectSpec<'a> {
 
 pub(super) fn draw_provider_select(
     frame: &mut Frame<'_>,
-    spec: ProviderSelectSpec<'_>,
+    spec: &ProviderSelectSpec<'_>,
     hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
     let ProviderSelectSpec {
         area,
         flow,
-        selection,
-        choices,
         filter_editor,
         theme,
-        dragging,
-    } = spec;
+        ..
+    } = *spec;
     let search_height = if area.height >= 4 { 3 } else { 1 };
     let search_title = tr(strings::SEARCH_TITLE);
     let search_placeholder = tr(strings::SEARCH_PLACEHOLDER);
@@ -93,33 +91,7 @@ pub(super) fn draw_provider_select(
             hit_map,
         );
     }
-    let detail_lines: Vec<String> =
-        if area.height.saturating_sub(search_height + notice_height) >= 6 {
-            selection
-                .selected_index()
-                .and_then(|choice_index| {
-                    if let Some(choice) = choices.get(choice_index) {
-                        let configured = if choice.configured {
-                            format!("  {}", tr(strings::CONFIGURED))
-                        } else {
-                            String::new()
-                        };
-                        Some(format!("{}  {}{configured}", choice.id, choice.method))
-                    } else if !flow.logout && choice_index == choices.len() {
-                        Some(add_custom_provider_row())
-                    } else {
-                        None
-                    }
-                })
-                .map_or_default(|text| {
-                    wrap_line(&text, area.width.max(1) as usize)
-                        .into_iter()
-                        .take(2)
-                        .collect()
-                })
-        } else {
-            Vec::new()
-        };
+    let detail_lines = provider_detail_lines(spec, search_height, notice_height);
     let detail_height = detail_lines.len() as u16;
     let list_y = area.y.saturating_add(search_height + notice_height);
     let list_height = area
@@ -129,67 +101,7 @@ pub(super) fn draw_provider_select(
         return input;
     }
     let list_area = Rect::new(area.x, list_y, area.width, list_height);
-    let (inner, _) = render_section_box(
-        frame,
-        list_area,
-        &PanelSpec {
-            title: Some(&tr(strings::PROVIDERS_TITLE)),
-            badge: None,
-            focused: false,
-            tone: PanelTone::Default,
-            fill_bg: Some(theme.surface_raised),
-        },
-        false,
-        theme,
-    );
-    hit_map.push_selection_region(inner);
-    if inner.width == 0 || inner.height == 0 {
-        return input;
-    }
-    if selection.is_empty() {
-        render_text_lines(frame, inner, &tr(strings::EMPTY_FILTERED), theme.text_muted);
-        hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
-        return input;
-    }
-    let width = inner.width as usize;
-    let visible = selection.visible();
-    let mut lines = Vec::new();
-    let mut hits = Vec::new();
-    for (position, (choice_index, _)) in visible.iter().enumerate() {
-        lines.push(provider_line(
-            *choice_index,
-            choices,
-            flow.logout,
-            position == selection.selected_position(),
-            width,
-            theme,
-        ));
-        hits.push(ViewportHit {
-            line: position,
-            start_col: 0,
-            end_col: width,
-            target: HitTarget::LoginRow(position),
-        });
-    }
-    let mut window = LineWindow::new(lines);
-    window.hits = hits;
-    window.follow_line = flow
-        .scroll_offset
-        .is_none()
-        .then_some(selection.selected_position());
-    draw_line_window(
-        frame,
-        inner,
-        &window,
-        LineWindowView {
-            scroll: flow.scroll_offset,
-            scroll_zone: ScrollZone::OverlayList,
-            scrollbar_zone: ScrollbarZone::OverlayList,
-            dragging,
-        },
-        hit_map,
-        theme,
-    );
+    draw_provider_list(frame, list_area, spec, hit_map);
     if detail_height > 0 {
         let rendered_detail: Vec<Line<'static>> = detail_lines
             .into_iter()
@@ -206,6 +118,117 @@ pub(super) fn draw_provider_select(
         );
     }
     input
+}
+
+fn provider_detail_lines(
+    spec: &ProviderSelectSpec<'_>,
+    search_height: u16,
+    notice_height: u16,
+) -> Vec<String> {
+    if spec
+        .area
+        .height
+        .saturating_sub(search_height + notice_height)
+        < 6
+    {
+        return Vec::new();
+    }
+    spec.selection
+        .selected_index()
+        .and_then(|choice_index| {
+            if let Some(choice) = spec.choices.get(choice_index) {
+                let configured = if choice.configured {
+                    format!("  {}", tr(strings::CONFIGURED))
+                } else {
+                    String::new()
+                };
+                Some(format!("{}  {}{configured}", choice.id, choice.method))
+            } else if !spec.flow.logout && choice_index == spec.choices.len() {
+                Some(add_custom_provider_row())
+            } else {
+                None
+            }
+        })
+        .map_or_default(|text| {
+            wrap_line(&text, spec.area.width.max(1) as usize)
+                .into_iter()
+                .take(2)
+                .collect()
+        })
+}
+
+fn draw_provider_list(
+    frame: &mut Frame<'_>,
+    list_area: Rect,
+    spec: &ProviderSelectSpec<'_>,
+    hit_map: &mut HitMap,
+) {
+    let (inner, _) = render_section_box(
+        frame,
+        list_area,
+        &PanelSpec {
+            title: Some(&tr(strings::PROVIDERS_TITLE)),
+            badge: None,
+            focused: false,
+            tone: PanelTone::Default,
+            fill_bg: Some(spec.theme.surface_raised),
+        },
+        false,
+        spec.theme,
+    );
+    hit_map.push_selection_region(inner);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+    if spec.selection.is_empty() {
+        render_text_lines(
+            frame,
+            inner,
+            &tr(strings::EMPTY_FILTERED),
+            spec.theme.text_muted,
+        );
+        hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
+        return;
+    }
+    let width = inner.width as usize;
+    let mut lines = Vec::new();
+    let mut hits = Vec::new();
+    for (position, (choice_index, _)) in spec.selection.visible().iter().enumerate() {
+        lines.push(provider_line(
+            *choice_index,
+            spec.choices,
+            spec.flow.logout,
+            position == spec.selection.selected_position(),
+            width,
+            spec.theme,
+        ));
+        hits.push(ViewportHit {
+            line: position,
+            start_col: 0,
+            end_col: width,
+            target: HitTarget::LoginRow(position),
+        });
+    }
+    let mut window = LineWindow::new(lines);
+    window.hits = hits;
+    window.follow_line = spec
+        .flow
+        .scroll_offset
+        .is_none()
+        .then_some(spec.selection.selected_position());
+    draw_line_window(
+        frame,
+        inner,
+        &window,
+        LineWindowView {
+            scroll: spec.flow.scroll_offset,
+            scroll_zone: ScrollZone::OverlayList,
+            scrollbar_zone: ScrollbarZone::OverlayList,
+            dragging: spec.dragging,
+        },
+        hit_map,
+        spec.theme,
+    );
 }
 
 fn provider_line(

@@ -29,7 +29,7 @@ pub struct LayoutSpec {
     pub dock_lines: u16,
 }
 
-pub fn compute(spec: LayoutSpec) -> Layout {
+pub fn compute(spec: &LayoutSpec) -> Layout {
     let LayoutSpec {
         width,
         height,
@@ -38,7 +38,7 @@ pub fn compute(spec: LayoutSpec) -> Layout {
         footer_focused,
         has_toast,
         dock_lines,
-    } = spec;
+    } = *spec;
     let header_h = if height >= 3 { 1 } else { 0 };
     let header_rule_h = u16::from(height >= 9 && header_h > 0);
     let status_h = if height >= 2 { 1 } else { 0 };
@@ -77,63 +77,22 @@ pub fn compute(spec: LayoutSpec) -> Layout {
     let transcript_h = height.saturating_sub(used);
 
     let mut y = 0u16;
-    let header = Rect::new(0, y, width, header_h);
-    y += header_h;
-
-    let header_rule = if header_rule_h > 0 {
-        let rect = Rect::new(0, y, width, 1);
-        y += 1;
-        Some(rect)
-    } else {
-        None
+    let mut take = |h: u16| {
+        let rect = Rect::new(0, y, width, h);
+        y += h;
+        rect
     };
-
-    let transcript = Rect::new(0, y, width, transcript_h);
-    y += transcript_h;
-
-    let dock = if dock_h > 0 {
-        let rect = Rect::new(0, y, width, dock_h);
-        y += dock_h;
-        Some(rect)
-    } else {
-        None
-    };
-
-    let toast = if toast_h > 0 {
-        let rect = Rect::new(0, y, width, toast_h);
-        y += toast_h;
-        Some(rect)
-    } else {
-        None
-    };
-
-    let composer_top_rule = if show_rules && !suppress_composer_top_rule {
-        let rect = Rect::new(0, y, width, 1);
-        y += 1;
-        Some(rect)
-    } else {
-        None
-    };
-
-    let composer = Rect::new(0, y, width, composer_h);
-    y += composer_h;
-
-    let composer_bottom_rule = if show_rules {
-        let rect = Rect::new(0, y, width, 1);
-        y += 1;
-        Some(rect)
-    } else {
-        None
-    };
-
-    let status = Rect::new(0, y, width, status_h);
-    y += status_h;
-
-    let tasks = if footer_h > 0 && y < height {
-        Some(Rect::new(0, y, width, footer_h.min(height - y)))
-    } else {
-        None
-    };
+    let header = take(header_h);
+    let header_rule = (header_rule_h > 0).then(|| take(header_rule_h));
+    let transcript = take(transcript_h);
+    let dock = (dock_h > 0).then(|| take(dock_h));
+    let toast = (toast_h > 0).then(|| take(toast_h));
+    let composer_top_rule = (show_rules && !suppress_composer_top_rule).then(|| take(1));
+    let composer = take(composer_h);
+    let composer_bottom_rule = show_rules.then(|| take(1));
+    let status = take(status_h);
+    let tasks =
+        (footer_h > 0 && y < height).then(|| Rect::new(0, y, width, footer_h.min(height - y)));
 
     Layout {
         header,

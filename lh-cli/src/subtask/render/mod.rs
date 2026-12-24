@@ -96,7 +96,7 @@ pub fn draw_subtask_screen(
         } => {
             let input = draw_select(
                 frame,
-                SelectAgentSpec {
+                &SelectAgentSpec {
                     area: body,
                     flow,
                     selection,
@@ -113,7 +113,17 @@ pub fn draw_subtask_screen(
             }
         }
         SubtaskStage::EnterTask { agent, editor, .. } => {
-            let input = draw_task(frame, body, flow, agent, editor, theme, hit_map);
+            let input = draw_task(
+                frame,
+                &task::TaskDrawSpec {
+                    area: body,
+                    flow,
+                    agent,
+                    editor,
+                },
+                theme,
+                hit_map,
+            );
             SubtaskOverlayRender {
                 input,
                 screen: metrics,

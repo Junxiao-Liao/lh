@@ -24,15 +24,15 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
             }
             overlay_input::prune_closed_interactions(state);
         }
-        Effect::OpenSession { id } => open_session(id, state, handles).await,
+        Effect::OpenSession { id } => Box::pin(open_session(id, state, handles)).await,
         Effect::NewSession => new_session(state, handles),
-        Effect::ForkSession { session } => fork_session(session, state, handles).await,
+        Effect::ForkSession { session } => Box::pin(fork_session(session, state, handles)).await,
         Effect::Rewind {
             session,
             ordinal,
             prefill,
         } => rewind(session, ordinal, prefill, handles),
-        Effect::WritePlan { session, entries } => write_plan(session, entries, handles),
+        Effect::WritePlan { session, entries } => write_plan(&session, entries, handles),
         Effect::SideRequest {
             session,
             question,
@@ -40,7 +40,7 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
         } => side_request(session, question, cancel, handles),
         Effect::OpenChildSession { id } => open_child_session_effect(state, handles, id),
         Effect::ResumeChild { session, child_id } => {
-            resume_child(session, child_id, state, handles)
+            resume_child(session, &child_id, state, handles);
         }
         _ => {}
     }
@@ -95,7 +95,7 @@ async fn open_session(id: String, state: &mut AppState, handles: &mut Handles) {
         }
         return;
     }
-    open_loaded_session(id, state, handles).await;
+    Box::pin(open_loaded_session(id, state, handles)).await;
 }
 
 fn new_session(state: &mut AppState, handles: &mut Handles) {
@@ -138,7 +138,7 @@ async fn fork_session(session: String, state: &mut AppState, handles: &mut Handl
                 t!("app.session_copied", id = id.as_str()),
                 ToastKind::Success,
             );
-            open_session(id, state, handles).await;
+            Box::pin(open_session(id, state, handles)).await;
         }
         Err(error) => state.set_toast(error, ToastKind::Error),
     }
@@ -179,10 +179,10 @@ fn rewind(
     });
 }
 
-fn write_plan(session: String, entries: Vec<lh_core::api::session::PlanEntry>, handles: &Handles) {
+fn write_plan(session: &str, entries: Vec<lh_core::api::session::PlanEntry>, handles: &Handles) {
     let runner = handles
         .bridges
-        .get(&session)
+        .get(session)
         .map(|bridge| std::sync::Arc::clone(bridge.runner()));
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
@@ -247,7 +247,7 @@ fn side_request(
 
 fn resume_child(
     session: String,
-    child_id: lh_core::api::storage::SessionId,
+    child_id: &lh_core::api::storage::SessionId,
     state: &mut AppState,
     handles: &Handles,
 ) {
@@ -257,6 +257,7 @@ fn resume_child(
     };
     let runner = std::sync::Arc::clone(bridge.runner());
     let tx = handles.engine_tx.clone();
+    let child_id = child_id.clone();
     tokio::spawn(async move {
         if let Err(error) = runner.resume_child(&child_id, None, true, now_ms()).await {
             let _ = tx.send(EngineMessage::Session {

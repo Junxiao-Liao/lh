@@ -24,52 +24,10 @@ pub(super) fn draw_step_progress(
 ) {
     let width = area.width as usize;
     let left = format!("lh › {}", rust_i18n::t!("onboarding.breadcrumb_setup"));
-    let full: Vec<String> = OnboardingStep::ALL
-        .iter()
-        .map(|step| format!("{} {}", step.number(), step.label()))
-        .collect();
-    let compact: Vec<String> = OnboardingStep::ALL
-        .iter()
-        .map(|step| step.number().to_string())
-        .collect();
+    let (items, step_indexes, use_full_labels, decorated_done) =
+        select_step_progress(flow, &left, width);
     let separator = " · ";
     let separator_width = display_width(separator);
-    let decorated_done = OnboardingStep::ALL
-        .iter()
-        .filter(|step| flow.status_of(**step) == StepStatus::Done)
-        .count();
-    let full_width: usize = full.iter().map(|item| display_width(item)).sum::<usize>()
-        + separator_width * (full.len() - 1)
-        + decorated_done * 2;
-    let compact_width: usize = compact
-        .iter()
-        .map(|item| display_width(item))
-        .sum::<usize>()
-        + separator_width * (compact.len() - 1);
-    let available = width.saturating_sub(display_width(&left) + 4);
-    let use_full_labels = full_width <= available;
-    let items = if use_full_labels {
-        full
-    } else if compact_width <= available {
-        compact
-    } else {
-        vec![
-            rust_i18n::t!(
-                "onboarding.step_compact",
-                number = flow.current.number(),
-                total = OnboardingStep::ALL.len()
-            )
-            .to_string(),
-        ]
-    };
-    let step_indexes: Vec<usize> = if items.len() == OnboardingStep::ALL.len() {
-        OnboardingStep::ALL
-            .iter()
-            .map(|step| step.index())
-            .collect()
-    } else {
-        vec![flow.current.index()]
-    };
     let items_width: usize = items.iter().map(|item| display_width(item)).sum::<usize>()
         + separator_width * items.len().saturating_sub(1)
         + if use_full_labels {
@@ -100,8 +58,15 @@ pub(super) fn draw_step_progress(
             ));
             column += separator_width;
         }
-        let index = step_indexes[position];
-        let step = OnboardingStep::ALL[index];
+        let (Some(&index), Some(&step)) = (
+            step_indexes.get(position),
+            step_indexes
+                .get(position)
+                .and_then(|&idx| OnboardingStep::ALL.get(idx)),
+        ) else {
+            continue;
+        };
+        let _ = index;
         let status = flow.status_of(step);
         let text = if status == StepStatus::Done && use_full_labels {
             format!("{} {}", glyphs::ON, item)
@@ -243,4 +208,57 @@ pub(super) fn draw_page_header(
             Rect::new(area.x, row, area.width, 1),
         );
     }
+}
+
+fn select_step_progress(
+    flow: &OnboardingFlow,
+    left: &str,
+    width: usize,
+) -> (Vec<String>, Vec<usize>, bool, usize) {
+    let full: Vec<String> = OnboardingStep::ALL
+        .iter()
+        .map(|step| format!("{} {}", step.number(), step.label()))
+        .collect();
+    let compact: Vec<String> = OnboardingStep::ALL
+        .iter()
+        .map(|step| step.number().to_string())
+        .collect();
+    let separator_width = display_width(" · ");
+    let decorated_done = OnboardingStep::ALL
+        .iter()
+        .filter(|step| flow.status_of(**step) == StepStatus::Done)
+        .count();
+    let full_width: usize = full.iter().map(|item| display_width(item)).sum::<usize>()
+        + separator_width * (full.len() - 1)
+        + decorated_done * 2;
+    let compact_width: usize = compact
+        .iter()
+        .map(|item| display_width(item))
+        .sum::<usize>()
+        + separator_width * (compact.len() - 1);
+    let available = width.saturating_sub(display_width(left) + 4);
+    let use_full_labels = full_width <= available;
+    let items = if use_full_labels {
+        full
+    } else if compact_width <= available {
+        compact
+    } else {
+        vec![
+            rust_i18n::t!(
+                "onboarding.step_compact",
+                number = flow.current.number(),
+                total = OnboardingStep::ALL.len()
+            )
+            .to_string(),
+        ]
+    };
+    let step_indexes: Vec<usize> = if items.len() == OnboardingStep::ALL.len() {
+        OnboardingStep::ALL
+            .iter()
+            .map(|step| step.index())
+            .collect()
+    } else {
+        vec![flow.current.index()]
+    };
+    (items, step_indexes, use_full_labels, decorated_done)
 }

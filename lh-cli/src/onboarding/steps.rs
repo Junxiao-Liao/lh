@@ -120,16 +120,28 @@ impl OnboardingFlow {
     pub fn first_run(has_connected_provider: bool, has_model: bool) -> Self {
         let mut statuses = [StepStatus::Upcoming; 6];
         let current = if !has_connected_provider {
-            statuses[OnboardingStep::Provider.index()] = StepStatus::Current;
+            if let Some(slot) = statuses.get_mut(OnboardingStep::Provider.index()) {
+                *slot = StepStatus::Current;
+            }
             OnboardingStep::Provider
         } else if !has_model {
-            statuses[OnboardingStep::Provider.index()] = StepStatus::Done;
-            statuses[OnboardingStep::Model.index()] = StepStatus::Current;
+            if let Some(slot) = statuses.get_mut(OnboardingStep::Provider.index()) {
+                *slot = StepStatus::Done;
+            }
+            if let Some(slot) = statuses.get_mut(OnboardingStep::Model.index()) {
+                *slot = StepStatus::Current;
+            }
             OnboardingStep::Model
         } else {
-            statuses[OnboardingStep::Provider.index()] = StepStatus::Done;
-            statuses[OnboardingStep::Model.index()] = StepStatus::Done;
-            statuses[OnboardingStep::Permissions.index()] = StepStatus::Current;
+            if let Some(slot) = statuses.get_mut(OnboardingStep::Provider.index()) {
+                *slot = StepStatus::Done;
+            }
+            if let Some(slot) = statuses.get_mut(OnboardingStep::Model.index()) {
+                *slot = StepStatus::Done;
+            }
+            if let Some(slot) = statuses.get_mut(OnboardingStep::Permissions.index()) {
+                *slot = StepStatus::Current;
+            }
             OnboardingStep::Permissions
         };
         Self {
@@ -147,7 +159,10 @@ impl OnboardingFlow {
     }
 
     pub fn status_of(&self, step: OnboardingStep) -> StepStatus {
-        self.statuses[step.index()]
+        self.statuses
+            .get(step.index())
+            .copied()
+            .unwrap_or(StepStatus::Upcoming)
     }
 
     pub fn can_advance(&self, has_provider: bool, has_model: bool) -> bool {
@@ -223,12 +238,16 @@ impl OnboardingFlow {
     pub fn jump_to(&mut self, step: OnboardingStep) {
         self.confirm_quit = false;
         let curr_idx = self.current.index();
-        if self.statuses[curr_idx] == StepStatus::Current {
-            self.statuses[curr_idx] = StepStatus::Upcoming;
+        if let Some(slot) = self.statuses.get_mut(curr_idx)
+            && *slot == StepStatus::Current
+        {
+            *slot = StepStatus::Upcoming;
         }
         self.current = step;
         self.in_hub = false;
-        self.statuses[step.index()] = StepStatus::Current;
+        if let Some(slot) = self.statuses.get_mut(step.index()) {
+            *slot = StepStatus::Current;
+        }
         self.focus = SetupFocus::Content;
         self.content_index = 0;
         self.scroll = 0;

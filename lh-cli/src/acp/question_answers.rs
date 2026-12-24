@@ -54,8 +54,8 @@ fn read_answers<'a>(
     let mut replies = Vec::with_capacity(prompt.questions.len());
     for (index, item) in prompt.questions.iter().enumerate() {
         let (answer, other, note) = question_fields(index, prompt.questions.len());
-        let answers = question_selections(item, read(&answer), read(&other))?;
-        let note = optional_text(read(&note))?;
+        let answers = question_selections(item, read(&answer).as_ref(), read(&other).as_ref())?;
+        let note = optional_text(read(&note).as_ref())?;
         any_answered |= !answers.is_empty();
         replies.push(format_answer(
             &item.question,
@@ -72,7 +72,7 @@ fn read_answers<'a>(
     Ok(QuestionAnswer::Answered(replies.join("\n\n")))
 }
 
-fn optional_text(value: Option<AnswerValue<'_>>) -> Result<Option<String>, QuestionError> {
+fn optional_text(value: Option<&AnswerValue<'_>>) -> Result<Option<String>, QuestionError> {
     match value {
         None => Ok(None),
         Some(AnswerValue::Text(text)) => {
@@ -89,8 +89,8 @@ fn optional_text(value: Option<AnswerValue<'_>>) -> Result<Option<String>, Quest
 
 fn question_selections(
     item: &QuestionItem,
-    answer: Option<AnswerValue<'_>>,
-    other: Option<AnswerValue<'_>>,
+    answer: Option<&AnswerValue<'_>>,
+    other: Option<&AnswerValue<'_>>,
 ) -> Result<Vec<String>, QuestionError> {
     let custom = optional_text(other)?;
     if item.options.is_empty() {
@@ -117,7 +117,7 @@ fn question_selections(
     let mut selected = Vec::new();
     match answer {
         None => {}
-        Some(AnswerValue::Text(text)) if !item.allow_multiple => {
+        Some(&AnswerValue::Text(text)) if !item.allow_multiple => {
             if !text.is_empty() {
                 if !item.options.iter().any(|option| option.label == text) {
                     return Err(invalid_answer());
@@ -125,7 +125,7 @@ fn question_selections(
                 selected.push(text.to_owned());
             }
         }
-        Some(AnswerValue::Selections(items)) if item.allow_multiple => {
+        Some(&AnswerValue::Selections(items)) if item.allow_multiple => {
             let mut seen = HashSet::new();
             for label in items {
                 if label.is_empty()

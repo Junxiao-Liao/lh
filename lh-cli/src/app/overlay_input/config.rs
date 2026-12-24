@@ -319,33 +319,7 @@ fn finish_config(
             vec![Effect::RevokeGrant(entry)]
         }
         ConfigOutcome::OpenModelSlot { slot, scope } => {
-            let resolved = crate::models::resolve_slot(slot, &surface.snapshot.keys);
-            let inherited_summary = slot.parent().map(|parent| {
-                let p = crate::models::resolve_slot(parent, &surface.snapshot.keys);
-                match p.model {
-                    Some(m) => format!(
-                        "{} · {}",
-                        crate::models::short_model_name(&m),
-                        crate::models::effort_label(p.effort)
-                    ),
-                    None => rust_i18n::t!(crate::models::strings::UNSET).to_string(),
-                }
-            });
-            let provider_names: Vec<String> =
-                state.providers.iter().map(|p| p.id.clone()).collect();
-            let picker = ModelEffortPicker::loading(crate::models::ModelPickerInit {
-                slot,
-                active_model: resolved.model,
-                inherited_summary,
-                initial_effort: resolved.effort,
-                providers: provider_names,
-                scope,
-                stage: ModelEffortStage::ChooseModel,
-                continuation: PickerContinuation::Close,
-            });
-            surface.open_model_effort(picker);
-            state.push_overlay(Overlay::Config(Box::new(surface)));
-            vec![Effect::LoadConfigModelSlot { slot, scope }]
+            open_config_model_slot(state, surface, slot, scope)
         }
         ConfigOutcome::OpenExtensionSetup => {
             let continuation = crate::extension_setup::ExtensionSetupContinuation::ReturnToConfig {
@@ -381,4 +355,38 @@ fn finish_config(
             Vec::new()
         }
     }
+}
+
+fn open_config_model_slot(
+    state: &mut AppState,
+    mut surface: ConfigSurface,
+    slot: crate::models::ModelSlot,
+    scope: lh_core::api::config::WriteScope,
+) -> Vec<Effect> {
+    let resolved = crate::models::resolve_slot(slot, &surface.snapshot.keys);
+    let inherited_summary = slot.parent().map(|parent| {
+        let p = crate::models::resolve_slot(parent, &surface.snapshot.keys);
+        match p.model {
+            Some(m) => format!(
+                "{} · {}",
+                crate::models::short_model_name(&m),
+                crate::models::effort_label(p.effort)
+            ),
+            None => rust_i18n::t!(crate::models::strings::UNSET).to_string(),
+        }
+    });
+    let provider_names: Vec<String> = state.providers.iter().map(|p| p.id.clone()).collect();
+    let picker = ModelEffortPicker::loading(crate::models::ModelPickerInit {
+        slot,
+        active_model: resolved.model,
+        inherited_summary,
+        initial_effort: resolved.effort,
+        providers: provider_names,
+        scope,
+        stage: ModelEffortStage::ChooseModel,
+        continuation: PickerContinuation::Close,
+    });
+    surface.open_model_effort(picker);
+    state.push_overlay(Overlay::Config(Box::new(surface)));
+    vec![Effect::LoadConfigModelSlot { slot, scope }]
 }

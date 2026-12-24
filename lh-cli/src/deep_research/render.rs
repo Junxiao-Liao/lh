@@ -100,108 +100,19 @@ pub fn draw_deep_research_screen(
     }
     match &flow.stage {
         DeepResearchStage::SelectDepth { selection, depths } => {
-            let warning_height = if !flow.web_tools_available && body.height >= 12 {
-                4
-            } else {
-                0
-            };
-            if warning_height > 0 {
-                let warning_area = Rect::new(body.x, body.y, body.width, warning_height);
-                let (warning_inner, _) = render_section_box(
-                    frame,
-                    warning_area,
-                    &PanelSpec {
-                        title: None,
-                        badge: None,
-                        focused: false,
-                        tone: PanelTone::Warning,
-                        fill_bg: Some(theme.surface_raised),
-                    },
-                    false,
-                    theme,
-                );
-                hit_map.push_selection_region(warning_inner);
-                let warning_lines: Vec<Line<'static>> = wrap_line(
-                    &no_web_tools,
-                    warning_inner.width.saturating_sub(1) as usize,
-                )
-                .into_iter()
-                .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.warning))))
-                .collect();
-                frame.render_widget(Paragraph::new(warning_lines), warning_inner);
-            }
-            let selected_detail_lines: Vec<String> = if body.height >= 8 {
-                selection
-                    .selected_index()
-                    .and_then(|idx| depths.get(idx))
-                    .map_or_default(|depth| {
-                        wrap_line(&strings::depth_label(*depth), body.width.max(1) as usize)
-                            .into_iter()
-                            .take(2)
-                            .collect()
-                    })
-            } else {
-                Vec::new()
-            };
-            let hint_lines: Vec<String> = if body.height >= 8 {
-                wrap_line(&strings::select_depth_hint(), body.width.max(1) as usize)
-                    .into_iter()
-                    .take(2)
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            let detail_height = selected_detail_lines.len() as u16;
-            let hint_height = hint_lines.len() as u16;
-            let list_y = body.y.saturating_add(warning_height);
-            let list_height = body
-                .height
-                .saturating_sub(warning_height + detail_height + hint_height);
-            draw_depths(
+            draw_select_depth_body(
                 frame,
-                DepthListSpec {
-                    area: Rect::new(body.x, list_y, body.width, list_height),
+                body,
+                &DepthSelectBodySpec {
                     flow,
-                    selected: selection.selected_position(),
+                    selection,
                     depths,
+                    no_web_tools: &no_web_tools,
                     dragging,
                 },
                 theme,
                 hit_map,
             );
-            if detail_height > 0 {
-                let rendered_detail: Vec<Line<'static>> = selected_detail_lines
-                    .into_iter()
-                    .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text))))
-                    .collect();
-                frame.render_widget(
-                    Paragraph::new(rendered_detail),
-                    Rect::new(
-                        body.x,
-                        list_y.saturating_add(list_height),
-                        body.width,
-                        detail_height,
-                    ),
-                );
-            }
-            if hint_height > 0 {
-                let rendered_hint: Vec<Line<'static>> = hint_lines
-                    .into_iter()
-                    .map(|line| {
-                        Line::from(Span::styled(line, Style::default().fg(theme.text_muted)))
-                    })
-                    .collect();
-                frame.render_widget(
-                    Paragraph::new(rendered_hint),
-                    Rect::new(
-                        body.x,
-                        body.y
-                            .saturating_add(body.height.saturating_sub(hint_height)),
-                        body.width,
-                        hint_height,
-                    ),
-                );
-            }
             DeepResearchOverlayRender {
                 input: None,
                 screen: metrics,
@@ -214,6 +125,123 @@ pub fn draw_deep_research_screen(
                 screen: metrics,
             }
         }
+    }
+}
+
+struct DepthSelectBodySpec<'a> {
+    flow: &'a DeepResearchFlow,
+    selection: &'a crate::selection::Selection,
+    depths: &'a [lh_core::api::deep_research::DeepResearchDepth],
+    no_web_tools: &'a str,
+    dragging: bool,
+}
+
+fn draw_select_depth_body(
+    frame: &mut Frame<'_>,
+    body: Rect,
+    spec: &DepthSelectBodySpec<'_>,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
+    let warning_height = if !spec.flow.web_tools_available && body.height >= 12 {
+        4
+    } else {
+        0
+    };
+    if warning_height > 0 {
+        let warning_area = Rect::new(body.x, body.y, body.width, warning_height);
+        let (warning_inner, _) = render_section_box(
+            frame,
+            warning_area,
+            &PanelSpec {
+                title: None,
+                badge: None,
+                focused: false,
+                tone: PanelTone::Warning,
+                fill_bg: Some(theme.surface_raised),
+            },
+            false,
+            theme,
+        );
+        hit_map.push_selection_region(warning_inner);
+        let warning_lines: Vec<Line<'static>> = wrap_line(
+            spec.no_web_tools,
+            warning_inner.width.saturating_sub(1) as usize,
+        )
+        .into_iter()
+        .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.warning))))
+        .collect();
+        frame.render_widget(Paragraph::new(warning_lines), warning_inner);
+    }
+    let selected_detail_lines: Vec<String> = if body.height >= 8 {
+        spec.selection
+            .selected_index()
+            .and_then(|idx| spec.depths.get(idx))
+            .map_or_default(|depth| {
+                wrap_line(&strings::depth_label(*depth), body.width.max(1) as usize)
+                    .into_iter()
+                    .take(2)
+                    .collect()
+            })
+    } else {
+        Vec::new()
+    };
+    let hint_lines: Vec<String> = if body.height >= 8 {
+        wrap_line(&strings::select_depth_hint(), body.width.max(1) as usize)
+            .into_iter()
+            .take(2)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let detail_height = selected_detail_lines.len() as u16;
+    let hint_height = hint_lines.len() as u16;
+    let list_y = body.y.saturating_add(warning_height);
+    let list_height = body
+        .height
+        .saturating_sub(warning_height + detail_height + hint_height);
+    draw_depths(
+        frame,
+        &DepthListSpec {
+            area: Rect::new(body.x, list_y, body.width, list_height),
+            flow: spec.flow,
+            selected: spec.selection.selected_position(),
+            depths: spec.depths,
+            dragging: spec.dragging,
+        },
+        theme,
+        hit_map,
+    );
+    if detail_height > 0 {
+        let rendered_detail: Vec<Line<'static>> = selected_detail_lines
+            .into_iter()
+            .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text))))
+            .collect();
+        frame.render_widget(
+            Paragraph::new(rendered_detail),
+            Rect::new(
+                body.x,
+                list_y.saturating_add(list_height),
+                body.width,
+                detail_height,
+            ),
+        );
+    }
+    if hint_height > 0 {
+        let rendered_hint: Vec<Line<'static>> = hint_lines
+            .into_iter()
+            .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text_muted))))
+            .collect();
+        frame.render_widget(
+            Paragraph::new(rendered_hint),
+            Rect::new(
+                body.x,
+                body.y
+                    .saturating_add(body.height.saturating_sub(hint_height)),
+                body.width,
+                hint_height,
+            ),
+        );
     }
 }
 
@@ -244,11 +272,11 @@ struct DepthListSpec<'a> {
 
 fn draw_depths(
     frame: &mut Frame<'_>,
-    spec: DepthListSpec<'_>,
+    spec: &DepthListSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
 ) {
-    let DepthListSpec {
+    let &DepthListSpec {
         area,
         flow,
         selected,
@@ -435,7 +463,7 @@ fn draw_question(
     if remaining > 0 {
         let hint = strings::question_hint(match &flow.stage {
             DeepResearchStage::EnterQuestion { depth, .. } => depth.as_str(),
-            _ => "",
+            DeepResearchStage::SelectDepth { .. } => "",
         });
         let wrapped: Vec<Line<'static>> = wrap_line(&hint, area.width.max(1) as usize)
             .into_iter()

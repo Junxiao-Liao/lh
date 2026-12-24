@@ -5,7 +5,7 @@ use crate::{
         model::{ConfigEdit, ConfigPane, ConfigRoute},
         pages_core::build_page_items,
         render_edit::{ModelListViewport, build_edit_window},
-        render_list::{build_items_window, build_rail_window},
+        render_list::{ItemsWindowSpec, build_items_window, build_rail_window},
         strings,
         surface::ConfigSurface,
     },
@@ -108,46 +108,7 @@ pub(super) fn draw_split_content(
 
     let body_width = body_inner.width as usize;
     let viewport_height = body_inner.height as usize;
-    let (window, model_list) = if surface.edit.is_some() {
-        build_edit_window(
-            surface,
-            body_width.saturating_sub(1).max(1),
-            viewport_height,
-            body_theme,
-        )
-    } else if surface.route == ConfigRoute::Hub {
-        let preview = build_page_items(surface.active_rail_page(), &surface.snapshot);
-        let preview_selectable: Vec<usize> = preview
-            .iter()
-            .enumerate()
-            .filter_map(|(index, item)| item.is_selectable().then_some(index))
-            .collect();
-        (
-            build_items_window(
-                &preview,
-                &preview_selectable,
-                None,
-                false,
-                body_width.saturating_sub(1).max(1),
-                body_theme,
-                None,
-            ),
-            None,
-        )
-    } else {
-        (
-            build_items_window(
-                &surface.items,
-                &surface.selectable_items,
-                Some(surface.selection.selected_position()),
-                surface.pane == ConfigPane::Body,
-                body_width.saturating_sub(1).max(1),
-                body_theme,
-                surface.inline_choice.as_ref(),
-            ),
-            None,
-        )
-    };
+    let (window, model_list) = split_body_window(surface, body_width, viewport_height, body_theme);
     let scroll = if surface.edit.is_some() {
         surface.editor_scroll
     } else {
@@ -169,7 +130,7 @@ pub(super) fn draw_split_content(
     if let Some(model_list) = model_list {
         register_model_list_viewport(
             frame,
-            ModelListOverlay {
+            &ModelListOverlay {
                 area: body_inner,
                 offset: rendered.offset,
                 model_list,
@@ -217,13 +178,15 @@ pub(super) fn draw_narrow_content(
     } else {
         (
             build_items_window(
-                &surface.items,
-                &surface.selectable_items,
-                Some(surface.selection.selected_position()),
-                true,
-                width.saturating_sub(1).max(1),
+                &ItemsWindowSpec {
+                    items: &surface.items,
+                    selectable_items: &surface.selectable_items,
+                    selected_position: Some(surface.selection.selected_position()),
+                    focus_rows: true,
+                    width: width.saturating_sub(1).max(1),
+                    inline_choice: surface.inline_choice.as_ref(),
+                },
                 theme,
-                surface.inline_choice.as_ref(),
             ),
             None,
         )
@@ -249,7 +212,7 @@ pub(super) fn draw_narrow_content(
     if let Some(model_list) = model_list {
         register_model_list_viewport(
             frame,
-            ModelListOverlay {
+            &ModelListOverlay {
                 area: inner,
                 offset: rendered.offset,
                 model_list,
@@ -260,6 +223,54 @@ pub(super) fn draw_narrow_content(
         );
     }
     cursor_metrics(inner, &window, rendered.cursor_row, surface)
+}
+
+fn split_body_window(
+    surface: &ConfigSurface,
+    body_width: usize,
+    viewport_height: usize,
+    body_theme: &Theme,
+) -> (LineWindow, Option<ModelListViewport>) {
+    let inner_width = body_width.saturating_sub(1).max(1);
+    if surface.edit.is_some() {
+        build_edit_window(surface, inner_width, viewport_height, body_theme)
+    } else if surface.route == ConfigRoute::Hub {
+        let preview = build_page_items(surface.active_rail_page(), &surface.snapshot);
+        let preview_selectable: Vec<usize> = preview
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| item.is_selectable().then_some(index))
+            .collect();
+        (
+            build_items_window(
+                &ItemsWindowSpec {
+                    items: &preview,
+                    selectable_items: &preview_selectable,
+                    selected_position: None,
+                    focus_rows: false,
+                    width: inner_width,
+                    inline_choice: None,
+                },
+                body_theme,
+            ),
+            None,
+        )
+    } else {
+        (
+            build_items_window(
+                &ItemsWindowSpec {
+                    items: &surface.items,
+                    selectable_items: &surface.selectable_items,
+                    selected_position: Some(surface.selection.selected_position()),
+                    focus_rows: surface.pane == ConfigPane::Body,
+                    width: inner_width,
+                    inline_choice: surface.inline_choice.as_ref(),
+                },
+                body_theme,
+            ),
+            None,
+        )
+    }
 }
 
 fn cursor_metrics(
@@ -285,11 +296,11 @@ fn cursor_metrics(
 
 fn register_model_list_viewport(
     frame: &mut Frame<'_>,
-    overlay: ModelListOverlay,
+    overlay: &ModelListOverlay,
     hit_map: &mut HitMap,
     theme: &Theme,
 ) {
-    let model_list = overlay.model_list;
+    let model_list = &overlay.model_list;
     if model_list.total_items <= model_list.height || model_list.height == 0 {
         return;
     }

@@ -183,8 +183,9 @@ impl ExtensionDrawerState {
                 } else {
                     position.checked_sub(1).unwrap_or(decl.options.len() - 1)
                 };
-                self.config_values
-                    .insert(decl.name, decl.options[next].clone());
+                if let Some(value) = decl.options.get(next) {
+                    self.config_values.insert(decl.name, value.clone());
+                }
                 self.refresh_validation_note();
                 true
             }

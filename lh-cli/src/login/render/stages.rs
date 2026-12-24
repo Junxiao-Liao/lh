@@ -19,15 +19,25 @@ use crate::{
     },
 };
 
+pub(super) struct CredentialDrawSpec<'a> {
+    pub(super) flow: &'a LoginFlow,
+    pub(super) provider_id: &'a str,
+    pub(super) editor: &'a Editor,
+    pub(super) theme: &'a Theme,
+}
+
 pub(super) fn draw_credential(
     frame: &mut Frame<'_>,
     area: Rect,
-    flow: &LoginFlow,
-    provider_id: &str,
-    editor: &Editor,
-    theme: &Theme,
+    spec: &CredentialDrawSpec<'_>,
     hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
+    let CredentialDrawSpec {
+        flow,
+        provider_id,
+        editor,
+        theme,
+    } = *spec;
     let input_height = if area.height >= 3 { 3 } else { 1 };
     let title = tr(strings::KEY_TITLE);
     let placeholder = t!(strings::KEY_PLACEHOLDER, provider = provider_id).to_string();
@@ -48,15 +58,25 @@ pub(super) fn draw_credential(
     input
 }
 
+pub(super) struct SubscriptionDrawSpec<'a> {
+    pub(super) flow: &'a LoginFlow,
+    pub(super) url: &'a str,
+    pub(super) tick: usize,
+    pub(super) theme: &'a Theme,
+}
+
 pub(super) fn draw_subscription(
     frame: &mut Frame<'_>,
     area: Rect,
-    flow: &LoginFlow,
-    url: &str,
-    tick: usize,
-    theme: &Theme,
+    spec: &SubscriptionDrawSpec<'_>,
     hit_map: &mut HitMap,
 ) {
+    let SubscriptionDrawSpec {
+        flow,
+        url,
+        tick,
+        theme,
+    } = *spec;
     let message_height = if flow.message.is_some() && area.height >= 7 {
         3
     } else {
@@ -93,7 +113,10 @@ pub(super) fn draw_subscription(
             )));
         }
         lines.push(Line::default());
-        let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][tick % 10];
+        let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+            .get(tick % 10)
+            .copied()
+            .unwrap_or("⠋");
         lines.push(Line::from(Span::styled(
             format!("{spinner} {}", tr(strings::SUBSCRIPTION_WAITING)),
             Style::default().fg(theme.text_muted),

@@ -90,7 +90,7 @@ impl DeepResearchFlow {
     pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
         match &mut self.stage {
             DeepResearchStage::EnterQuestion { editor, .. } => Some(editor),
-            _ => None,
+            DeepResearchStage::SelectDepth { .. } => None,
         }
     }
 

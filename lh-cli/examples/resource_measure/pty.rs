@@ -66,7 +66,11 @@ impl Pty {
         loop {
             match self.master.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
-                Ok(read) => output.extend_from_slice(&buffer[..read]),
+                Ok(read) => {
+                    if let Some(slice) = buffer.get(..read) {
+                        output.extend_from_slice(slice);
+                    }
+                }
             }
         }
         output

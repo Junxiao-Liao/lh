@@ -16,67 +16,16 @@ use crate::{
 pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut Handles) {
     match effect {
         Effect::WriteConfig { key, value, scope } => {
-            let workspace_root = handles.workspace_root().to_path_buf();
-            let result = write_config_key(
-                handles.writer_mut(),
-                &workspace_root,
-                &key,
-                &value,
-                scope,
-                now_ms(),
-            )
-            .await;
-            refresh_config_state(state, handles);
-            let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
+            write_config_many(state, handles, vec![(key, value)], scope, false).await;
         }
         Effect::WriteConfigMany { entries, scope } => {
-            let workspace_root = handles.workspace_root().to_path_buf();
-            let mut result = Ok(t!(
-                "config.saved_many",
-                count = entries.len(),
-                scope = scope.as_str()
-            )
-            .to_string());
-            for (key, value) in entries {
-                if let Err(error) = write_config_key(
-                    handles.writer_mut(),
-                    &workspace_root,
-                    &key,
-                    &value,
-                    scope,
-                    now_ms(),
-                )
-                .await
-                {
-                    result = Err(error);
-                    break;
-                }
-            }
-            refresh_config_state(state, handles);
-            let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
+            write_config_many(state, handles, entries, scope, true).await;
         }
         Effect::WriteSetting { key, value, scope } => {
-            if let Err(error) = handles
-                .writer_mut()
-                .set(&key, &value, scope, now_ms())
-                .await
-            {
-                state.set_toast(error.to_string(), ToastKind::Error);
-            }
-            refresh_config_state(state, handles);
+            write_settings_many(state, handles, vec![(key, value)], scope).await;
         }
         Effect::WriteSettingMany { entries, scope } => {
-            for (key, value) in entries {
-                if let Err(error) = handles
-                    .writer_mut()
-                    .set(&key, &value, scope, now_ms())
-                    .await
-                {
-                    state.set_toast(error.to_string(), ToastKind::Error);
-                    break;
-                }
-            }
-            refresh_config_state(state, handles);
+            write_settings_many(state, handles, entries, scope).await;
         }
         Effect::ResetSettingMany { keys, scope } => {
             for key in keys {
@@ -128,11 +77,71 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
             scope,
         } => set_model(session, reference, scope, state, handles).await,
         Effect::ApplyExtensionConfig(apply) => {
-            apply_extension_config(apply, state, handles).await;
+            Box::pin(apply_extension_config(apply, state, handles)).await;
         }
-        Effect::ReloadExtensions => reload_extensions(state, handles).await,
+        Effect::ReloadExtensions => Box::pin(reload_extensions(state, handles)).await,
         _ => {}
     }
+}
+
+async fn write_config_many(
+    state: &mut AppState,
+    handles: &mut Handles,
+    entries: Vec<(String, String)>,
+    scope: WriteScope,
+    many: bool,
+) {
+    let workspace_root = handles.workspace_root().to_path_buf();
+    let mut result = if many {
+        Ok(t!(
+            "config.saved_many",
+            count = entries.len(),
+            scope = scope.as_str()
+        )
+        .to_string())
+    } else {
+        Ok(String::new())
+    };
+    for (key, value) in entries {
+        match write_config_key(
+            handles.writer_mut(),
+            &workspace_root,
+            &key,
+            &value,
+            scope,
+            now_ms(),
+        )
+        .await
+        {
+            Ok(message) if !many => result = Ok(message),
+            Ok(_) => {}
+            Err(error) => {
+                result = Err(error);
+                break;
+            }
+        }
+    }
+    refresh_config_state(state, handles);
+    let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
+}
+
+async fn write_settings_many(
+    state: &mut AppState,
+    handles: &mut Handles,
+    entries: Vec<(String, String)>,
+    scope: WriteScope,
+) {
+    for (key, value) in entries {
+        if let Err(error) = handles
+            .writer_mut()
+            .set(&key, &value, scope, now_ms())
+            .await
+        {
+            state.set_toast(error.to_string(), ToastKind::Error);
+            break;
+        }
+    }
+    refresh_config_state(state, handles);
 }
 
 fn set_model_protocol(
@@ -334,7 +343,9 @@ async fn apply_extension_config(
             .send(EngineMessage::ConfigWritten(Err(message)));
         return;
     }
-    if has_mutations && let Err(error) = reload_after_extension_apply(state, handles).await {
+    if has_mutations
+        && let Err(error) = Box::pin(reload_after_extension_apply(state, handles)).await
+    {
         refresh_config_state(state, handles);
         let _ = handles
             .engine_tx
@@ -372,7 +383,7 @@ async fn reload_after_extension_apply(
         .filter(|session| !session.read_only)
         .map(|_| root_id.clone());
     let had_active_bridge = handles.bridges.contains_key(&root_id);
-    let report = handles.reload_extensions().await?;
+    let report = Box::pin(handles.reload_extensions()).await?;
     state.providers = report.provider_choices;
     state.extensions = handles.loaded_extensions.clone();
     refresh_config_state(state, handles);
@@ -394,7 +405,7 @@ async fn reload_extensions(state: &mut AppState, handles: &mut Handles) {
         .filter(|session| !session.read_only)
         .map(|_| root_id.clone());
     let had_active_bridge = handles.bridges.contains_key(&root_id);
-    match handles.reload_extensions().await {
+    match Box::pin(handles.reload_extensions()).await {
         Ok(report) => {
             state.providers = report.provider_choices;
             state.extensions = handles.loaded_extensions.clone();

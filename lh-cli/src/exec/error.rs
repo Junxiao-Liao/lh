@@ -1,3 +1,5 @@
+use std::io::{self, Write};
+
 use super::{
     args::{ExecOptions, ExecOutputMode, exit_code},
     events::current_execution_location,
@@ -60,11 +62,13 @@ impl ExecFailure {
     pub(super) fn emit(self, options: &ExecOptions) -> i32 {
         let clean = redact_text(&strip_ansi(&self.message), &self.secrets);
         match options.output {
-            ExecOutputMode::Text => eprintln!("{clean}"),
+            ExecOutputMode::Text => {
+                let _ = writeln!(io::stderr().lock(), "{clean}");
+            }
             ExecOutputMode::Json => {
                 let result = self.build_json_result(clean, options.allow_mutations);
                 if let Ok(encoded) = serde_json::to_string(&result) {
-                    println!("{encoded}");
+                    let _ = writeln!(io::stdout().lock(), "{encoded}");
                 }
             }
             ExecOutputMode::Jsonl => {
@@ -73,12 +77,12 @@ impl ExecFailure {
                     kind: self.kind,
                     message: clean,
                 }) {
-                    println!("{line}");
+                    let _ = writeln!(io::stdout().lock(), "{line}");
                 }
                 if let Ok(line) = serde_json::to_string(&ExecJsonlEvent::Result {
                     result: Box::new(result),
                 }) {
-                    println!("{line}");
+                    let _ = writeln!(io::stdout().lock(), "{line}");
                 }
             }
         }

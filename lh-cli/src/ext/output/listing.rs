@@ -130,30 +130,7 @@ pub(super) fn collect_badges(
 ) -> Vec<String> {
     let mut badges = Vec::new();
     if let Some(status) = status {
-        if status.needs_config && !status.enabled {
-            badges.push(cli_ui::format_tone(
-                "33",
-                t!(BADGE_NEEDS_CONFIG).as_ref(),
-                styled,
-            ));
-        } else if status.enabled {
-            badges.push(cli_ui::format_tone("32", t!(BADGE_ON).as_ref(), styled));
-            if status.needs_config {
-                badges.push(cli_ui::format_tone(
-                    "33",
-                    t!(BADGE_NEEDS_CONFIG).as_ref(),
-                    styled,
-                ));
-            }
-        } else {
-            badges.push(cli_ui::format_tone("90", t!(BADGE_OFF).as_ref(), styled));
-        }
-        let source_label = match status.source_tag {
-            "official" => t!(BADGE_SOURCE_OFFICIAL),
-            "project-ro" => t!(BADGE_SOURCE_PROJECT_RO),
-            _ => t!(BADGE_SOURCE_USER),
-        };
-        badges.push(cli_ui::format_muted(source_label.as_ref(), styled));
+        push_status_badges(status, styled, &mut badges);
     }
     if entry.is_override {
         badges.push(cli_ui::format_tone(
@@ -185,4 +162,31 @@ pub(super) fn collect_badges(
         ));
     }
     badges
+}
+
+fn push_status_badges(status: &ExtensionListStatus, styled: bool, badges: &mut Vec<String>) {
+    if status.needs_config && !status.enabled {
+        badges.push(cli_ui::format_tone(
+            "33",
+            t!(BADGE_NEEDS_CONFIG).as_ref(),
+            styled,
+        ));
+    } else if status.enabled {
+        badges.push(cli_ui::format_tone("32", t!(BADGE_ON).as_ref(), styled));
+        if status.needs_config {
+            badges.push(cli_ui::format_tone(
+                "33",
+                t!(BADGE_NEEDS_CONFIG).as_ref(),
+                styled,
+            ));
+        }
+    } else {
+        badges.push(cli_ui::format_tone("90", t!(BADGE_OFF).as_ref(), styled));
+    }
+    let source_label = match status.source_tag {
+        "official" => t!(BADGE_SOURCE_OFFICIAL),
+        "project-ro" => t!(BADGE_SOURCE_PROJECT_RO),
+        _ => t!(BADGE_SOURCE_USER),
+    };
+    badges.push(cli_ui::format_muted(source_label.as_ref(), styled));
 }

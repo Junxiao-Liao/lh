@@ -88,14 +88,14 @@ fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             None
         };
         items.push(ConfigItem {
-            label: slot.label().clone(),
+            label: slot.label(),
             value,
             source: resolved.source,
             inherited: resolved.inherited,
             prefix: Some(slot.tree_prefix(&visible_slots)),
             meta,
             warning: false,
-            description: slot.description().clone(),
+            description: slot.description(),
             reset_key,
             action: ConfigItemAction::PickModelSlot(slot),
             space_action: None,
@@ -186,7 +186,7 @@ fn build_editing_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             prefix: None,
             meta: None,
             warning: false,
-            description: ModelSlot::EditApply.description().clone(),
+            description: ModelSlot::EditApply.description(),
             reset_key,
             action: ConfigItemAction::PickModelSlot(ModelSlot::EditApply),
             space_action: None,

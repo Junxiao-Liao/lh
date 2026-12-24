@@ -107,90 +107,79 @@ pub fn reconcile_official_extensions_with_progress(
     let total = OFFICIAL_EXTENSIONS.len();
     for (index, extension) in OFFICIAL_EXTENSIONS.iter().enumerate() {
         on_progress(index + 1, total, extension.name);
-        let embedded_hash = official_content_hash(extension);
-        let target = extensions_dir.join(extension.name);
-        let target_exists = fs::symlink_metadata(&target).is_ok();
-        let existing_record = state.extensions.get(extension.name).cloned();
-
-        match existing_record {
-            None => {
-                if !target_exists {
-                    replace_extension_directory(&target, extension)?;
-                    set_record(
-                        &mut state,
-                        extension.name,
-                        &version,
-                        Some(embedded_hash),
-                        &mut dirty,
-                    );
-                    report.installed.push(extension.name);
-                } else {
-                    let disk_hash = directory_content_hash(&target).ok();
-                    if disk_hash.as_deref() == Some(embedded_hash.as_str()) {
-                        set_record(
-                            &mut state,
-                            extension.name,
-                            &version,
-                            Some(embedded_hash),
-                            &mut dirty,
-                        );
-                    } else if is_legacy_hash(extension.name, disk_hash.as_deref()) {
-                        replace_extension_directory(&target, extension)?;
-                        set_record(
-                            &mut state,
-                            extension.name,
-                            &version,
-                            Some(embedded_hash),
-                            &mut dirty,
-                        );
-                        report.updated.push(extension.name);
-                    } else {
-                        set_record(&mut state, extension.name, &version, None, &mut dirty);
-                        report.skipped_modified.push(extension.name);
-                    }
-                }
-            }
-            Some(record) => {
-                if !target_exists {
-                    continue;
-                }
-                let disk_hash = directory_content_hash(&target).ok();
-                if disk_hash.as_deref() == Some(embedded_hash.as_str()) {
-                    set_record(
-                        &mut state,
-                        extension.name,
-                        &version,
-                        Some(embedded_hash),
-                        &mut dirty,
-                    );
-                } else if record
-                    .content_hash
-                    .as_deref()
-                    .is_some_and(|hash| disk_hash.as_deref() == Some(hash))
-                    || (record.content_hash.is_none()
-                        && is_legacy_hash(extension.name, disk_hash.as_deref()))
-                {
-                    replace_extension_directory(&target, extension)?;
-                    set_record(
-                        &mut state,
-                        extension.name,
-                        &version,
-                        Some(embedded_hash),
-                        &mut dirty,
-                    );
-                    report.updated.push(extension.name);
-                } else {
-                    set_record(&mut state, extension.name, &version, None, &mut dirty);
-                    report.skipped_modified.push(extension.name);
-                }
-            }
-        }
+        reconcile_one_official(
+            &extensions_dir,
+            extension,
+            &version,
+            &mut state,
+            &mut dirty,
+            &mut report,
+        )?;
     }
 
     if dirty {
         write_official_state(&global_dir, &sentinel, &state)?;
     }
     Ok(report)
+}
+
+fn reconcile_one_official(
+    extensions_dir: &Path,
+    extension: &crate::ext::official_catalog::OfficialExtension,
+    version: &str,
+    state: &mut state::OfficialState,
+    dirty: &mut bool,
+    report: &mut OfficialSyncReport,
+) -> Result<(), String> {
+    let embedded_hash = official_content_hash(extension);
+    let target = extensions_dir.join(extension.name);
+    let target_exists = fs::symlink_metadata(&target).is_ok();
+    let existing_record = state.extensions.get(extension.name).cloned();
+
+    match existing_record {
+        None => {
+            if !target_exists {
+                replace_extension_directory(&target, extension)?;
+                set_record(state, extension.name, version, Some(embedded_hash), dirty);
+                report.installed.push(extension.name);
+                return Ok(());
+            }
+            let disk_hash = directory_content_hash(&target).ok();
+            if disk_hash.as_deref() == Some(embedded_hash.as_str()) {
+                set_record(state, extension.name, version, Some(embedded_hash), dirty);
+            } else if is_legacy_hash(extension.name, disk_hash.as_deref()) {
+                replace_extension_directory(&target, extension)?;
+                set_record(state, extension.name, version, Some(embedded_hash), dirty);
+                report.updated.push(extension.name);
+            } else {
+                set_record(state, extension.name, version, None, dirty);
+                report.skipped_modified.push(extension.name);
+            }
+        }
+        Some(record) => {
+            if !target_exists {
+                return Ok(());
+            }
+            let disk_hash = directory_content_hash(&target).ok();
+            if disk_hash.as_deref() == Some(embedded_hash.as_str()) {
+                set_record(state, extension.name, version, Some(embedded_hash), dirty);
+            } else if record
+                .content_hash
+                .as_deref()
+                .is_some_and(|hash| disk_hash.as_deref() == Some(hash))
+                || (record.content_hash.is_none()
+                    && is_legacy_hash(extension.name, disk_hash.as_deref()))
+            {
+                replace_extension_directory(&target, extension)?;
+                set_record(state, extension.name, version, Some(embedded_hash), dirty);
+                report.updated.push(extension.name);
+            } else {
+                set_record(state, extension.name, version, None, dirty);
+                report.skipped_modified.push(extension.name);
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn format_official_sync_summary(

@@ -39,7 +39,8 @@ pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, 
         .then(|| directory_size_bytes(&user_data_dir));
 
     if !options.yes && interactive {
-        eprintln!(
+        let _ = writeln!(
+            std::io::stderr().lock(),
             "{}",
             format_uninstall_plan(&binary_path, &user_data_dir, user_data_bytes, stderr_styled)
         );
@@ -83,27 +84,31 @@ pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, 
 
     let removed_cache = remove_dirs_stage(
         &status,
-        2,
-        total_stages,
-        &[cache_dir.as_path()],
-        t!(UNINSTALL_STAGE_CACHE).as_ref(),
-        t!(UNINSTALL_STAGE_CACHE_DONE).as_ref(),
-        t!(UNINSTALL_STAGE_CACHE_ABSENT).as_ref(),
+        &DirStageSpec {
+            step: 2,
+            total_stages,
+            paths: &[cache_dir.as_path()],
+            active_label: t!(UNINSTALL_STAGE_CACHE).as_ref(),
+            done_label: t!(UNINSTALL_STAGE_CACHE_DONE).as_ref(),
+            absent_label: t!(UNINSTALL_STAGE_CACHE_ABSENT).as_ref(),
+        },
     )?;
 
     let removed_user_data = if purge {
         remove_dirs_stage(
             &status,
-            3,
-            total_stages,
-            &[
-                user_data_dir.as_path(),
-                config_dir.as_path(),
-                state_dir.as_path(),
-            ],
-            t!(UNINSTALL_STAGE_DATA).as_ref(),
-            t!(UNINSTALL_STAGE_DATA_DONE).as_ref(),
-            t!(UNINSTALL_STAGE_DATA_ABSENT).as_ref(),
+            &DirStageSpec {
+                step: 3,
+                total_stages,
+                paths: &[
+                    user_data_dir.as_path(),
+                    config_dir.as_path(),
+                    state_dir.as_path(),
+                ],
+                active_label: t!(UNINSTALL_STAGE_DATA).as_ref(),
+                done_label: t!(UNINSTALL_STAGE_DATA_DONE).as_ref(),
+                absent_label: t!(UNINSTALL_STAGE_DATA_ABSENT).as_ref(),
+            },
         )?
     } else {
         false
@@ -138,29 +143,7 @@ struct DirStageSpec<'a> {
 
 fn remove_dirs_stage(
     status: &cli_ui::CliStatusBar,
-    step: usize,
-    total_stages: usize,
-    paths: &[&Path],
-    active_label: &str,
-    done_label: &str,
-    absent_label: &str,
-) -> Result<bool, UpdateError> {
-    remove_dirs_stage_spec(
-        status,
-        DirStageSpec {
-            step,
-            total_stages,
-            paths,
-            active_label,
-            done_label,
-            absent_label,
-        },
-    )
-}
-
-fn remove_dirs_stage_spec(
-    status: &cli_ui::CliStatusBar,
-    spec: DirStageSpec<'_>,
+    spec: &DirStageSpec<'_>,
 ) -> Result<bool, UpdateError> {
     if !spec
         .paths
@@ -195,8 +178,10 @@ fn remove_dirs_stage_spec(
 }
 
 fn prompt_yes_no(prompt: &str) -> bool {
-    eprint!("{prompt}");
-    let _ = std::io::stderr().flush();
+    let mut stderr = std::io::stderr().lock();
+    let _ = write!(stderr, "{prompt}");
+    let _ = stderr.flush();
+    drop(stderr);
     let mut response = String::new();
     if std::io::stdin().read_line(&mut response).is_ok() {
         matches!(response.trim().to_ascii_lowercase().as_str(), "y" | "yes")

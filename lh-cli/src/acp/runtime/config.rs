@@ -313,7 +313,7 @@ pub(super) fn build_session_control_parts(
     SessionControlParts {
         capabilities: SessionCapabilities {
             provider: resolved.provider,
-            reviewer: reviewer.clone(),
+            reviewer: Arc::clone(&reviewer) as Arc<dyn lh_core::api::tools::Reviewer>,
             answerer,
             asker,
             tools: ToolRegistry::new(),

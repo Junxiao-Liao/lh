@@ -110,12 +110,16 @@ impl QuestionEntryState {
             return items;
         }
         match self.chosen_single {
-            Some(index) if index < self.item.options.len() => {
-                vec![self.item.options[index].label.clone()]
-            }
             Some(index) if self.other_index() == Some(index) => {
                 self.trimmed_custom().into_iter().collect()
             }
+            Some(index) => self
+                .item
+                .options
+                .get(index)
+                .map(|option| option.label.clone())
+                .into_iter()
+                .collect(),
             _ => Vec::new(),
         }
     }

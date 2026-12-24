@@ -91,7 +91,7 @@ pub(super) fn handle_mouse_click(
             state.toast = None;
             Vec::new()
         }
-        other => overlay_input::handle_overlay_click(state, other, is_double),
+        other => overlay_input::handle_overlay_click(state, &other, is_double),
     }
 }
 

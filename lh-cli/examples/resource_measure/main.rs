@@ -13,6 +13,7 @@ mod stub;
 
 #[cfg(unix)]
 use std::{
+    io::Write,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -27,7 +28,13 @@ const TRIALS: usize = 3;
 
 #[cfg(not(unix))]
 fn main() {
-    eprintln!("resource_measure requires unix");
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr().lock(), "resource_measure requires unix");
+}
+
+#[cfg(unix)]
+fn log_stderr(message: &str) {
+    let _ = writeln!(std::io::stderr().lock(), "{message}");
 }
 
 #[cfg(unix)]
@@ -43,13 +50,17 @@ fn main() {
     let mut samples = Vec::new();
 
     for trial in 0..TRIALS {
-        eprintln!("trial {}/{}", trial + 1, TRIALS);
+        log_stderr(&format!("trial {}/{}", trial + 1, TRIALS));
         run_trial(&binary, trial, &machine, &mut samples, sandbox, &output);
     }
 
     report::write_samples(&output.join("samples.jsonl"), &samples).expect("write samples");
     report::write_report(&output.join("report.json"), &machine, &samples).expect("write report");
-    eprintln!("wrote {} samples to {}", samples.len(), output.display());
+    log_stderr(&format!(
+        "wrote {} samples to {}",
+        samples.len(),
+        output.display()
+    ));
 }
 
 #[cfg(unix)]
@@ -59,7 +70,7 @@ fn binary_path() -> String {
         .find_map(|arg| arg.strip_prefix("--binary=").map(str::to_owned))
     {
         return std::fs::canonicalize(&path)
-            .unwrap_or_else(|error| panic!("--binary={path}: {error}"))
+            .expect("canonicalize --binary path")
             .display()
             .to_string();
     }
@@ -107,176 +118,17 @@ fn run_trial(
     let pid = pty.pid();
 
     let mut transcript = String::new();
-    let startup_start = Instant::now();
-    let (startup_text, ready) = pty.read_until_text("▶", Duration::from_secs(30));
-    let startup = startup_start.elapsed();
-    transcript.push_str(&startup_text);
-    if !ready {
-        eprintln!("warning: startup prompt not detected");
-    }
-    push(
-        samples,
-        "startup",
+    let ctx = TrialContext {
+        pid,
         trial,
         machine,
-        "time_to_prompt",
-        startup.as_secs_f64() * 1000.0,
-        "ms",
-    );
-    push(
-        samples,
-        "startup",
-        trial,
-        machine,
-        "baseline_rss",
-        process_tree::tree_rss_kb(pid) as f64,
-        "kb",
-    );
-    push(
-        samples,
-        "startup",
-        trial,
-        machine,
-        "process_count",
-        process_tree::tree_process_count(pid) as f64,
-        "count",
-    );
-
-    pty.write("run ls\r");
-    let start = Instant::now();
-    let mut peak = process_tree::tree_rss_kb(pid);
-    let mut done = false;
-    let mut screen = String::new();
-    while start.elapsed() < Duration::from_secs(30) {
-        peak = peak.max(process_tree::tree_rss_kb(pid));
-        let (text, found) = pty.read_until_text("done", Duration::from_millis(100));
-        screen.push_str(&text);
-        if found {
-            done = true;
-            break;
-        }
-    }
-    let turn_wall = start.elapsed();
-    transcript.push_str(&screen);
-    if !done {
-        eprintln!(
-            "warning: turn did not complete; screen:\n{}",
-            pty::strip_ansi(&screen)
-        );
-    }
-    push(
-        samples,
-        "active",
-        trial,
-        machine,
-        "peak_rss",
-        peak as f64,
-        "kb",
-    );
-    push(
-        samples,
-        "active",
-        trial,
-        machine,
-        "turn_wall",
-        turn_wall.as_secs_f64() * 1000.0,
-        "ms",
-    );
-    push(
-        samples,
-        "active",
-        trial,
-        machine,
-        "spool_bytes",
-        process_tree::spool_bytes(&workspace) as f64,
-        "bytes",
-    );
-    push(
-        samples,
-        "active",
-        trial,
-        machine,
-        "remaining_children",
-        process_tree::descendants(pid).len() as f64,
-        "count",
-    );
-
+    };
+    measure_startup(&mut pty, &ctx, &mut transcript, samples);
+    let turn_wall = measure_active_turn(&mut pty, &ctx, &workspace, &mut transcript, samples);
     if sandbox {
-        push(
-            samples,
-            "sandbox",
-            trial,
-            machine,
-            "guest_boot_command_ms",
-            turn_wall.as_secs_f64() * 1000.0,
-            "ms",
-        );
-        push(
-            samples,
-            "sandbox",
-            trial,
-            machine,
-            "vmm_guest_rss",
-            process_tree::vmm_rss_kb(pid) as f64,
-            "kb",
-        );
-        pty.drain(Duration::from_millis(300));
-        pty.write("run warm\r");
-        let warm_start = Instant::now();
-        let mut warm_done = false;
-        while warm_start.elapsed() < Duration::from_secs(30) {
-            let (text, found) = pty.read_until_text("done", Duration::from_millis(100));
-            transcript.push_str(&text);
-            if found {
-                warm_done = true;
-                break;
-            }
-        }
-        if !warm_done {
-            eprintln!("warning: warm sandbox command did not complete");
-        }
-        push(
-            samples,
-            "sandbox",
-            trial,
-            machine,
-            "warm_command_ms",
-            warm_start.elapsed().as_secs_f64() * 1000.0,
-            "ms",
-        );
+        measure_sandbox_warm(&mut pty, &ctx, turn_wall, &mut transcript, samples);
     }
-
-    pty.drain(Duration::from_millis(300));
-    let idle_rss = process_tree::tree_rss_kb(pid);
-    pty.drain(Duration::from_millis(500));
-    let idle_rss_later = process_tree::tree_rss_kb(pid);
-    push(
-        samples,
-        "idle",
-        trial,
-        machine,
-        "rss",
-        idle_rss as f64,
-        "kb",
-    );
-    push(
-        samples,
-        "idle",
-        trial,
-        machine,
-        "rss_drift",
-        (idle_rss_later as f64) - (idle_rss as f64),
-        "kb",
-    );
-    push(
-        samples,
-        "idle",
-        trial,
-        machine,
-        "process_count",
-        process_tree::tree_process_count(pid) as f64,
-        "count",
-    );
+    measure_idle(&mut pty, &ctx, samples);
 
     let _ = std::fs::write(
         output.join(format!("screen-trial{trial}.txt")),
@@ -298,6 +150,212 @@ fn run_trial(
     if std::env::var_os("LH_MEASURE_KEEP").is_none() {
         let _ = std::fs::remove_dir_all(&base);
     }
+}
+
+#[cfg(unix)]
+struct TrialContext<'a> {
+    pid: u32,
+    trial: usize,
+    machine: &'a sample::MachineTag,
+}
+
+#[cfg(unix)]
+fn measure_startup(
+    pty: &mut Pty,
+    ctx: &TrialContext<'_>,
+    transcript: &mut String,
+    samples: &mut Vec<Sample>,
+) {
+    let startup_start = Instant::now();
+    let (startup_text, ready) = pty.read_until_text("▶", Duration::from_secs(30));
+    let startup = startup_start.elapsed();
+    transcript.push_str(&startup_text);
+    if !ready {
+        log_stderr("warning: startup prompt not detected");
+    }
+    push(
+        samples,
+        "startup",
+        ctx.trial,
+        ctx.machine,
+        "time_to_prompt",
+        startup.as_secs_f64() * 1000.0,
+        "ms",
+    );
+    push(
+        samples,
+        "startup",
+        ctx.trial,
+        ctx.machine,
+        "baseline_rss",
+        process_tree::tree_rss_kb(ctx.pid) as f64,
+        "kb",
+    );
+    push(
+        samples,
+        "startup",
+        ctx.trial,
+        ctx.machine,
+        "process_count",
+        process_tree::tree_process_count(ctx.pid) as f64,
+        "count",
+    );
+}
+
+#[cfg(unix)]
+fn measure_active_turn(
+    pty: &mut Pty,
+    ctx: &TrialContext<'_>,
+    workspace: &Path,
+    transcript: &mut String,
+    samples: &mut Vec<Sample>,
+) -> Duration {
+    pty.write("run ls\r");
+    let start = Instant::now();
+    let mut peak = process_tree::tree_rss_kb(ctx.pid);
+    let mut done = false;
+    let mut screen = String::new();
+    while start.elapsed() < Duration::from_secs(30) {
+        peak = peak.max(process_tree::tree_rss_kb(ctx.pid));
+        let (text, found) = pty.read_until_text("done", Duration::from_millis(100));
+        screen.push_str(&text);
+        if found {
+            done = true;
+            break;
+        }
+    }
+    let turn_wall = start.elapsed();
+    transcript.push_str(&screen);
+    if !done {
+        log_stderr(&format!(
+            "warning: turn did not complete; screen:\n{}",
+            pty::strip_ansi(&screen)
+        ));
+    }
+    push(
+        samples,
+        "active",
+        ctx.trial,
+        ctx.machine,
+        "peak_rss",
+        peak as f64,
+        "kb",
+    );
+    push(
+        samples,
+        "active",
+        ctx.trial,
+        ctx.machine,
+        "turn_wall",
+        turn_wall.as_secs_f64() * 1000.0,
+        "ms",
+    );
+    push(
+        samples,
+        "active",
+        ctx.trial,
+        ctx.machine,
+        "spool_bytes",
+        process_tree::spool_bytes(workspace) as f64,
+        "bytes",
+    );
+    push(
+        samples,
+        "active",
+        ctx.trial,
+        ctx.machine,
+        "remaining_children",
+        process_tree::descendants(ctx.pid).len() as f64,
+        "count",
+    );
+    turn_wall
+}
+
+#[cfg(unix)]
+fn measure_sandbox_warm(
+    pty: &mut Pty,
+    ctx: &TrialContext<'_>,
+    turn_wall: Duration,
+    transcript: &mut String,
+    samples: &mut Vec<Sample>,
+) {
+    push(
+        samples,
+        "sandbox",
+        ctx.trial,
+        ctx.machine,
+        "guest_boot_command_ms",
+        turn_wall.as_secs_f64() * 1000.0,
+        "ms",
+    );
+    push(
+        samples,
+        "sandbox",
+        ctx.trial,
+        ctx.machine,
+        "vmm_guest_rss",
+        process_tree::vmm_rss_kb(ctx.pid) as f64,
+        "kb",
+    );
+    pty.drain(Duration::from_millis(300));
+    pty.write("run warm\r");
+    let warm_start = Instant::now();
+    let mut warm_done = false;
+    while warm_start.elapsed() < Duration::from_secs(30) {
+        let (text, found) = pty.read_until_text("done", Duration::from_millis(100));
+        transcript.push_str(&text);
+        if found {
+            warm_done = true;
+            break;
+        }
+    }
+    if !warm_done {
+        log_stderr("warning: warm sandbox command did not complete");
+    }
+    push(
+        samples,
+        "sandbox",
+        ctx.trial,
+        ctx.machine,
+        "warm_command_ms",
+        warm_start.elapsed().as_secs_f64() * 1000.0,
+        "ms",
+    );
+}
+
+#[cfg(unix)]
+fn measure_idle(pty: &mut Pty, ctx: &TrialContext<'_>, samples: &mut Vec<Sample>) {
+    pty.drain(Duration::from_millis(300));
+    let idle_rss = process_tree::tree_rss_kb(ctx.pid);
+    pty.drain(Duration::from_millis(500));
+    let idle_rss_later = process_tree::tree_rss_kb(ctx.pid);
+    push(
+        samples,
+        "idle",
+        ctx.trial,
+        ctx.machine,
+        "rss",
+        idle_rss as f64,
+        "kb",
+    );
+    push(
+        samples,
+        "idle",
+        ctx.trial,
+        ctx.machine,
+        "rss_drift",
+        (idle_rss_later as f64) - (idle_rss as f64),
+        "kb",
+    );
+    push(
+        samples,
+        "idle",
+        ctx.trial,
+        ctx.machine,
+        "process_count",
+        process_tree::tree_process_count(ctx.pid) as f64,
+        "count",
+    );
 }
 
 #[cfg(unix)]

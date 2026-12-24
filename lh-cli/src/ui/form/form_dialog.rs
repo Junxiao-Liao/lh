@@ -78,9 +78,9 @@ impl FormDialog {
     pub fn toggle_option(&mut self, field: usize, option: usize) {
         self.focus_field(field);
         if let Some(FormFieldState::MultiToggle { enabled, cursor }) = self.states.get_mut(field)
-            && option < enabled.len()
+            && let Some(slot) = enabled.get_mut(option)
         {
-            enabled[option] = !enabled[option];
+            *slot = !*slot;
             *cursor = option;
         }
     }
@@ -94,8 +94,9 @@ impl FormDialog {
         };
         let single_line = text.replace(['\r', '\n'], " ");
         editor.insert(&single_line);
-        self.errors
-            .retain(|error| error.field_id != self.spec.fields[index].id);
+        if let Some(field) = self.spec.fields.get(index) {
+            self.errors.retain(|error| error.field_id != field.id);
+        }
         FormOutcome::Consumed
     }
 
@@ -140,77 +141,20 @@ impl FormDialog {
             return FormOutcome::Consumed;
         }
         match self.states.get_mut(index) {
-            Some(FormFieldState::Text { editor }) => match key {
-                Key::Char(character) => {
-                    editor.insert_char(character);
+            Some(FormFieldState::Text { editor }) => {
+                let outcome = apply_text_editor_key(editor, key);
+                if outcome.edited {
                     self.clear_error(index);
-                    FormOutcome::Consumed
                 }
-                Key::Backspace => {
-                    editor.backspace();
-                    self.clear_error(index);
+                if outcome.consumed {
                     FormOutcome::Consumed
+                } else {
+                    FormOutcome::Ignored
                 }
-                Key::CtrlBackspace | Key::AltBackspace | Key::Ctrl('w') | Key::Ctrl('h') => {
-                    editor.delete_word_backward();
-                    self.clear_error(index);
-                    FormOutcome::Consumed
-                }
-                Key::Delete => {
-                    editor.delete_forward();
-                    self.clear_error(index);
-                    FormOutcome::Consumed
-                }
-                Key::CtrlDelete | Key::AltDelete | Key::Alt('d') | Key::Alt('D') => {
-                    editor.delete_word_forward();
-                    self.clear_error(index);
-                    FormOutcome::Consumed
-                }
-                Key::Left => {
-                    editor.move_left();
-                    FormOutcome::Consumed
-                }
-                Key::Right => {
-                    editor.move_right();
-                    FormOutcome::Consumed
-                }
-                Key::CtrlLeft | Key::AltLeft => {
-                    editor.move_word_left();
-                    FormOutcome::Consumed
-                }
-                Key::CtrlRight | Key::AltRight => {
-                    editor.move_word_right();
-                    FormOutcome::Consumed
-                }
-                Key::Home => {
-                    editor.move_home();
-                    FormOutcome::Consumed
-                }
-                Key::End => {
-                    editor.move_end();
-                    FormOutcome::Consumed
-                }
-                Key::CtrlHome => {
-                    editor.move_buffer_start();
-                    FormOutcome::Consumed
-                }
-                Key::CtrlEnd => {
-                    editor.move_buffer_end();
-                    FormOutcome::Consumed
-                }
-                Key::Ctrl('z') => {
-                    editor.undo();
-                    FormOutcome::Consumed
-                }
-                Key::Ctrl('y') | Key::CtrlShift('z') => {
-                    editor.redo();
-                    FormOutcome::Consumed
-                }
-                _ => FormOutcome::Ignored,
-            },
+            }
             Some(FormFieldState::Choice { selected }) => {
-                let option_count = match &self.spec.fields[index].control {
-                    FormControl::Choice { options } => options.len(),
+                let option_count = match self.spec.fields.get(index).map(|field| &field.control) {
+                    Some(FormControl::Choice { options }) => options.len(),
                     _ => 0,
                 };
                 match key {
@@ -238,9 +182,13 @@ impl FormDialog {
                     }
                     FormOutcome::Consumed
                 }
-                Key::Char(' ') if !enabled.is_empty() => {
-                    enabled[*cursor] = !enabled[*cursor];
-                    FormOutcome::Consumed
+                Key::Char(' ') => {
+                    if let Some(slot) = enabled.get_mut(*cursor) {
+                        *slot = !*slot;
+                        FormOutcome::Consumed
+                    } else {
+                        FormOutcome::Ignored
+                    }
                 }
                 _ => FormOutcome::Ignored,
             },
@@ -367,4 +315,82 @@ impl FormDialog {
             self.errors.retain(|error| error.field_id != field.id);
         }
     }
+}
+
+struct TextKeyOutcome {
+    consumed: bool,
+    edited: bool,
+}
+
+fn apply_text_editor_key(editor: &mut Editor, key: Key) -> TextKeyOutcome {
+    let mut edited = false;
+    let consumed = match key {
+        Key::Char(character) => {
+            editor.insert_char(character);
+            edited = true;
+            true
+        }
+        Key::Backspace => {
+            editor.backspace();
+            edited = true;
+            true
+        }
+        Key::CtrlBackspace | Key::AltBackspace | Key::Ctrl('w') | Key::Ctrl('h') => {
+            editor.delete_word_backward();
+            edited = true;
+            true
+        }
+        Key::Delete => {
+            editor.delete_forward();
+            edited = true;
+            true
+        }
+        Key::CtrlDelete | Key::AltDelete | Key::Alt('d') | Key::Alt('D') => {
+            editor.delete_word_forward();
+            edited = true;
+            true
+        }
+        Key::Left => {
+            editor.move_left();
+            true
+        }
+        Key::Right => {
+            editor.move_right();
+            true
+        }
+        Key::CtrlLeft | Key::AltLeft => {
+            editor.move_word_left();
+            true
+        }
+        Key::CtrlRight | Key::AltRight => {
+            editor.move_word_right();
+            true
+        }
+        Key::Home => {
+            editor.move_home();
+            true
+        }
+        Key::End => {
+            editor.move_end();
+            true
+        }
+        Key::CtrlHome => {
+            editor.move_buffer_start();
+            true
+        }
+        Key::CtrlEnd => {
+            editor.move_buffer_end();
+            true
+        }
+        Key::Ctrl('z') => {
+            editor.undo();
+            true
+        }
+        Key::Ctrl('y') | Key::CtrlShift('z') => {
+            editor.redo();
+            true
+        }
+        _ => false,
+    };
+    TextKeyOutcome { consumed, edited }
 }

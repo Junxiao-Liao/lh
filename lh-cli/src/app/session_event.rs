@@ -43,10 +43,68 @@ pub(super) fn apply_session_event(
         SessionEvent::AssistantThinkingDelta { delta } => {
             session_state.transcript.assistant_thinking_delta(&delta);
         }
-        SessionEvent::ToolCallDelta { .. } => {}
+        SessionEvent::ToolCallDelta { .. }
+        | SessionEvent::ToolCallStarted { .. }
+        | SessionEvent::ToolProgress { .. }
+        | SessionEvent::ToolResultStored { .. } => {
+            apply_tool_event(session_state, event);
+        }
         SessionEvent::AssistantMessage { text, .. } => {
             session_state.transcript.commit_assistant_message(text);
         }
+        SessionEvent::TurnBoundary { .. } => {}
+        SessionEvent::PlanUpdated { entries } => {
+            session_state.transcript.plan_updated(entries);
+        }
+        SessionEvent::MemoryRebuildFailed { message } => {
+            session_state.transcript.push_local_system(
+                t!("app.memory_rebuild_failed", message = message.as_str()).to_string(),
+            );
+        }
+        SessionEvent::BackgroundTaskStarted { .. }
+        | SessionEvent::BackgroundTaskUpdated { .. }
+        | SessionEvent::BackgroundTaskCompleted { .. }
+        | SessionEvent::BackgroundTaskStalled { .. } => {
+            apply_background_event(state, session, event, &mut effects);
+        }
+        SessionEvent::SystemNotice { message } => {
+            session_state.transcript.push_local_system(message);
+        }
+        SessionEvent::Diagnostic { source, message } => {
+            session_state.transcript.push_local_system(
+                t!(
+                    "app.diagnostic",
+                    source = source.as_str(),
+                    message = message.as_str()
+                )
+                .to_string(),
+            );
+        }
+        SessionEvent::ChildStarted { .. }
+        | SessionEvent::ChildUpdated { .. }
+        | SessionEvent::ChildCompleted { .. }
+        | SessionEvent::SubtaskReportStored { .. }
+        | SessionEvent::DynamicWorkflowStarted { .. }
+        | SessionEvent::DynamicWorkflowUpdated { .. }
+        | SessionEvent::DynamicWorkflowCompleted { .. }
+        | SessionEvent::DeepResearchStarted { .. }
+        | SessionEvent::DeepResearchUpdated { .. }
+        | SessionEvent::DeepResearchCompleted { .. } => {
+            apply_async_work_event(
+                state,
+                session,
+                event,
+                active_id,
+                viewing_child,
+                &mut effects,
+            );
+        }
+    }
+    effects
+}
+
+fn apply_tool_event(session_state: &mut SessionState, event: SessionEvent) {
+    match event {
         SessionEvent::ToolCallStarted {
             call_id,
             tool_name,
@@ -74,29 +132,57 @@ pub(super) fn apply_session_event(
             duration_ms,
             ..
         } => {
-            if tool_name == "memory"
-                && matches!(outcome, ToolOutcome::Completed)
-                && let Some(notice) = &bounded_output
-            {
-                session_state.transcript.push_model_system(notice.clone());
-            }
-            session_state.transcript.tool_finished(
-                &call_id,
-                tool_status(outcome),
-                duration_ms,
-                bounded_output,
-                output_file,
+            apply_tool_result(
+                session_state,
+                StoredToolResult {
+                    call_id,
+                    tool_name,
+                    outcome,
+                    bounded_output,
+                    output_file,
+                    duration_ms,
+                },
             );
         }
-        SessionEvent::TurnBoundary { .. } => {}
-        SessionEvent::PlanUpdated { entries } => {
-            session_state.transcript.plan_updated(entries);
-        }
-        SessionEvent::MemoryRebuildFailed { message } => {
-            session_state.transcript.push_local_system(
-                t!("app.memory_rebuild_failed", message = message.as_str()).to_string(),
-            );
-        }
+        _ => {}
+    }
+}
+
+struct StoredToolResult {
+    call_id: String,
+    tool_name: String,
+    outcome: ToolOutcome,
+    bounded_output: Option<String>,
+    output_file: Option<String>,
+    duration_ms: u64,
+}
+
+fn apply_tool_result(session_state: &mut SessionState, result: StoredToolResult) {
+    if result.tool_name == "memory"
+        && matches!(result.outcome, ToolOutcome::Completed)
+        && let Some(notice) = &result.bounded_output
+    {
+        session_state.transcript.push_model_system(notice.clone());
+    }
+    session_state.transcript.tool_finished(
+        &result.call_id,
+        tool_status(result.outcome),
+        result.duration_ms,
+        result.bounded_output,
+        result.output_file,
+    );
+}
+
+fn apply_background_event(
+    state: &mut AppState,
+    session: &str,
+    event: SessionEvent,
+    effects: &mut Vec<Effect>,
+) {
+    let Some(session_state) = state.sessions.get_mut(session) else {
+        return;
+    };
+    match event {
         SessionEvent::BackgroundTaskStarted { task }
         | SessionEvent::BackgroundTaskUpdated { task } => {
             upsert_task(&mut session_state.tasks, task);
@@ -114,26 +200,28 @@ pub(super) fn apply_session_event(
                 session: session.to_owned(),
             });
         }
-        SessionEvent::BackgroundTaskStalled { task, notification } => {
+        SessionEvent::BackgroundTaskStalled { notification, .. } => {
             session_state.transcript.push_model_system(notification);
-            let _ = task;
             effects.push(Effect::EnsureTurn {
                 session: session.to_owned(),
             });
         }
-        SessionEvent::SystemNotice { message } => {
-            session_state.transcript.push_local_system(message);
-        }
-        SessionEvent::Diagnostic { source, message } => {
-            session_state.transcript.push_local_system(
-                t!(
-                    "app.diagnostic",
-                    source = source.as_str(),
-                    message = message.as_str()
-                )
-                .to_string(),
-            );
-        }
+        _ => {}
+    }
+}
+
+fn apply_async_work_event(
+    state: &mut AppState,
+    session: &str,
+    event: SessionEvent,
+    active_id: String,
+    viewing_child: bool,
+    effects: &mut Vec<Effect>,
+) {
+    let Some(session_state) = state.sessions.get_mut(session) else {
+        return;
+    };
+    match event {
         SessionEvent::ChildStarted { child } | SessionEvent::ChildUpdated { child } => {
             let finished_viewing = child.child_id.as_str() == active_id
                 && child.state != lh_core::api::session::TaskState::Running
@@ -195,10 +283,7 @@ pub(super) fn apply_session_event(
                 ToastKind::Info,
             );
         }
-        SessionEvent::DynamicWorkflowCompleted {
-            dynamic_workflow,
-            notification,
-        } => {
+        SessionEvent::DynamicWorkflowCompleted { notification, .. } => {
             state.toast = None;
             if !notification.is_empty() {
                 session_state.transcript.push_model_system(notification);
@@ -206,7 +291,6 @@ pub(super) fn apply_session_event(
                     session: session.to_owned(),
                 });
             }
-            let _ = dynamic_workflow;
         }
         SessionEvent::DeepResearchStarted { deep_research }
         | SessionEvent::DeepResearchUpdated { deep_research } => {
@@ -222,18 +306,14 @@ pub(super) fn apply_session_event(
                 ToastKind::Info,
             );
         }
-        SessionEvent::DeepResearchCompleted {
-            deep_research,
-            notification,
-        } => {
+        SessionEvent::DeepResearchCompleted { notification, .. } => {
             state.toast = None;
             if !notification.is_empty() {
                 session_state.transcript.push_model_system(notification);
             }
-            let _ = deep_research;
         }
+        _ => {}
     }
-    effects
 }
 
 fn upsert_child(

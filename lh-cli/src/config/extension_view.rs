@@ -36,7 +36,7 @@ impl ExtensionSummary {
             name: ext.name.clone(),
             version: ext.version.clone(),
             description: ext.description.clone(),
-            source_label: ext.source.label().clone(),
+            source_label: ext.source.label(),
             directory: ext.directory.display().to_string(),
             default_enabled: ext.default_enabled,
             enabled: ext.enabled,
@@ -50,8 +50,7 @@ impl ExtensionSummary {
             tools: ext
                 .scripted
                 .as_ref()
-                .map(|scripted| scripted.tools.as_slice())
-                .unwrap_or(&[])
+                .map_or(&[][..], |scripted| scripted.tools.as_slice())
                 .iter()
                 .map(|tool| ExtensionToolInfo {
                     name: tool.name.clone(),

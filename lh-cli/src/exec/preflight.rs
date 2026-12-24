@@ -41,37 +41,7 @@ pub(super) struct PreparedExec {
 
 pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecFailure> {
     let prompt = resolve_prompt(options.prompt.clone()).await?;
-    let start = std::env::current_dir().map_err(|error| ExecFailure::invalid(error.to_string()))?;
-    let workspace_root = lh_core::api::project_state::resolve_workspace_root(&start)
-        .map_err(|error| ExecFailure::invalid(error.to_string()))?;
-    if !workspace_root.is_dir() {
-        return Err(ExecFailure::invalid(
-            t!(
-                strings::EXEC_WORKSPACE_NOT_DIRECTORY,
-                path = workspace_root.display().to_string()
-            )
-            .to_string(),
-        ));
-    }
-    lh_core::api::project_state::ensure_state_tree(&workspace_root)
-        .map_err(|error| ExecFailure::invalid(error.to_string()))?;
-
-    let home = paths::home();
-    let home_for_sync = home.clone();
-    let _ = tokio::task::spawn_blocking(move || ensure_auto_installed(&home_for_sync)).await;
-
-    let runtime = bootstrap::WorkspaceRuntime::open(bootstrap::WorkspaceRuntimeConfig {
-        workspace_root: workspace_root.clone(),
-        home: home.clone(),
-        explicit_extensions: &options.explicit_extensions,
-        frontend_keys: Vec::new(),
-        trust: &FailClosedTrust,
-        interrupt: Arc::new(AtomicBool::new(false)),
-        now: now_ms(),
-    })
-    .await
-    .map_err(|error| ExecFailure::invalid(error.to_string()))?;
-
+    let (start, workspace_root, home, runtime) = open_exec_runtime(options).await?;
     let configuration = runtime.shared_configuration().get();
     let gc_root = workspace_root.clone();
     let gc_home = home.clone();
@@ -81,13 +51,7 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
             lh_core::api::storage::maybe_run_throttled_gc(&gc_root, &gc_home, gc_policy, now_ms())
                 .await;
     });
-    let model = options
-        .model
-        .clone()
-        .or_else(|| {
-            ModelKey::resolve(&configuration).map(|reference| reference.as_str().to_owned())
-        })
-        .ok_or_else(|| ExecFailure::invalid(t!(strings::EXEC_MISSING_MODEL).to_string()))?;
+    let model = resolve_exec_model(options, &configuration)?;
     let reference = ModelReference::parse(&model).ok_or_else(|| {
         ExecFailure::invalid(t!(strings::EXEC_INVALID_MODEL).to_string()).with_model(&model)
     })?;
@@ -116,94 +80,39 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
         })?;
 
     let secrets = Arc::new(secret_list);
-    let provider = runtime
-        .provider_factory()
-        .resolve(&reference)
-        .map_err(|error| {
-            ExecFailure::invalid(error.to_string())
-                .with_session(session_id.as_str())
-                .with_model(&model)
-                .with_secrets((*secrets).clone())
-        })?
-        .provider;
-
-    let reviewer_reference =
-        ReviewerModelKey::resolve(&configuration).unwrap_or_else(|| reference.clone());
-    let reviewer_provider = if reviewer_reference == reference {
-        Arc::clone(&provider)
-    } else {
-        runtime
-            .provider_factory()
-            .resolve(&reviewer_reference)
-            .map_err(|error| {
-                ExecFailure::invalid(error.to_string())
-                    .with_session(session_id.as_str())
-                    .with_model(&model)
-                    .with_secrets((*secrets).clone())
-            })?
-            .provider
-    };
-    let reviewer = Arc::new(ModelReviewer::new(
-        reviewer_provider,
-        reviewer_reference.as_str(),
-        ReviewerEffortKey::resolve(&configuration).as_f64(),
-    ));
-
-    let (apply_provider, apply_model) = match ApplyModelKey::resolve(&configuration) {
-        Some(apply_ref) => {
-            let built: Arc<dyn Provider> = runtime
-                .provider_factory()
-                .resolve(&apply_ref)
-                .map_err(|error| {
-                    ExecFailure::invalid(error.to_string())
-                        .with_session(session_id.as_str())
-                        .with_model(&model)
-                        .with_secrets((*secrets).clone())
-                })?
-                .provider;
-            (Some(built), Some(apply_ref.as_str().to_owned()))
-        }
-        None => (None, None),
-    };
-
     let answerer = Arc::new(HeadlessAnswerer::new(Arc::clone(&secrets)));
     let events = Arc::new(HeadlessEventSink::new(
         options.output,
         options.quiet,
         Arc::clone(&secrets),
     ));
+    let capabilities = build_exec_capabilities(ExecCapabilitiesRequest {
+        runtime: &runtime,
+        configuration: &configuration,
+        reference: &reference,
+        model: &model,
+        session_id: &session_id,
+        secrets: &secrets,
+        answerer: &answerer,
+        events: &events,
+        home,
+        start,
+        explicit_extensions: &options.explicit_extensions,
+    })?;
 
-    let capabilities = SessionCapabilities {
-        provider,
-        reviewer,
-        answerer: Arc::clone(&answerer) as Arc<dyn lh_core::api::tools::Answerer>,
-        asker: Arc::new(lh_core::api::tools::UnavailableAsker),
-        tools: ToolRegistry::new(),
-        extensions: Some(lh_core::api::session::ExtensionRequest {
-            home,
-            explicit_paths: options.explicit_extensions.clone(),
-            trust: Arc::new(FailClosedTrust),
-        }),
-        current_dir: Some(start),
-        events: Arc::clone(&events) as Arc<dyn lh_core::api::session::EventSink>,
-        model: model.clone(),
-        thinking: ThinkingKey::resolve(&configuration).as_f64(),
-        configuration: runtime.shared_configuration(),
-        catalog: runtime.catalog_store().clone(),
-        apply_provider,
-        apply_model,
-        provider_factory: Some(runtime.provider_factory().clone()),
-    };
-
-    let runner = runtime
-        .open_headless_runner(&session_id, capabilities, options.allow_mutations, now_ms())
-        .await
-        .map_err(|error| {
-            ExecFailure::failed(error.to_string())
-                .with_session(session_id.as_str())
-                .with_model(&model)
-                .with_secrets((*secrets).clone())
-        })?;
+    let runner = Box::pin(runtime.open_headless_runner(
+        &session_id,
+        capabilities,
+        options.allow_mutations,
+        now_ms(),
+    ))
+    .await
+    .map_err(|error| {
+        ExecFailure::failed(error.to_string())
+            .with_session(session_id.as_str())
+            .with_model(&model)
+            .with_secrets((*secrets).clone())
+    })?;
 
     Ok(PreparedExec {
         prompt,
@@ -214,6 +123,142 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
         events,
         runtime,
         runner,
+    })
+}
+
+async fn open_exec_runtime(
+    options: &ExecOptions,
+) -> Result<
+    (
+        std::path::PathBuf,
+        std::path::PathBuf,
+        std::path::PathBuf,
+        bootstrap::WorkspaceRuntime,
+    ),
+    ExecFailure,
+> {
+    let start = std::env::current_dir().map_err(|error| ExecFailure::invalid(error.to_string()))?;
+    let workspace_root = lh_core::api::project_state::resolve_workspace_root(&start)
+        .map_err(|error| ExecFailure::invalid(error.to_string()))?;
+    if !workspace_root.is_dir() {
+        return Err(ExecFailure::invalid(
+            t!(
+                strings::EXEC_WORKSPACE_NOT_DIRECTORY,
+                path = workspace_root.display().to_string()
+            )
+            .to_string(),
+        ));
+    }
+    lh_core::api::project_state::ensure_state_tree(&workspace_root)
+        .map_err(|error| ExecFailure::invalid(error.to_string()))?;
+    let home = paths::home();
+    let home_for_sync = home.clone();
+    let _ = tokio::task::spawn_blocking(move || ensure_auto_installed(&home_for_sync)).await;
+    let runtime = bootstrap::WorkspaceRuntime::open(bootstrap::WorkspaceRuntimeConfig {
+        workspace_root: workspace_root.clone(),
+        home: home.clone(),
+        explicit_extensions: &options.explicit_extensions,
+        frontend_keys: Vec::new(),
+        trust: &FailClosedTrust,
+        interrupt: Arc::new(AtomicBool::new(false)),
+        now: now_ms(),
+    })
+    .await
+    .map_err(|error| ExecFailure::invalid(error.to_string()))?;
+    Ok((start, workspace_root, home, runtime))
+}
+
+fn resolve_exec_model(
+    options: &ExecOptions,
+    configuration: &lh_core::api::config::Configuration,
+) -> Result<String, ExecFailure> {
+    options
+        .model
+        .clone()
+        .or_else(|| ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned()))
+        .ok_or_else(|| ExecFailure::invalid(t!(strings::EXEC_MISSING_MODEL).to_string()))
+}
+
+struct ExecCapabilitiesRequest<'a> {
+    runtime: &'a bootstrap::WorkspaceRuntime,
+    configuration: &'a lh_core::api::config::Configuration,
+    reference: &'a ModelReference,
+    model: &'a str,
+    session_id: &'a SessionId,
+    secrets: &'a Arc<Vec<String>>,
+    answerer: &'a Arc<HeadlessAnswerer>,
+    events: &'a Arc<HeadlessEventSink>,
+    home: std::path::PathBuf,
+    start: std::path::PathBuf,
+    explicit_extensions: &'a [std::path::PathBuf],
+}
+
+fn build_exec_capabilities(
+    req: ExecCapabilitiesRequest<'_>,
+) -> Result<SessionCapabilities, ExecFailure> {
+    let invalid = |error: &dyn std::fmt::Display| {
+        ExecFailure::invalid(error.to_string())
+            .with_session(req.session_id.as_str())
+            .with_model(req.model)
+            .with_secrets((**req.secrets).clone())
+    };
+    let provider = req
+        .runtime
+        .provider_factory()
+        .resolve(req.reference)
+        .map_err(|error| invalid(&error))?
+        .provider;
+
+    let reviewer_reference =
+        ReviewerModelKey::resolve(req.configuration).unwrap_or_else(|| req.reference.clone());
+    let reviewer_provider = if reviewer_reference == *req.reference {
+        Arc::clone(&provider)
+    } else {
+        req.runtime
+            .provider_factory()
+            .resolve(&reviewer_reference)
+            .map_err(|error| invalid(&error))?
+            .provider
+    };
+    let reviewer = Arc::new(ModelReviewer::new(
+        reviewer_provider,
+        reviewer_reference.as_str(),
+        ReviewerEffortKey::resolve(req.configuration).as_f64(),
+    ));
+
+    let (apply_provider, apply_model) = match ApplyModelKey::resolve(req.configuration) {
+        Some(apply_ref) => {
+            let built: Arc<dyn Provider> = req
+                .runtime
+                .provider_factory()
+                .resolve(&apply_ref)
+                .map_err(|error| invalid(&error))?
+                .provider;
+            (Some(built), Some(apply_ref.as_str().to_owned()))
+        }
+        None => (None, None),
+    };
+
+    Ok(SessionCapabilities {
+        provider,
+        reviewer,
+        answerer: Arc::clone(req.answerer) as Arc<dyn lh_core::api::tools::Answerer>,
+        asker: Arc::new(lh_core::api::tools::UnavailableAsker),
+        tools: ToolRegistry::new(),
+        extensions: Some(lh_core::api::session::ExtensionRequest {
+            home: req.home,
+            explicit_paths: req.explicit_extensions.to_vec(),
+            trust: Arc::new(FailClosedTrust),
+        }),
+        current_dir: Some(req.start),
+        events: Arc::clone(req.events) as Arc<dyn lh_core::api::session::EventSink>,
+        model: req.model.to_owned(),
+        thinking: ThinkingKey::resolve(req.configuration).as_f64(),
+        configuration: req.runtime.shared_configuration(),
+        catalog: req.runtime.catalog_store().clone(),
+        apply_provider,
+        apply_model,
+        provider_factory: Some(req.runtime.provider_factory().clone()),
     })
 }
 

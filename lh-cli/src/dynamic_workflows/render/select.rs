@@ -35,17 +35,17 @@ pub(super) struct SelectWorkflowSpec<'a> {
 
 pub(super) fn draw_select(
     frame: &mut Frame<'_>,
-    spec: SelectWorkflowSpec<'_>,
+    spec: &SelectWorkflowSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
-    let SelectWorkflowSpec {
+    let &SelectWorkflowSpec {
         area,
         flow,
         selection,
         files,
         filter_editor,
-        dragging,
+        dragging: _,
     } = spec;
     let search_height = if area.height >= 4 { 3 } else { 1 };
     let search_title = tr(strings::SEARCH_TITLE);
@@ -84,25 +84,24 @@ pub(super) fn draw_select(
             hit_map,
         );
     }
-    let selected_detail_lines: Vec<String> =
-        if area.height.saturating_sub(search_height + notice_height) >= 8 {
-            selection
-                .selected_index()
-                .and_then(|idx| files.get(idx))
-                .map_or_default(|file| {
-                    wrap_line(
-                        &format!("{}  {}", file.name, file.path.display()),
-                        area.width.max(1) as usize,
-                    )
-                    .into_iter()
-                    .take(2)
-                    .collect()
-                })
-        } else {
-            Vec::new()
-        };
-    let hint_lines: Vec<String> = if area.height.saturating_sub(search_height + notice_height) >= 8
-    {
+    let footer_avail = area.height.saturating_sub(search_height + notice_height) >= 8;
+    let selected_detail_lines = if footer_avail {
+        selection
+            .selected_index()
+            .and_then(|idx| files.get(idx))
+            .map_or_default(|file| {
+                wrap_line(
+                    &format!("{}  {}", file.name, file.path.display()),
+                    area.width.max(1) as usize,
+                )
+                .into_iter()
+                .take(2)
+                .collect()
+            })
+    } else {
+        Vec::new()
+    };
+    let hint_lines: Vec<String> = if footer_avail {
         wrap_line(&strings::select_hint(), area.width.max(1) as usize)
             .into_iter()
             .take(2)
@@ -119,7 +118,31 @@ pub(super) fn draw_select(
     if list_height < 3 || area.width < 12 {
         return input;
     }
-    let list_area = Rect::new(area.x, list_y, area.width, list_height);
+    draw_workflow_list(
+        frame,
+        Rect::new(area.x, list_y, area.width, list_height),
+        spec,
+        theme,
+        hit_map,
+    );
+    draw_select_footer(
+        frame,
+        area,
+        list_y.saturating_add(list_height),
+        selected_detail_lines,
+        hint_lines,
+        theme,
+    );
+    input
+}
+
+fn draw_workflow_list(
+    frame: &mut Frame<'_>,
+    list_area: Rect,
+    spec: &SelectWorkflowSpec<'_>,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
     let (inner, _) = render_section_box(
         frame,
         list_area,
@@ -135,29 +158,29 @@ pub(super) fn draw_select(
     );
     hit_map.push_selection_region(inner);
     if inner.width == 0 || inner.height == 0 {
-        return input;
+        return;
     }
-    if selection.is_empty() {
-        let text = if selection.total_len() == 0 {
+    if spec.selection.is_empty() {
+        let text = if spec.selection.total_len() == 0 {
             strings::empty_message()
         } else {
             tr(strings::EMPTY_FILTERED)
         };
         render_wrapped_lines(frame, inner, &text, theme.text_muted);
         hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
-        return input;
+        return;
     }
     let width = inner.width as usize;
-    let visible = selection.visible();
+    let visible = spec.selection.visible();
     let mut lines = Vec::new();
     let mut hits = Vec::new();
     for (position, (file_index, _)) in visible.iter().enumerate() {
-        let Some(file) = files.get(*file_index) else {
+        let Some(file) = spec.files.get(*file_index) else {
             continue;
         };
         lines.push(dynamic_workflow_line(
             file,
-            position == selection.selected_position(),
+            position == spec.selection.selected_position(),
             width,
             theme,
         ));
@@ -170,23 +193,35 @@ pub(super) fn draw_select(
     }
     let mut window = LineWindow::new(lines);
     window.hits = hits;
-    window.follow_line = flow
+    window.follow_line = spec
+        .flow
         .scroll_offset
         .is_none()
-        .then_some(selection.selected_position());
+        .then_some(spec.selection.selected_position());
     draw_line_window(
         frame,
         inner,
         &window,
         LineWindowView {
-            scroll: flow.scroll_offset,
+            scroll: spec.flow.scroll_offset,
             scroll_zone: ScrollZone::OverlayList,
             scrollbar_zone: ScrollbarZone::OverlayList,
-            dragging,
+            dragging: spec.dragging,
         },
         hit_map,
         theme,
     );
+}
+
+fn draw_select_footer(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    detail_y: u16,
+    selected_detail_lines: Vec<String>,
+    hint_lines: Vec<String>,
+    theme: &Theme,
+) {
+    let detail_height = selected_detail_lines.len() as u16;
     if detail_height > 0 {
         let rendered_detail: Vec<Line<'static>> = selected_detail_lines
             .into_iter()
@@ -194,14 +229,10 @@ pub(super) fn draw_select(
             .collect();
         frame.render_widget(
             Paragraph::new(rendered_detail),
-            Rect::new(
-                area.x,
-                list_y.saturating_add(list_height),
-                area.width,
-                detail_height,
-            ),
+            Rect::new(area.x, detail_y, area.width, detail_height),
         );
     }
+    let hint_height = hint_lines.len() as u16;
     if hint_height > 0 {
         let rendered_hint: Vec<Line<'static>> = hint_lines
             .into_iter()
@@ -218,7 +249,6 @@ pub(super) fn draw_select(
             ),
         );
     }
-    input
 }
 
 fn dynamic_workflow_line(

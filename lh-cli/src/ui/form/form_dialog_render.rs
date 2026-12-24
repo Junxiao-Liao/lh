@@ -66,253 +66,47 @@ pub fn render_form_dialog(
         .max()
         .unwrap_or(12)
         .min((width / 2).max(12));
-    let mut rows = Vec::new();
-    let mut targets: Vec<(usize, usize, usize, HitTarget)> = Vec::new();
-    let mut focus_line = 0usize;
-
+    let mut ctx = FormRowContext {
+        rows: Vec::new(),
+        targets: Vec::new(),
+        focus_line: 0,
+        width,
+        label_width,
+        optional_marker: &optional_marker,
+    };
     if let Some(intro) = form
         .spec()
         .intro
         .as_ref()
         .filter(|intro| !intro.trim().is_empty())
     {
-        rows.push(Line::from(vec![
+        ctx.rows.push(Line::from(vec![
             Span::raw(EMPTY_GUTTER),
             Span::styled(intro.clone(), Style::default().fg(theme.text_muted)),
         ]));
-        rows.push(Line::default());
+        ctx.rows.push(Line::default());
     }
-
     for (index, field) in form.spec().fields.iter().enumerate() {
-        let focused = form.focus() == FormFocus::Field(index);
-        if focused {
-            focus_line = rows.len();
-        }
-        let gutter = if focused { FOCUS_GUTTER } else { EMPTY_GUTTER };
-        let requirement = if field.required {
-            " *"
-        } else {
-            optional_marker.as_str()
-        };
-        let label = format!("{}{}", field.label, requirement);
-        let label_style = Style::default()
-            .fg(if focused {
-                theme.text_strong
-            } else {
-                theme.text
-            })
-            .add_modifier(if focused {
-                Modifier::BOLD
-            } else {
-                Modifier::empty()
-            });
-        let label_width_used = display_width(&label);
-        let (mut spans, control_start) = if label_width_used > label_width {
-            for wrapped in wrap_line(&label, width.saturating_sub(display_width(gutter)).max(1)) {
-                rows.push(padded_row(
-                    vec![
-                        Span::styled(
-                            gutter,
-                            if focused {
-                                Style::default()
-                                    .fg(theme.accent)
-                                    .add_modifier(Modifier::BOLD)
-                            } else {
-                                Style::default()
-                            },
-                        ),
-                        Span::styled(wrapped, label_style),
-                    ],
-                    focused,
-                    width,
-                    theme,
-                ));
-            }
-            (vec![Span::raw(EMPTY_GUTTER)], display_width(EMPTY_GUTTER))
-        } else {
-            let label_padding = label_width.saturating_sub(label_width_used) + 2;
-            let row_spans = vec![
-                Span::styled(
-                    gutter,
-                    if focused {
-                        Style::default()
-                            .fg(theme.accent)
-                            .add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default()
-                    },
-                ),
-                Span::styled(label, label_style),
-                Span::raw(" ".repeat(label_padding)),
-            ];
-            let start = display_width(gutter) + label_width_used + label_padding;
-            (row_spans, start)
-        };
-        let mut column = control_start;
-        targets.push((
-            rows.len(),
-            0,
-            control_start.max(column),
-            HitTarget::FormField(index),
-        ));
-        match (&field.control, form.states().get(index)) {
-            (FormControl::Text { masked }, Some(FormFieldState::Text { editor })) => {
-                let placeholder = field
-                    .placeholder
-                    .as_deref()
-                    .or(field.default.as_deref())
-                    .map(|value| tr_replace(FORM_DEFAULT, &[("%{value}", value)]));
-                let remaining = width.saturating_sub(control_start + 1).max(8);
-                if focused {
-                    let input = render_input_line(
-                        "",
-                        placeholder.as_deref(),
-                        editor,
-                        *masked,
-                        remaining,
-                        theme,
-                    );
-                    spans.extend(input.spans);
-                } else {
-                    let text = editor.text();
-                    let (shown, style) = if text.is_empty() {
-                        (
-                            placeholder.unwrap_or_default(),
-                            Style::default().fg(theme.text_faint),
-                        )
-                    } else if *masked {
-                        (
-                            format!(
-                                "{}  {}",
-                                "•".repeat(text.chars().count()),
-                                tr_replace(
-                                    CHARS_COUNT,
-                                    &[("%{count}", text.chars().count().to_string().as_str())],
-                                )
-                            ),
-                            Style::default().fg(theme.text),
-                        )
-                    } else {
-                        (text, Style::default().fg(theme.text))
-                    };
-                    spans.push(Span::styled(shown, style));
-                }
-            }
-            (FormControl::Choice { options }, Some(FormFieldState::Choice { selected })) => {
-                let option_refs: Vec<&str> =
-                    options.iter().map(|option| option.label.as_str()).collect();
-                let rendered = render_segmented_with_hits(&option_refs, *selected, focused, theme);
-                for (start, end, option) in &rendered.ranges {
-                    targets.push((
-                        rows.len(),
-                        column + start,
-                        column + end,
-                        HitTarget::FormChoiceOption {
-                            field: index,
-                            option: *option,
-                        },
-                    ));
-                }
-                spans.extend(rendered.spans);
-            }
-            (
-                FormControl::MultiToggle { options },
-                Some(FormFieldState::MultiToggle { enabled, cursor }),
-            ) => {
-                for (option_index, option) in options.iter().enumerate() {
-                    if option_index > 0 {
-                        spans.push(Span::raw("  "));
-                        column += 2;
-                    }
-                    let checked = enabled.get(option_index).copied().unwrap_or(false);
-                    let box_text = if checked { CHECK_DONE } else { CHECK_TODO };
-                    let text = format!("{box_text} {option}");
-                    let start = column;
-                    let mut style = if checked {
-                        Style::default().fg(theme.accent)
-                    } else {
-                        Style::default().fg(theme.text_muted)
-                    };
-                    if focused && *cursor == option_index {
-                        style = style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
-                    }
-                    column += display_width(&text);
-                    spans.push(Span::styled(text, style));
-                    targets.push((
-                        rows.len(),
-                        start,
-                        column,
-                        HitTarget::FormToggleOption {
-                            field: index,
-                            option: option_index,
-                        },
-                    ));
-                }
-            }
-            _ => {}
-        }
-        rows.push(padded_row(spans, focused, width, theme));
-
-        if let Some(error) = form
-            .errors()
-            .iter()
-            .find(|error| error.field_id == field.id)
-        {
-            rows.push(Line::from(vec![
-                Span::raw(" ".repeat(control_start)),
-                Span::styled(
-                    tr_replace(FORM_FIX_TO_CONTINUE, &[("%{error}", &error.message)]),
-                    Style::default().fg(theme.error),
-                ),
-            ]));
-        } else if let Some(help) = field.help.as_ref().filter(|help| !help.trim().is_empty()) {
-            rows.push(Line::from(vec![
-                Span::raw(" ".repeat(control_start)),
-                Span::styled(help.clone(), Style::default().fg(theme.text_faint)),
-            ]));
-        }
+        push_form_field(&mut ctx, index, field, form, theme);
     }
+    push_form_buttons(&mut ctx, form, theme);
 
-    rows.push(Line::default());
-    let footer_line = rows.len();
-    if matches!(form.focus(), FormFocus::Submit | FormFocus::Cancel) {
-        focus_line = footer_line;
-    }
-    let submit_text = format!("[ {} ]", form.spec().submit_label);
-    let cancel_text = format!("[ {} ]", form.spec().cancel_label);
-    let mut spans = vec![Span::raw(EMPTY_GUTTER)];
-    let submit_start = display_width(EMPTY_GUTTER);
-    spans.push(Span::styled(
-        submit_text,
-        button_style(form.focus() == FormFocus::Submit, theme),
-    ));
-    let submit_end = submit_start + display_width(&format!("[ {} ]", form.spec().submit_label));
-    spans.push(Span::raw("        "));
-    let cancel_start = submit_end + 8;
-    spans.push(Span::styled(
-        cancel_text,
-        button_style(form.focus() == FormFocus::Cancel, theme),
-    ));
-    let cancel_end = cancel_start + display_width(&format!("[ {} ]", form.spec().cancel_label));
-    targets.push((footer_line, submit_start, submit_end, HitTarget::FormSubmit));
-    targets.push((footer_line, cancel_start, cancel_end, HitTarget::FormCancel));
-    rows.push(padded_row(spans, false, width, theme));
-
-    let total_rows = rows.len();
+    let total_rows = ctx.rows.len();
     let viewport = inner.height as usize;
     let max_scroll = total_rows.saturating_sub(viewport);
-    let scroll = focus_line
+    let scroll = ctx
+        .focus_line
         .saturating_add(1)
         .saturating_sub(viewport)
         .min(max_scroll);
     let end = (scroll + viewport).min(total_rows);
-    let visible = rows[scroll..end].to_vec();
-    frame.render_widget(
-        Paragraph::new(visible),
-        Rect::new(inner.x, inner.y, inner.width, inner.height),
-    );
-
-    for (line_index, start, end, target) in targets {
+    if let Some(visible) = ctx.rows.get(scroll..end) {
+        frame.render_widget(
+            Paragraph::new(visible.to_vec()),
+            Rect::new(inner.x, inner.y, inner.width, inner.height),
+        );
+    }
+    for (line_index, start, end, target) in ctx.targets {
         if line_index < scroll || line_index >= scroll + viewport {
             continue;
         }
@@ -329,12 +123,269 @@ pub fn render_form_dialog(
             target,
         );
     }
-
     FormRenderMetrics {
         content_area: inner,
         scroll,
         total_rows,
     }
+}
+
+struct FormRowContext<'a> {
+    rows: Vec<Line<'static>>,
+    targets: Vec<(usize, usize, usize, HitTarget)>,
+    focus_line: usize,
+    width: usize,
+    label_width: usize,
+    optional_marker: &'a str,
+}
+
+fn push_form_field(
+    ctx: &mut FormRowContext<'_>,
+    index: usize,
+    field: &crate::ui::FormFieldSpec,
+    form: &FormDialog,
+    theme: &Theme,
+) {
+    let focused = form.focus() == FormFocus::Field(index);
+    if focused {
+        ctx.focus_line = ctx.rows.len();
+    }
+    let gutter = if focused { FOCUS_GUTTER } else { EMPTY_GUTTER };
+    let gutter_style = if focused {
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+    };
+    let requirement = if field.required {
+        " *"
+    } else {
+        ctx.optional_marker
+    };
+    let label = format!("{}{}", field.label, requirement);
+    let label_style = Style::default()
+        .fg(if focused {
+            theme.text_strong
+        } else {
+            theme.text
+        })
+        .add_modifier(if focused {
+            Modifier::BOLD
+        } else {
+            Modifier::empty()
+        });
+    let label_width_used = display_width(&label);
+    let (mut spans, control_start) = if label_width_used > ctx.label_width {
+        for wrapped in wrap_line(
+            &label,
+            ctx.width.saturating_sub(display_width(gutter)).max(1),
+        ) {
+            ctx.rows.push(padded_row(
+                vec![
+                    Span::styled(gutter, gutter_style),
+                    Span::styled(wrapped, label_style),
+                ],
+                focused,
+                ctx.width,
+                theme,
+            ));
+        }
+        (vec![Span::raw(EMPTY_GUTTER)], display_width(EMPTY_GUTTER))
+    } else {
+        let label_padding = ctx.label_width.saturating_sub(label_width_used) + 2;
+        let row_spans = vec![
+            Span::styled(gutter, gutter_style),
+            Span::styled(label, label_style),
+            Span::raw(" ".repeat(label_padding)),
+        ];
+        (
+            row_spans,
+            display_width(gutter) + label_width_used + label_padding,
+        )
+    };
+    ctx.targets.push((
+        ctx.rows.len(),
+        0,
+        control_start,
+        HitTarget::FormField(index),
+    ));
+    append_field_control(
+        ctx,
+        &ControlDrawSpec {
+            index,
+            field,
+            state: form.states().get(index),
+            focused,
+            control_start,
+        },
+        &mut spans,
+        theme,
+    );
+    ctx.rows.push(padded_row(spans, focused, ctx.width, theme));
+    if let Some(error) = form
+        .errors()
+        .iter()
+        .find(|error| error.field_id == field.id)
+    {
+        ctx.rows.push(Line::from(vec![
+            Span::raw(" ".repeat(control_start)),
+            Span::styled(
+                tr_replace(FORM_FIX_TO_CONTINUE, &[("%{error}", &error.message)]),
+                Style::default().fg(theme.error),
+            ),
+        ]));
+    } else if let Some(help) = field.help.as_ref().filter(|help| !help.trim().is_empty()) {
+        ctx.rows.push(Line::from(vec![
+            Span::raw(" ".repeat(control_start)),
+            Span::styled(help.clone(), Style::default().fg(theme.text_faint)),
+        ]));
+    }
+}
+
+struct ControlDrawSpec<'a> {
+    index: usize,
+    field: &'a crate::ui::FormFieldSpec,
+    state: Option<&'a FormFieldState>,
+    focused: bool,
+    control_start: usize,
+}
+
+fn append_field_control(
+    ctx: &mut FormRowContext<'_>,
+    spec: &ControlDrawSpec<'_>,
+    spans: &mut Vec<Span<'static>>,
+    theme: &Theme,
+) {
+    match (&spec.field.control, spec.state) {
+        (FormControl::Text { masked }, Some(FormFieldState::Text { editor })) => {
+            let placeholder = spec
+                .field
+                .placeholder
+                .as_deref()
+                .or(spec.field.default.as_deref())
+                .map(|value| tr_replace(FORM_DEFAULT, &[("%{value}", value)]));
+            let remaining = ctx.width.saturating_sub(spec.control_start + 1).max(8);
+            if spec.focused {
+                let input = render_input_line(
+                    "",
+                    placeholder.as_deref(),
+                    editor,
+                    *masked,
+                    remaining,
+                    theme,
+                );
+                spans.extend(input.spans);
+            } else {
+                let text = editor.text();
+                let (shown, style) = if text.is_empty() {
+                    (
+                        placeholder.unwrap_or_default(),
+                        Style::default().fg(theme.text_faint),
+                    )
+                } else if *masked {
+                    (
+                        format!(
+                            "{}  {}",
+                            "•".repeat(text.chars().count()),
+                            tr_replace(
+                                CHARS_COUNT,
+                                &[("%{count}", text.chars().count().to_string().as_str())],
+                            )
+                        ),
+                        Style::default().fg(theme.text),
+                    )
+                } else {
+                    (text, Style::default().fg(theme.text))
+                };
+                spans.push(Span::styled(shown, style));
+            }
+        }
+        (FormControl::Choice { options }, Some(FormFieldState::Choice { selected })) => {
+            let option_refs: Vec<&str> =
+                options.iter().map(|option| option.label.as_str()).collect();
+            let rendered = render_segmented_with_hits(&option_refs, *selected, spec.focused, theme);
+            for (start, end, option) in &rendered.ranges {
+                ctx.targets.push((
+                    ctx.rows.len(),
+                    spec.control_start + start,
+                    spec.control_start + end,
+                    HitTarget::FormChoiceOption {
+                        field: spec.index,
+                        option: *option,
+                    },
+                ));
+            }
+            spans.extend(rendered.spans);
+        }
+        (
+            FormControl::MultiToggle { options },
+            Some(FormFieldState::MultiToggle { enabled, cursor }),
+        ) => {
+            let mut column = spec.control_start;
+            for (option_index, option) in options.iter().enumerate() {
+                if option_index > 0 {
+                    spans.push(Span::raw("  "));
+                    column += 2;
+                }
+                let checked = enabled.get(option_index).copied().unwrap_or(false);
+                let box_text = if checked { CHECK_DONE } else { CHECK_TODO };
+                let text = format!("{box_text} {option}");
+                let start = column;
+                let mut style = if checked {
+                    Style::default().fg(theme.accent)
+                } else {
+                    Style::default().fg(theme.text_muted)
+                };
+                if spec.focused && *cursor == option_index {
+                    style = style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
+                }
+                column += display_width(&text);
+                spans.push(Span::styled(text, style));
+                ctx.targets.push((
+                    ctx.rows.len(),
+                    start,
+                    column,
+                    HitTarget::FormToggleOption {
+                        field: spec.index,
+                        option: option_index,
+                    },
+                ));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn push_form_buttons(ctx: &mut FormRowContext<'_>, form: &FormDialog, theme: &Theme) {
+    ctx.rows.push(Line::default());
+    let footer_line = ctx.rows.len();
+    if matches!(form.focus(), FormFocus::Submit | FormFocus::Cancel) {
+        ctx.focus_line = footer_line;
+    }
+    let submit_text = format!("[ {} ]", form.spec().submit_label);
+    let cancel_text = format!("[ {} ]", form.spec().cancel_label);
+    let submit_start = display_width(EMPTY_GUTTER);
+    let submit_end = submit_start + display_width(&submit_text);
+    let cancel_start = submit_end + 8;
+    let cancel_end = cancel_start + display_width(&cancel_text);
+    let spans = vec![
+        Span::raw(EMPTY_GUTTER),
+        Span::styled(
+            submit_text,
+            button_style(form.focus() == FormFocus::Submit, theme),
+        ),
+        Span::raw("        "),
+        Span::styled(
+            cancel_text,
+            button_style(form.focus() == FormFocus::Cancel, theme),
+        ),
+    ];
+    ctx.targets
+        .push((footer_line, submit_start, submit_end, HitTarget::FormSubmit));
+    ctx.targets
+        .push((footer_line, cancel_start, cancel_end, HitTarget::FormCancel));
+    ctx.rows.push(padded_row(spans, false, ctx.width, theme));
 }
 
 fn padded_row(

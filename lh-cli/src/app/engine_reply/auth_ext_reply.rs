@@ -15,10 +15,10 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             provider,
             saved_path,
             result,
-        } => custom_provider_created(state, provider, saved_path, result),
+        } => custom_provider_created(state, &provider, &saved_path, result),
         EngineMessage::StarterExtensionCreated { name, result }
         | EngineMessage::ExtensionInstalled { name, result } => {
-            extension_ready(state, name, result)
+            extension_ready(state, &name, result)
         }
         EngineMessage::SubscriptionUrl { provider, url } => {
             match url {
@@ -37,13 +37,13 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             Vec::new()
         }
         EngineMessage::SubscriptionDone { provider, result } => {
-            subscription_done(state, provider, result)
+            subscription_done(state, &provider, result)
         }
         EngineMessage::CredentialStored { provider, result } => {
-            credential_stored(state, provider, result)
+            credential_stored(state, &provider, result)
         }
         EngineMessage::CredentialRemoved { provider, result } => {
-            credential_removed(state, provider, result)
+            credential_removed(state, &provider, result)
         }
         EngineMessage::ProvidersRefreshed(choices) => {
             state.providers = choices;
@@ -55,19 +55,19 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
 
 fn custom_provider_created(
     state: &mut AppState,
-    provider: String,
-    saved_path: String,
+    provider: &str,
+    saved_path: &str,
     result: Result<(), String>,
 ) -> Vec<Effect> {
     match result {
         Ok(()) => {
             let continuation = login_continuation(state);
-            state.current_provider = provider.clone();
+            state.current_provider = provider.to_owned();
             if let Some(Overlay::ExtensionSetup(flow)) = state.active_overlay_mut() {
                 flow.status_message = Some((
                     t!(
                         "login.custom_provider_saved",
-                        provider = provider.as_str(),
+                        provider = provider,
                         path = saved_path
                     )
                     .to_string(),
@@ -79,7 +79,7 @@ fn custom_provider_created(
             }
             let notice = t!(
                 "login.custom_provider_extension_saved",
-                provider = provider.as_str(),
+                provider = provider,
                 path = saved_path
             )
             .to_string();
@@ -105,7 +105,7 @@ fn custom_provider_created(
 
 fn extension_ready(
     state: &mut AppState,
-    name: String,
+    name: &str,
     result: Result<String, String>,
 ) -> Vec<Effect> {
     let success = result.is_ok();
@@ -129,17 +129,17 @@ fn extension_ready(
 
 fn subscription_done(
     state: &mut AppState,
-    provider: String,
+    provider: &str,
     result: Result<(), String>,
 ) -> Vec<Effect> {
     let mut effects = Vec::new();
     match result {
         Ok(()) => {
             let continuation = login_continuation(state);
-            state.current_provider = provider.clone();
-            mark_provider_configured(state, &provider);
+            state.current_provider = provider.to_owned();
+            mark_provider_configured(state, provider);
             effects.push(Effect::RefreshProviders);
-            let notice = t!("login.signed_in", provider = provider.as_str()).to_string();
+            let notice = t!("login.signed_in", provider = provider).to_string();
             match continuation {
                 LoginContinuation::Close => {
                     if let Some(Overlay::Login(flow)) = state.active_overlay_mut() {
@@ -165,17 +165,17 @@ fn subscription_done(
 
 fn credential_stored(
     state: &mut AppState,
-    provider: String,
+    provider: &str,
     result: Result<(), String>,
 ) -> Vec<Effect> {
     let mut effects = Vec::new();
     match result {
         Ok(()) => {
             let continuation = login_continuation(state);
-            state.current_provider = provider.clone();
-            mark_provider_configured(state, &provider);
+            state.current_provider = provider.to_owned();
+            mark_provider_configured(state, provider);
             state.pop_overlay();
-            let notice = t!("login.stored", provider = provider.as_str()).to_string();
+            let notice = t!("login.stored", provider = provider).to_string();
             state.set_toast(notice.clone(), ToastKind::Success);
             effects.push(Effect::RefreshProviders);
             apply_login_continuation(state, continuation, Some(notice), &mut effects);
@@ -194,17 +194,14 @@ fn credential_stored(
 
 fn credential_removed(
     state: &mut AppState,
-    provider: String,
+    provider: &str,
     result: Result<(), String>,
 ) -> Vec<Effect> {
     let mut effects = Vec::new();
     match result {
         Ok(()) => {
             state.pop_overlay();
-            state.set_toast(
-                t!("login.removed", provider = provider.as_str()),
-                ToastKind::Success,
-            );
+            state.set_toast(t!("login.removed", provider = provider), ToastKind::Success);
             effects.push(Effect::RefreshProviders);
         }
         Err(error) => {

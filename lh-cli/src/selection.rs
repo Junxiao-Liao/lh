@@ -84,7 +84,7 @@ impl Selection {
     pub fn visible(&self) -> Vec<(usize, &str)> {
         self.filtered
             .iter()
-            .map(|index| (*index, self.items[*index].as_str()))
+            .filter_map(|&index| self.items.get(index).map(|item| (index, item.as_str())))
             .collect()
     }
 
@@ -110,9 +110,12 @@ impl Selection {
         let len = self.filtered.len();
         let count = len.min(max_rows);
         let start = offset.min(len.saturating_sub(count));
-        let slice = self.filtered[start..start + count]
+        let slice = self
+            .filtered
+            .get(start..start + count)
+            .unwrap_or(&[])
             .iter()
-            .map(|index| (*index, self.items[*index].as_str()))
+            .filter_map(|&index| self.items.get(index).map(|item| (index, item.as_str())))
             .collect();
         (start, slice)
     }
@@ -127,6 +130,6 @@ impl Selection {
 
     pub fn selected_item(&self) -> Option<&str> {
         self.selected_index()
-            .map(|index| self.items[index].as_str())
+            .and_then(|index| self.items.get(index).map(String::as_str))
     }
 }

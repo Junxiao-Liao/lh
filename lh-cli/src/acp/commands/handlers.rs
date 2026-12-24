@@ -27,10 +27,10 @@ pub(super) async fn execute_command(
         "plan" => cmd_plan(session).await,
         "context" => cmd_context(session).await,
         "compact" => cmd_compact(session, trimmed).await,
-        "btw" => cmd_btw(session, name, trimmed).await,
+        "btw" => Box::pin(cmd_btw(session, name, trimmed)).await,
         "tree" => cmd_tree(session, name, trimmed, now).await,
-        "deep-research" => cmd_deep_research(session, name, trimmed, now).await,
-        "subtask" => cmd_subtask(session, name, trimmed, now).await,
+        "deep-research" => Box::pin(cmd_deep_research(session, name, trimmed, now)).await,
+        "subtask" => Box::pin(cmd_subtask(session, name, trimmed, now)).await,
         "reload" => match session.reload_workspace().await {
             Ok(summary) => SlashDisposition::Handled { output: summary },
             Err(error) => SlashDisposition::Failed {
@@ -42,35 +42,32 @@ pub(super) async fn execute_command(
             output: session.config_summary().await,
         },
         "export" => export_session_markdown(session, trimmed).await,
-        "help" => {
-            let catalog = session.skill_catalog().await;
-            let lines: Vec<String> = available_commands(&catalog)
-                .into_iter()
-                .map(|command| format!("/{} - {}", command.name, command.description))
-                .collect();
-            SlashDisposition::Handled {
-                output: lines.join("\n"),
-            }
-        }
-        "model" => SlashDisposition::Failed {
-            message: t!(acp_strings::USE_MODEL_SELECTOR).to_string(),
-        },
-        "effort" | "thinking" => SlashDisposition::Failed {
-            message: t!(acp_strings::USE_EFFORT_SELECTOR).to_string(),
-        },
-        "login" | "connect" => SlashDisposition::Failed {
-            message: t!(acp_strings::USE_TERMINAL_LOGIN).to_string(),
-        },
-        "logout" => SlashDisposition::Failed {
-            message: t!(acp_strings::USE_LOGOUT).to_string(),
-        },
-        "new" | "resume" => SlashDisposition::Failed {
-            message: t!(acp_strings::USE_CLIENT_SESSION_CONTROLS).to_string(),
-        },
-        other => SlashDisposition::Failed {
-            message: t!(acp_strings::TUI_ONLY, name = other).to_string(),
-        },
+        "help" => cmd_help(session).await,
+        other => unsupported_command(other),
     }
+}
+
+async fn cmd_help(session: &AcpSession) -> SlashDisposition {
+    let catalog = session.skill_catalog().await;
+    let lines: Vec<String> = available_commands(&catalog)
+        .into_iter()
+        .map(|command| format!("/{} - {}", command.name, command.description))
+        .collect();
+    SlashDisposition::Handled {
+        output: lines.join("\n"),
+    }
+}
+
+fn unsupported_command(name: &str) -> SlashDisposition {
+    let message = match name {
+        "model" => t!(acp_strings::USE_MODEL_SELECTOR).to_string(),
+        "effort" | "thinking" => t!(acp_strings::USE_EFFORT_SELECTOR).to_string(),
+        "login" | "connect" => t!(acp_strings::USE_TERMINAL_LOGIN).to_string(),
+        "logout" => t!(acp_strings::USE_LOGOUT).to_string(),
+        "new" | "resume" => t!(acp_strings::USE_CLIENT_SESSION_CONTROLS).to_string(),
+        other => t!(acp_strings::TUI_ONLY, name = other).to_string(),
+    };
+    SlashDisposition::Failed { message }
 }
 
 async fn cmd_session(session: &AcpSession) -> SlashDisposition {
@@ -267,7 +264,7 @@ async fn cmd_deep_research(
         search_tools: None,
         fetch_tools: None,
     };
-    match session.runner.run_deep_research(launch, now).await {
+    match Box::pin(session.runner.run_deep_research(launch, now)).await {
         Ok(outcome) => SlashDisposition::Handled {
             output: outcome.report_markdown,
         },
@@ -296,7 +293,7 @@ async fn cmd_subtask(
         label: None,
         model: None,
     };
-    match session.runner.request_subtask(request, now).await {
+    match Box::pin(session.runner.request_subtask(request, now)).await {
         Ok(SubtaskOutcome::Pending) => SlashDisposition::Handled {
             output: t!(acp_strings::SUBTASK_PARKED).to_string(),
         },

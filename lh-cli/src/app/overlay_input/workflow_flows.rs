@@ -330,7 +330,9 @@ fn finish_picker_continuation(
             if let Some(onboarding) = state.find_onboarding_mut() {
                 if advance_onboarding {
                     let index = onboarding.current.index();
-                    onboarding.statuses[index] = crate::onboarding::StepStatus::Done;
+                    if let Some(status) = onboarding.statuses.get_mut(index) {
+                        *status = crate::onboarding::StepStatus::Done;
+                    }
                     onboarding.return_to_hub(index, status_message);
                 } else {
                     onboarding.return_to_hub(onboarding.current.index(), status_message);

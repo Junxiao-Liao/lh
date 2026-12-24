@@ -122,8 +122,8 @@ fn render_provider_step(
             width,
             theme,
         );
-        if is_connected && line.spans.len() >= 2 {
-            line.spans[1].style = Style::default().fg(theme.success);
+        if is_connected && let Some(span) = line.spans.get_mut(1) {
+            span.style = Style::default().fg(theme.success);
         }
         lines.push(line);
     }

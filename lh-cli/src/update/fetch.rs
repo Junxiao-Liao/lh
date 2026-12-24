@@ -281,11 +281,11 @@ fn release_timestamp(release: &RawRelease) -> Option<(i64, u32)> {
 }
 
 fn encode_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
+    use std::fmt::Write as _;
+
     let mut out = String::with_capacity(bytes.len() * 2);
     for &byte in bytes {
-        out.push(HEX[(byte >> 4) as usize] as char);
-        out.push(HEX[(byte & 0x0f) as usize] as char);
+        let _ = write!(&mut out, "{byte:02x}");
     }
     out
 }

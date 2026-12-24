@@ -116,8 +116,11 @@ fn copy_bounded<R: Read>(
                 .to_string(),
             ));
         }
+        let Some(slice) = buffer.get(..read) else {
+            break;
+        };
         writer
-            .write_all(&buffer[..read])
+            .write_all(slice)
             .map_err(|error| UpdateError::Archive(error.to_string()))?;
     }
     writer

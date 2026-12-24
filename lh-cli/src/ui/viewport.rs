@@ -37,6 +37,7 @@ pub struct LineWindowView {
     pub dragging: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct LineWindowMappedSpec {
     pub total_lines: usize,
     pub follow_line: Option<usize>,
@@ -97,7 +98,7 @@ pub fn draw_line_window(
     };
     hit_map.push_selection_region(Rect::new(area.x, area.y, content_width, area.height));
     register_box_line_regions(hit_map, &window.lines, area, offset);
-    let visible = window.lines[offset..end].to_vec();
+    let visible = window.lines.get(offset..end).unwrap_or(&[]).to_vec();
     draw_resolved_line_window(
         frame,
         area,

@@ -41,7 +41,7 @@ impl FieldKind {
 }
 
 pub(super) fn edit_input_window(
-    spec: EditInputSpec<'_>,
+    spec: &EditInputSpec<'_>,
     width: usize,
     theme: &Theme,
 ) -> (LineWindow, Option<ModelListViewport>) {
@@ -268,15 +268,19 @@ fn render_edit_field(
     let view_start = cursor.saturating_sub(max_body.saturating_sub(1));
     let view_end = (view_start + max_body).min(chars.len());
     let local_cursor = cursor.saturating_sub(view_start);
-    let visible = &chars[view_start..view_end];
+    let visible = chars.get(view_start..view_end).unwrap_or(&[]);
 
-    let before: String = visible[..local_cursor.min(visible.len())].iter().collect();
+    let before: String = visible
+        .get(..local_cursor.min(visible.len()))
+        .unwrap_or(&[])
+        .iter()
+        .collect();
     let cursor_ch = visible.get(local_cursor).copied().unwrap_or(' ');
-    let after: String = if local_cursor + 1 < visible.len() {
-        visible[local_cursor + 1..].iter().collect()
-    } else {
-        String::new()
-    };
+    let after: String = visible
+        .get(local_cursor.saturating_add(1)..)
+        .unwrap_or(&[])
+        .iter()
+        .collect();
 
     if !before.is_empty() {
         spans.push(Span::styled(before, Style::default().fg(theme.text_strong)));

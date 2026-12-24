@@ -121,9 +121,13 @@ pub(super) async fn handle_prompt(
         Err(error) => return responder.respond_with_error(error),
     };
     match session.admit_prompt_slot() {
-        PromptSlot::Immediate => {
-            run_inserted_prompt_v2(session, prompt_text, request.prompt, responder, &connection)
-        }
+        PromptSlot::Immediate => run_inserted_prompt_v2(
+            &session,
+            prompt_text,
+            request.prompt,
+            responder,
+            &connection,
+        ),
         PromptSlot::Held {
             ticket,
             cancel_epoch,
@@ -133,7 +137,7 @@ pub(super) async fn handle_prompt(
                 match session.wait_for_turn_slot(ticket, cancel_epoch).await {
                     Ok(()) => {
                         let _ = run_inserted_prompt_v2(
-                            session,
+                            &session,
                             prompt_text,
                             request.prompt,
                             responder,

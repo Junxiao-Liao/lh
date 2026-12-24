@@ -81,15 +81,72 @@ fn subpage_hint_pairs(flow: &OnboardingFlow) -> Vec<(&'static str, String)> {
     }
 }
 
+pub struct OnboardingDrawSpec<'a> {
+    pub flow: &'a OnboardingFlow,
+    pub status: &'a OnboardingStatus<'a>,
+    pub dragging_scrollbar: Option<ScrollbarZone>,
+}
+
+fn draw_quit_and_status(
+    frame: &mut Frame<'_>,
+    middle: Rect,
+    mut cursor_y: u16,
+    flow: &OnboardingFlow,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) -> u16 {
+    if flow.confirm_quit {
+        let title = rust_i18n::t!(strings::QUIT_TITLE).to_string();
+        let body = rust_i18n::t!(strings::QUIT_BODY).to_string();
+        let lines = box_lines(
+            Some(&title),
+            None,
+            vec![Line::from(Span::styled(
+                body,
+                Style::default().fg(theme.text),
+            ))],
+            middle.width as usize,
+            false,
+            PanelTone::Warning,
+            theme,
+        );
+        let height = lines.len().min(middle.height as usize) as u16;
+        let box_area = Rect::new(middle.x, cursor_y, middle.width, height);
+        register_box_line_regions(hit_map, &lines, box_area, 0);
+        frame.render_widget(Paragraph::new(lines), box_area);
+        cursor_y = cursor_y.saturating_add(height);
+    }
+    if let Some((message, is_error)) = &flow.status_message {
+        let glyph = if *is_error { glyphs::OFF } else { glyphs::ON };
+        let color = if *is_error {
+            theme.error
+        } else {
+            theme.success
+        };
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::raw(glyphs::EMPTY_GUTTER),
+                Span::styled(format!("{glyph} {message}"), Style::default().fg(color)),
+            ])),
+            Rect::new(middle.x, cursor_y, middle.width, 1),
+        );
+        cursor_y = cursor_y.saturating_add(1);
+    }
+    cursor_y
+}
+
 pub fn draw_onboarding_screen(
     frame: &mut Frame<'_>,
     area: Rect,
-    flow: &OnboardingFlow,
-    status: &OnboardingStatus<'_>,
+    spec: &OnboardingDrawSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
-    dragging_scrollbar: Option<ScrollbarZone>,
 ) -> (Option<(u16, u16, usize, usize)>, ScreenRenderMetrics) {
+    let OnboardingDrawSpec {
+        flow,
+        status,
+        dragging_scrollbar,
+    } = *spec;
     let empty_metrics = ScreenRenderMetrics {
         body_area: Rect::new(area.x, area.y, 0, 0),
         scrollbar: None,
@@ -146,43 +203,7 @@ pub fn draw_onboarding_screen(
     );
 
     let mut cursor_y = middle.y.saturating_add(header_height as u16);
-    if flow.confirm_quit {
-        let title = rust_i18n::t!(strings::QUIT_TITLE).to_string();
-        let body = rust_i18n::t!(strings::QUIT_BODY).to_string();
-        let lines = box_lines(
-            Some(&title),
-            None,
-            vec![Line::from(Span::styled(
-                body,
-                Style::default().fg(theme.text),
-            ))],
-            width,
-            false,
-            PanelTone::Warning,
-            theme,
-        );
-        let height = lines.len().min(middle.height as usize) as u16;
-        let box_area = Rect::new(middle.x, cursor_y, middle.width, height);
-        register_box_line_regions(hit_map, &lines, box_area, 0);
-        frame.render_widget(Paragraph::new(lines), box_area);
-        cursor_y = cursor_y.saturating_add(height);
-    }
-    if let Some((message, is_error)) = &flow.status_message {
-        let glyph = if *is_error { glyphs::OFF } else { glyphs::ON };
-        let color = if *is_error {
-            theme.error
-        } else {
-            theme.success
-        };
-        frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::raw(glyphs::EMPTY_GUTTER),
-                Span::styled(format!("{glyph} {message}"), Style::default().fg(color)),
-            ])),
-            Rect::new(middle.x, cursor_y, middle.width, 1),
-        );
-        cursor_y = cursor_y.saturating_add(1);
-    }
+    cursor_y = draw_quit_and_status(frame, middle, cursor_y, flow, theme, hit_map);
 
     let card_height = middle
         .y
@@ -192,6 +213,35 @@ pub fn draw_onboarding_screen(
         return (None, base);
     }
     let card_area = Rect::new(middle.x, cursor_y, middle.width, card_height);
+    let (cursor, metrics) = draw_step_card(
+        frame,
+        card_area,
+        flow,
+        status,
+        dragging_scrollbar,
+        theme,
+        hit_map,
+        base.title_row_y,
+        base.bottom_row_y,
+    );
+    (cursor, metrics)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal helper capturing step card render inputs"
+)]
+fn draw_step_card(
+    frame: &mut Frame<'_>,
+    card_area: Rect,
+    flow: &OnboardingFlow,
+    status: &OnboardingStatus<'_>,
+    dragging_scrollbar: Option<ScrollbarZone>,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+    title_row_y: u16,
+    bottom_row_y: u16,
+) -> (Option<(u16, u16, usize, usize)>, ScreenRenderMetrics) {
     let (content_area, scrollbar_area) = render_section_box(
         frame,
         card_area,
@@ -268,8 +318,8 @@ pub fn draw_onboarding_screen(
     let metrics = ScreenRenderMetrics {
         body_area: content_area,
         scrollbar: scrollbar_metrics,
-        title_row_y: base.title_row_y,
-        bottom_row_y: base.bottom_row_y,
+        title_row_y,
+        bottom_row_y,
     };
     (cursor, metrics)
 }

@@ -82,40 +82,46 @@ pub fn action_hints(view: &QuestionView, scrollable: bool) -> Vec<(String, Strin
             };
             hints.push(("esc".to_owned(), t!(esc_key).to_string()));
         }
-        QuestionFocus::Options => {
-            if entry.item.allow_multiple {
-                if entry.is_next_focused() {
-                    hints.push(("enter".to_owned(), t!(NEXT_BUTTON).to_ascii_lowercase()));
-                } else {
-                    hints.push(("space/enter".to_owned(), t!(HINT_TOGGLE).to_string()));
-                }
-            } else {
-                let choose_key = if entry.choice_count() > 0 {
-                    format!("↑↓/1-{}", entry.choice_count().min(9))
-                } else {
-                    "↑↓".to_owned()
-                };
-                hints.push((choose_key, t!(HINT_CHOOSE).to_string()));
-            }
-            let note_key = if entry.trimmed_note().is_some() {
-                HINT_EDIT_NOTE
-            } else {
-                HINT_NOTE
-            };
-            hints.push(("n".to_owned(), t!(note_key).to_string()));
-            if !entry.item.allow_multiple {
-                hints.push(("enter".to_owned(), t!(HINT_CONFIRM).to_string()));
-            }
-            if !view.hide_submit_tab() {
-                hints.push(("tab".to_owned(), t!(HINT_TABS).to_string()));
-            }
-            hints.push(("esc".to_owned(), t!(HINT_CANCEL).to_string()));
-        }
+        QuestionFocus::Options => options_action_hints(view, entry, &mut hints),
     }
     if scrollable {
         hints.push(("pgup/pgdn".to_owned(), t!(HINT_SCROLL).to_string()));
     }
     hints
+}
+
+fn options_action_hints(
+    view: &QuestionView,
+    entry: &crate::question::view::QuestionEntryState,
+    hints: &mut Vec<(String, String)>,
+) {
+    if entry.item.allow_multiple {
+        if entry.is_next_focused() {
+            hints.push(("enter".to_owned(), t!(NEXT_BUTTON).to_ascii_lowercase()));
+        } else {
+            hints.push(("space/enter".to_owned(), t!(HINT_TOGGLE).to_string()));
+        }
+    } else {
+        let choose_key = if entry.choice_count() > 0 {
+            format!("↑↓/1-{}", entry.choice_count().min(9))
+        } else {
+            "↑↓".to_owned()
+        };
+        hints.push((choose_key, t!(HINT_CHOOSE).to_string()));
+    }
+    let note_key = if entry.trimmed_note().is_some() {
+        HINT_EDIT_NOTE
+    } else {
+        HINT_NOTE
+    };
+    hints.push(("n".to_owned(), t!(note_key).to_string()));
+    if !entry.item.allow_multiple {
+        hints.push(("enter".to_owned(), t!(HINT_CONFIRM).to_string()));
+    }
+    if !view.hide_submit_tab() {
+        hints.push(("tab".to_owned(), t!(HINT_TABS).to_string()));
+    }
+    hints.push(("esc".to_owned(), t!(HINT_CANCEL).to_string()));
 }
 
 pub fn question_dock_content_height(view: &QuestionView, width: usize, theme: &Theme) -> usize {
@@ -127,7 +133,7 @@ pub fn question_dock_content_height(view: &QuestionView, width: usize, theme: &T
 
 pub fn draw_question_dock(
     frame: &mut Frame<'_>,
-    spec: QuestionDockSpec<'_>,
+    spec: &QuestionDockSpec<'_>,
     hit_map: &mut HitMap,
 ) -> RenderedQuestionDock {
     let QuestionDockSpec {
@@ -137,7 +143,7 @@ pub fn draw_question_dock(
         in_grace,
         theme,
         dragging_scrollbar,
-    } = spec;
+    } = *spec;
     if area.height < 4 || area.width < 12 {
         return RenderedQuestionDock::default();
     }
@@ -145,7 +151,7 @@ pub fn draw_question_dock(
     let body_width = width.saturating_sub(1).max(1);
     let title_left = build_title_left(view, pending_count, in_grace, theme);
     let body = render_scrollable_body(view, body_width, theme);
-    let pinned = render_pinned_footer(view, width, theme);
+    let mut pinned = render_pinned_footer(view, width, theme);
 
     let middle_height = area.height.saturating_sub(4);
     let pinned_height = (pinned.lines.len() as u16).min(middle_height);
@@ -171,7 +177,7 @@ pub fn draw_question_dock(
             title_left,
             title_right: Vec::new(),
             body: body.lines,
-            pinned_footer: pinned.lines,
+            pinned_footer: std::mem::take(&mut pinned.lines),
             bottom_line: bottom,
             scroll: effective_scroll,
             dragging_scrollbar: dragging_scrollbar == Some(ScrollbarZone::OverlayPrimary),
@@ -195,6 +201,17 @@ pub fn draw_question_dock(
         &metrics,
         effective_scroll,
     );
+    register_pinned_hits(&pinned, &metrics, hit_map);
+    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
+    let input = pinned_input_metrics(&pinned, &metrics, width, hit_map);
+    RenderedQuestionDock { input }
+}
+
+fn register_pinned_hits(
+    pinned: &footer::PinnedFooter,
+    metrics: &crate::ui::PinnedDockMetrics,
+    hit_map: &mut HitMap,
+) {
     for choice in &pinned.choice_hits {
         if metrics.pinned_area.height > choice.row {
             let hit_width = choice.end_col.saturating_sub(choice.start_col);
@@ -222,9 +239,15 @@ pub fn draw_question_dock(
             HitTarget::QuestionNote,
         );
     }
-    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
+}
 
-    let input = pinned.input_row_offset.and_then(|input_row_offset| {
+fn pinned_input_metrics(
+    pinned: &footer::PinnedFooter,
+    metrics: &crate::ui::PinnedDockMetrics,
+    width: usize,
+    hit_map: &mut HitMap,
+) -> Option<OverlayInputMetrics> {
+    pinned.input_row_offset.and_then(|input_row_offset| {
         if metrics.pinned_area.height > input_row_offset && width >= 4 {
             let input_metrics = OverlayInputMetrics {
                 row: metrics.pinned_area.y.saturating_add(input_row_offset),
@@ -246,8 +269,7 @@ pub fn draw_question_dock(
         } else {
             None
         }
-    });
-    RenderedQuestionDock { input }
+    })
 }
 
 fn register_body_hits(

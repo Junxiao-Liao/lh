@@ -85,7 +85,13 @@ pub(super) async fn try_execute_slash(
         return SlashDisposition::NotSlash;
     };
     if ACP_COMMANDS.contains(&invocation.name.as_str()) || find(&invocation.name).is_some() {
-        return handlers::execute_command(&invocation.name, &invocation.args, session, now).await;
+        return Box::pin(handlers::execute_command(
+            &invocation.name,
+            &invocation.args,
+            session,
+            now,
+        ))
+        .await;
     }
     if !slash_available(&invocation.name) {
         return SlashDisposition::Failed {

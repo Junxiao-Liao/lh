@@ -24,7 +24,17 @@ pub(super) fn execute(effect: Effect, state: &mut AppState, handles: &mut Handle
             path,
             origin,
             arguments,
-        } => run_dynamic_workflow(session, name, path, origin, arguments, state, handles),
+        } => run_dynamic_workflow(
+            DynamicWorkflowEffect {
+                session,
+                name,
+                path,
+                origin,
+                arguments,
+            },
+            state,
+            handles,
+        ),
         Effect::RunDeepResearch { session, launch } => {
             run_deep_research(session, launch, state, handles);
         }
@@ -73,15 +83,26 @@ fn run_subtask(
     });
 }
 
-fn run_dynamic_workflow(
+struct DynamicWorkflowEffect {
     session: String,
     name: String,
     path: std::path::PathBuf,
     origin: lh_core::api::dynamic_workflows::DynamicWorkflowOrigin,
     arguments: String,
+}
+
+fn run_dynamic_workflow(
+    effect: DynamicWorkflowEffect,
     state: &mut AppState,
     handles: &mut Handles,
 ) {
+    let DynamicWorkflowEffect {
+        session,
+        name,
+        path,
+        origin,
+        arguments,
+    } = effect;
     if !handles.bridges.contains_key(&session) {
         if let Err(error) = spawn_session_open(
             &session,
@@ -114,81 +135,75 @@ fn run_dynamic_workflow(
         ToastKind::Info,
     );
     tokio::spawn(async move {
-        let file = lh_core::api::dynamic_workflows::DynamicWorkflowFile {
-            name: name.clone(),
+        let result = run_dynamic_workflow_task(
+            runner,
+            tx.clone(),
+            trust_store,
+            name,
             path,
             origin,
-        };
-        let source = match tokio::task::spawn_blocking(move || {
-            lh_core::api::dynamic_workflows::read_dynamic_workflow_source(&file)
-        })
-        .await
-        {
-            Ok(Ok(source)) => source,
-            Ok(Err(error)) => {
-                let _ = tx.send(EngineMessage::DynamicWorkflowFinished {
-                    session,
-                    result: Err(error.to_string()),
-                });
-                return;
-            }
-            Err(error) => {
-                let _ = tx.send(EngineMessage::DynamicWorkflowFinished {
-                    session,
-                    result: Err(error.to_string()),
-                });
-                return;
-            }
-        };
-        if origin == lh_core::api::dynamic_workflows::DynamicWorkflowOrigin::Project {
-            let decider = crate::engine::InteractiveTrustDecider {
-                engine_tx: tx.clone(),
-            };
-            match lh_core::api::dynamic_workflows::ensure_dynamic_workflow_trusted(
-                &trust_store,
-                &decider,
-                &name,
-                &source,
-                now_ms(),
-            )
-            .await
-            {
-                Ok(true) => {}
-                Ok(false) => {
-                    let _ = tx.send(EngineMessage::DynamicWorkflowFinished {
-                        session,
-                        result: Err(
-                            t!("app.dynamic_workflow_trust_refused", name = name.as_str())
-                                .to_string(),
-                        ),
-                    });
-                    return;
-                }
-                Err(error) => {
-                    let _ = tx.send(EngineMessage::DynamicWorkflowFinished {
-                        session,
-                        result: Err(error.to_string()),
-                    });
-                    return;
-                }
-            }
-        }
-        let result = runner
-            .run_dynamic_workflow(
-                lh_core::api::session::DynamicWorkflowRequest {
-                    name,
-                    origin,
-                    script: source,
-                    arguments,
-                    budget_tokens,
-                    resume: None,
-                },
-                now_ms(),
-            )
-            .await
-            .map_err(|error| error.to_string());
+            arguments,
+            budget_tokens,
+        )
+        .await;
         let _ = tx.send(EngineMessage::DynamicWorkflowFinished { session, result });
     });
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "self-contained spawned workflow task inputs"
+)]
+async fn run_dynamic_workflow_task(
+    runner: std::sync::Arc<lh_core::api::session::SessionRunner>,
+    tx: tokio::sync::mpsc::UnboundedSender<EngineMessage>,
+    trust_store: lh_core::api::extensions::TrustStore,
+    name: String,
+    path: std::path::PathBuf,
+    origin: lh_core::api::dynamic_workflows::DynamicWorkflowOrigin,
+    arguments: serde_json::Value,
+    budget_tokens: Option<u64>,
+) -> Result<lh_core::api::dynamic_workflows::DynamicWorkflowOutcome, String> {
+    let file = lh_core::api::dynamic_workflows::DynamicWorkflowFile {
+        name: name.clone(),
+        path,
+        origin,
+    };
+    let source = tokio::task::spawn_blocking(move || {
+        lh_core::api::dynamic_workflows::read_dynamic_workflow_source(&file)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
+    if origin == lh_core::api::dynamic_workflows::DynamicWorkflowOrigin::Project {
+        let decider = crate::engine::InteractiveTrustDecider { engine_tx: tx };
+        let trusted = lh_core::api::dynamic_workflows::ensure_dynamic_workflow_trusted(
+            &trust_store,
+            &decider,
+            &name,
+            &source,
+            now_ms(),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        if !trusted {
+            return Err(t!("app.dynamic_workflow_trust_refused", name = name.as_str()).to_string());
+        }
+    }
+    runner
+        .run_dynamic_workflow(
+            lh_core::api::session::DynamicWorkflowRequest {
+                name,
+                origin,
+                script: source,
+                arguments,
+                budget_tokens,
+                resume: None,
+            },
+            now_ms(),
+        )
+        .await
+        .map_err(|error| error.to_string())
 }
 
 fn run_deep_research(

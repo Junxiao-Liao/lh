@@ -82,7 +82,7 @@ pub fn draw_plan_screen(
     }
 
     if editor.edit.is_some() {
-        return draw_plan_editing_body(frame, body, metrics, editor, theme, hit_map, dragging);
+        return draw_plan_editing_body(frame, metrics, editor, theme, hit_map, dragging);
     }
 
     if body.width < 12 || body.height < 4 {
@@ -126,13 +126,13 @@ pub fn draw_plan_screen(
 
 fn draw_plan_editing_body(
     frame: &mut Frame<'_>,
-    body: Rect,
     screen: ScreenRenderMetrics,
     editor: &PlanEditor,
     theme: &Theme,
     hit_map: &mut HitMap,
     dragging: bool,
 ) -> PlanOverlayRender {
+    let body = screen.body_area;
     let (edit_height, input) = draw_plan_edit(frame, body, editor, theme, hit_map);
     let mut y = body.y.saturating_add(edit_height);
     let mut remaining = body.height.saturating_sub(edit_height);

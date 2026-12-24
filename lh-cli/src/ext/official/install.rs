@@ -50,8 +50,11 @@ pub fn install_official(
     let styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
     let status = cli_ui::CliStatusBar::stderr();
     let total = selected.len();
-    if total == 1 {
-        let label = t!(PROGRESS_INSTALLING_OFFICIAL_ONE, name = selected[0].name).to_string();
+    let single_name = (total == 1)
+        .then(|| selected.first().map(|ext| ext.name))
+        .flatten();
+    if let Some(ext_name) = single_name {
+        let label = t!(PROGRESS_INSTALLING_OFFICIAL_ONE, name = ext_name).to_string();
         status.start_spinner(1, 1, &label);
     } else {
         status.start_items(
@@ -61,6 +64,27 @@ pub fn install_official(
             total as u64,
         );
     }
+    let lines = install_selected_extensions(&selected, &target_root, styled, &status)?;
+    if scope == InstallScope::User {
+        record_user_install_state(home, &selected, name.is_none(), single_name, &status)?;
+    }
+    if let Some(ext_name) = single_name {
+        let done_label = t!(PROGRESS_INSTALLED_OFFICIAL_ONE, name = ext_name).to_string();
+        status.finish_ok(1, 1, &done_label);
+    } else {
+        let done_label = t!(PROGRESS_INSTALLED_OFFICIAL, count = total.to_string()).to_string();
+        status.finish_ok(1, 1, &done_label);
+    }
+    Ok(lines.join("\n"))
+}
+
+fn install_selected_extensions(
+    selected: &[&OfficialExtension],
+    target_root: &Path,
+    styled: bool,
+    status: &cli_ui::CliStatusBar,
+) -> Result<Vec<String>, String> {
+    let total = selected.len();
     let mut lines = Vec::new();
     for (index, extension) in selected.iter().enumerate() {
         if total > 1 {
@@ -91,43 +115,43 @@ pub fn install_official(
         .to_string();
         lines.push(cli_ui::format_ok(&line, styled));
     }
-    if scope == InstallScope::User {
-        let roots = lh_core::api::project_state::user_state_roots(home);
-        let global_dir = roots.global_dir();
-        let sentinel = roots.official_extensions_state_file();
-        let (mut state, _, _) = read_official_state(&sentinel);
-        let version = crate::update::current_version().to_owned();
-        let mut dirty = true;
-        for extension in &selected {
-            set_record(
-                &mut state,
-                extension.name,
-                &version,
-                Some(official_content_hash(extension)),
-                &mut dirty,
-            );
-        }
-        if name.is_none() {
-            state.synced_version = Some(version);
-        }
-        if let Err(error) = write_official_state(&global_dir, &sentinel, &state) {
-            let fail_label = if total == 1 {
-                t!(PROGRESS_INSTALLING_OFFICIAL_ONE, name = selected[0].name).to_string()
-            } else {
-                t!(PROGRESS_INSTALLING_OFFICIAL).to_string()
-            };
-            status.finish_err(1, 1, &fail_label);
-            return Err(error);
-        }
+    Ok(lines)
+}
+
+fn record_user_install_state(
+    home: &Path,
+    selected: &[&OfficialExtension],
+    mark_all_synced: bool,
+    single_name: Option<&str>,
+    status: &cli_ui::CliStatusBar,
+) -> Result<(), String> {
+    let roots = lh_core::api::project_state::user_state_roots(home);
+    let global_dir = roots.global_dir();
+    let sentinel = roots.official_extensions_state_file();
+    let (mut state, _, _) = read_official_state(&sentinel);
+    let version = crate::update::current_version().to_owned();
+    let mut dirty = true;
+    for extension in selected {
+        set_record(
+            &mut state,
+            extension.name,
+            &version,
+            Some(official_content_hash(extension)),
+            &mut dirty,
+        );
     }
-    if total == 1 {
-        let done_label = t!(PROGRESS_INSTALLED_OFFICIAL_ONE, name = selected[0].name).to_string();
-        status.finish_ok(1, 1, &done_label);
-    } else {
-        let done_label = t!(PROGRESS_INSTALLED_OFFICIAL, count = total.to_string()).to_string();
-        status.finish_ok(1, 1, &done_label);
+    if mark_all_synced {
+        state.synced_version = Some(version);
     }
-    Ok(lines.join("\n"))
+    if let Err(error) = write_official_state(&global_dir, &sentinel, &state) {
+        let fail_label = match single_name {
+            Some(ext_name) => t!(PROGRESS_INSTALLING_OFFICIAL_ONE, name = ext_name).to_string(),
+            None => t!(PROGRESS_INSTALLING_OFFICIAL).to_string(),
+        };
+        status.finish_err(1, 1, &fail_label);
+        return Err(error);
+    }
+    Ok(())
 }
 
 fn remove_path_any(path: &Path) {

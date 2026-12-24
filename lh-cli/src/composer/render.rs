@@ -86,7 +86,9 @@ pub fn render_editor(
             };
             if let Some(local_col) = cursor_in_chunk {
                 cursor_visual_row = visual_rows.len();
-                let col_width: usize = chunk[..local_col]
+                let col_width: usize = chunk
+                    .get(..local_col)
+                    .unwrap_or_default()
                     .iter()
                     .map(|ch| char_display_width(*ch))
                     .sum();
@@ -108,7 +110,7 @@ pub fn render_editor(
     let end = (scroll_top + visible_height).min(visual_rows.len());
     let mut lines = Vec::with_capacity(end - scroll_top);
 
-    for (is_first, chunk, _) in &visual_rows[scroll_top..end] {
+    for (is_first, chunk, _) in visual_rows.get(scroll_top..end).unwrap_or_default() {
         let prefix = if *is_first {
             FOCUS_GUTTER
         } else {

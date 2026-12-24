@@ -35,17 +35,17 @@ pub(super) struct SelectAgentSpec<'a> {
 
 pub(super) fn draw_select(
     frame: &mut Frame<'_>,
-    spec: SelectAgentSpec<'_>,
+    spec: &SelectAgentSpec<'_>,
     hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
-    let SelectAgentSpec {
+    let &SelectAgentSpec {
         area,
         flow,
         selection,
         agents,
         filter_editor,
         theme,
-        dragging,
+        dragging: _,
     } = spec;
     let search_height = if area.height >= 4 { 3 } else { 1 };
     let search_title = tr(strings::SEARCH_TITLE);
@@ -84,29 +84,28 @@ pub(super) fn draw_select(
             hit_map,
         );
     }
-    let selected_detail_lines: Vec<String> =
-        if area.height.saturating_sub(search_height + notice_height) >= 8 {
-            selection
-                .selected_index()
-                .and_then(|idx| agents.get(idx))
-                .map_or_default(|agent| {
-                    let runner = match &agent.model {
-                        Some(model) => model.clone(),
-                        None => tr(strings::NO_MODEL),
-                    };
-                    wrap_line(
-                        &format!("{} ({})  {runner}", agent.name, agent.access.as_str()),
-                        area.width.max(1) as usize,
-                    )
-                    .into_iter()
-                    .take(2)
-                    .collect()
-                })
-        } else {
-            Vec::new()
-        };
-    let hint_lines: Vec<String> = if area.height.saturating_sub(search_height + notice_height) >= 8
-    {
+    let footer_avail = area.height.saturating_sub(search_height + notice_height) >= 8;
+    let selected_detail_lines = if footer_avail {
+        selection
+            .selected_index()
+            .and_then(|idx| agents.get(idx))
+            .map_or_default(|agent| {
+                let runner = match &agent.model {
+                    Some(model) => model.clone(),
+                    None => tr(strings::NO_MODEL),
+                };
+                wrap_line(
+                    &format!("{} ({})  {runner}", agent.name, agent.access.as_str()),
+                    area.width.max(1) as usize,
+                )
+                .into_iter()
+                .take(2)
+                .collect()
+            })
+    } else {
+        Vec::new()
+    };
+    let hint_lines: Vec<String> = if footer_avail {
         wrap_line(&strings::agent_hint(), area.width.max(1) as usize)
             .into_iter()
             .take(2)
@@ -123,7 +122,29 @@ pub(super) fn draw_select(
     if list_height < 3 || area.width < 12 {
         return input;
     }
-    let list_area = Rect::new(area.x, list_y, area.width, list_height);
+    draw_agent_list(
+        frame,
+        Rect::new(area.x, list_y, area.width, list_height),
+        spec,
+        hit_map,
+    );
+    draw_agent_footer(
+        frame,
+        area,
+        list_y.saturating_add(list_height),
+        selected_detail_lines,
+        hint_lines,
+        theme,
+    );
+    input
+}
+
+fn draw_agent_list(
+    frame: &mut Frame<'_>,
+    list_area: Rect,
+    spec: &SelectAgentSpec<'_>,
+    hit_map: &mut HitMap,
+) {
     let (inner, _) = render_section_box(
         frame,
         list_area,
@@ -132,38 +153,43 @@ pub(super) fn draw_select(
             badge: None,
             focused: false,
             tone: PanelTone::Default,
-            fill_bg: Some(theme.surface_raised),
+            fill_bg: Some(spec.theme.surface_raised),
         },
         false,
-        theme,
+        spec.theme,
     );
     hit_map.push_selection_region(inner);
     if inner.width == 0 || inner.height == 0 {
-        return input;
+        return;
     }
-    if selection.is_empty() {
-        render_message_lines(frame, inner, &tr(strings::EMPTY_FILTERED), theme.text_muted);
+    if spec.selection.is_empty() {
+        render_message_lines(
+            frame,
+            inner,
+            &tr(strings::EMPTY_FILTERED),
+            spec.theme.text_muted,
+        );
         hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
-        return input;
+        return;
     }
 
     let width = inner.width as usize;
-    let visible = selection.visible();
+    let visible = spec.selection.visible();
     let mut lines = Vec::new();
     let mut hits = Vec::new();
     let mut selected_line = 0usize;
     for (position, (agent_index, _)) in visible.iter().enumerate() {
-        let Some(agent) = agents.get(*agent_index) else {
+        let Some(agent) = spec.agents.get(*agent_index) else {
             continue;
         };
-        if position == selection.selected_position() {
+        if position == spec.selection.selected_position() {
             selected_line = lines.len();
         }
         lines.push(agent_header_line(
             agent,
-            position == selection.selected_position(),
+            position == spec.selection.selected_position(),
             width,
-            theme,
+            spec.theme,
         ));
         hits.push(ViewportHit {
             line: lines.len() - 1,
@@ -175,9 +201,9 @@ pub(super) fn draw_select(
         for wrapped in wrap_line(&agent.description, description_width) {
             lines.push(agent_description_line(
                 wrapped,
-                position == selection.selected_position(),
+                position == spec.selection.selected_position(),
                 width,
-                theme,
+                spec.theme,
             ));
             hits.push(ViewportHit {
                 line: lines.len() - 1,
@@ -189,20 +215,31 @@ pub(super) fn draw_select(
     }
     let mut window = LineWindow::new(lines);
     window.hits = hits;
-    window.follow_line = flow.scroll_offset.is_none().then_some(selected_line);
+    window.follow_line = spec.flow.scroll_offset.is_none().then_some(selected_line);
     draw_line_window(
         frame,
         inner,
         &window,
         LineWindowView {
-            scroll: flow.scroll_offset,
+            scroll: spec.flow.scroll_offset,
             scroll_zone: ScrollZone::OverlayList,
             scrollbar_zone: ScrollbarZone::OverlayList,
-            dragging,
+            dragging: spec.dragging,
         },
         hit_map,
-        theme,
+        spec.theme,
     );
+}
+
+fn draw_agent_footer(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    detail_y: u16,
+    selected_detail_lines: Vec<String>,
+    hint_lines: Vec<String>,
+    theme: &Theme,
+) {
+    let detail_height = selected_detail_lines.len() as u16;
     if detail_height > 0 {
         let rendered_detail: Vec<Line<'static>> = selected_detail_lines
             .into_iter()
@@ -210,14 +247,10 @@ pub(super) fn draw_select(
             .collect();
         frame.render_widget(
             Paragraph::new(rendered_detail),
-            Rect::new(
-                area.x,
-                list_y.saturating_add(list_height),
-                area.width,
-                detail_height,
-            ),
+            Rect::new(area.x, detail_y, area.width, detail_height),
         );
     }
+    let hint_height = hint_lines.len() as u16;
     if hint_height > 0 {
         let rendered_hint: Vec<Line<'static>> = hint_lines
             .into_iter()
@@ -234,7 +267,6 @@ pub(super) fn draw_select(
             ),
         );
     }
-    input
 }
 
 fn agent_description_line(

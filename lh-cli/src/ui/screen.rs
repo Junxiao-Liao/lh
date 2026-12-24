@@ -220,7 +220,7 @@ pub fn build_breadcrumb_spans(breadcrumbs: &[&str], theme: &Theme) -> Vec<Span<'
         .add_modifier(Modifier::BOLD);
 
     let crumbs = if breadcrumbs.first().copied() == Some("lh") {
-        &breadcrumbs[1..]
+        breadcrumbs.get(1..).unwrap_or(&[])
     } else {
         breadcrumbs
     };
@@ -301,6 +301,7 @@ pub(super) fn compose_title_row(
     Line::from(spans)
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct MiddleAreaSpec<'a> {
     pub(super) body: &'a [Line<'static>],
     pub(super) callout: Option<&'a Callout<'a>>,
@@ -355,11 +356,12 @@ pub(super) fn render_middle_with_callout(
                 clamped_scroll,
             );
         }
-        let visible_body = body[clamped_scroll..end].to_vec();
-        frame.render_widget(
-            Paragraph::new(visible_body),
-            Rect::new(area.x, area.y, body_width, body_height as u16),
-        );
+        if let Some(visible_body) = body.get(clamped_scroll..end) {
+            frame.render_widget(
+                Paragraph::new(visible_body.to_vec()),
+                Rect::new(area.x, area.y, body_width, body_height as u16),
+            );
+        }
     }
     let scrollbar = if needs_scrollbar {
         render_scrollbar(

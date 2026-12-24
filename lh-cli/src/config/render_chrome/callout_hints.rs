@@ -23,7 +23,7 @@ pub(super) fn build_callout(
     }
     match &surface.edit {
         Some(ConfigEdit::ModelEffort(picker)) => {
-            return Some((CalloutTone::Info, None, picker.slot.description().clone()));
+            return Some((CalloutTone::Info, None, picker.slot.description()));
         }
         Some(ConfigEdit::ExtensionDrawer(drawer)) => {
             if let Some(note) = &drawer.validation_note {
@@ -101,46 +101,8 @@ pub(super) fn build_action_hints(
     is_split: bool,
 ) -> Vec<(&'static str, String)> {
     match &surface.edit {
-        Some(ConfigEdit::ModelEffort(picker)) => {
-            if picker.in_effort_stage() {
-                return vec![
-                    ("←→", tr(strings::ACTION_CHOOSE)),
-                    ("enter", tr(strings::ACTION_SAVE)),
-                    ("ctrl+s", tr(strings::ACTION_SCOPE)),
-                    ("esc", tr(strings::ACTION_BACK_TO_MODELS)),
-                ];
-            }
-            let enter_label = if picker.is_inherit_selected() {
-                tr(strings::ACTION_INHERIT)
-            } else if picker.highlighted_supports_reasoning() {
-                tr(strings::ACTION_NEXT_EFFORT)
-            } else {
-                tr(strings::ACTION_SELECT)
-            };
-            vec![
-                ("↑↓", tr(strings::ACTION_MOVE)),
-                ("enter", enter_label),
-                ("ctrl+s", tr(strings::ACTION_SCOPE)),
-                ("esc", tr(strings::ACTION_BACK)),
-            ]
-        }
-        Some(ConfigEdit::ExtensionDrawer(drawer)) => {
-            if drawer.is_editing_text() {
-                vec![
-                    ("←→", tr(strings::ACTION_MOVE)),
-                    ("enter", tr(strings::ACTION_SELECT)),
-                    ("esc", tr(strings::ACTION_CANCEL)),
-                ]
-            } else {
-                vec![
-                    ("↑↓", tr(strings::ACTION_MOVE)),
-                    ("←→", tr(strings::ACTION_PANE_VALUE)),
-                    ("enter", tr(strings::ACTION_EDIT)),
-                    ("ctrl+s", tr(strings::ACTION_SCOPE)),
-                    ("esc", tr(strings::EXT_ACTION_DONE)),
-                ]
-            }
-        }
+        Some(ConfigEdit::ModelEffort(picker)) => model_effort_hints(picker),
+        Some(ConfigEdit::ExtensionDrawer(drawer)) => extension_drawer_hints(drawer),
         Some(ConfigEdit::ConfirmRevoke(_)) => {
             vec![
                 ("enter", tr(strings::ACTION_CONFIRM)),
@@ -225,5 +187,49 @@ pub(super) fn build_action_hints(
             hints.push(("esc", esc_label));
             hints
         }
+    }
+}
+
+fn model_effort_hints(picker: &crate::models::ModelEffortPicker) -> Vec<(&'static str, String)> {
+    if picker.in_effort_stage() {
+        return vec![
+            ("←→", tr(strings::ACTION_CHOOSE)),
+            ("enter", tr(strings::ACTION_SAVE)),
+            ("ctrl+s", tr(strings::ACTION_SCOPE)),
+            ("esc", tr(strings::ACTION_BACK_TO_MODELS)),
+        ];
+    }
+    let enter_label = if picker.is_inherit_selected() {
+        tr(strings::ACTION_INHERIT)
+    } else if picker.highlighted_supports_reasoning() {
+        tr(strings::ACTION_NEXT_EFFORT)
+    } else {
+        tr(strings::ACTION_SELECT)
+    };
+    vec![
+        ("↑↓", tr(strings::ACTION_MOVE)),
+        ("enter", enter_label),
+        ("ctrl+s", tr(strings::ACTION_SCOPE)),
+        ("esc", tr(strings::ACTION_BACK)),
+    ]
+}
+
+fn extension_drawer_hints(
+    drawer: &crate::config::extension_drawer::ExtensionDrawerState,
+) -> Vec<(&'static str, String)> {
+    if drawer.is_editing_text() {
+        vec![
+            ("←→", tr(strings::ACTION_MOVE)),
+            ("enter", tr(strings::ACTION_SELECT)),
+            ("esc", tr(strings::ACTION_CANCEL)),
+        ]
+    } else {
+        vec![
+            ("↑↓", tr(strings::ACTION_MOVE)),
+            ("←→", tr(strings::ACTION_PANE_VALUE)),
+            ("enter", tr(strings::ACTION_EDIT)),
+            ("ctrl+s", tr(strings::ACTION_SCOPE)),
+            ("esc", tr(strings::EXT_ACTION_DONE)),
+        ]
     }
 }

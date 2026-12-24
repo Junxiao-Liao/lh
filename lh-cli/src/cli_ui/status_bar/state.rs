@@ -147,7 +147,7 @@ impl StatusBarState {
         let elapsed = now.saturating_duration_since(self.stage_started);
         let line = match &self.mode {
             BarMode::Idle => return,
-            BarMode::Spinner => render_spinner_line(SpinnerLineSpec {
+            BarMode::Spinner => render_spinner_line(&SpinnerLineSpec {
                 step: self.step,
                 total: self.total,
                 label: &self.label,
@@ -162,7 +162,7 @@ impl StatusBarState {
             } => {
                 let rate = self.rate.bytes_per_second();
                 match total_bytes {
-                    Some(total) => render_byte_bar_line(ByteBarLineSpec {
+                    Some(total) => render_byte_bar_line(&ByteBarLineSpec {
                         step: self.step,
                         total: self.total,
                         label: &self.label,
@@ -178,7 +178,7 @@ impl StatusBarState {
                             }
                             None => format_bytes(*downloaded),
                         };
-                        render_spinner_line(SpinnerLineSpec {
+                        render_spinner_line(&SpinnerLineSpec {
                             step: self.step,
                             total: self.total,
                             label: &self.label,
@@ -196,7 +196,7 @@ impl StatusBarState {
                 detail,
             } => {
                 if *total_items == 0 {
-                    render_spinner_line(SpinnerLineSpec {
+                    render_spinner_line(&SpinnerLineSpec {
                         step: self.step,
                         total: self.total,
                         label: &self.label,
@@ -206,7 +206,7 @@ impl StatusBarState {
                         max_cols,
                     })
                 } else {
-                    render_item_bar_line(ItemBarLineSpec {
+                    render_item_bar_line(&ItemBarLineSpec {
                         step: self.step,
                         total: self.total,
                         label: &self.label,

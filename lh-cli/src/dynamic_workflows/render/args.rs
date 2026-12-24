@@ -18,15 +18,23 @@ use crate::{
     },
 };
 
+pub(super) struct ArgumentsDrawSpec<'a> {
+    pub(super) area: Rect,
+    pub(super) flow: &'a DynamicWorkflowFlow,
+    pub(super) name: &'a str,
+    pub(super) editor: &'a Editor,
+}
+
 pub(super) fn draw_arguments(
     frame: &mut Frame<'_>,
-    area: Rect,
-    flow: &DynamicWorkflowFlow,
-    name: &str,
-    editor: &Editor,
+    spec: &ArgumentsDrawSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
+    let area = spec.area;
+    let flow = spec.flow;
+    let name = spec.name;
+    let editor = spec.editor;
     let input_height = if area.height >= 3 { 3 } else { 1 };
     let title = tr(strings::ARGUMENTS_TITLE);
     let placeholder = tr(strings::ARGUMENTS_PLACEHOLDER);

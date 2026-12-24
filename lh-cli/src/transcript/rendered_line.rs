@@ -72,7 +72,7 @@ impl RenderedLine {
         if start_byte >= end_byte || end_byte > self.source.len() {
             return "";
         }
-        &self.source[start_byte..end_byte]
+        self.source.get(start_byte..end_byte).unwrap_or("")
     }
 
     fn range_start_at(&self, col: usize) -> usize {
@@ -115,9 +115,11 @@ pub(super) fn extend_source_map(map: &mut Vec<(usize, usize)>, text: &str, sourc
         let end = start + grapheme.len();
         let width = grapheme_display_width(grapheme);
         if width == 0 {
-            let start_index = map.len() - last_width;
-            for (_, end_byte) in &mut map[start_index..] {
-                *end_byte = end;
+            let start_index = map.len().saturating_sub(last_width);
+            if let Some(slice) = map.get_mut(start_index..) {
+                for (_, end_byte) in slice {
+                    *end_byte = end;
+                }
             }
         } else {
             map.extend(std::iter::repeat_n((start, end), width));

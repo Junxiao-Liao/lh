@@ -74,7 +74,7 @@ pub async fn load_all_models(
                     t!(
                         super::strings::CATALOG_WARNING,
                         provider = provider_id.as_str(),
-                        error = error.clone()
+                        error = error
                     )
                     .to_string(),
                 );
