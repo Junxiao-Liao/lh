@@ -368,7 +368,7 @@ impl SessionRunner {
     }
 
     pub async fn list_deep_research_runs(&self) -> Vec<crate::deep_research::DeepResearchListing> {
-        delegation::list_deep_research_runs(&self.engine).await
+        Box::pin(delegation::list_deep_research_runs(&self.engine)).await
     }
 
     pub async fn read_deep_research_passage(

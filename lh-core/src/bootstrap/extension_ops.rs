@@ -310,7 +310,7 @@ pub fn load_skill(
 pub async fn list_deep_research_runs(
     workspace_root: &Path,
 ) -> Vec<deep_research::DeepResearchListing> {
-    deep_research::list_deep_research_runs(workspace_root).await
+    Box::pin(deep_research::list_deep_research_runs(workspace_root)).await
 }
 
 pub async fn read_deep_research_passage(

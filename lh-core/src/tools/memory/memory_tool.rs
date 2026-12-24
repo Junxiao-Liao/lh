@@ -137,7 +137,7 @@ impl Tool for MemoryTool {
         match action {
             MemoryAction::Remember(draft) => self.remember(call, context, draft).await,
             MemoryAction::Update { path, changes } => {
-                self.update(call, context, &path, changes).await
+                Box::pin(self.update(call, context, &path, changes)).await
             }
             MemoryAction::Forget { path } => self.forget(call, context, &path).await,
             MemoryAction::Search { query } => {

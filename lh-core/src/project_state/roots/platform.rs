@@ -140,6 +140,7 @@ pub(super) fn override_dir(
     non_empty(get_var, key).map(PathBuf::from)
 }
 
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn xdg_dir(get_var: &impl Fn(&str) -> Option<OsString>, key: &str) -> Option<PathBuf> {
     let value = non_empty(get_var, key)?;
     let path = PathBuf::from(value);
@@ -193,8 +194,7 @@ pub(super) fn platform_data_dir(
     get_var: &impl Fn(&str) -> Option<OsString>,
 ) -> PathBuf {
     non_empty(get_var, "LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join("AppData").join("Local"))
+        .map_or_else(|| home.join("AppData").join("Local"), PathBuf::from)
         .join(APP_DIR)
         .join("data")
 }
@@ -225,8 +225,7 @@ pub(super) fn platform_config_dir(
     get_var: &impl Fn(&str) -> Option<OsString>,
 ) -> PathBuf {
     non_empty(get_var, "APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join("AppData").join("Roaming"))
+        .map_or_else(|| home.join("AppData").join("Roaming"), PathBuf::from)
         .join(APP_DIR)
 }
 
@@ -252,8 +251,7 @@ pub(super) fn platform_cache_dir(
     get_var: &impl Fn(&str) -> Option<OsString>,
 ) -> PathBuf {
     non_empty(get_var, "LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join("AppData").join("Local"))
+        .map_or_else(|| home.join("AppData").join("Local"), PathBuf::from)
         .join(APP_DIR)
         .join("cache")
 }
@@ -280,8 +278,7 @@ pub(super) fn platform_state_dir(
     get_var: &impl Fn(&str) -> Option<OsString>,
 ) -> PathBuf {
     non_empty(get_var, "LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join("AppData").join("Local"))
+        .map_or_else(|| home.join("AppData").join("Local"), PathBuf::from)
         .join(APP_DIR)
         .join("state")
 }

@@ -358,10 +358,12 @@ fn build_hub_details(
     let connected = rust_i18n::t!(strings::PROVIDER_CONNECTED).to_string();
     let not_connected = rust_i18n::t!(strings::PROVIDER_NOT_CONNECTED).to_string();
     let not_selected = rust_i18n::t!(strings::HUB_NOT_SELECTED).to_string();
-    let provider_value = status.connected_providers.first().map_or_else(
-        || not_connected,
-        |provider| format!("{provider} ({connected})"),
-    );
+    let provider_value = status
+        .connected_providers
+        .first()
+        .map_or(not_connected, |provider| {
+            format!("{provider} ({connected})")
+        });
     let model_value = if has_model {
         status.active_model.to_owned()
     } else {

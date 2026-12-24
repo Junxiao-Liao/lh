@@ -62,7 +62,7 @@ pub(super) fn minimal_environment_keys(shell: PlatformShell) -> &'static [&'stat
 
 #[cfg(windows)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PwshProbeResult {
+pub(super) enum PwshProbeResult {
     Found { major_version: u32 },
     Missing,
     Failed { detail: String },
@@ -102,12 +102,12 @@ impl fmt::Display for PlatformShellError {
 impl Error for PlatformShellError {}
 
 #[cfg(windows)]
-pub fn parse_pwsh_major_output(stdout: &str) -> Option<u32> {
+pub(super) fn parse_pwsh_major_output(stdout: &str) -> Option<u32> {
     stdout.trim().lines().next()?.trim().parse::<u32>().ok()
 }
 
 #[cfg(windows)]
-pub fn evaluate_pwsh_probe(probe: PwshProbeResult) -> Result<(), PlatformShellError> {
+pub(super) fn evaluate_pwsh_probe(probe: PwshProbeResult) -> Result<(), PlatformShellError> {
     match probe {
         PwshProbeResult::Found { major_version } if major_version >= 7 => Ok(()),
         PwshProbeResult::Found { major_version } => Err(PlatformShellError {

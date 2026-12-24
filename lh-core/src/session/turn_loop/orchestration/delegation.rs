@@ -184,7 +184,10 @@ pub(in crate::session::turn_loop) async fn run_deep_research(
 pub(in crate::session::turn_loop) async fn list_deep_research_runs(
     engine: &SessionEngine,
 ) -> Vec<DeepResearchListing> {
-    crate::deep_research::list_deep_research_runs(&engine.workspace_root).await
+    Box::pin(crate::deep_research::list_deep_research_runs(
+        &engine.workspace_root,
+    ))
+    .await
 }
 
 pub(in crate::session::turn_loop) async fn read_deep_research_passage(

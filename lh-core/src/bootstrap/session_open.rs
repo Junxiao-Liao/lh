@@ -129,9 +129,10 @@ pub async fn open_read_only_session(
 }
 
 pub async fn list_sessions(workspace_root: &Path) -> Vec<session::SessionListing> {
-    session::list_sessions(&sessions_directory(workspace_root), |path, id| async move {
-        open_shared_session_database(&path, &id).await
-    })
+    Box::pin(session::list_sessions(
+        &sessions_directory(workspace_root),
+        |path, id| async move { open_shared_session_database(&path, &id).await },
+    ))
     .await
 }
 

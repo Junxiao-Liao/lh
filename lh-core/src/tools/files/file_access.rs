@@ -40,7 +40,7 @@ impl SpecialFileKind {
     }
 
     #[cfg(not(unix))]
-    pub fn as_str(&self) -> std::borrow::Cow<'static, str> {
+    pub(crate) fn as_str(&self) -> std::borrow::Cow<'static, str> {
         match self {
             Self::Other => t!(super::super::strings::KIND_SPECIAL_FILE),
         }

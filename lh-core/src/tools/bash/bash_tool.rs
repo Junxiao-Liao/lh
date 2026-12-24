@@ -192,17 +192,15 @@ impl BashTool {
                     RunDisposition::Monitor => TaskDisposition::Monitor,
                     _ => TaskDisposition::Background,
                 };
-                match self
-                    .registry
-                    .start_background(TaskStart {
-                        task_id: task_id.clone(),
-                        command: arguments.command.clone(),
-                        description: arguments.description.clone(),
-                        disposition: task_disposition,
-                        request,
-                        now: context.now,
-                    })
-                    .await
+                match Box::pin(self.registry.start_background(TaskStart {
+                    task_id: task_id.clone(),
+                    command: arguments.command.clone(),
+                    description: arguments.description.clone(),
+                    disposition: task_disposition,
+                    request,
+                    now: context.now,
+                }))
+                .await
                 {
                     Ok(start) => self.background_result(call, arguments, start),
                     Err(error) => {

@@ -354,7 +354,7 @@ impl Tool for DeepResearchTool {
         };
         match parsed {
             ParsedAction::List => {
-                let runs = list_deep_research_runs(&self.workspace_root).await;
+                let runs = Box::pin(list_deep_research_runs(&self.workspace_root)).await;
                 if runs.is_empty() {
                     return self.base(
                         call,
