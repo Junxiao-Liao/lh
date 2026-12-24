@@ -1,17 +1,17 @@
 # lh
 
-`lh` is a lightweight harness — a fast [Rust](https://www.rust-lang.org/) terminal agent with OS-standard isolated storage, [Lua](https://www.lua.org/) extensions, an official lazy-loaded MCP client, durable subagents, an optional Linux microVM sandbox, and native [ACP](https://agentclientprotocol.com/) server mode.
+`lh` is a lightweight harness — a fast [Rust](https://www.rust-lang.org/) terminal agent with [Lua](https://www.lua.org/) extensions, an MCP client, durable subagents, an optional Linux microVM sandbox, and an [ACP](https://agentclientprotocol.com/) server mode.
 
 ## Core specialties
 
-- **Zero-clutter OS-standard storage**: `lh` never writes to `<workspace>/.agents/`; global and per-project state live in isolated OS-standard user directories (`LH_DATA_DIR`, `LH_CONFIG_DIR`, `LH_CACHE_DIR`, `LH_STATE_DIR`) under `global/` and `projects/<slug>-<hash16>/`, with read-only compatibility discovery for existing `.agents/` assets
-- **Everything-is-an-extension ([Lua](https://www.lua.org/) / [mlua](https://github.com/mlua-rs/mlua))**: model providers (Anthropic, OpenAI, Gemini, OpenRouter via `chat-completions`, or custom), MCP, web fetch, and web search are inspectable, overrideable Lua extensions that hot-reload with `/reload` and toggle per extension with schema-validated config/secrets
-- **Official MCP, fetch & search extensions**: `mcp` (ON by default, idle when unconfigured) provides a host-bridged stdio and Streamable HTTP client gated by `ApprovalGate` with a lazy-loaded catalog (`mcp_search`, `mcp_call`) and ephemeral `4 MiB` / `2M`-instruction Lua code mode (`mcp_run`). `web_fetch` and `web_search` (DuckDuckGo) are ON by default; opt-in extensions (OFF by default until configured and enabled) cover search (`search_searxng`, `search_openserp`, `search_ddgs`), fetch/scrape (`fetch_trafilatura`, `fetch_scrapling`, `fetch_crawl4ai`, `fetch_firecrawl`), and all-in-one backends (`web_searxncrawl`, `web_searcharvester`)
-- **Durable subagents & crash resilience**: native child subagents support `spawn`, `resume`, `cancel`, and `inspect` with hard entry-tree resume from each child database after reconciling dangling tool calls, decoupled background children from parent turn interrupts, and cross-process session ownership locks
-- **Disk-bounded storage & retention GC**: tool/child/passage outputs use bounded spools, SQLite enforces WAL size limits with `TRUNCATE` checkpoints on clean close and `incremental_vacuum`, debug logs are buffered and rotated, staging lives in the cache directory, and throttled retention GC pairs with `lh storage status` / `lh storage prune`
-- **Optional Linux microVM sandbox**: isolate shell commands inside a [microsandbox](https://github.com/microsandbox/microsandbox) microVM (`bundled` build) with harness state isolated outside the guest, no host credentials, and mediated egress
+- **State outside the workspace**: configuration, sessions, memory and caches live in the OS user directories, so `lh` never writes into a project's `.agents/` (see [State and storage](#state-and-storage))
+- **Lua extensions ([mlua](https://github.com/mlua-rs/mlua))**: model providers (Anthropic, OpenAI, Gemini, OpenRouter, or custom), MCP, web fetch, and web search are inspectable, overridable extensions with schema-validated config and secrets that toggle individually and hot-reload with `/reload`
+- **MCP client**: the `mcp` extension connects stdio and Streamable HTTP servers and does nothing until one is configured. The model sees a short catalog, looks up tool schemas with `mcp_search`, calls tools with `mcp_call`, and can combine several calls in a sandboxed Lua script with `mcp_run`; every call passes the approval gate
+- **Web tools**: `web_fetch` and `web_search` (DuckDuckGo) are on by default. Alternative backends are off until enabled: search (`search_searxng`, `search_openserp`, `search_ddgs`), fetch (`fetch_trafilatura`, `fetch_scrapling`, `fetch_crawl4ai`, `fetch_firecrawl`), and both (`web_searxncrawl`, `web_searcharvester`)
+- **Durable subagents**: child agents can be spawned, resumed, cancelled and inspected; a resumed child continues its own stored conversation, and background children keep running when the parent turn is interrupted
+- **Optional Linux microVM sandbox**: isolate shell commands inside a [microsandbox](https://github.com/microsandbox/microsandbox) microVM (`bundled` build) with `lh` state kept outside the guest, no host credentials, and mediated egress
 - **[ACP](https://agentclientprotocol.com/) server mode**: serve Agent Client Protocol (v1 and v2) over stdio via `lh acp` so editors and multi-harness clients can drive `lh`
-- **Built in [Rust](https://www.rust-lang.org/)**: [Ratatui](https://ratatui.rs/) TUI + [Turso](https://turso.tech/) embedded SQLite ([Toasty](https://github.com/tokio-rs/toasty)) with branching history (`/tree`), Lua dynamic workflows (`/dynamic-workflow`), deep research (`/deep-research`), and unified non-TUI CLI progress bars
+- **Built in [Rust](https://www.rust-lang.org/)**: [Ratatui](https://ratatui.rs/) TUI + [Turso](https://turso.tech/) embedded SQLite ([Toasty](https://github.com/tokio-rs/toasty)) with branching history (`/tree`), Lua dynamic workflows (`/dynamic-workflow`), and deep research (`/deep-research`)
 
 ## Architecture conventions
 
@@ -50,7 +50,7 @@ lh uninstall
 | `/logout` | Remove a stored credential |
 | `/model` | Search and select the session model |
 | `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
-| `/config` | Browse grouped settings pages (models, wire protocols, project/global scope, extensions enable/disable/config/secrets, storage retention); toggles apply immediately and multi-field edits apply automatically on exit without Save/Discard prompts |
+| `/config` | Browse grouped settings pages (models, wire protocols, approvals, editing, deep research, extensions, theme, diagnostics) at project or global scope; toggles apply immediately and multi-field edits apply on exit |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id; resumes replace the active session in place (single-session TUI, no tabs) |
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit without touching workspace files |
@@ -73,7 +73,24 @@ There is no `/setup` command: an unconfigured interactive launch opens onboardin
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
-Configuration groups model slots, per-model protocol overrides, extensions, and storage retention limits, with project values overriding global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The flat Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed). All `lh`-owned state lives under `<LH_DATA_DIR>/global/` and `<LH_DATA_DIR>/projects/<slug>-<hash16>/` (with cache and staging under `<LH_CACHE_DIR>`, exports under `<LH_DATA_DIR>/exports/`, and logs under `<LH_STATE_DIR>`); opening schema-v1 or v2 storage upgrades it forward-only to schema v3.
+In `/config`, project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
+
+## State and storage
+
+| Location | Contents |
+|---|---|
+| `<LH_DATA_DIR>/auth.db` | Stored credentials |
+| `<LH_DATA_DIR>/global/` | User-wide configuration, extensions, skills, dynamic workflows and themes |
+| `<LH_DATA_DIR>/projects/<slug>-<hash16>/` | One project's configuration, memory, sessions and their output, deep research runs, and project-scoped extensions, skills, workflows and themes |
+| `<LH_DATA_DIR>/exports/` | Exported transcripts |
+| `<LH_CACHE_DIR>` | Sandbox runtime, MCP tool catalogs, and staging files |
+| `<LH_STATE_DIR>` | Crash log |
+
+The directories default to the platform's own locations (XDG on Linux, `~/Library` on macOS, `%LOCALAPPDATA%\lh` on Windows) and the environment variables above override them.
+
+An existing `<workspace>/.agents/` is only read: its skills, extensions, dynamic workflows and themes are still discovered. The first time a project is opened, `lh` copies its old `.agents/config.db` and `.agents/memory/`; sessions and deep research runs stored there by earlier versions are not imported. Older database schemas upgrade in place on open, and a database written by a newer version is refused.
+
+At most once a day `lh` removes old data from the current project: by default sessions beyond the newest 100 and deep research runs beyond the newest 20, either of them after 90 days, and then output and the oldest entries while the project exceeds 512 MiB. Sessions in use are skipped. `lh storage prune` runs the same cleanup on demand, and `lh storage status` shows what is using space.
 
 ## CLI commands
 
@@ -85,9 +102,9 @@ Configuration groups model slots, per-model protocol overrides, extensions, and 
 | `lh login [provider]` | Sign in to a configured provider interactively from the terminal |
 | `lh acp [--login]` | Serve the [Agent Client Protocol](https://agentclientprotocol.com/) (v1 and v2) over stdio (or run terminal login with `--login`) |
 | `lh sandbox setup [--image <ref>]` | Install the Linux microVM sandbox runtime and cache the guest image (`bundled`; invoked automatically by `install.sh` and `lh update`) |
-| `lh storage [status [--all-projects] \| prune [--caches] [--all-projects] [--dry-run]]` | Inspect disk usage across project data, spools, logs, research runs, and caches, or prune expired sessions, spools, and caches |
+| `lh storage [status [--all-projects] \| prune [--caches] [--all-projects] [--dry-run]]` | Show disk usage, or remove expired sessions, research runs, output and staging files (`--caches` adds sandbox and MCP catalog caches) |
 | `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant, refresh unmodified official extensions, and ensure sandbox setup on `bundled` |
-| `lh uninstall [-y\|--yes] [--remove-data]` | Remove the `lh` binary (asks whether to also remove user-space files) |
+| `lh uninstall [-y\|--yes] [--purge]` | Remove the `lh` binary (asks whether to also remove user-space files; `--purge`, alias `--remove-data`, removes them) |
 | `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |
 | `lh list` | List installed and overridden user/project extensions |
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
@@ -96,11 +113,13 @@ Configuration groups model slots, per-model protocol overrides, extensions, and 
 
 ## ACP system instructions
 
-ACP clients may send `systemPrompt` in `append` mode when creating, loading, resuming, or forking a session. `lh` accepts text blocks, prepends them to its own system context, keeps them for that running ACP host when later lifecycle requests omit the field, and replaces them when a request supplies a new prompt. Mode and reasoning-effort changes over ACP stay session-scoped in memory without racing global configuration writes. They are runtime client instructions rather than project files or session database content, so a new ACP host or client should send them again. `lh` does not accept ACP-injected MCP server definitions (protocol v1 initialization advertises `mcpCapabilities.stdio` as `false`); configure MCP servers via `lh ext mcp` or `/config` instead.
+ACP clients may send `systemPrompt` in `append` mode when creating, loading, resuming, or forking a session. `lh` accepts text blocks, places them before its own dynamic context in parent requests, and never turns them into user messages or passes them to child agents. They stay in memory for the running ACP host: a later lifecycle request that omits the field keeps them, one that supplies a prompt replaces them, and an empty list clears them. A new ACP host or client should send them again.
+
+Mode, model and reasoning-effort changes over ACP apply to that session only and do not write configuration. `lh` does not accept MCP server definitions from the ACP client (protocol v1 initialization advertises `mcpCapabilities.stdio` as `false`); configure MCP servers with `lh ext mcp` instead.
 
 ## Development verification
 
-CI runs formatting, strict clippy across all targets (Linux slim, Linux bundled, macOS slim, Windows slim), and feature-mirrored `lh-e2e` suites (including `code_rules`) on Linux, macOS, and Windows:
+CI runs formatting, strict clippy across all targets (slim on Linux, macOS and Windows, bundled on Linux), and the slim `lh-e2e` suite, including `code_rules`, on Linux, macOS, and Windows:
 
 ```sh
 cargo fmt --all -- --check
