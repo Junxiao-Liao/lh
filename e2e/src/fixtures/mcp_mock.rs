@@ -13,7 +13,9 @@ use axum::{
 };
 use serde_json::{Value, json};
 
-use crate::mock_llm::ServerHandle;
+use crate::mock_llm::{MockLlmServer, ServerHandle};
+
+use super::workspace::TestFixture;
 
 struct McpMockState {
     calls: Mutex<Vec<Value>>,
@@ -66,6 +68,38 @@ impl MockMcpHttpServer {
 
     pub fn tool_call_count(&self) -> usize {
         self.call_count("tools/call")
+    }
+}
+
+impl TestFixture {
+    pub fn configured_mcp(&self, server: &MockLlmServer) {
+        self.suppress_official_extensions();
+        let install = self.run_lh(&["install", "official:mcp"]);
+        assert!(
+            install.status.success(),
+            "installing the mcp extension failed: {}",
+            String::from_utf8_lossy(&install.stderr)
+        );
+        self.install_mock_provider(&server.base_url());
+        self.configure_model_blocking("mock/m1");
+    }
+
+    pub fn add_mcp_server(&self, name: &str, args: &[&str]) {
+        let add = self.run_lh(&[&["ext", "mcp", "add", name], args].concat());
+        assert!(
+            add.status.success(),
+            "adding MCP server {name} failed: {}",
+            String::from_utf8_lossy(&add.stderr)
+        );
+    }
+
+    pub fn add_mock_stdio_mcp_server(&self, name: &str, options: &[&str]) {
+        let (command, script_args, _) = write_mock_mcp_stdio_script(&self.base.join(name));
+        let mut args = options.to_vec();
+        args.push("--");
+        args.push(command.as_str());
+        args.extend(script_args.iter().map(String::as_str));
+        self.add_mcp_server(name, &args);
     }
 }
 
@@ -171,6 +205,7 @@ while IFS= read -r line; do
       printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"stdio_echo","description":"Echo text over stdio MCP","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}}]}}\n' "${id:-1}"
       ;;
     *'"method":"tools/call"'*|*'"method": "tools/call"'*)
+      sleep "${MOCK_MCP_CALL_SECONDS:-0}"
       printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"stdio-mcp-echo-ok"}],"isError":false}}\n' "${id:-1}"
       ;;
   esac
@@ -204,6 +239,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     [Console]::Out.WriteLine($resp)
     [Console]::Out.Flush()
   } elseif ($msg.method -eq 'tools/call') {
+    if ($env:MOCK_MCP_CALL_SECONDS) { Start-Sleep -Seconds ([int]$env:MOCK_MCP_CALL_SECONDS) }
     $resp = @{ jsonrpc='2.0'; id=$msg.id; result=@{ content=@(@{ type='text'; text='stdio-mcp-echo-ok' }); isError=$false } } | ConvertTo-Json -Compress -Depth 6
     [Console]::Out.WriteLine($resp)
     [Console]::Out.Flush()

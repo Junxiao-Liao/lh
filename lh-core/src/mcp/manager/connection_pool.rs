@@ -1,0 +1,167 @@
+use std::{
+    collections::HashMap,
+    sync::{Arc, Weak},
+    time::{Duration, Instant},
+};
+
+use tokio::sync::Mutex;
+use tokio_util::sync::{CancellationToken, DropGuard};
+
+use crate::mcp::{protocol::McpTransport, types::McpToolDescriptor};
+
+#[derive(Clone)]
+pub(super) struct ConnectedServer {
+    pub(super) transport: Arc<dyn McpTransport>,
+    pub(super) tools: Vec<McpToolDescriptor>,
+}
+
+struct PooledConnection {
+    config_hash: String,
+    server: ConnectedServer,
+    idle_timeout: Duration,
+    last_used: Instant,
+    _idle_watch: DropGuard,
+}
+
+impl PooledConnection {
+    fn is_in_use(&self) -> bool {
+        Arc::strong_count(&self.server.transport) > 1
+    }
+
+    fn is_current(&self, config_hash: &str) -> bool {
+        self.config_hash == config_hash && self.server.transport.is_alive()
+    }
+
+    fn remaining_idle_time(&self) -> Duration {
+        self.idle_timeout.saturating_sub(self.last_used.elapsed())
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ConnectionPool {
+    connections: Mutex<HashMap<String, PooledConnection>>,
+}
+
+impl ConnectionPool {
+    pub(super) async fn insert(
+        self: &Arc<Self>,
+        server_name: &str,
+        config_hash: String,
+        server: ConnectedServer,
+        idle_timeout: Duration,
+    ) {
+        let mut connections = self.connections.lock().await;
+        connections.insert(
+            server_name.to_owned(),
+            PooledConnection {
+                config_hash,
+                server,
+                idle_timeout,
+                last_used: Instant::now(),
+                _idle_watch: self.watch_until_idle(server_name),
+            },
+        );
+    }
+
+    pub(super) async fn reuse(
+        self: &Arc<Self>,
+        server_name: &str,
+        config_hash: &str,
+        idle_timeout: Duration,
+    ) -> Option<ConnectedServer> {
+        let outdated = {
+            let mut connections = self.connections.lock().await;
+            let connection = connections.get_mut(server_name)?;
+            if connection.is_current(config_hash) {
+                connection.last_used = Instant::now();
+                if connection.idle_timeout != idle_timeout {
+                    connection.idle_timeout = idle_timeout;
+                    connection._idle_watch = self.watch_until_idle(server_name);
+                }
+                return Some(connection.server.clone());
+            }
+            connections.remove(server_name)?
+        };
+        outdated.server.transport.close().await;
+        None
+    }
+
+    pub(super) async fn tools(
+        &self,
+        server_name: &str,
+        config_hash: &str,
+    ) -> Option<Vec<McpToolDescriptor>> {
+        self.connections
+            .lock()
+            .await
+            .get(server_name)
+            .filter(|connection| connection.config_hash == config_hash)
+            .map(|connection| connection.server.tools.clone())
+    }
+
+    pub(super) async fn mark_used(&self, server_name: &str) {
+        if let Some(connection) = self.connections.lock().await.get_mut(server_name) {
+            connection.last_used = Instant::now();
+        }
+    }
+
+    pub(super) async fn close(&self, server_name: &str) {
+        let removed = self.connections.lock().await.remove(server_name);
+        if let Some(connection) = removed {
+            connection.server.transport.close().await;
+        }
+    }
+
+    pub(super) async fn close_all(&self) {
+        let removed: Vec<PooledConnection> = self
+            .connections
+            .lock()
+            .await
+            .drain()
+            .map(|(_, connection)| connection)
+            .collect();
+        for connection in removed {
+            connection.server.transport.close().await;
+        }
+    }
+
+    fn watch_until_idle(self: &Arc<Self>, server_name: &str) -> DropGuard {
+        let stop = CancellationToken::new();
+        tokio::spawn(close_once_idle(
+            Arc::downgrade(self),
+            server_name.to_owned(),
+            stop.clone(),
+        ));
+        stop.drop_guard()
+    }
+
+    async fn close_if_idle(&self, server_name: &str) -> Option<Duration> {
+        let idle = {
+            let mut connections = self.connections.lock().await;
+            let connection = connections.get_mut(server_name)?;
+            if connection.is_in_use() {
+                connection.last_used = Instant::now();
+            }
+            let remaining = connection.remaining_idle_time();
+            if !remaining.is_zero() {
+                return Some(remaining);
+            }
+            connections.remove(server_name)?
+        };
+        idle.server.transport.close().await;
+        None
+    }
+}
+
+async fn close_once_idle(pool: Weak<ConnectionPool>, server_name: String, stop: CancellationToken) {
+    while let Some(remaining) = remaining_or_close(&pool, &server_name).await {
+        tokio::select! {
+            () = stop.cancelled() => return,
+            () = tokio::time::sleep(remaining) => {}
+        }
+    }
+}
+
+async fn remaining_or_close(pool: &Weak<ConnectionPool>, server_name: &str) -> Option<Duration> {
+    pool.upgrade()?.close_if_idle(server_name).await
+}

@@ -150,6 +150,18 @@ pub fn descendant_pids(root_pid: u32) -> Vec<u32> {
     descendants
 }
 
+pub fn descendant_pids_without_threads(root_pid: u32) -> Vec<u32> {
+    let system = sysinfo::System::new_all();
+    descendant_pids(root_pid)
+        .into_iter()
+        .filter(|pid| {
+            system
+                .process(sysinfo::Pid::from_u32(*pid))
+                .is_some_and(|process| process.thread_kind().is_none())
+        })
+        .collect()
+}
+
 pub fn wait_for_descendants(root_pid: u32, timeout: Duration) -> Vec<u32> {
     let deadline = Instant::now() + timeout;
     let mut backoff = Duration::from_millis(15);

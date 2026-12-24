@@ -1,15 +1,14 @@
 mod connection;
+mod connection_pool;
 
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use rust_i18n::t;
 use serde_json::{Value as Json, json};
-use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -17,7 +16,7 @@ use crate::{
     extension_trust::{TrustDecider, TrustStore},
     mcp::{
         catalog::{McpCatalogCache, search_catalog},
-        protocol::{McpTransport, call_remote_tool, validate_tool_arguments},
+        protocol::{call_remote_tool, validate_tool_arguments},
         strings::{UNAVAILABLE, UNKNOWN_ACTION},
         types::{
             DEFAULT_IDLE_TIMEOUT_SECS, McpError, McpServerConfig, McpServerSummary,
@@ -29,13 +28,7 @@ use crate::{
     tools::{Action, Approver, Decision, McpToolCallAction},
 };
 
-pub(super) struct ActiveConnection {
-    pub(super) config_hash: String,
-    pub(super) transport: Arc<dyn McpTransport>,
-    pub(super) tools: Vec<McpToolDescriptor>,
-    pub(super) idle_timeout: Duration,
-    pub(super) last_used: Instant,
-}
+use self::connection_pool::ConnectionPool;
 
 pub struct McpCallContext<'a> {
     pub approver: Approver<'a>,
@@ -61,7 +54,7 @@ pub struct McpClientManager {
     pub(super) catalog_cache: McpCatalogCache,
     pub(super) credentials: CredentialStore,
     pub(super) trust_store: TrustStore,
-    pub(super) connections: Mutex<HashMap<String, ActiveConnection>>,
+    connections: Arc<ConnectionPool>,
 }
 
 impl McpClientManager {
@@ -78,7 +71,7 @@ impl McpClientManager {
             catalog_cache: McpCatalogCache::for_home(home.as_ref()),
             credentials,
             trust_store,
-            connections: Mutex::new(HashMap::new()),
+            connections: Arc::new(ConnectionPool::default()),
         }
     }
 
@@ -95,95 +88,44 @@ impl McpClientManager {
     }
 
     pub async fn server_summaries(&self) -> Result<Vec<McpServerSummary>, McpError> {
-        let enabled = self.servers.list_enabled().await?;
-        let active = self.connections.lock().await;
-        let mut summaries = Vec::with_capacity(enabled.len());
-        for server in enabled {
-            let hash = server.trust_hash();
-            if let Some(conn) = active.get(&server.name)
-                && conn.config_hash == hash
-            {
-                summaries.push(McpServerSummary {
-                    name: server.name.clone(),
-                    transport: server.transport.as_str().to_owned(),
-                    tool_count: conn.tools.len(),
-                    indexed: true,
-                    summary: server.summary(),
-                });
-                continue;
-            }
-            if let Some(cached) = self.catalog_cache.load_any(&server.name, &hash) {
-                summaries.push(McpServerSummary {
-                    name: server.name.clone(),
-                    transport: server.transport.as_str().to_owned(),
-                    tool_count: cached.tools.len(),
-                    indexed: true,
-                    summary: server.summary(),
-                });
-            } else {
-                summaries.push(McpServerSummary {
-                    name: server.name.clone(),
-                    transport: server.transport.as_str().to_owned(),
-                    tool_count: 0,
-                    indexed: false,
-                    summary: server.summary(),
-                });
-            }
-        }
-        Ok(summaries)
+        let catalogs = self.known_catalogs().await?;
+        Ok(catalogs.into_iter().map(|(summary, _)| summary).collect())
     }
 
     pub async fn cached_catalog(&self) -> (Vec<McpServerSummary>, Vec<McpToolDescriptor>) {
-        let Ok(enabled) = self.servers.list_enabled().await else {
-            return (Vec::new(), Vec::new());
-        };
-        if enabled.is_empty() {
-            return (Vec::new(), Vec::new());
-        }
-        let active = self.connections.lock().await;
-        let mut summaries = Vec::with_capacity(enabled.len());
-        let mut tools = Vec::new();
+        let catalogs = self.known_catalogs().await.unwrap_or_default();
+        let (summaries, tools): (Vec<_>, Vec<_>) = catalogs.into_iter().unzip();
+        (summaries, tools.into_iter().flatten().collect())
+    }
+
+    async fn known_catalogs(
+        &self,
+    ) -> Result<Vec<(McpServerSummary, Vec<McpToolDescriptor>)>, McpError> {
+        let enabled = self.servers.list_enabled().await?;
+        let mut catalogs = Vec::with_capacity(enabled.len());
         for server in enabled {
-            let hash = server.trust_hash();
-            if let Some(conn) = active.get(&server.name)
-                && conn.config_hash == hash
-            {
-                summaries.push(McpServerSummary {
-                    name: server.name.clone(),
-                    transport: server.transport.as_str().to_owned(),
-                    tool_count: conn.tools.len(),
-                    indexed: true,
-                    summary: server.summary(),
-                });
-                tools.extend(conn.tools.iter().cloned());
-                continue;
-            }
-            if let Some(cached) = self.catalog_cache.load_any(&server.name, &hash) {
-                summaries.push(McpServerSummary {
-                    name: server.name.clone(),
-                    transport: server.transport.as_str().to_owned(),
-                    tool_count: cached.tools.len(),
-                    indexed: true,
-                    summary: server.summary(),
-                });
-                tools.extend(cached.tools);
-            } else {
-                summaries.push(McpServerSummary {
-                    name: server.name.clone(),
-                    transport: server.transport.as_str().to_owned(),
-                    tool_count: 0,
-                    indexed: false,
-                    summary: server.summary(),
-                });
-            }
+            let tools = self.known_tools(&server).await;
+            let summary = McpServerSummary {
+                name: server.name.clone(),
+                transport: server.transport.as_str().to_owned(),
+                tool_count: tools.as_ref().map_or(0, Vec::len),
+                indexed: tools.is_some(),
+                summary: server.summary(),
+            };
+            catalogs.push((summary, tools.unwrap_or_default()));
         }
-        summaries.sort_by(|left, right| left.name.cmp(&right.name));
-        tools.sort_by(|left, right| {
-            left.server
-                .cmp(&right.server)
-                .then(left.tool.cmp(&right.tool))
-        });
-        (summaries, tools)
+        Ok(catalogs)
+    }
+
+    async fn known_tools(&self, server: &McpServerConfig) -> Option<Vec<McpToolDescriptor>> {
+        let hash = server.trust_hash();
+        match self.connections.tools(&server.name, &hash).await {
+            Some(tools) => Some(tools),
+            None => self
+                .catalog_cache
+                .load_any(&server.name, &hash)
+                .map(|cached| cached.tools),
+        }
     }
 
     pub(super) async fn search_tools(
@@ -191,7 +133,6 @@ impl McpClientManager {
         search: &McpToolSearch<'_>,
         context: &McpCallContext<'_>,
     ) -> Result<Vec<McpToolDescriptor>, McpError> {
-        self.evict_idle().await;
         let enabled = self.servers.list_enabled().await?;
         let mut all_tools = Vec::new();
         for server in enabled {
@@ -230,7 +171,6 @@ impl McpClientManager {
         arguments: Json,
         context: &McpCallContext<'_>,
     ) -> Result<McpToolCallResult, McpError> {
-        self.evict_idle().await;
         let server = self
             .servers
             .get(server_name)
@@ -272,13 +212,13 @@ impl McpClientManager {
         .await
         {
             Ok(outcome) => {
-                self.touch_connection(&server.name).await;
+                self.connections.mark_used(&server.name).await;
                 Ok(outcome)
             }
             Err(McpError::TransportClosed { .. })
                 if server.transport == McpTransportKind::Stdio =>
             {
-                self.drop_connection(&server.name).await;
+                self.connections.close(&server.name).await;
                 let (reconnected, _) = self
                     .connect_and_find_tool(&server, tool_name, context)
                     .await?;
@@ -290,7 +230,7 @@ impl McpClientManager {
                     context.cancel,
                 )
                 .await?;
-                self.touch_connection(&server.name).await;
+                self.connections.mark_used(&server.name).await;
                 Ok(outcome)
             }
             Err(error) => Err(error),
