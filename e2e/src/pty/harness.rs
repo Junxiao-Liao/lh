@@ -14,10 +14,22 @@ use super::windows_conpty::{CursorQueryScanner, escape_raw_tail, format_cursor_p
 
 const RAW_TAIL_CAPACITY: usize = 2048;
 
-#[derive(Default)]
 pub struct SpawnOptions {
+    pub cols: u16,
+    pub rows: u16,
     pub remove_envs: Vec<String>,
     pub crash_log_path: Option<PathBuf>,
+}
+
+impl Default for SpawnOptions {
+    fn default() -> Self {
+        Self {
+            cols: 80,
+            rows: 24,
+            remove_envs: Vec::new(),
+            crash_log_path: None,
+        }
+    }
 }
 
 pub struct Pty {
@@ -52,29 +64,29 @@ impl Pty {
         cols: u16,
         rows: u16,
     ) -> io::Result<Pty> {
-        Self::spawn_sized_with_options(
+        Self::spawn_with_options(
             program,
             args,
             envs,
             cwd,
-            cols,
-            rows,
-            SpawnOptions::default(),
+            SpawnOptions {
+                cols,
+                rows,
+                ..SpawnOptions::default()
+            },
         )
     }
 
-    pub fn spawn_sized_with_options(
+    pub fn spawn_with_options(
         program: &str,
         args: &[&str],
         envs: &[(&str, &str)],
         cwd: &Path,
-        cols: u16,
-        rows: u16,
         options: SpawnOptions,
     ) -> io::Result<Pty> {
         let size = PtySize {
-            rows,
-            cols,
+            rows: options.rows,
+            cols: options.cols,
             pixel_width: 0,
             pixel_height: 0,
         };
@@ -112,8 +124,8 @@ impl Pty {
                 }
             }
         });
-        let rows = NonZeroU16::new(rows).unwrap_or(vt100::Parser::DEFAULT_ROWS);
-        let cols = NonZeroU16::new(cols).unwrap_or(vt100::Parser::DEFAULT_COLS);
+        let rows = NonZeroU16::new(options.rows).unwrap_or(vt100::Parser::DEFAULT_ROWS);
+        let cols = NonZeroU16::new(options.cols).unwrap_or(vt100::Parser::DEFAULT_COLS);
         Ok(Pty {
             _master: pair.master,
             writer,

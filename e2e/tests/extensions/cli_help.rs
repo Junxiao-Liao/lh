@@ -1,157 +1,158 @@
 use lh_e2e::fixtures::TestFixture;
 
+const HELP_CASES: &[(&[&str], &[&str])] = &[
+    (
+        &["--help"],
+        &[
+            "resume",
+            "install",
+            "list",
+            "remove",
+            "ext",
+            "exec",
+            "acp",
+            "sandbox",
+            "storage",
+            "update",
+            "uninstall",
+            "--version",
+            "--no-alt-screen",
+            "/reload",
+        ],
+    ),
+    (&["-h"], &["Usage:", "Options:"]),
+    (
+        &["help"],
+        &[
+            "Usage:",
+            "resume",
+            "install",
+            "storage",
+            "update",
+            "uninstall",
+        ],
+    ),
+    (&["help", "resume"], &["lh resume", "--last", "--extension"]),
+    (
+        &["resume", "--help"],
+        &["lh resume", "--last", "session picker"],
+    ),
+    (
+        &["update", "--help"],
+        &["lh update", "--version", "--check", "SHA256SUMS.txt"],
+    ),
+    (&["uninstall", "-h"], &["lh uninstall", "--yes", "--purge"]),
+    (
+        &["install", "--help"],
+        &["lh install", "--local", "official", "Examples:"],
+    ),
+    (
+        &["list", "-h"],
+        &["lh list", "shadowed", "recorded install source"],
+    ),
+    (&["remove", "--help"], &["lh remove", "--local", "revert"]),
+    (
+        &["exec", "-h"],
+        &[
+            "lh exec",
+            "--json",
+            "--jsonl",
+            "--model",
+            "--quiet",
+            "--allow-mutations",
+            "--help",
+        ],
+    ),
+    (
+        &["acp", "-h"],
+        &["lh acp", "Agent Client Protocol", "--help"],
+    ),
+    (&["sandbox", "--help"], &["lh sandbox", "setup", "--image"]),
+    (
+        &["storage", "--help"],
+        &[
+            "lh storage",
+            "status",
+            "prune",
+            "--all-projects",
+            "--dry-run",
+        ],
+    ),
+    (
+        &["storage", "status", "--help"],
+        &["lh storage status", "--all-projects"],
+    ),
+    (
+        &["storage", "prune", "--help"],
+        &[
+            "lh storage prune",
+            "--caches",
+            "--all-projects",
+            "--dry-run",
+        ],
+    ),
+    (
+        &["ext", "--help"],
+        &[
+            "list",
+            "enable",
+            "disable",
+            "config",
+            "mcp",
+            "new",
+            "copy",
+            "sync",
+            "diff",
+            "revert",
+            "verify",
+            "inspect",
+            "Precedence",
+        ],
+    ),
+    (
+        &["ext", "enable", "-h"],
+        &["lh ext enable", "--project", "--set"],
+    ),
+    (&["ext", "disable", "-h"], &["lh ext disable", "--project"]),
+    (
+        &["ext", "config", "-h"],
+        &["lh ext config", "--set", "--unset"],
+    ),
+    (
+        &["ext", "mcp", "-h"],
+        &["lh ext mcp", "list", "add", "remove", "import"],
+    ),
+    (
+        &["ext", "new", "-h"],
+        &["lh ext new", "--local", "starter Lua extension"],
+    ),
+    (
+        &["ext", "copy", "-h"],
+        &["lh ext copy", "--as", "extensions-overrides"],
+    ),
+    (
+        &["ext", "sync", "--help"],
+        &["lh ext sync", "--local", "extensions-overrides"],
+    ),
+    (
+        &["ext", "diff", "-h"],
+        &["lh ext diff", "--local", "unified diff"],
+    ),
+    (&["ext", "revert", "--help"], &["lh ext revert", "--local"]),
+    (
+        &["ext", "verify", "-h"],
+        &["lh ext verify", "--local", "registrations"],
+    ),
+    (
+        &["ext", "inspect", "-h"],
+        &["lh ext inspect", "--local", "extension.toml"],
+    ),
+];
+
 #[test]
 fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
     let fixture = TestFixture::new("help");
-    let cases: &[(&[&str], &[&str])] = &[
-        (
-            &["--help"],
-            &[
-                "resume",
-                "install",
-                "list",
-                "remove",
-                "ext",
-                "exec",
-                "acp",
-                "sandbox",
-                "storage",
-                "update",
-                "uninstall",
-                "--version",
-                "--no-alt-screen",
-                "/reload",
-            ],
-        ),
-        (&["-h"], &["Usage:", "Options:"]),
-        (
-            &["help"],
-            &[
-                "Usage:",
-                "resume",
-                "install",
-                "storage",
-                "update",
-                "uninstall",
-            ],
-        ),
-        (&["help", "resume"], &["lh resume", "--last", "--extension"]),
-        (
-            &["resume", "--help"],
-            &["lh resume", "--last", "session picker"],
-        ),
-        (
-            &["update", "--help"],
-            &["lh update", "--version", "--check", "SHA256SUMS.txt"],
-        ),
-        (&["uninstall", "-h"], &["lh uninstall", "--yes", "--purge"]),
-        (
-            &["install", "--help"],
-            &["lh install", "--local", "official", "Examples:"],
-        ),
-        (
-            &["list", "-h"],
-            &["lh list", "shadowed", "recorded install source"],
-        ),
-        (&["remove", "--help"], &["lh remove", "--local", "revert"]),
-        (
-            &["exec", "-h"],
-            &[
-                "lh exec",
-                "--json",
-                "--jsonl",
-                "--model",
-                "--quiet",
-                "--allow-mutations",
-                "--help",
-            ],
-        ),
-        (
-            &["acp", "-h"],
-            &["lh acp", "Agent Client Protocol", "--help"],
-        ),
-        (&["sandbox", "--help"], &["lh sandbox", "setup", "--image"]),
-        (
-            &["storage", "--help"],
-            &[
-                "lh storage",
-                "status",
-                "prune",
-                "--all-projects",
-                "--dry-run",
-            ],
-        ),
-        (
-            &["storage", "status", "--help"],
-            &["lh storage status", "--all-projects"],
-        ),
-        (
-            &["storage", "prune", "--help"],
-            &[
-                "lh storage prune",
-                "--caches",
-                "--all-projects",
-                "--dry-run",
-            ],
-        ),
-        (
-            &["ext", "--help"],
-            &[
-                "list",
-                "enable",
-                "disable",
-                "config",
-                "mcp",
-                "new",
-                "copy",
-                "sync",
-                "diff",
-                "revert",
-                "verify",
-                "inspect",
-                "Precedence",
-            ],
-        ),
-        (
-            &["ext", "enable", "-h"],
-            &["lh ext enable", "--project", "--set"],
-        ),
-        (&["ext", "disable", "-h"], &["lh ext disable", "--project"]),
-        (
-            &["ext", "config", "-h"],
-            &["lh ext config", "--set", "--unset"],
-        ),
-        (
-            &["ext", "mcp", "-h"],
-            &["lh ext mcp", "list", "add", "remove", "import"],
-        ),
-        (
-            &["ext", "new", "-h"],
-            &["lh ext new", "--local", "starter Lua extension"],
-        ),
-        (
-            &["ext", "copy", "-h"],
-            &["lh ext copy", "--as", "extensions-overrides"],
-        ),
-        (
-            &["ext", "sync", "--help"],
-            &["lh ext sync", "--local", "extensions-overrides"],
-        ),
-        (
-            &["ext", "diff", "-h"],
-            &["lh ext diff", "--local", "unified diff"],
-        ),
-        (&["ext", "revert", "--help"], &["lh ext revert", "--local"]),
-        (
-            &["ext", "verify", "-h"],
-            &["lh ext verify", "--local", "registrations"],
-        ),
-        (
-            &["ext", "inspect", "-h"],
-            &["lh ext inspect", "--local", "extension.toml"],
-        ),
-    ];
-    for (args, expected) in cases {
+    for (args, expected) in HELP_CASES {
         let out = fixture.run_lh(args);
         assert!(
             out.status.success(),

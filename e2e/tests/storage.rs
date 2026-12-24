@@ -1,7 +1,14 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 #[path = "storage/migration.rs"]
 mod migration;
+#[path = "storage/migration_v1_fixture.rs"]
+mod migration_v1_fixture;
 #[path = "storage/migration_v4.rs"]
 mod migration_v4;
 #[path = "storage/no_agents_write.rs"]

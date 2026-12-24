@@ -271,14 +271,14 @@ impl TestFixture {
             .collect();
         envs.push(("TERM", "xterm-256color"));
         envs.extend_from_slice(extra_envs);
-        Pty::spawn_sized_with_options(
+        Pty::spawn_with_options(
             crate::lh_bin(),
             args,
             &envs,
             &self.root,
-            cols,
-            rows,
             SpawnOptions {
+                cols,
+                rows,
                 remove_envs: isolated_env_removals(),
                 crash_log_path: Some(self.roots().crash_log()),
             },

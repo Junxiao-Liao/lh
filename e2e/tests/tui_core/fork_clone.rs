@@ -151,11 +151,8 @@ fn fork_preserves_compaction_boundaries_and_plan_entries_and_blocks_while_busy()
     drop(pty);
 
     let busy = TestFixture::new("fork-busy");
-    let (bs, release) = GatedStreamingChatServer::start(
-        "BUSY_HEAD".to_owned(),
-        "BUSY_TAIL".to_owned(),
-        "BUSY_FOLLOWUP".to_owned(),
-    );
+    let (bs, release) =
+        GatedStreamingChatServer::start("BUSY_HEAD", "BUSY_TAIL", "BUSY_FOLLOWUP".to_owned());
     busy.configured_mock_server(&bs.base_url());
     let mut bp = busy.spawn_tui(100, 24);
     wait_for(&mut bp, "Quick Start");
@@ -177,8 +174,7 @@ fn fork_preserves_compaction_boundaries_and_plan_entries_and_blocks_while_busy()
     );
 }
 
-#[test]
-fn clone_isolates_grants_handles_empty_and_child_sessions() {
+fn verify_clone_isolates_grants() {
     let fixture = TestFixture::new("clone-full-tree");
     let server = MockChatServer::start(vec![
         "ALPHA_REPLY",
@@ -242,8 +238,9 @@ fn clone_isolates_grants_handles_empty_and_child_sessions() {
     );
     assert!(!user_texts(&source_final.all).contains(&"CLONE_FOLLOWUP".to_owned()));
     assert!(!user_texts(&clone_final.all).contains(&"SOURCE_FOLLOWUP".to_owned()));
-    drop(pty);
+}
 
+fn verify_clone_empty_session() {
     let empty = TestFixture::new("clone-empty");
     let es = MockChatServer::start(vec!["EMPTY_CLONE_REPLY"]);
     empty.configured_mock_server(&es.base_url());
@@ -270,8 +267,9 @@ fn clone_isolates_grants_handles_empty_and_child_sessions() {
         |s| user_texts(&s.active) == vec!["EMPTY_CLONE_PROMPT".to_owned()],
         "empty clone writable",
     );
-    drop(ep);
+}
 
+fn verify_clone_read_only_child_session() {
     let child_fx = TestFixture::new("clone-ro-child");
     let cs = MockChatServer::start(vec![
         "WARMUP_REPLY",
@@ -336,4 +334,11 @@ fn clone_isolates_grants_handles_empty_and_child_sessions() {
         },
         "write clone",
     );
+}
+
+#[test]
+fn clone_isolates_grants_handles_empty_and_child_sessions() {
+    verify_clone_isolates_grants();
+    verify_clone_empty_session();
+    verify_clone_read_only_child_session();
 }

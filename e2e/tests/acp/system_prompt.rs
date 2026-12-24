@@ -1,10 +1,11 @@
 use std::{fs, time::Duration};
 
+use lh_e2e::acp_client::AcpClient;
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{
     MockLlmServer, MockTurnReply, captured_json_requests, request_role_text, request_system_text,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{acp_initialize, acp_prompt_text, acp_text_prompt};
 
@@ -47,6 +48,54 @@ async fn acp_system_prompt_capabilities_and_validation_v1_v2() {
     }
 }
 
+async fn assert_call_ok(client: &mut AcpClient, method: &str, params: Value) -> Value {
+    let response = client.call(method, params, |_, _| json!({})).await;
+    assert!(
+        response.get("error").is_none(),
+        "{method} failed: {response}"
+    );
+    response
+}
+
+async fn assert_prompt_and_close(client: &mut AcpClient, session_id: &str, text: &str) {
+    assert!(
+        acp_prompt_text(client, session_id, text)
+            .await
+            .get("error")
+            .is_none()
+    );
+    client.close_session(session_id).await;
+}
+
+fn assert_v1_system_prompt_requests(requests: &[Value]) {
+    assert!(requests.len() >= 7);
+    let first_system = request_system_text(&requests[0]);
+    let one = first_system.find("ACP_SYSTEM_ONE").unwrap();
+    let two = first_system.find("ACP_SYSTEM_TWO").unwrap();
+    let skills = first_system
+        .find("Skills (load with the skill tool):")
+        .unwrap();
+    assert!(one < two && two < skills);
+    assert!(!request_role_text(&requests[0], "user").contains("ACP_SYSTEM_ONE"));
+    for index in [1, 2] {
+        let sys = request_system_text(&requests[index]);
+        assert!(sys.contains("ACP_SYSTEM_ONE") && sys.contains("ACP_SYSTEM_TWO"));
+    }
+    for (index, marker) in [
+        (3, "ACP_SYSTEM_REPLACEMENT"),
+        (4, "ACP_SYSTEM_REPLACEMENT"),
+        (5, "ACP_SYSTEM_FORK"),
+        (6, "ACP_SYSTEM_REPLACEMENT"),
+    ] {
+        assert_eq!(
+            request_system_text(&requests[index])
+                .matches(marker)
+                .count(),
+            1
+        );
+    }
+}
+
 #[tokio::test]
 async fn acp_system_prompt_append_resume_load_replace_and_fork_v1() {
     let fixture = TestFixture::new("acp-system-prompt-v1");
@@ -63,120 +112,77 @@ async fn acp_system_prompt_append_resume_load_replace_and_fork_v1() {
 
     let mut client = fixture.spawn_acp().await;
     assert!(acp_initialize(&mut client, 1).await.get("error").is_none());
-    let created = client
-        .call(
-            "session/new",
-            json!({
-                "cwd": fixture.root,
-                "mcpServers": [],
-                "systemPrompt": {
-                    "mode": "append",
-                    "content": [
-                        { "type": "text", "text": "ACP_SYSTEM_ONE" },
-                        { "type": "text", "text": "   " },
-                        { "type": "text", "text": "ACP_SYSTEM_TWO" }
-                    ]
-                }
-            }),
-            |_, _| json!({}),
-        )
-        .await;
+    let created = assert_call_ok(
+        &mut client,
+        "session/new",
+        json!({
+            "cwd": fixture.root,
+            "mcpServers": [],
+            "systemPrompt": {
+                "mode": "append",
+                "content": [
+                    { "type": "text", "text": "ACP_SYSTEM_ONE" },
+                    { "type": "text", "text": "   " },
+                    { "type": "text", "text": "ACP_SYSTEM_TWO" }
+                ]
+            }
+        }),
+    )
+    .await;
     let source_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
-    assert!(
-        acp_prompt_text(&mut client, &source_id, "first clean user message")
-            .await
-            .get("error")
-            .is_none()
-    );
-    client.close_session(&source_id).await;
+    assert_prompt_and_close(&mut client, &source_id, "first clean user message").await;
 
-    assert!(
-        client
-            .call(
-                "session/resume",
-                json!({ "sessionId": source_id, "cwd": fixture.root }),
-                |_, _| json!({})
-            )
-            .await
-            .get("error")
-            .is_none()
-    );
-    assert!(
-        acp_prompt_text(&mut client, &source_id, "resume user message")
-            .await
-            .get("error")
-            .is_none()
-    );
-    client.close_session(&source_id).await;
+    assert_call_ok(
+        &mut client,
+        "session/resume",
+        json!({ "sessionId": source_id, "cwd": fixture.root }),
+    )
+    .await;
+    assert_prompt_and_close(&mut client, &source_id, "resume user message").await;
 
-    assert!(
-        client
-            .call(
-                "session/load",
-                json!({ "sessionId": source_id, "cwd": fixture.root, "mcpServers": [] }),
-                |_, _| json!({})
-            )
-            .await
-            .get("error")
-            .is_none()
-    );
-    assert!(
-        acp_prompt_text(&mut client, &source_id, "load user message")
-            .await
-            .get("error")
-            .is_none()
-    );
-    client.close_session(&source_id).await;
+    assert_call_ok(
+        &mut client,
+        "session/load",
+        json!({ "sessionId": source_id, "cwd": fixture.root, "mcpServers": [] }),
+    )
+    .await;
+    assert_prompt_and_close(&mut client, &source_id, "load user message").await;
 
-    assert!(client.call("session/resume", json!({ "sessionId": source_id, "cwd": fixture.root, "systemPrompt": acp_text_prompt("ACP_SYSTEM_REPLACEMENT") }), |_, _| json!({})).await.get("error").is_none());
-    assert!(
-        acp_prompt_text(&mut client, &source_id, "replacement user message")
-            .await
-            .get("error")
-            .is_none()
-    );
-    client.close_session(&source_id).await;
+    assert_call_ok(
+        &mut client,
+        "session/resume",
+        json!({ "sessionId": source_id, "cwd": fixture.root, "systemPrompt": acp_text_prompt("ACP_SYSTEM_REPLACEMENT") }),
+    )
+    .await;
+    assert_prompt_and_close(&mut client, &source_id, "replacement user message").await;
 
-    let forked = client
-        .call(
-            "session/fork",
-            json!({ "sessionId": source_id, "cwd": fixture.root, "mcpServers": [] }),
-            |_, _| json!({}),
-        )
-        .await;
+    let forked = assert_call_ok(
+        &mut client,
+        "session/fork",
+        json!({ "sessionId": source_id, "cwd": fixture.root, "mcpServers": [] }),
+    )
+    .await;
     let inherited_fork_id = forked["result"]["sessionId"].as_str().unwrap().to_owned();
-    assert!(
-        acp_prompt_text(&mut client, &inherited_fork_id, "inherited fork message")
-            .await
-            .get("error")
-            .is_none()
-    );
-    client.close_session(&inherited_fork_id).await;
+    assert_prompt_and_close(&mut client, &inherited_fork_id, "inherited fork message").await;
 
-    let explicit_fork = client.call("session/fork", json!({ "sessionId": source_id, "cwd": fixture.root, "mcpServers": [], "systemPrompt": acp_text_prompt("ACP_SYSTEM_FORK") }), |_, _| json!({})).await;
+    let explicit_fork = assert_call_ok(
+        &mut client,
+        "session/fork",
+        json!({ "sessionId": source_id, "cwd": fixture.root, "mcpServers": [], "systemPrompt": acp_text_prompt("ACP_SYSTEM_FORK") }),
+    )
+    .await;
     let explicit_fork_id = explicit_fork["result"]["sessionId"]
         .as_str()
         .unwrap()
         .to_owned();
-    assert!(
-        acp_prompt_text(&mut client, &explicit_fork_id, "explicit fork message")
-            .await
-            .get("error")
-            .is_none()
-    );
-    client.close_session(&explicit_fork_id).await;
+    assert_prompt_and_close(&mut client, &explicit_fork_id, "explicit fork message").await;
 
-    assert!(
-        client
-            .call(
-                "session/resume",
-                json!({ "sessionId": source_id, "cwd": fixture.root }),
-                |_, _| json!({})
-            )
-            .await
-            .get("error")
-            .is_none()
-    );
+    assert_call_ok(
+        &mut client,
+        "session/resume",
+        json!({ "sessionId": source_id, "cwd": fixture.root }),
+    )
+    .await;
     assert!(
         acp_prompt_text(&mut client, &source_id, "source after fork message")
             .await
@@ -185,43 +191,7 @@ async fn acp_system_prompt_append_resume_load_replace_and_fork_v1() {
     );
 
     let requests = captured_json_requests(&server);
-    assert!(requests.len() >= 7);
-    let first_system = request_system_text(&requests[0]);
-    let one = first_system.find("ACP_SYSTEM_ONE").unwrap();
-    let two = first_system.find("ACP_SYSTEM_TWO").unwrap();
-    let skills = first_system
-        .find("Skills (load with the skill tool):")
-        .unwrap();
-    assert!(one < two && two < skills);
-    assert!(!request_role_text(&requests[0], "user").contains("ACP_SYSTEM_ONE"));
-    for index in [1, 2] {
-        let sys = request_system_text(&requests[index]);
-        assert!(sys.contains("ACP_SYSTEM_ONE") && sys.contains("ACP_SYSTEM_TWO"));
-    }
-    assert_eq!(
-        request_system_text(&requests[3])
-            .matches("ACP_SYSTEM_REPLACEMENT")
-            .count(),
-        1
-    );
-    assert_eq!(
-        request_system_text(&requests[4])
-            .matches("ACP_SYSTEM_REPLACEMENT")
-            .count(),
-        1
-    );
-    assert_eq!(
-        request_system_text(&requests[5])
-            .matches("ACP_SYSTEM_FORK")
-            .count(),
-        1
-    );
-    assert_eq!(
-        request_system_text(&requests[6])
-            .matches("ACP_SYSTEM_REPLACEMENT")
-            .count(),
-        1
-    );
+    assert_v1_system_prompt_requests(&requests);
     let _ = client.child.kill().await;
 }
 

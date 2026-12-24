@@ -276,8 +276,12 @@ fn typing_brief_mode_and_setup_removal_contracts_hold() {
     pty.write("\x1b\x7f\x7f\x7f\x7f/help\r").unwrap();
     assert!(!wait_for(&mut pty, "/login").contains("/setup"));
     pty.write("\x1b").unwrap();
-
-    assert!(status_line(&pty.screen_text()).contains("brief"));
+    let closed = wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("keys & commands"),
+        "Esc closes help overlay",
+    );
+    assert!(status_line(&closed).contains("brief"));
     pty.write("\x0f").unwrap();
     assert!(!status_line(&wait_for(&mut pty, "full mode")).contains("brief"));
     pty.write("\x0f").unwrap();

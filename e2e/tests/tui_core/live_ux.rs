@@ -12,8 +12,8 @@ fn brief_mode_live_thought_header_clicks_to_expand_and_persists_across_commit() 
         .collect::<Vec<_>>()
         .join("\n");
     let (server, release) = GatedStreamingChatServer::start_thinking(
-        thinking,
-        "FINAL_EXPANDED_ANSWER".to_owned(),
+        &thinking,
+        "FINAL_EXPANDED_ANSWER",
         "FOLLOWUP".to_owned(),
     );
     fixture.configured_mock_server(&server.base_url());

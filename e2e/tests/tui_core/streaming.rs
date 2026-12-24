@@ -21,8 +21,8 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
             .join("\n")
     );
     let (server, release_tx) = GatedStreamingChatServer::start(
-        first_chunk,
-        second_chunk,
+        &first_chunk,
+        &second_chunk,
         "FOLLOWUP_BOTTOM_MARKER".to_owned(),
     );
     fixture.configured_mock_server(&server.base_url());

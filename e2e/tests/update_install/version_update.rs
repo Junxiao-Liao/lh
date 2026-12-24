@@ -1,5 +1,9 @@
-use std::collections::HashMap;
-use std::fs;
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    process::Output,
+};
 
 use super::{UpdateFixture, build_archive, current_asset_name, sha256_hex, target_binary_name};
 
@@ -20,19 +24,12 @@ fn version_flag_reports_semver_and_variant() {
     }
 }
 
-#[test]
-fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_downloads() {
-    let fixture = UpdateFixture::new("self-update");
-    let state_files = fixture.seed_user_state();
-    let target_bin = fixture.bin_dir.join(target_binary_name());
-    fs::write(&target_bin, b"original-lh-binary").unwrap();
-
-    let asset = current_asset_name();
-    let new_payload = b"updated-lh-binary-v9.9.9";
-    let archive = build_archive(new_payload, &fixture.base);
-    let good_sha = sha256_hex(&archive);
+fn build_self_update_routes(
+    asset: &str,
+    archive: &[u8],
+    good_sha: &str,
+) -> HashMap<String, (u16, Vec<u8>)> {
     let bad_sha = "0".repeat(64);
-
     let mut routes = HashMap::new();
     routes.insert(
         "/api".to_owned(),
@@ -59,17 +56,79 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
         "/dl/9.9.9/SHA256SUMS.txt".to_owned(),
         (200, format!("{good_sha}  {asset}\n").into_bytes()),
     );
-    routes.insert(format!("/dl/9.9.9/{asset}"), (200, archive.clone()));
+    routes.insert(format!("/dl/9.9.9/{asset}"), (200, archive.to_vec()));
     routes.insert(
         "/dl/9.9.8-badsum/SHA256SUMS.txt".to_owned(),
         (200, format!("{bad_sha}  {asset}\n").into_bytes()),
     );
-    routes.insert(format!("/dl/9.9.8-badsum/{asset}"), (200, archive));
+    routes.insert(format!("/dl/9.9.8-badsum/{asset}"), (200, archive.to_vec()));
     routes.insert(
         "/dl/9.9.7-missing/SHA256SUMS.txt".to_owned(),
         (200, format!("{good_sha}  {asset}\n").into_bytes()),
     );
+    routes
+}
 
+fn assert_applied_update_output(applied: &Output, variant: &str) {
+    assert!(
+        applied.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    let applied_out = String::from_utf8_lossy(&applied.stdout);
+    let applied_err = String::from_utf8_lossy(&applied.stderr);
+    assert!(applied_out.contains("9.9.9") && applied_out.contains(variant));
+    for stage in ["[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"] {
+        assert!(
+            applied_err.contains(stage),
+            "missing {stage}:\n{applied_err}"
+        );
+    }
+    assert!(
+        !applied_err.contains('\r'),
+        "non-TTY update emitted CR:\n{applied_err}"
+    );
+}
+
+fn verify_uninstall_and_purge(
+    run: &impl Fn(&[&str]) -> Output,
+    fixture: &UpdateFixture,
+    target_bin: &Path,
+    state_files: &[PathBuf],
+) {
+    let uninstalled = run(&["uninstall"]);
+    assert!(
+        uninstalled.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&uninstalled.stderr)
+    );
+    assert!(!target_bin.exists());
+    fixture.assert_user_state_preserved(&state_files[..2]);
+    assert!(!state_files[2].exists());
+
+    fs::write(target_bin, b"reinstalled-lh-binary").unwrap();
+    let purged = run(&["uninstall", "--yes", "--remove-data"]);
+    assert!(
+        purged.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&purged.stderr)
+    );
+    assert!(!target_bin.exists());
+    assert!(!fixture.roots().data_dir().exists());
+}
+
+#[test]
+fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_downloads() {
+    let fixture = UpdateFixture::new("self-update");
+    let state_files = fixture.seed_user_state();
+    let target_bin = fixture.bin_dir.join(target_binary_name());
+    fs::write(&target_bin, b"original-lh-binary").unwrap();
+
+    let asset = current_asset_name();
+    let new_payload = b"updated-lh-binary-v9.9.9";
+    let archive = build_archive(new_payload, &fixture.base);
+    let good_sha = sha256_hex(&archive);
+    let routes = build_self_update_routes(&asset, &archive, &good_sha);
     let server = lh_e2e::mock_llm::StaticReleaseServer::start(routes);
     let api_url = format!("{}/api", server.base_url());
     let dl_url = format!("{}/dl", server.base_url());
@@ -105,44 +164,9 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
     assert_eq!(fs::read(&target_bin).unwrap(), b"original-lh-binary");
 
     let applied = run(&["update"]);
-    assert!(
-        applied.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&applied.stderr)
-    );
-    let applied_out = String::from_utf8_lossy(&applied.stdout);
-    let applied_err = String::from_utf8_lossy(&applied.stderr);
-    assert!(applied_out.contains("9.9.9") && applied_out.contains(variant));
-    for stage in ["[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"] {
-        assert!(
-            applied_err.contains(stage),
-            "missing {stage}:\n{applied_err}"
-        );
-    }
-    assert!(
-        !applied_err.contains('\r'),
-        "non-TTY update emitted CR:\n{applied_err}"
-    );
+    assert_applied_update_output(&applied, variant);
     assert_eq!(fs::read(&target_bin).unwrap(), new_payload);
     fixture.assert_user_state_preserved(&state_files);
 
-    let uninstalled = run(&["uninstall"]);
-    assert!(
-        uninstalled.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&uninstalled.stderr)
-    );
-    assert!(!target_bin.exists());
-    fixture.assert_user_state_preserved(&state_files[..2]);
-    assert!(!state_files[2].exists());
-
-    fs::write(&target_bin, b"reinstalled-lh-binary").unwrap();
-    let purged = run(&["uninstall", "--yes", "--remove-data"]);
-    assert!(
-        purged.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&purged.stderr)
-    );
-    assert!(!target_bin.exists());
-    assert!(!fixture.roots().data_dir().exists());
+    verify_uninstall_and_purge(&run, &fixture, &target_bin, &state_files);
 }

@@ -5,6 +5,64 @@ use super::{
     skip_raw_string, workspace_rust_files,
 };
 
+fn is_quoted_string_start(bytes: &[u8], index: usize) -> Option<usize> {
+    if bytes[index] == b'"' {
+        return Some(index);
+    }
+    if (bytes[index] == b'b' || bytes[index] == b'c')
+        && bytes.get(index + 1) == Some(&b'"')
+        && (index == 0 || !is_ident_continue(bytes[index - 1]))
+    {
+        return Some(index + 1);
+    }
+    None
+}
+
+fn skip_block_comment(bytes: &[u8], mut index: usize, line: &mut usize) -> usize {
+    let mut depth = 1usize;
+    while index < bytes.len() && depth > 0 {
+        if bytes[index] == b'\n' {
+            *line += 1;
+            index += 1;
+        } else if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
+            depth += 1;
+            index += 2;
+        } else if bytes[index] == b'*' && bytes.get(index + 1) == Some(&b'/') {
+            depth -= 1;
+            index += 2;
+        } else {
+            index += 1;
+        }
+    }
+    index
+}
+
+fn skip_ascii_whitespace(bytes: &[u8], mut index: usize) -> usize {
+    while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+        index += 1;
+    }
+    index
+}
+
+fn is_doc_eq_attr(bytes: &[u8], hash_index: usize) -> bool {
+    let mut probe = hash_index + 1;
+    if bytes.get(probe) == Some(&b'!') {
+        probe += 1;
+    }
+    probe = skip_ascii_whitespace(bytes, probe);
+    if bytes.get(probe) != Some(&b'[') {
+        return false;
+    }
+    probe = skip_ascii_whitespace(bytes, probe + 1);
+    if bytes.get(probe..probe + 3) != Some(b"doc")
+        || bytes.get(probe + 3).copied().is_some_and(is_ident_continue)
+    {
+        return false;
+    }
+    let after_doc = skip_ascii_whitespace(bytes, probe + 3);
+    bytes.get(after_doc) == Some(&b'=')
+}
+
 fn find_comment_or_doc_attr(text: &str) -> Vec<(usize, &'static str)> {
     let bytes = text.as_bytes();
     let mut violations = Vec::new();
@@ -23,16 +81,7 @@ fn find_comment_or_doc_attr(text: &str) -> Vec<(usize, &'static str)> {
             index = end;
             continue;
         }
-        if bytes[index] == b'"'
-            || ((bytes[index] == b'b' || bytes[index] == b'c')
-                && bytes.get(index + 1) == Some(&b'"')
-                && (index == 0 || !is_ident_continue(bytes[index - 1])))
-        {
-            let quote = if bytes[index] == b'"' {
-                index
-            } else {
-                index + 1
-            };
+        if let Some(quote) = is_quoted_string_start(bytes, index) {
             let end = skip_quoted_string(bytes, quote);
             line += bytes[index..end].iter().filter(|&&b| b == b'\n').count();
             index = end;
@@ -53,49 +102,11 @@ fn find_comment_or_doc_attr(text: &str) -> Vec<(usize, &'static str)> {
         }
         if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
             violations.push((line, "block comment"));
-            let mut depth = 1usize;
-            index += 2;
-            while index < bytes.len() && depth > 0 {
-                if bytes[index] == b'\n' {
-                    line += 1;
-                    index += 1;
-                } else if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
-                    depth += 1;
-                    index += 2;
-                } else if bytes[index] == b'*' && bytes.get(index + 1) == Some(&b'/') {
-                    depth -= 1;
-                    index += 2;
-                } else {
-                    index += 1;
-                }
-            }
+            index = skip_block_comment(bytes, index + 2, &mut line);
             continue;
         }
-        if bytes[index] == b'#' {
-            let mut probe = index + 1;
-            if bytes.get(probe) == Some(&b'!') {
-                probe += 1;
-            }
-            while probe < bytes.len() && bytes[probe].is_ascii_whitespace() {
-                probe += 1;
-            }
-            if bytes.get(probe) == Some(&b'[') {
-                probe += 1;
-                while probe < bytes.len() && bytes[probe].is_ascii_whitespace() {
-                    probe += 1;
-                }
-                if bytes.get(probe..probe + 3) == Some(b"doc")
-                    && !bytes.get(probe + 3).copied().is_some_and(is_ident_continue)
-                {
-                    let mut after_doc = probe + 3;
-                    while after_doc < bytes.len() && bytes[after_doc].is_ascii_whitespace() {
-                        after_doc += 1;
-                    }
-                    if bytes.get(after_doc) == Some(&b'=') {
-                        violations.push((line, "#[doc = ...] attribute"));
-                    }
-                }
-            }
+        if bytes[index] == b'#' && is_doc_eq_attr(bytes, index) {
+            violations.push((line, "#[doc = ...] attribute"));
         }
         index += 1;
     }

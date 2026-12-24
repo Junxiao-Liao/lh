@@ -1,5 +1,6 @@
-use std::fs;
+use std::{fs, path::Path};
 
+use lh_e2e::acp_client::AcpClient;
 use lh_e2e::fixtures::{TestFixture, execute_statements, query_count};
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use serde_json::{Value, json};
@@ -91,15 +92,7 @@ fn handle_v1_elicitation(params: &Value) -> Value {
     })
 }
 
-#[tokio::test]
-async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
-    let fixture = TestFixture::new("v1");
-    fixture.suppress_official_extensions();
-    let server = build_v1_mock_server();
-    fixture.install_mock_provider(&server.base_url());
-    fixture.configure_model("mock/m1").await;
-
-    let mut client = fixture.spawn_acp().await;
+async fn init_v1_session_and_check_commands(client: &mut AcpClient, root: &Path) -> String {
     let init = client
         .call(
             "initialize",
@@ -131,7 +124,7 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         .call(
             "session/new",
             json!({
-                "cwd": fixture.root,
+                "cwd": root,
                 "mcpServers": [{"name": "ignored", "command": "false", "args": [], "env": []}]
             }),
             |_, _| json!({}),
@@ -164,7 +157,15 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
             "unexpected {excluded}: {advertised_names:?}"
         );
     }
+    session_id
+}
 
+async fn verify_v1_prompt_permissions_and_elicitation(
+    client: &mut AcpClient,
+    server: &MockLlmServer,
+    fixture: &TestFixture,
+    session_id: &str,
+) {
     let mut saw_perm_options = Vec::new();
     let mut saw_perm_shapes = Vec::new();
     let mut saw_elicitation = false;
@@ -184,13 +185,17 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
                         .iter()
                         .map(|o| o["optionId"].as_str().unwrap().to_owned())
                         .collect();
-                    let raw = params["toolCall"]["rawInput"]["resource"].as_str().unwrap_or("");
+                    let raw = params["toolCall"]["rawInput"]["resource"]
+                        .as_str()
+                        .unwrap_or("");
                     saw_perm_shapes.push((
                         raw.to_owned(),
                         params["toolCall"]["kind"].as_str().unwrap_or("").to_owned(),
-                        params["toolCall"]["locations"]
-                            .as_array()
-                            .map_or_default(|locs| locs.iter().filter_map(|l| l["path"].as_str().map(str::to_owned)).collect::<Vec<_>>()),
+                        params["toolCall"]["locations"].as_array().map_or_default(|locs| {
+                            locs.iter()
+                                .filter_map(|l| l["path"].as_str().map(str::to_owned))
+                                .collect::<Vec<_>>()
+                        }),
                     ));
                     if raw.contains("v1-denied") {
                         json!({ "outcome": { "outcome": "selected", "optionId": "reject_once" } })
@@ -204,7 +209,7 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         .await;
     assert_eq!(prompt_resp["result"]["stopReason"], "end_turn");
     assert!(saw_elicitation);
-    let answer_output = lh_e2e::mock_llm::tool_output(&server, "a1");
+    let answer_output = lh_e2e::mock_llm::tool_output(server, "a1");
     assert!(answer_output.contains("Q: Which color?\nA: blue"));
     assert!(answer_output.contains("Q: Which checks?\nA: lint"));
     assert!(answer_output.contains("Note: run lint first"));
@@ -217,7 +222,7 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         write_shape
             .2
             .iter()
-            .any(|p| p.ends_with("v1.txt") && std::path::Path::new(p).is_absolute())
+            .any(|p| p.ends_with("v1.txt") && Path::new(p).is_absolute())
     );
     for option in [
         "allow_once",
@@ -232,7 +237,13 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         "blue\n"
     );
     assert!(!fixture.root.join("v1-denied.txt").exists());
+}
 
+async fn verify_v1_modes_list_and_close(
+    client: &mut AcpClient,
+    fixture: &TestFixture,
+    session_id: &str,
+) {
     let set_mode = client
         .call(
             "session/set_mode",
@@ -284,7 +295,7 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         .await;
     assert!(occupied.get("error").is_some());
 
-    client.close_session(&session_id).await;
+    client.close_session(session_id).await;
     client.close_stdin();
     let _ = client.child.wait().await;
     assert!(
@@ -295,7 +306,9 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         .await
             > 0
     );
+}
 
+async fn verify_v1_reattach_and_child_refusal(fixture: &TestFixture, session_id: &str) {
     let mut reattached = fixture.spawn_acp().await;
     reattached.initialize_v1().await;
     let loaded = reattached
@@ -354,4 +367,19 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         .await;
     assert!(child_refused.get("error").is_some());
     let _ = reattached.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
+    let fixture = TestFixture::new("v1");
+    fixture.suppress_official_extensions();
+    let server = build_v1_mock_server();
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    let mut client = fixture.spawn_acp().await;
+    let session_id = init_v1_session_and_check_commands(&mut client, &fixture.root).await;
+    verify_v1_prompt_permissions_and_elicitation(&mut client, &server, &fixture, &session_id).await;
+    verify_v1_modes_list_and_close(&mut client, &fixture, &session_id).await;
+    verify_v1_reattach_and_child_refusal(&fixture, &session_id).await;
 }

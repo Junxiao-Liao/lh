@@ -245,42 +245,21 @@ async fn mock_llm_handler(
         .path_and_query()
         .map_or_else(|| uri.path().to_owned(), |value| value.as_str().to_owned());
     let body_text = String::from_utf8_lossy(&body).into_owned();
-    {
-        let mut entries = lock_mutex(&state.requests.entries);
-        entries.push(CapturedRequest {
-            method: method.as_str().to_owned(),
-            target: target.clone(),
-            body: body_text.clone(),
-        });
-        let count = body_request_count(&entries);
-        let _ = state.requests.ready_count.send(count);
-        state.requests.ready.notify_all();
-    }
+    record_captured_request(&state, &method, &target, &body_text);
     if method == Method::GET
         && target.starts_with("/catalog")
         && let Some(catalog) = &state.catalog
     {
-        return json_response(StatusCode::OK, catalog.clone());
+        return json_response(StatusCode::OK, catalog);
     }
     if method == Method::GET && target.ends_with("/models") {
-        return json_response(
-            StatusCode::OK,
-            json!({
-                "data": [{
-                    "id": "m4",
-                    "name": "Mock responses catalog model",
-                    "context_length": 32768,
-                    "endpoints": ["/api/v1/chat/completions", "/api/v1/responses"],
-                    "architecture": { "input_modalities": ["text"] }
-                }]
-            }),
-        );
+        return default_models_response();
     }
     let body_json: Value = serde_json::from_str(&body_text).unwrap_or(Value::Null);
     if is_reviewer_body(&body_text) {
         return json_response(
             StatusCode::OK,
-            json!({
+            &json!({
                 "choices": [{
                     "message": { "content": state.review_reply },
                     "finish_reason": "stop"
@@ -294,48 +273,67 @@ async fn mock_llm_handler(
             text: "fallback done".to_owned(),
             delay_ms: 0,
         });
+    render_turn_reply(reply, &target, &body_json, &state.hold_release).await
+}
+
+fn record_captured_request(state: &MockState, method: &Method, target: &str, body_text: &str) {
+    let mut entries = lock_mutex(&state.requests.entries);
+    entries.push(CapturedRequest {
+        method: method.as_str().to_owned(),
+        target: target.to_owned(),
+        body: body_text.to_owned(),
+    });
+    let count = body_request_count(&entries);
+    let _ = state.requests.ready_count.send(count);
+    state.requests.ready.notify_all();
+}
+
+fn default_models_response() -> Response {
+    json_response(
+        StatusCode::OK,
+        &json!({
+            "data": [{
+                "id": "m4",
+                "name": "Mock responses catalog model",
+                "context_length": 32768,
+                "endpoints": ["/api/v1/chat/completions", "/api/v1/responses"],
+                "architecture": { "input_modalities": ["text"] }
+            }]
+        }),
+    )
+}
+
+async fn render_turn_reply(
+    reply: MockTurnReply,
+    target: &str,
+    body_json: &Value,
+    hold_release: &watch::Sender<bool>,
+) -> Response {
     match reply {
         MockTurnReply::Hold => {
-            let mut release = state.hold_release.subscribe();
+            let mut release = hold_release.subscribe();
             let _ = release.wait_for(|released| *released).await;
             text_response(StatusCode::OK, "text/event-stream", "")
         }
-        MockTurnReply::GatedPartialText { prefix } => gated_stream_reply(
-            sse_chat_delta(&prefix),
-            String::new(),
-            state.hold_release.clone(),
-        ),
+        MockTurnReply::GatedPartialText { prefix } => {
+            gated_stream_reply(sse_chat_delta(&prefix), String::new(), hold_release)
+        }
         MockTurnReply::Text { text, delay_ms } => {
             if delay_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(delay_ms)).await;
             }
-            if target.ends_with("/responses") {
-                responses_text_reply(text)
-            } else if body_json.get("stream").and_then(Value::as_bool) != Some(true) {
-                json_response(
-                    StatusCode::OK,
-                    json!({
-                        "choices": [{
-                            "message": { "content": text },
-                            "finish_reason": "stop"
-                        }],
-                        "usage": { "prompt_tokens": 12, "completion_tokens": 5 }
-                    }),
-                )
-            } else {
-                chat_text_reply(text)
-            }
+            render_text_reply(target, body_json, &text)
         }
         MockTurnReply::ToolCall {
             call_id,
             name,
             args,
-        } => tool_reply(&target, &body_json, call_id, name, args.to_string()),
+        } => tool_reply(target, body_json, &call_id, &name, &args.to_string()),
         MockTurnReply::ToolCallRaw {
             call_id,
             name,
             raw_args,
-        } => tool_reply(&target, &body_json, call_id, name, raw_args),
+        } => tool_reply(target, body_json, &call_id, &name, &raw_args),
         MockTurnReply::Raw {
             content_type,
             payload,
@@ -349,6 +347,25 @@ async fn mock_llm_handler(
             content_type,
             &body,
         ),
+    }
+}
+
+fn render_text_reply(target: &str, body_json: &Value, text: &str) -> Response {
+    if target.ends_with("/responses") {
+        responses_text_reply(text)
+    } else if body_json.get("stream").and_then(Value::as_bool) != Some(true) {
+        json_response(
+            StatusCode::OK,
+            &json!({
+                "choices": [{
+                    "message": { "content": text },
+                    "finish_reason": "stop"
+                }],
+                "usage": { "prompt_tokens": 12, "completion_tokens": 5 }
+            }),
+        )
+    } else {
+        chat_text_reply(text)
     }
 }
 

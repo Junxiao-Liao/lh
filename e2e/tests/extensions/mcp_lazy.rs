@@ -38,16 +38,7 @@ fn mcp_with_zero_servers_adds_no_prompt_catalog_and_spawns_nothing() {
     );
 }
 
-#[tokio::test]
-async fn mcp_http_and_stdio_lazy_load_search_and_gate_approval() {
-    let fixture = TestFixture::new("mcp-lazy-http-stdio");
-    fixture.suppress_official_extensions();
-    assert!(
-        fixture
-            .run_lh(&["install", "official:mcp"])
-            .status
-            .success()
-    );
+fn register_mock_mcp_servers(fixture: &TestFixture) -> MockMcpHttpServer {
     let mcp_http = MockMcpHttpServer::start(vec![json!({
         "name": "math_add",
         "description": "Add two integers",
@@ -92,8 +83,11 @@ async fn mcp_http_and_stdio_lazy_load_search_and_gate_approval() {
         "stderr={}",
         String::from_utf8_lossy(&add_stdio.stderr)
     );
+    mcp_http
+}
 
-    let server = MockLlmServer::start(
+fn build_mcp_lazy_server() -> MockLlmServer {
+    MockLlmServer::start(
         vec![
             MockTurnReply::ToolCall {
                 call_id: "search-http".to_owned(),
@@ -116,7 +110,21 @@ async fn mcp_http_and_stdio_lazy_load_search_and_gate_approval() {
             },
         ],
         "ALLOW",
+    )
+}
+
+#[tokio::test]
+async fn mcp_http_and_stdio_lazy_load_search_and_gate_approval() {
+    let fixture = TestFixture::new("mcp-lazy-http-stdio");
+    fixture.suppress_official_extensions();
+    assert!(
+        fixture
+            .run_lh(&["install", "official:mcp"])
+            .status
+            .success()
     );
+    let mcp_http = register_mock_mcp_servers(&fixture);
+    let server = build_mcp_lazy_server();
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model("mock/m1").await;
 

@@ -167,17 +167,20 @@ fn exec_replays_malformed_responses_arguments_as_empty_object() {
     );
 }
 
-#[test]
-fn exec_replays_native_thinking_to_its_source_model_only() {
-    let fixture = TestFixture::new("reasoning-replay");
-    fixture.suppress_official_extensions();
-    fs::write(fixture.root.join("note.txt"), "alpha line\n").unwrap();
-    fs::write(fixture.root.join("second.txt"), "beta line\n").unwrap();
+const REASONING_KEYS: &[&str] = &[
+    "reasoning",
+    "reasoning_content",
+    "reasoning_text",
+    "reasoning_details",
+    "reasoning_opaque",
+];
+
+fn build_native_thinking_server() -> MockLlmServer {
     let frame1 = json!({ "choices": [{ "delta": { "reasoning": "DUPLICATE_VISIBLE_THOUGHT", "reasoning_details": [{ "type": "reasoning.text", "index": 0, "id": "summary-a", "text": "first " }, { "type": "reasoning.encrypted", "index": 1, "id": "opaque-a", "data": "opaque-bytes" }] }, "finish_reason": Value::Null }] });
     let frame2 = json!({ "choices": [{ "delta": { "reasoning_details": [{ "type": "reasoning.text", "index": 0, "id": "summary-a", "text": "second", "signature": "signed-detail" }, { "type": "reasoning.text", "index": 2, "id": "summary-b", "text": "Independent." }] }, "finish_reason": Value::Null }] });
     let frame3 = json!({ "choices": [{ "delta": { "content": "Let me check.", "tool_calls": [{ "index": 0, "id": "read-first", "function": { "name": "read", "arguments": json!({ "path": "note.txt" }).to_string() } }, { "index": 1, "id": "read-second", "function": { "name": "read", "arguments": json!({ "path": "second.txt" }).to_string() } }] }, "finish_reason": "tool_calls" }], "usage": { "prompt_tokens": 20, "completion_tokens": 9 } });
     let second_json = json!({ "choices": [{ "message": { "role": "assistant", "content": "Files read.", "reasoning_text": "RAW_REPLAY" }, "finish_reason": "stop" }], "usage": { "prompt_tokens": 24, "completion_tokens": 4 } }).to_string();
-    let server = MockLlmServer::start(
+    MockLlmServer::start(
         vec![
             MockTurnReply::Raw {
                 content_type: "text/event-stream",
@@ -199,7 +202,24 @@ fn exec_replays_native_thinking_to_its_source_model_only() {
             },
         ],
         "ALLOW",
-    );
+    )
+}
+
+fn assert_no_reasoning_leaked(messages: &[Value], context: &str) {
+    for msg in messages.iter().filter(|m| m["role"] == "assistant") {
+        for key in REASONING_KEYS {
+            assert!(msg.get(*key).is_none(), "{context} leaked {key}: {msg}");
+        }
+    }
+}
+
+#[test]
+fn exec_replays_native_thinking_to_its_source_model_only() {
+    let fixture = TestFixture::new("reasoning-replay");
+    fixture.suppress_official_extensions();
+    fs::write(fixture.root.join("note.txt"), "alpha line\n").unwrap();
+    fs::write(fixture.root.join("second.txt"), "beta line\n").unwrap();
+    let server = build_native_thinking_server();
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model_blocking("mock/m1");
     let first = fixture.run_exec(&["--json", "Read both files"]);
@@ -234,13 +254,6 @@ fn exec_replays_native_thinking_to_its_source_model_only() {
     );
 
     let bodies = server.recorded_json_requests();
-    let reasoning_keys = [
-        "reasoning",
-        "reasoning_content",
-        "reasoning_text",
-        "reasoning_details",
-        "reasoning_opaque",
-    ];
     let same_messages = bodies[1]["messages"].as_array().unwrap();
     let call_turn = same_messages
         .iter()
@@ -254,11 +267,7 @@ fn exec_replays_native_thinking_to_its_source_model_only() {
     ));
     let other_messages = bodies[3]["messages"].as_array().unwrap();
     assert_eq!(bodies[3]["model"], "m2");
-    for msg in other_messages.iter().filter(|m| m["role"] == "assistant") {
-        for key in reasoning_keys {
-            assert!(msg.get(key).is_none(), "other-model leaked {key}: {msg}");
-        }
-    }
+    assert_no_reasoning_leaked(other_messages, "other-model");
 
     let replacement = MockLlmServer::start(
         vec![MockTurnReply::Text {
@@ -273,11 +282,7 @@ fn exec_replays_native_thinking_to_its_source_model_only() {
         .as_array()
         .unwrap()
         .clone();
-    for msg in rep_msgs.iter().filter(|m| m["role"] == "assistant") {
-        for key in reasoning_keys {
-            assert!(msg.get(key).is_none(), "replacement leaked {key}: {msg}");
-        }
-    }
+    assert_no_reasoning_leaked(&rep_msgs, "replacement");
 }
 
 #[test]

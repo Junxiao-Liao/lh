@@ -8,27 +8,8 @@ use serde_json::{Value, json};
 
 use super::{assert_parent_system_contract, subagent_agent_enum};
 
-#[test]
-fn exec_core_tools_edit_bash_skill_subagent_extension_and_debug_log() {
-    let fixture = TestFixture::new("exec-tools");
-    fixture.suppress_official_extensions();
-    fs::write(fixture.root.join("hello.txt"), "before line\n").unwrap();
-    fs::write(
-        fixture.root.join("read-note.txt"),
-        "read-only content reached the model\n",
-    )
-    .unwrap();
-    let skill_dir = fixture.root.join(".agents/skills/round-five-nested");
-    fs::create_dir_all(&skill_dir).unwrap();
-    fs::write(
-        skill_dir.join("SKILL.md"),
-        "---\nname: round-five-nested\ndescription: A nested fixture\n---\n\nROUND_FIVE_NESTED_BODY marker.\n",
-    )
-    .unwrap();
-    let nested = fixture.root.join("a/b");
-    fs::create_dir_all(&nested).unwrap();
-
-    let server = MockLlmServer::start(
+fn build_core_tools_server() -> MockLlmServer {
+    MockLlmServer::start(
         vec![
             MockTurnReply::ToolCall {
                 call_id: "r1".to_owned(),
@@ -75,7 +56,82 @@ fn exec_core_tools_edit_bash_skill_subagent_extension_and_debug_log() {
             },
         ],
         "ALLOW",
+    )
+}
+
+fn assert_core_tools_requests_and_audit(
+    fixture: &TestFixture,
+    server: &MockLlmServer,
+    session_id: &str,
+) {
+    let all_requests = server.captured_requests().join("\n");
+    for needle in [
+        "read-only content reached the model",
+        "hello-from-bash",
+        "extension-authoring",
+        "ROUND_FIVE_NESTED_BODY marker.",
+        "lua-tag:e2e",
+        "Child found after line.",
+    ] {
+        assert!(all_requests.contains(needle), "missing {needle}");
+    }
+    let requests = captured_json_requests(server);
+    assert_parent_system_contract(&requests[0]);
+    assert_eq!(
+        subagent_agent_enum(&requests[0]),
+        vec!["explore".to_owned(), "general".to_owned()]
     );
+    let explore_child = requests
+        .iter()
+        .find(|r| request_system_text(r).contains("You are explore"))
+        .unwrap();
+    let mut explore_tools = request_tool_names(explore_child);
+    explore_tools.sort();
+    assert_eq!(
+        explore_tools,
+        vec!["bash".to_owned(), "memory".to_owned(), "read".to_owned()]
+    );
+
+    assert!(
+        fixture
+            .session_dir(session_id)
+            .join("debug.jsonl")
+            .is_file()
+    );
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let audits = rt.block_on(query_strings(
+        &fixture.sessions_dir().join(format!("{session_id}.db")),
+        "SELECT action_kind || '|' || outcome || '|' || verdict || '|' || resource FROM approval_decision WHERE resource LIKE '%read-note.txt'",
+    ));
+    assert!(
+        audits
+            .iter()
+            .any(|row| row.starts_with("path-read|allowed|static_allow|")),
+        "audits: {audits:?}"
+    );
+}
+
+#[test]
+fn exec_core_tools_edit_bash_skill_subagent_extension_and_debug_log() {
+    let fixture = TestFixture::new("exec-tools");
+    fixture.suppress_official_extensions();
+    fs::write(fixture.root.join("hello.txt"), "before line\n").unwrap();
+    fs::write(
+        fixture.root.join("read-note.txt"),
+        "read-only content reached the model\n",
+    )
+    .unwrap();
+    let skill_dir = fixture.root.join(".agents/skills/round-five-nested");
+    fs::create_dir_all(&skill_dir).unwrap();
+    fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: round-five-nested\ndescription: A nested fixture\n---\n\nROUND_FIVE_NESTED_BODY marker.\n",
+    )
+    .unwrap();
+    let nested = fixture.root.join("a/b");
+    fs::create_dir_all(&nested).unwrap();
+
+    let server = build_core_tools_server();
     let ext_src = fixture.write_extension(
         "mock-core-ext",
         &format!("name = \"mockcore\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n\n[provider]\nid = \"mock\"\nbase_url = \"{}\"\nformat = \"chat-completions\"\n[provider.auth]\nkind = \"none\"\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n", server.base_url()),
@@ -103,52 +159,8 @@ fn exec_core_tools_edit_bash_skill_subagent_extension_and_debug_log() {
         "after line\n"
     );
 
-    let all_requests = server.captured_requests().join("\n");
-    for needle in [
-        "read-only content reached the model",
-        "hello-from-bash",
-        "extension-authoring",
-        "ROUND_FIVE_NESTED_BODY marker.",
-        "lua-tag:e2e",
-        "Child found after line.",
-    ] {
-        assert!(all_requests.contains(needle), "missing {needle}");
-    }
-    let requests = captured_json_requests(&server);
-    assert_parent_system_contract(&requests[0]);
-    assert_eq!(
-        subagent_agent_enum(&requests[0]),
-        vec!["explore".to_owned(), "general".to_owned()]
-    );
-    let explore_child = requests
-        .iter()
-        .find(|r| request_system_text(r).contains("You are explore"))
-        .unwrap();
-    let mut explore_tools = request_tool_names(explore_child);
-    explore_tools.sort();
-    assert_eq!(
-        explore_tools,
-        vec!["bash".to_owned(), "memory".to_owned(), "read".to_owned()]
-    );
-
     let session_id = parsed["session_id"].as_str().unwrap();
-    assert!(
-        fixture
-            .session_dir(session_id)
-            .join("debug.jsonl")
-            .is_file()
-    );
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let audits = rt.block_on(query_strings(
-        &fixture.sessions_dir().join(format!("{session_id}.db")),
-        "SELECT action_kind || '|' || outcome || '|' || verdict || '|' || resource FROM approval_decision WHERE resource LIKE '%read-note.txt'",
-    ));
-    assert!(
-        audits
-            .iter()
-            .any(|row| row.starts_with("path-read|allowed|static_allow|")),
-        "audits: {audits:?}"
-    );
+    assert_core_tools_requests_and_audit(&fixture, &server, session_id);
 }
 
 #[test]

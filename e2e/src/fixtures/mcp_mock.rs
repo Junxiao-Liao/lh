@@ -130,17 +130,17 @@ async fn mcp_http_handler(
                 "id": id,
                 "error": { "code": -32601, "message": format!("unknown method: {other}") }
             });
-            return mcp_json_response(payload);
+            return mcp_json_response(&payload);
         }
     };
-    mcp_json_response(json!({
+    mcp_json_response(&json!({
         "jsonrpc": "2.0",
         "id": id,
         "result": result
     }))
 }
 
-fn mcp_json_response(payload: Value) -> Response {
+fn mcp_json_response(payload: &Value) -> Response {
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/json")

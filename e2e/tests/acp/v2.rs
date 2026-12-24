@@ -1,20 +1,19 @@
 use std::{
     fs,
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
 };
 
+use lh_e2e::acp_client::AcpClient;
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use serde_json::{Value, json};
 
-#[tokio::test]
-async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transport_loss() {
-    let fixture = TestFixture::new("v2");
-    fixture.suppress_official_extensions();
-    let server = MockLlmServer::start(
+fn build_v2_baseline_server() -> MockLlmServer {
+    MockLlmServer::start(
         vec![
             MockTurnReply::ToolCall {
                 call_id: "ask-no-cap".to_owned(),
@@ -40,30 +39,14 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
             },
         ],
         "ALLOW",
-    );
-    fixture.install_mock_provider(&server.base_url());
-    fixture.configure_model("mock/m1").await;
+    )
+}
 
-    let mut client = fixture.spawn_acp().await;
-    let init = client.initialize_v2().await;
-    assert_eq!(init["result"]["protocolVersion"], 2);
-    assert!(init["result"]["capabilities"]["session"].is_object());
-
-    let created = client
-        .call(
-            "session/new",
-            json!({ "cwd": fixture.root, "mcpServers": [] }),
-            |_, _| json!({}),
-        )
-        .await;
-    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
-    let config_options = created["result"]["configOptions"].as_array().unwrap();
-    assert!(
-        config_options
-            .iter()
-            .any(|opt| opt["configId"] == "thought_level")
-    );
-
+async fn verify_v2_config_and_slash_commands(
+    client: &mut AcpClient,
+    fixture: &TestFixture,
+    session_id: &str,
+) -> PathBuf {
     let thought_cfg = client
         .call(
             "session/set_config_option",
@@ -118,7 +101,14 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
             .iter()
             .any(|opt| opt["configId"] == "model" && opt["currentValue"] == "mock/m2")
     );
+    export_path
+}
 
+async fn verify_v2_held_prompts_and_transport_loss(
+    client: &mut AcpClient,
+    fixture: &TestFixture,
+    session_id: &str,
+) {
     let mut elicitation_sent = false;
     let first_id = client
         .send_request("session/prompt", json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "Prompt one" }] }))
@@ -162,8 +152,9 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
         }
     }
     assert!(!fixture.root.join("dropped.txt").exists());
-    let _ = fs::metadata(&export_path).unwrap();
+}
 
+async fn verify_v2_resume_and_cancel(fixture: &TestFixture, session_id: &str) {
     let mut resumed = fixture.spawn_acp().await;
     resumed.initialize_v2().await;
     let res = resumed
@@ -197,6 +188,40 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
         )
         .await;
     let _ = resumed.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transport_loss() {
+    let fixture = TestFixture::new("v2");
+    fixture.suppress_official_extensions();
+    let server = build_v2_baseline_server();
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    let mut client = fixture.spawn_acp().await;
+    let init = client.initialize_v2().await;
+    assert_eq!(init["result"]["protocolVersion"], 2);
+    assert!(init["result"]["capabilities"]["session"].is_object());
+
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    let config_options = created["result"]["configOptions"].as_array().unwrap();
+    assert!(
+        config_options
+            .iter()
+            .any(|opt| opt["configId"] == "thought_level")
+    );
+
+    let export_path = verify_v2_config_and_slash_commands(&mut client, &fixture, &session_id).await;
+    verify_v2_held_prompts_and_transport_loss(&mut client, &fixture, &session_id).await;
+    let _ = fs::metadata(&export_path).unwrap();
+    verify_v2_resume_and_cancel(&fixture, &session_id).await;
 }
 
 fn handle_v2_batch_form(method: &str, params: &Value, form_count: &AtomicUsize) -> Value {

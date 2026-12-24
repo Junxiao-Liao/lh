@@ -112,25 +112,25 @@ impl StreamGate {
 
 impl GatedStreamingChatServer {
     pub fn start(
-        first_chunk: String,
-        second_chunk: String,
+        first_chunk: &str,
+        second_chunk: &str,
         follow_up_reply: String,
     ) -> (Self, StreamGate) {
         Self::start_sse(
-            sse_chat_delta(&first_chunk),
-            format!("{}{}", sse_chat_delta(&second_chunk), sse_chat_finish()),
+            sse_chat_delta(first_chunk),
+            format!("{}{}", sse_chat_delta(second_chunk), sse_chat_finish()),
             follow_up_reply,
         )
     }
 
     pub fn start_thinking(
-        thinking: String,
-        answer: String,
+        thinking: &str,
+        answer: &str,
         follow_up_reply: String,
     ) -> (Self, StreamGate) {
         Self::start_sse(
-            sse_chat_reasoning_delta(&thinking),
-            format!("{}{}", sse_chat_delta(&answer), sse_chat_finish()),
+            sse_chat_reasoning_delta(thinking),
+            format!("{}{}", sse_chat_delta(answer), sse_chat_finish()),
             follow_up_reply,
         )
     }
@@ -183,11 +183,11 @@ async fn gated_streaming_handler(State(state): State<Arc<GatedState>>) -> Respon
         gated_stream_reply(
             state.first_sse.clone(),
             state.second_sse.clone(),
-            state.release.clone(),
+            &state.release,
         )
     } else {
         let first = sse_chat_delta(&state.follow_up_reply);
         let (immediate, _) = watch::channel(true);
-        gated_stream_reply(first, sse_chat_finish(), immediate)
+        gated_stream_reply(first, sse_chat_finish(), &immediate)
     }
 }

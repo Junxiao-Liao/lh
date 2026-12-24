@@ -9,7 +9,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-pub(super) fn chat_text_reply(text: String) -> Response {
+pub(super) fn chat_text_reply(text: &str) -> Response {
     let event1 = json!({
         "choices": [{ "delta": { "content": text }, "finish_reason": Value::Null }]
     });
@@ -24,16 +24,16 @@ pub(super) fn chat_text_reply(text: String) -> Response {
 pub(super) fn tool_reply(
     target: &str,
     body_json: &Value,
-    call_id: String,
-    name: String,
-    arguments: String,
+    call_id: &str,
+    name: &str,
+    arguments: &str,
 ) -> Response {
     if target.ends_with("/responses") {
         responses_tool_reply(call_id, name, arguments)
     } else if body_json.get("stream").and_then(Value::as_bool) != Some(true) {
         json_response(
             StatusCode::OK,
-            json!({
+            &json!({
                 "choices": [{
                     "message": {
                         "tool_calls": [{
@@ -55,7 +55,7 @@ pub(super) fn tool_reply(
 pub(super) fn gated_stream_reply(
     first_sse: String,
     remainder_sse: String,
-    release: watch::Sender<bool>,
+    release: &watch::Sender<bool>,
 ) -> Response {
     let mut receiver = release.subscribe();
     let initial = futures_util::stream::iter(vec![Ok::<Bytes, Infallible>(Bytes::from(first_sse))]);
@@ -70,7 +70,7 @@ pub(super) fn gated_stream_reply(
         .unwrap_or_else(|error| panic!("failed to build gated SSE response: {error}"))
 }
 
-pub(super) fn responses_text_reply(text: String) -> Response {
+pub(super) fn responses_text_reply(text: &str) -> Response {
     let event1 = json!({
         "type": "response.output_text.delta",
         "delta": text
@@ -92,7 +92,7 @@ pub(super) fn responses_text_reply(text: String) -> Response {
     text_response(StatusCode::OK, "text/event-stream", &sse)
 }
 
-pub(super) fn json_response(status: StatusCode, body: Value) -> Response {
+pub(super) fn json_response(status: StatusCode, body: &Value) -> Response {
     match Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, "application/json")
@@ -138,7 +138,7 @@ pub(super) fn sse_chat_finish() -> String {
     "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":40}}\n\ndata: [DONE]\n\n".to_owned()
 }
 
-fn chat_tool_reply(call_id: String, name: String, arguments: String) -> Response {
+fn chat_tool_reply(call_id: &str, name: &str, arguments: &str) -> Response {
     let event = json!({
         "choices": [{
             "delta": {
@@ -159,7 +159,7 @@ fn chat_tool_reply(call_id: String, name: String, arguments: String) -> Response
     text_response(StatusCode::OK, "text/event-stream", &sse)
 }
 
-fn responses_tool_reply(call_id: String, name: String, arguments: String) -> Response {
+fn responses_tool_reply(call_id: &str, name: &str, arguments: &str) -> Response {
     let event1 = json!({
         "type": "response.output_item.done",
         "item": {

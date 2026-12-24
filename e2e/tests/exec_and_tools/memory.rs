@@ -8,11 +8,8 @@ use serde_json::json;
 
 use super::{assert_parent_system_contract, subagent_agent_enum};
 
-#[tokio::test]
-async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
-    let fixture = TestFixture::new("acp-memory-dynamic-workflow");
-    fixture.suppress_official_extensions();
-    let server = MockLlmServer::start(
+fn build_memory_workflow_server() -> MockLlmServer {
+    MockLlmServer::start(
         vec![
             MockTurnReply::ToolCall {
                 call_id: "m1".to_owned(),
@@ -53,7 +50,14 @@ async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
             },
         ],
         "ALLOW",
-    );
+    )
+}
+
+#[tokio::test]
+async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
+    let fixture = TestFixture::new("acp-memory-dynamic-workflow");
+    fixture.suppress_official_extensions();
+    let server = build_memory_workflow_server();
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model("mock/m1").await;
 

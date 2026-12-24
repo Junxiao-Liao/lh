@@ -73,14 +73,14 @@ fn cli_progress_respects_no_color_and_pipe_fallbacks_and_completes_cleanly_in_pt
     envs.push(("LH_RELEASE_DOWNLOAD_URL", &dl_url));
     let target_str = target_bin.to_str().unwrap();
     envs.push(("LH_UPDATE_TARGET_BIN", target_str));
-    let mut pty = Pty::spawn_sized_with_options(
+    let mut pty = Pty::spawn_with_options(
         lh_e2e::lh_bin(),
         &["install", "official"],
         &envs,
         &fixture.base,
-        100,
-        24,
         SpawnOptions {
+            cols: 100,
+            rows: 24,
             remove_envs: isolated_env_removals(),
             crash_log_path: Some(fixture.roots().crash_log()),
         },
