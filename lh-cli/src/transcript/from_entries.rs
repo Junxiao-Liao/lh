@@ -1,16 +1,17 @@
 use lh_core::api::models::ReasoningBlock;
+use lh_core::api::project_state::ProjectStatePaths;
 use lh_core::api::session::{EntryPayload, MessageEntry, decode_entry};
 use lh_core::api::tools::{ExecutionOutcome, Termination, ToolResult};
 
 use super::block::{Block, SystemVisibility, ToolStatus};
 
-pub fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
+pub fn entries_to_blocks(entries: &[MessageEntry], project: &ProjectStatePaths) -> Vec<Block> {
     let mask = lh_core::api::session::plan_mask(entries);
     let mut blocks = Vec::new();
     let mut pending_thinking = None;
     for entry in entries {
         apply_entry(
-            decode_entry(entry),
+            decode_entry(entry).with_output_files_resolved_in(project),
             &mask,
             &mut pending_thinking,
             &mut blocks,

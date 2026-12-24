@@ -68,6 +68,7 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             state.push_overlay(Overlay::Tree(Box::new(crate::tree::TreeState::new(
                 &entries,
                 active_leaf,
+                &lh_core::api::project_state::project_state_paths(&state.workspace_root),
             ))));
             Vec::new()
         }

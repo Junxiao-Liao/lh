@@ -1,4 +1,4 @@
-use std::{collections::HashMap, path::Path};
+use std::collections::HashMap;
 
 use super::{
     RequestConstructionError, image_parts::load_images, memory_section::render_memory_section,
@@ -9,6 +9,7 @@ use crate::{
     compaction::{MaskPlan, decode_summary, render_summary_message},
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text, payload_partial_assistant},
     project_memory::MemoryIndex,
+    project_state::ProjectStatePaths,
     provider::{ModelMessage, ModelRequest},
     session_plan::PlanEntry,
     tools::results::{OutputFiles, payload_tool_call, payload_tool_result, render_tool_result},
@@ -26,7 +27,7 @@ pub(crate) struct PrefixSections<'a> {
 pub(crate) async fn build_from_entries(
     entries: &[MessageEntry],
     output_files: &OutputFiles,
-    workspace_root: &Path,
+    project: &ProjectStatePaths,
     sections: &PrefixSections<'_>,
     mask: &MaskPlan,
 ) -> Result<ModelRequest, RequestConstructionError> {
@@ -65,7 +66,8 @@ pub(crate) async fn build_from_entries(
             }
             EntryKind::ToolResult => {
                 let result = payload_tool_result(&entry.payload)
-                    .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
+                    .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?
+                    .with_output_file_resolved_in(project);
                 if call_ids.remove(&result.call_id).is_none() {
                     return Err(RequestConstructionError::InvalidTranscript { ordinal });
                 }
@@ -77,12 +79,13 @@ pub(crate) async fn build_from_entries(
                 ModelMessage::ToolResult {
                     call_id: result.call_id.clone(),
                     text,
-                    images: load_images(&result, output_files, workspace_root).await,
+                    images: load_images(&result, output_files, project).await,
                 }
             }
             EntryKind::SubtaskReport => {
                 let report = payload_subtask_report(&entry.payload)
-                    .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
+                    .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?
+                    .with_output_file_resolved_in(project);
                 ModelMessage::User {
                     text: render_subtask_report(&report),
                 }
@@ -101,6 +104,14 @@ pub(crate) async fn build_from_entries(
     if let Some((_, ordinal)) = call_ids.iter().min_by_key(|(_, ordinal)| ordinal.0) {
         return Err(RequestConstructionError::InvalidTranscript { ordinal: *ordinal });
     }
+    Ok(ModelRequest {
+        system: system_sections(sections),
+        messages,
+        ..Default::default()
+    })
+}
+
+fn system_sections(sections: &PrefixSections<'_>) -> Vec<String> {
     let mut system = Vec::new();
     if let Some(prompt) = sections.agent_prompt {
         system.push(prompt.to_owned());
@@ -122,9 +133,5 @@ pub(crate) async fn build_from_entries(
             system.push(render_plan_section(sections.plan));
         }
     }
-    Ok(ModelRequest {
-        system,
-        messages,
-        ..Default::default()
-    })
+    system
 }

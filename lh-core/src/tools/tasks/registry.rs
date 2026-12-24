@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     configuration::{ConfigurationKey, SharedConfiguration},
     input_admission::InputAdmission,
-    project_state::{session_output_file, session_output_recorded_path},
+    project_state::{project_state_paths, session_output_file, session_output_recorded_path},
     session_debug_log::{DebugEventKind, SessionDebugLog},
     session_events::{EventSink, TaskDisposition, TaskId, TaskState, TaskSummary},
     store::{SessionDatabase, TimestampMs},
@@ -180,6 +180,13 @@ impl TaskRegistry {
         let path = session_output_file(&self.workspace_root, &self.session_id, &file_name);
         let recorded = session_output_recorded_path(&self.session_id, &file_name);
         (path, recorded, OutputFileId::trusted(stem))
+    }
+
+    pub(super) fn readable_output_path(&self, recorded: &str) -> String {
+        project_state_paths(&self.workspace_root)
+            .resolve_recorded_path(recorded)
+            .to_string_lossy()
+            .into_owned()
     }
 
     pub(super) fn output_reference(&self, task_id: &TaskId) -> Option<OutputFileReference> {

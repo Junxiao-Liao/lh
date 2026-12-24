@@ -7,6 +7,7 @@ use std::{
 };
 
 use lh_core::api::agents::render_subtask_report;
+use lh_core::api::project_state::ProjectStatePaths;
 use lh_core::api::session::{EntryKind, EntryPayload, MessageEntry, TurnLoopError, decode_entry};
 use lh_core::api::tools::ExecutionOutcome;
 
@@ -77,7 +78,7 @@ pub async fn run(options: ExecOptions) -> i32 {
     let branch_entries = runner.active_branch_entries().await.unwrap_or_default();
     let final_text = extract_final_assistant_text(&branch_entries, &secrets);
     let any_tool_failed = has_failed_tool_after_last_user(&branch_entries);
-    let children = collect_bounded_children(&branch_entries, &secrets);
+    let children = collect_bounded_children(&branch_entries, &runner.project_state(), &secrets);
     let tasks = collect_bounded_tasks(&runner, &secrets).await;
     let pending_approval = answerer.take_pending();
 
@@ -277,11 +278,12 @@ fn entries_after_last_user(entries: &[MessageEntry]) -> &[MessageEntry] {
 
 fn collect_bounded_children(
     entries: &[MessageEntry],
+    project: &ProjectStatePaths,
     secrets: &[String],
 ) -> Vec<BoundedChildOutput> {
     let mut children = Vec::new();
     for entry in entries {
-        match decode_entry(entry) {
+        match decode_entry(entry).with_output_files_resolved_in(project) {
             EntryPayload::ToolResult(result) => {
                 if let Some(child) = result.child {
                     children.push(BoundedChildOutput {

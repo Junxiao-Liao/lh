@@ -230,6 +230,22 @@ impl ProjectStatePaths {
         self.root.join(recorded_path).components().collect()
     }
 
+    pub fn is_saved_output(&self, path: &Path) -> bool {
+        [
+            (self.sessions_directory(), OUTPUT_DIR),
+            (self.deep_research_directory(), PASSAGES_DIR),
+        ]
+        .into_iter()
+        .any(|(parent, folder)| {
+            path.strip_prefix(canonicalize_deepest_existing_ancestor(&parent))
+                .is_ok_and(|relative| {
+                    let mut parts = relative.components().skip(1);
+                    parts.next().is_some_and(|part| part.as_os_str() == folder)
+                        && parts.next().is_some()
+                })
+        })
+    }
+
     pub fn session_output_recorded_path(id: &str, file_name: &str) -> String {
         format!("{SESSIONS_DIR}/{id}/{OUTPUT_DIR}/{file_name}")
     }

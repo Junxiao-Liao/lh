@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     configuration::SharedConfiguration,
     entry_tree::EntryOrdinal,
+    project_state::project_state_paths,
     provider::{Provider, ProviderFactory, Usage},
     session_events::{DeepResearchRunState, EventSink, SessionEvent},
     store::TimestampMs,
@@ -198,6 +199,7 @@ async fn execute_run_stages(
         report: &report,
         verification: &verification,
         passages: &passage_map,
+        project: &project_state_paths(stage.workspace_root),
     });
 
     run_record.state = DeepResearchRunState::Completed;

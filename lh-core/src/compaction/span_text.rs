@@ -1,5 +1,6 @@
 use super::summary::decode_summary;
 use crate::agents::payload_subtask_report;
+use crate::project_state::ProjectStatePaths;
 use crate::prompts::prompt_text;
 use crate::{
     entry_tree::{EntryKind, MessageEntry, entry_text, payload_partial_assistant},
@@ -20,7 +21,7 @@ fn truncate(text: &str) -> String {
     }
 }
 
-pub(crate) fn summarize_input(entries: &[MessageEntry]) -> String {
+pub(crate) fn summarize_input(entries: &[MessageEntry], project: &ProjectStatePaths) -> String {
     let mut lines = Vec::new();
     for entry in entries {
         match entry.kind {
@@ -50,7 +51,9 @@ pub(crate) fn summarize_input(entries: &[MessageEntry]) -> String {
                 }
             }
             EntryKind::ToolResult => {
-                if let Ok(result) = payload_tool_result(&entry.payload) {
+                if let Ok(result) = payload_tool_result(&entry.payload)
+                    .map(|result| result.with_output_file_resolved_in(project))
+                {
                     lines.push(format!(
                         "[Tool result {}]: {}",
                         result.tool_name,

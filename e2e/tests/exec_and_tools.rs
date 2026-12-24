@@ -9,6 +9,8 @@
 mod approvals;
 #[path = "exec_and_tools/exec.rs"]
 mod exec;
+#[path = "exec_and_tools/full_output_path.rs"]
+mod full_output_path;
 #[path = "exec_and_tools/image_read.rs"]
 mod image_read;
 #[path = "exec_and_tools/memory.rs"]

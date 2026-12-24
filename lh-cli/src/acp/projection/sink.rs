@@ -5,6 +5,7 @@ use std::sync::{
 
 use lh_core::api::{
     agents::render_subtask_report,
+    project_state::ProjectStatePaths,
     session::{
         EntryPayload, EventSink, MessageEntry, PlanEntry, PlanEntryPriority, PlanEntryStatus,
         SessionEvent, ToolOutcome, decode_entry,
@@ -18,11 +19,14 @@ use crate::acp::domain::{
     ToolStatusIr,
 };
 
-pub(crate) fn project_entries(entries: &[MessageEntry]) -> Vec<DomainUpdate> {
+pub(crate) fn project_entries(
+    entries: &[MessageEntry],
+    project: &ProjectStatePaths,
+) -> Vec<DomainUpdate> {
     let mut updates = Vec::new();
     for entry in entries {
         let message_id = format!("entry-{}", entry.ordinal.0);
-        match decode_entry(entry) {
+        match decode_entry(entry).with_output_files_resolved_in(project) {
             EntryPayload::UserMessage(text) => {
                 let display = crate::skills::display_text(&text).into_owned();
                 updates.push(DomainUpdate::UserMessage {

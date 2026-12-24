@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use crate::project_state::project_state_paths;
 use crate::tools::approval::{
     action::Action,
     command_tokens::{self, CommandTokens},
@@ -69,7 +70,7 @@ pub(in crate::tools::approval) fn prepare(
         }
         Action::PathRead(read) => {
             let path = path_resolution::canonicalize_or_keep(&read.path);
-            let gate_outcome = if is_within(workspace_root, &path) {
+            let gate_outcome = if is_readable_without_approval(workspace_root, &path) {
                 GateOutcome::Allowlisted
             } else {
                 GateOutcome::NotAllowlisted
@@ -107,11 +108,19 @@ pub(in crate::tools::approval) fn static_gate_outcome(
         .map(|raw| path_resolution::resolve(working_directory, raw).ok())
         .collect();
     match resolved {
-        Some(paths) if paths.iter().all(|path| is_within(workspace_root, path)) => {
+        Some(paths)
+            if paths
+                .iter()
+                .all(|path| is_readable_without_approval(workspace_root, path)) =>
+        {
             GateOutcome::Allowlisted
         }
         _ => GateOutcome::NotAllowlisted,
     }
+}
+
+fn is_readable_without_approval(workspace_root: &Path, path: &Path) -> bool {
+    is_within(workspace_root, path) || project_state_paths(workspace_root).is_saved_output(path)
 }
 
 pub(in crate::tools::approval) fn is_harness_state_write(action: &Action) -> bool {

@@ -36,8 +36,9 @@ pub(super) async fn export_session_markdown(
         "{}\n\n",
         t!(acp_strings::EXPORT_TITLE, id = session.id.as_str())
     );
+    let project = session.runner.project_state();
     for entry in &entries {
-        match decode_entry(entry) {
+        match decode_entry(entry).with_output_files_resolved_in(&project) {
             EntryPayload::UserMessage(text) => {
                 let display = crate::skills::display_text(&text);
                 markdown.push_str(t!(acp_strings::EXPORT_USER_HEADING).as_ref());

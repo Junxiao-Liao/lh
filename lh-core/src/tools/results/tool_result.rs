@@ -5,6 +5,7 @@ use super::child_report::ChildReport;
 use super::file_results::{FileWrite, ImageRecord, ServedFile};
 use super::output_files::OutputFileId;
 use super::task_report::TaskReport;
+use crate::project_state::ProjectStatePaths;
 use crate::tools::approval::ExecutionLocation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +85,27 @@ pub struct ToolResult {
     pub task: Option<TaskReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub child: Option<ChildReport>,
+}
+
+impl OutputFileReference {
+    pub(crate) fn resolved_in(self, project: &ProjectStatePaths) -> Self {
+        Self {
+            path: project
+                .resolve_recorded_path(&self.path)
+                .to_string_lossy()
+                .into_owned(),
+            ..self
+        }
+    }
+}
+
+impl ToolResult {
+    pub(crate) fn with_output_file_resolved_in(self, project: &ProjectStatePaths) -> Self {
+        Self {
+            output_file: self.output_file.map(|file| file.resolved_in(project)),
+            ..self
+        }
+    }
 }
 
 fn is_false(value: &bool) -> bool {

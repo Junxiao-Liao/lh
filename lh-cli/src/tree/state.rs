@@ -1,6 +1,9 @@
 use std::collections::{BTreeSet, HashMap};
 
-use lh_core::api::session::{EntryOrdinal, MessageEntry};
+use lh_core::api::{
+    project_state::ProjectStatePaths,
+    session::{EntryOrdinal, MessageEntry},
+};
 
 use super::{
     build::{build_tree, flatten_visible},
@@ -22,8 +25,12 @@ pub struct TreeState {
 }
 
 impl TreeState {
-    pub fn new(entries: &[MessageEntry], active_leaf: Option<EntryOrdinal>) -> Self {
-        let (nodes, roots) = build_tree(entries);
+    pub fn new(
+        entries: &[MessageEntry],
+        active_leaf: Option<EntryOrdinal>,
+        project: &ProjectStatePaths,
+    ) -> Self {
+        let (nodes, roots) = build_tree(entries, project);
         let folded = BTreeSet::new();
         let rows = flatten_visible(
             &nodes,

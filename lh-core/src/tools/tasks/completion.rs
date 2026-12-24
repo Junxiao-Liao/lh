@@ -69,13 +69,14 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
         .set_state(&task_id, state, exit_code, None, Some(now))
         .await;
 
+    let readable_output_path = output_path.map(|path| registry.readable_output_path(&path));
     let text = notification::completion_notification(
         task_id.as_str(),
         &label,
         disposition,
         &run.exit,
         run.tail.window(),
-        output_path.as_deref(),
+        readable_output_path.as_deref(),
     );
     let summary = crate::session_events::TaskSummary {
         task_id: task_id.clone(),
