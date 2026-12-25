@@ -2,6 +2,7 @@ mod atomic_write;
 mod database_files;
 pub(crate) mod legacy_read_only;
 mod path_normalize;
+mod project_import;
 mod roots;
 mod staging;
 mod state_error;
@@ -15,11 +16,9 @@ mod workspace_root;
 pub use atomic_write::write_atomic;
 pub use legacy_read_only::read_only_project_themes_directory;
 pub(crate) use legacy_read_only::{
-    copy_directory_if_empty, copy_file_if_missing, legacy_deep_research_prefix,
-    legacy_project_config_database, legacy_project_dynamic_workflows_directory,
+    legacy_deep_research_prefix, legacy_project_dynamic_workflows_directory,
     legacy_project_extensions_directory, legacy_project_extensions_overrides_directory,
-    legacy_project_memory_directory, legacy_project_skills_directory, legacy_research_prefix,
-    legacy_sessions_prefix,
+    legacy_project_skills_directory, legacy_research_prefix, legacy_sessions_prefix,
 };
 pub(crate) use path_normalize::{
     canonicalize_clean, canonicalize_deepest_existing_ancestor, normalize_lexically,
@@ -62,17 +61,11 @@ pub fn migrate_user_state_if_needed(home: &Path) -> Result<(), StateError> {
 
 pub fn ensure_state_tree(workspace_root: &Path) -> Result<PathBuf, StateError> {
     require_directory(workspace_root)?;
-    let project = project_state_paths(workspace_root);
+    let roots = current_user_state_roots();
+    let project = roots.project(workspace_root);
     ensure_directory(project.root())?;
     ensure_project_metadata(&project, workspace_root);
-    let _ = copy_file_if_missing(
-        &legacy_project_config_database(workspace_root),
-        &project.config_database(),
-    );
-    let _ = copy_directory_if_empty(
-        &legacy_project_memory_directory(workspace_root),
-        &project.memory_directory(),
-    );
+    project_import::import_old_project_state(workspace_root, &project, &roots)?;
     Ok(project.root().to_path_buf())
 }
 

@@ -3,6 +3,7 @@
 "project_state.create_directory" = "create directory %{path}: %{source}"
 "project_state.not_a_directory" = "expected a directory at %{path}"
 "project_state.lock_upgrade" = "could not lock %{path} to move data from an older lh version: %{source}"
+"project_state.import_project_state" = "could not import the old project data %{from} into %{to}: %{source}. The old data is unchanged. Close other lh windows, check that the file is readable, then run lh again."
 "project_state.move_user_state" = "could not move data from an older lh version from %{from} to %{to}: %{source}. Nothing was deleted. Close other lh windows, check that both folders are writable, then run lh again."
 "store.invalid_id" = "invalid record id %{id}: expected 1–128 ASCII letters, digits, hyphens or underscores"
 "store.invalid_payload" = "record payload must be valid JSON"
