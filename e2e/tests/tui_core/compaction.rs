@@ -145,9 +145,30 @@ fn a_model_with_a_declared_window_is_compacted_before_the_window_is_full() {
     pty.write("RECENT_PROMPT\r").unwrap();
     wait_for(&mut pty, "compacted · above summarized");
     submit_prompt(&mut pty, "NEXT_PROMPT", "NEXT_REPLY");
-    assert!(
-        pty.screen_text().contains("ctx 18% 6k/33k"),
-        "{}",
-        pty.screen_text()
-    );
+    wait_for(&mut pty, "ctx 18% 6k/33k");
+}
+
+#[test]
+fn the_context_share_is_shown_in_new_and_resumed_sessions() {
+    let fixture = TestFixture::new("context-share");
+    let server = MockLlmServer::start_texts(vec![
+        reply("FIRST_REPLY", 6_000),
+        reply("SECOND_REPLY", 12_000),
+        reply("THIRD_REPLY", 18_000),
+    ]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_tui(120, 40);
+    wait_for(&mut pty, "Quick Start");
+    submit_prompt(&mut pty, "FIRST_PROMPT", "FIRST_REPLY");
+    wait_for(&mut pty, "ctx 18% 6k/33k");
+    pty.write("/new\r").unwrap();
+    wait_for(&mut pty, "Quick Start");
+    submit_prompt(&mut pty, "SECOND_PROMPT", "SECOND_REPLY");
+    wait_for(&mut pty, "ctx 37% 12k/33k");
+    pty.write("/resume\r").unwrap();
+    wait_for(&mut pty, "FIRST_PROMPT");
+    pty.write("FIRST_PROMPT\r").unwrap();
+    wait_for(&mut pty, "FIRST_REPLY");
+    submit_prompt(&mut pty, "THIRD_PROMPT", "THIRD_REPLY");
+    wait_for(&mut pty, "ctx 55% 18k/33k");
 }

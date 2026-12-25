@@ -23,7 +23,7 @@ pub use self::initial_state::summarize_extensions;
 use self::initial_state::{InitialStateInputs, build_initial_state};
 use crate::{
     app::{
-        background::resolve_provider_choices,
+        background::{resolve_provider_choices, spawn_load_model_window},
         state::{AppState, EngineMessage},
     },
     approval::InteractiveAnswerer,
@@ -339,17 +339,7 @@ pub async fn initialize(
     let thinking = ThinkingKey::resolve(configuration).as_f64();
     let declarations: Vec<lh_core::api::models::ProviderDeclaration> =
         runtime.providers().declarations().cloned().collect();
-    let (initial_ctx_window, providers_choices) = tokio::join!(
-        async {
-            let reference = default_model.as_deref()?;
-            let model = runtime
-                .providers()
-                .find_model(runtime.catalog_store(), reference)
-                .await?;
-            model.context_window
-        },
-        resolve_provider_choices(&declarations, runtime.credentials()),
-    );
+    let providers_choices = resolve_provider_choices(&declarations, runtime.credentials()).await;
     let state = build_initial_state(
         configuration,
         &workspace_root,
@@ -360,7 +350,6 @@ pub async fn initialize(
             default_model: default_model.as_deref(),
             thinking,
             alt_screen,
-            initial_ctx_window,
             providers_choices,
             loaded_extensions: loaded_extensions.clone(),
             official_sync,
@@ -382,6 +371,9 @@ pub async fn initialize(
         extension_reload_pending: false,
         submits_during_reopen: HashMap::new(),
     };
+    if let Some(model) = &handles.default_model {
+        spawn_load_model_window(&handles, &state.active_id, model);
+    }
     Ok((state, handles))
 }
 

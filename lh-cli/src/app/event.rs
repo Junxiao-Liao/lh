@@ -112,6 +112,7 @@ pub enum EngineMessage {
     },
     ModelWindowLoaded {
         session: String,
+        model: String,
         window: Option<u64>,
     },
     TreeLoaded {

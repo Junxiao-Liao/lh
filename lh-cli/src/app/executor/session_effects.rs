@@ -132,6 +132,7 @@ fn new_session(state: &mut AppState, handles: &mut Handles) {
     state
         .sessions
         .insert(id.clone(), SessionState::new(&id, &model));
+    background::spawn_load_model_window(handles, &id, &model);
     state.active_id = id;
     state.clear_overlays();
 }

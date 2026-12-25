@@ -3,6 +3,7 @@ use rust_i18n::t;
 
 use crate::{
     app::{
+        background,
         config_sync::{refresh_config_state, write_config_key},
         effect::Effect,
         state::{AppState, EngineMessage, ToastKind},
@@ -250,18 +251,7 @@ async fn set_model(
         if let Some(session_state) = state.sessions.get_mut(&session) {
             session_state.model = reference.clone();
         }
-        let catalog_store = handles.catalog_store().clone();
-        let providers = handles.providers().clone();
-        let tx = handles.engine_tx.clone();
-        let target_session = session.clone();
-        let target_ref = reference.clone();
-        tokio::spawn(async move {
-            let model = providers.find_model(&catalog_store, &target_ref).await;
-            let _ = tx.send(EngineMessage::ModelWindowLoaded {
-                session: target_session,
-                window: model.and_then(|model| model.context_window),
-            });
-        });
+        background::spawn_load_model_window(handles, &session, &reference);
     }
     let _ = handles.engine_tx.send(EngineMessage::ModelSet {
         reference,

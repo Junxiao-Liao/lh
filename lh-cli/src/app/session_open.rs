@@ -241,6 +241,7 @@ pub(super) async fn open_loaded_session(id: String, state: &mut AppState, handle
         session_state.tasks = tasks.unwrap_or_default();
         session_state.children = children;
     }
+    background::spawn_load_model_window(handles, &id, &session_state.model);
     session_state.read_only = false;
     if !title.is_empty() {
         session_state.title = title;
