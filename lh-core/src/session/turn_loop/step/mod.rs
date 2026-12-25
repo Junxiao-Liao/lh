@@ -13,6 +13,7 @@ use crate::{
         turn_loop::{
             completed_turn::CompletedTurn, context_entries::record_context_start,
             engine::SessionEngine, error::TurnLoopError, subtask,
+            system_prefix::check_prefix_sources_again,
         },
     },
     session_debug_log::DebugEventKind,
@@ -30,22 +31,19 @@ use self::{
 pub(in crate::session::turn_loop) use usage::{UsageRecordInput, record_usage_best_effort};
 
 pub(in crate::session::turn_loop) async fn rebuild_memory(engine: &SessionEngine) {
-    match engine.memory.rebuild().await {
-        Ok(()) => engine.context_cache.invalidate_memory(),
-        Err(error) => {
-            let message = error.to_string();
-            engine.debug_log.record(
-                crate::tools::tasks::current_timestamp(),
-                DebugEventKind::Error {
-                    operation: "memory_rebuild".to_owned(),
-                    context: None,
-                    message: message.clone(),
-                },
-            );
-            engine
-                .events
-                .emit(SessionEvent::MemoryRebuildFailed { message });
-        }
+    if let Err(error) = engine.memory.rebuild().await {
+        let message = error.to_string();
+        engine.debug_log.record(
+            crate::tools::tasks::current_timestamp(),
+            DebugEventKind::Error {
+                operation: "memory_rebuild".to_owned(),
+                context: None,
+                message: message.clone(),
+            },
+        );
+        engine
+            .events
+            .emit(SessionEvent::MemoryRebuildFailed { message });
     }
 }
 
@@ -57,7 +55,7 @@ pub(in crate::session::turn_loop) async fn run_turn(
     let Some(last) = claimed.last() else {
         return Ok(None);
     };
-    engine.context_cache.invalidate_prefix();
+    check_prefix_sources_again(engine);
     if engine.child_prompt.is_none() {
         engine.events.emit(SessionEvent::TurnStarted);
     }

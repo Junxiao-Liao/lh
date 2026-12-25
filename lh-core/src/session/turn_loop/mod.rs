@@ -15,7 +15,7 @@ mod submit;
 pub(in crate::session::turn_loop) use assembly::sandbox_grants;
 pub(in crate::session::turn_loop) use assembly::{
     context_cache, context_entries, engine, execution_backend, plan_updates, request_assembly,
-    tool_wiring,
+    system_prefix, tool_wiring,
 };
 pub(in crate::session::turn_loop) use compaction::{compaction_pass, compaction_plan, recovery};
 pub(in crate::session::turn_loop) use orchestration::{delegation, hooks, side_request, subtask};

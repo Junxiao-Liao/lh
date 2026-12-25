@@ -35,12 +35,7 @@ pub(super) async fn execute_model_step(
     leaf: EntryOrdinal,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<Option<StepResponse>, TurnLoopError> {
-    let plan = engine
-        .plan
-        .entries()
-        .await
-        .map_err(TurnLoopError::SessionPlan)?;
-    let request = assemble_request(engine, leaf, &plan).await?;
+    let request = assemble_request(engine, leaf).await?;
     let request_start = now();
     let (stream_tx, relay) = spawn_stream_relay(engine);
     let cancel = engine.interrupt_signal.token();

@@ -63,12 +63,7 @@ async fn resolve_context_tokens(
     if let Some(tokens) = reported_tokens_from_entries(entries, last_turn) {
         return Ok(tokens);
     }
-    let plan = engine
-        .plan
-        .entries()
-        .await
-        .map_err(TurnLoopError::SessionPlan)?;
-    let request = assemble_request_from_entries(engine, entries, &plan).await?;
+    let request = assemble_request_from_entries(engine, entries).await?;
     Ok(estimate_request_tokens(&request))
 }
 

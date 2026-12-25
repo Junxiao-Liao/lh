@@ -110,6 +110,7 @@ impl SessionRunner {
         now: TimestampMs,
     ) -> Result<(), TurnLoopError> {
         self.engine.context_cache.forget_entries();
+        self.engine.context_cache.forget_system_prefix();
         self.engine
             .entry_tree
             .set_active_leaf(leaf, now)
@@ -138,7 +139,9 @@ impl SessionRunner {
             .plan_writer
             .replace_plan(entries, now)
             .await
-            .map_err(TurnLoopError::SessionPlan)
+            .map_err(TurnLoopError::SessionPlan)?;
+        self.engine.context_cache.forget_system_prefix();
+        Ok(())
     }
 
     pub fn model(&self) -> String {

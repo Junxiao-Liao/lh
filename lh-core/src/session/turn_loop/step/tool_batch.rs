@@ -4,7 +4,9 @@ use crate::{
     entry_tree::{EntryKind, EntryOrdinal},
     project_state::project_state_paths,
     provider::ToolCall,
-    session::turn_loop::{engine::SessionEngine, error::TurnLoopError, hooks},
+    session::turn_loop::{
+        engine::SessionEngine, error::TurnLoopError, hooks, system_prefix::accept_own_memory_change,
+    },
     session_debug_log::DebugEventKind,
     session_events::{SessionEvent, ToolOutcome, ToolProgress},
     store::TimestampMs,
@@ -133,7 +135,7 @@ async fn dispatch_tool_call(
     if !matches!(result.termination, Some(Termination::Interrupted)) {
         hooks::after_tool_result(engine, &call.tool_name, &result).await;
         if call.tool_name == "memory" {
-            engine.context_cache.invalidate_memory();
+            accept_own_memory_change(engine).await;
         }
     }
     result

@@ -59,14 +59,9 @@ async fn prepare_side_request(
         .active_leaf()
         .await
         .map_err(TurnLoopError::EntryTree)?;
-    let plan = engine
-        .plan
-        .entries()
-        .await
-        .map_err(TurnLoopError::SessionPlan)?;
     let mut request = match leaf {
-        Some(leaf) => assemble_request(engine, leaf, &plan).await?,
-        None => assemble_request_from_entries(engine, &[], &plan).await?,
+        Some(leaf) => assemble_request(engine, leaf).await?,
+        None => assemble_request_from_entries(engine, &[]).await?,
     };
     request.tools = Vec::new();
     request.messages.push(ModelMessage::User {

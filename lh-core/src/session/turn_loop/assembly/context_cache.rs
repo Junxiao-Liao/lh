@@ -1,9 +1,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::{
-    entry_tree::{EntryOrdinal, MessageEntry},
-    project_memory::MemoryIndex,
-};
+use super::system_prefix::SystemPrefix;
+use crate::entry_tree::{EntryOrdinal, MessageEntry};
 
 struct CachedEntries {
     leaf: EntryOrdinal,
@@ -13,8 +11,7 @@ struct CachedEntries {
 #[derive(Default)]
 struct CacheInner {
     entries: Option<CachedEntries>,
-    memory: Option<MemoryIndex>,
-    skills_section: Option<Option<String>>,
+    system_prefix: Option<SystemPrefix>,
 }
 
 #[derive(Default)]
@@ -59,30 +56,22 @@ impl SessionContextCache {
         self.lock().entries = None;
     }
 
-    pub(in crate::session::turn_loop) fn invalidate_memory(&self) {
-        self.lock().memory = None;
+    pub(in crate::session::turn_loop) fn forget_system_prefix(&self) {
+        self.lock().system_prefix = None;
     }
 
-    pub(in crate::session::turn_loop) fn invalidate_prefix(&self) {
-        let mut inner = self.lock();
-        inner.memory = None;
-        inner.skills_section = None;
+    pub(super) fn system_prefix(&self) -> Option<SystemPrefix> {
+        self.lock().system_prefix.clone()
     }
 
-    pub(super) fn get_memory(&self) -> Option<MemoryIndex> {
-        self.lock().memory.clone()
+    pub(super) fn store_system_prefix(&self, prefix: SystemPrefix) {
+        self.lock().system_prefix = Some(prefix);
     }
 
-    pub(super) fn set_memory(&self, memory: MemoryIndex) {
-        self.lock().memory = Some(memory);
-    }
-
-    pub(super) fn get_skills_section(&self) -> Option<Option<String>> {
-        self.lock().skills_section.clone()
-    }
-
-    pub(super) fn set_skills_section(&self, section: Option<String>) {
-        self.lock().skills_section = Some(section);
+    pub(super) fn update_system_prefix(&self, change: impl FnOnce(&mut SystemPrefix)) {
+        if let Some(prefix) = &mut self.lock().system_prefix {
+            change(prefix);
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, CacheInner> {

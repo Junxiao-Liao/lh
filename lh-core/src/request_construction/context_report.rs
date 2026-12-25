@@ -1,5 +1,6 @@
+use super::SystemSection;
 use crate::provider::{
-    Usage, estimate_message_tokens, estimate_request_tokens, estimate_text_tokens,
+    ModelRequest, Usage, estimate_message_tokens, estimate_request_tokens, estimate_text_tokens,
     estimate_tool_tokens,
 };
 
@@ -44,101 +45,59 @@ pub struct ContextReport {
 }
 
 pub(crate) struct ContextReportInput<'a> {
-    pub request: &'a crate::provider::ModelRequest,
-    pub acp_system_section_count: usize,
-    pub skills_present: bool,
-    pub mcp_present: bool,
-    pub memory_present: bool,
-    pub plan_present: bool,
-    pub agent_prompt_present: bool,
+    pub request: &'a ModelRequest,
+    pub system: &'a [SystemSection],
     pub baseline: Option<UsageBaseline>,
     pub window: Option<u64>,
 }
 
+const SYSTEM_SECTION_KINDS: [ContextSectionKind; 6] = [
+    ContextSectionKind::AcpSystemPrompt,
+    ContextSectionKind::Skills,
+    ContextSectionKind::Mcp,
+    ContextSectionKind::MemoryIndex,
+    ContextSectionKind::Plan,
+    ContextSectionKind::AgentPrompt,
+];
+
 pub(crate) fn assemble_context_report(input: &ContextReportInput<'_>) -> ContextReport {
     let ContextReportInput {
         request,
-        acp_system_section_count,
-        skills_present,
-        mcp_present,
-        memory_present,
-        plan_present,
-        agent_prompt_present,
+        system,
         baseline,
         window,
     } = *input;
-    let acp_system_tokens = request
-        .system
-        .iter()
-        .take(acp_system_section_count)
-        .map(|section| estimate_text_tokens(section))
-        .sum();
-    let mut system = request.system.iter().skip(acp_system_section_count);
-    let mut next_tokens = |present: bool| -> u64 {
-        if present {
-            system
-                .next()
-                .map_or(0, |section| estimate_text_tokens(section))
-        } else {
-            0
-        }
-    };
-    let agent_prompt_tokens = next_tokens(agent_prompt_present);
-    let skills_tokens = next_tokens(skills_present);
-    let mcp_tokens = next_tokens(mcp_present);
-    let memory_tokens = next_tokens(memory_present);
-    let plan_tokens = next_tokens(plan_present);
-    let tool_tokens: u64 = request.tools.iter().map(estimate_tool_tokens).sum();
-    let conversation_tokens: u64 = request.messages.iter().map(estimate_message_tokens).sum();
-    let mut sections = Vec::new();
-    if acp_system_section_count > 0 {
-        sections.push(ContextSection {
-            kind: ContextSectionKind::AcpSystemPrompt,
-            present: true,
-            estimated_tokens: acp_system_tokens,
-        });
-    }
-    sections.extend([
-        ContextSection {
-            kind: ContextSectionKind::Skills,
-            present: skills_present,
-            estimated_tokens: skills_tokens,
-        },
-        ContextSection {
-            kind: ContextSectionKind::Mcp,
-            present: mcp_present,
-            estimated_tokens: mcp_tokens,
-        },
-        ContextSection {
-            kind: ContextSectionKind::MemoryIndex,
-            present: memory_present,
-            estimated_tokens: memory_tokens,
-        },
-        ContextSection {
-            kind: ContextSectionKind::Plan,
-            present: plan_present,
-            estimated_tokens: plan_tokens,
-        },
-        ContextSection {
-            kind: ContextSectionKind::AgentPrompt,
-            present: agent_prompt_present,
-            estimated_tokens: agent_prompt_tokens,
-        },
-        ContextSection {
-            kind: ContextSectionKind::ToolSchemas,
-            present: !request.tools.is_empty(),
-            estimated_tokens: tool_tokens,
-        },
-        ContextSection {
-            kind: ContextSectionKind::Conversation,
-            present: !request.messages.is_empty(),
-            estimated_tokens: conversation_tokens,
-        },
-    ]);
-    let total_estimated = match baseline {
-        Some(baseline) => baseline.total(),
-        None => estimate_request_tokens(request),
-    };
+    let system_sections = SYSTEM_SECTION_KINDS
+        .into_iter()
+        .map(|kind| {
+            let texts = || system.iter().filter(move |section| section.kind == kind);
+            ContextSection {
+                kind,
+                present: texts().next().is_some(),
+                estimated_tokens: texts()
+                    .map(|section| estimate_text_tokens(&section.text))
+                    .sum(),
+            }
+        })
+        .filter(|section| section.present || section.kind != ContextSectionKind::AcpSystemPrompt);
+    let sections = system_sections
+        .chain([
+            ContextSection {
+                kind: ContextSectionKind::ToolSchemas,
+                present: !request.tools.is_empty(),
+                estimated_tokens: request.tools.iter().map(estimate_tool_tokens).sum(),
+            },
+            ContextSection {
+                kind: ContextSectionKind::Conversation,
+                present: !request.messages.is_empty(),
+                estimated_tokens: request.messages.iter().map(estimate_message_tokens).sum(),
+            },
+        ])
+        .collect();
+    let total_estimated = baseline.map_or_else(
+        || estimate_request_tokens(request),
+        |baseline| baseline.total(),
+    );
     ContextReport {
         sections,
         baseline,

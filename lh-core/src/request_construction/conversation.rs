@@ -1,36 +1,21 @@
 use std::collections::HashMap;
 
-use super::{
-    RequestConstructionError, image_parts::load_images, memory_section::render_memory_section,
-    plan_section::render_plan_section,
-};
+use super::{RequestConstructionError, image_parts::load_images};
 use crate::{
     agents::{payload_subtask_report, subtask_report_for_model},
     compaction::{MaskPlan, decode_summary, render_summary_message},
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text, payload_partial_assistant},
-    project_memory::MemoryIndex,
     project_state::ProjectStatePaths,
-    provider::{ModelMessage, ModelRequest},
-    session_plan::PlanEntry,
+    provider::ModelMessage,
     tools::results::{OutputFiles, payload_tool_call, payload_tool_result, render_tool_result},
 };
 
-pub(crate) struct PrefixSections<'a> {
-    pub extra_system_sections: &'a [String],
-    pub skills: Option<&'a str>,
-    pub mcp: Option<&'a str>,
-    pub memory: &'a MemoryIndex,
-    pub plan: &'a [PlanEntry],
-    pub agent_prompt: Option<&'a str>,
-}
-
-pub(crate) async fn build_from_entries(
+pub(crate) async fn conversation_messages(
     entries: &[MessageEntry],
     output_files: &OutputFiles,
     project: &ProjectStatePaths,
-    sections: &PrefixSections<'_>,
     mask: &MaskPlan,
-) -> Result<ModelRequest, RequestConstructionError> {
+) -> Result<Vec<ModelMessage>, RequestConstructionError> {
     let mut messages = Vec::with_capacity(entries.len());
     let mut call_ids: HashMap<String, EntryOrdinal> = HashMap::new();
     for entry in entries {
@@ -104,34 +89,5 @@ pub(crate) async fn build_from_entries(
     if let Some((_, ordinal)) = call_ids.iter().min_by_key(|(_, ordinal)| ordinal.0) {
         return Err(RequestConstructionError::InvalidTranscript { ordinal: *ordinal });
     }
-    Ok(ModelRequest {
-        system: system_sections(sections),
-        messages,
-        ..Default::default()
-    })
-}
-
-fn system_sections(sections: &PrefixSections<'_>) -> Vec<String> {
-    let mut system = Vec::new();
-    if let Some(prompt) = sections.agent_prompt {
-        system.push(prompt.to_owned());
-        if !sections.memory.is_empty() {
-            system.push(render_memory_section(sections.memory));
-        }
-    } else {
-        system.extend_from_slice(sections.extra_system_sections);
-        if let Some(skills) = sections.skills {
-            system.push(skills.to_owned());
-        }
-        if let Some(mcp) = sections.mcp {
-            system.push(mcp.to_owned());
-        }
-        if !sections.memory.is_empty() {
-            system.push(render_memory_section(sections.memory));
-        }
-        if !sections.plan.is_empty() {
-            system.push(render_plan_section(sections.plan));
-        }
-    }
-    system
+    Ok(messages)
 }
