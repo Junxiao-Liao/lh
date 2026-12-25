@@ -342,6 +342,7 @@ fn format_compaction_outcome(outcome: CompactionOutcome) -> String {
         CompactionOutcome::Pending => t!(acp_strings::COMPACTION_PENDING).to_string(),
         CompactionOutcome::NothingToCompact => t!(acp_strings::COMPACTION_NOOP).to_string(),
         CompactionOutcome::Compacted { .. } => t!(acp_strings::COMPACTION_DONE).to_string(),
+        CompactionOutcome::Stopped => t!(acp_strings::COMPACTION_STOPPED).to_string(),
         CompactionOutcome::Failed { reason } => {
             t!(acp_strings::COMPACTION_FAILED, reason = reason.as_str()).to_string()
         }

@@ -67,6 +67,7 @@
 "app.compacted" = "context compacted; the original records remain in the session store"
 "app.compaction_failed" = "compaction kept the prior context: %{message}"
 "app.memory_rebuild_failed" = "memory index rebuild failed: %{message}"
+"app.compaction_stopped" = "compaction stopped"
 "app.compaction_pending" = "compaction will apply after the current turn completes"
 "app.nothing_to_compact" = "nothing to compact: recent conversation already fits the budget"
 "modes.switched" = "permission mode: %{mode}"

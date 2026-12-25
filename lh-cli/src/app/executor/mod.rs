@@ -103,8 +103,8 @@ fn execute_background_or_ui(effect: Effect, state: &mut AppState, handles: &mut 
             session,
             instructions,
         } => {
-            if let Some(session_state) = state.sessions.get_mut(&session) {
-                session_state.running_compactions += 1;
+            if let Some(bridge) = handles.bridges.get(&session) {
+                begin_slash_run(state, &session, bridge);
             }
             background::spawn_request_compaction(handles, session, instructions);
         }

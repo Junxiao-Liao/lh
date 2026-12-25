@@ -21,7 +21,7 @@ pub struct StatusInfo {
     pub generation_rate: Option<f64>,
     pub running: bool,
     pub backgroundable_running: bool,
-    pub elapsed_ms: u64,
+    pub elapsed_ms: Option<u64>,
     pub queued: usize,
     pub sandbox: Option<String>,
     pub scroll_offset: usize,
@@ -194,12 +194,11 @@ fn build_left_segments(
             .get((info.tick as usize) % SPINNER.len())
             .copied()
             .unwrap_or("⠋");
+        let elapsed = info
+            .elapsed_ms
+            .map_or_default(|elapsed| format!(" {}", format_elapsed(elapsed)));
         segments.push(Segment::single(
-            format!(
-                "{frame} {} {}",
-                t!("status.running"),
-                format_elapsed(info.elapsed_ms)
-            ),
+            format!("{frame} {}{elapsed}", t!("status.running")),
             Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),

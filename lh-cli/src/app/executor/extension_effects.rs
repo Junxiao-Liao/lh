@@ -51,7 +51,7 @@ fn session_work_is_running(state: &AppState, handles: &Handles) -> bool {
         || state
             .sessions
             .values()
-            .any(|session| session.running_compactions > 0)
+            .any(|session| session.active_slash_runs > 0)
         || state
             .overlay_stack
             .iter()

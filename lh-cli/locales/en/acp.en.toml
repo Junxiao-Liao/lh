@@ -52,6 +52,7 @@
 "acp.compaction_pending" = "compaction scheduled for the next turn"
 "acp.compaction_noop" = "nothing to compact: recent conversation already fits the context budget"
 "acp.compaction_done" = "context compacted"
+"acp.compaction_stopped" = "compaction stopped"
 "acp.compaction_failed" = "compaction failed: %{reason}"
 "acp.exported" = "exported transcript to %{path}"
 "acp.export_failed" = "failed to export transcript: %{error}"

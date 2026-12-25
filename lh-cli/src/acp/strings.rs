@@ -54,6 +54,7 @@ pub(super) const TUI_ONLY: &str = "acp.tui_only";
 pub(super) const COMPACTION_PENDING: &str = "acp.compaction_pending";
 pub(super) const COMPACTION_NOOP: &str = "acp.compaction_noop";
 pub(super) const COMPACTION_DONE: &str = "acp.compaction_done";
+pub(super) const COMPACTION_STOPPED: &str = "acp.compaction_stopped";
 pub(super) const COMPACTION_FAILED: &str = "acp.compaction_failed";
 pub(super) const EXPORTED: &str = "acp.exported";
 pub(super) const EXPORT_FAILED: &str = "acp.export_failed";

@@ -394,11 +394,11 @@ fn draw_status_bar(
         model: session.model.clone(),
         effort: crate::models::effort_label(state.thinking).to_owned(),
         generation_rate: session.generation.rate(),
-        running: session.running_turn,
+        running: session.running_turn || session.active_slash_runs > 0,
         backgroundable_running: has_backgroundable_running(session),
-        elapsed_ms: session.turn_started_ms.map_or(0, |start| {
-            crate::engine::now_ms().0.saturating_sub(start) as u64
-        }),
+        elapsed_ms: session
+            .turn_started_ms
+            .map(|start| crate::engine::now_ms().0.saturating_sub(start).max(0) as u64),
         queued: session.queued,
         sandbox: sandbox_status_label(session),
         scroll_offset: metrics.clamped_scroll_offset,

@@ -5,7 +5,7 @@ use crate::{
     },
     entry_tree::{EntryKind, EntryOrdinal},
     project_state::project_state_paths,
-    provider::{Provider, estimate_request_tokens, estimate_text_tokens},
+    provider::{Provider, ProviderErrorKind, estimate_request_tokens, estimate_text_tokens},
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent},
     store::TimestampMs,
@@ -24,6 +24,7 @@ pub enum CompactionOutcome {
     Compacted { ordinal: EntryOrdinal },
     NothingToCompact,
     Pending,
+    Stopped,
     Failed { reason: String },
 }
 
@@ -237,8 +238,9 @@ async fn summarize_span(
                     message: message.clone(),
                 },
             );
-            Ok(SummaryStep::Failed(CompactionOutcome::Failed {
-                reason: message,
+            Ok(SummaryStep::Failed(match error.kind {
+                ProviderErrorKind::Cancelled => CompactionOutcome::Stopped,
+                _ => CompactionOutcome::Failed { reason: message },
             }))
         }
         Err(error) => Err(TurnLoopError::Compaction(error)),

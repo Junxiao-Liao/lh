@@ -3,7 +3,7 @@ use std::time::Duration;
 use lh_e2e::{
     fixtures::TestFixture,
     mock_llm::{MockLlmServer, MockTurnReply},
-    pty::{Pty, line_containing, wait_for, wait_for_screen},
+    pty::{Pty, line_containing, status_line, wait_for, wait_for_screen},
 };
 use serde_json::{Value, json};
 
@@ -127,6 +127,42 @@ fn a_copied_session_keeps_the_latest_messages_of_a_compaction() {
     wait_for(&mut pty, "copied session");
     submit_prompt(&mut pty, "NEXT_PROMPT", "NEXT_REPLY");
     assert_only_the_early_turn_is_summarized(&server.recorded_json_requests()[3]);
+}
+
+#[test]
+fn a_running_compaction_is_shown_and_can_be_stopped_and_repeated() {
+    let fixture = TestFixture::new("compaction-stopped");
+    let server = MockLlmServer::start_texts(vec![
+        reply(&"early context ".repeat(600), 100),
+        reply("RECENT_REPLY", 2_200),
+        MockTurnReply::Text {
+            text: "LATE_SUMMARY".to_owned(),
+            delay_ms: 20_000,
+        },
+        summary(),
+    ]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_tui(120, 40);
+    wait_for(&mut pty, "Quick Start");
+    submit_prompt(&mut pty, "EARLY_PROMPT", "early context");
+    submit_prompt(&mut pty, "RECENT_PROMPT", "RECENT_REPLY");
+    pty.write("/compact\r\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| {
+            status_line(screen).contains("running · esc stop")
+                && server.recorded_json_requests().len() == 3
+        },
+        "the running compaction",
+    );
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("compaction stopped") && !status_line(screen).contains("running"),
+        "the stopped compaction",
+    );
+    pty.write("/compact\r\r").unwrap();
+    wait_for(&mut pty, "compacted · above summarized");
 }
 
 #[test]

@@ -261,7 +261,7 @@ fn compaction_requested(
     result: Result<lh_core::api::session::CompactionOutcome, String>,
 ) -> Vec<Effect> {
     if let Some(session_state) = state.sessions.get_mut(session) {
-        session_state.running_compactions = session_state.running_compactions.saturating_sub(1);
+        session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
     }
     match result {
         Ok(lh_core::api::session::CompactionOutcome::Pending) => {
@@ -269,6 +269,9 @@ fn compaction_requested(
         }
         Ok(lh_core::api::session::CompactionOutcome::NothingToCompact) => {
             state.set_toast(t!("app.nothing_to_compact"), ToastKind::Info);
+        }
+        Ok(lh_core::api::session::CompactionOutcome::Stopped) => {
+            state.set_toast(t!("app.compaction_stopped"), ToastKind::Info);
         }
         Ok(lh_core::api::session::CompactionOutcome::Failed { reason }) => {
             state.set_toast(reason, ToastKind::Error);
