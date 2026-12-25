@@ -225,23 +225,21 @@ pub async fn load_active_branch(runner: &lh_core::api::session::SessionRunner) -
         .and_then(|metadata| metadata.title);
     let blocks = entries_to_blocks(&entries, &runner.project_state());
     LoadedBranch {
-        title: session_title(stored_title, &blocks),
+        title: session_title(stored_title.as_deref(), &blocks),
         blocks,
         rewound_to_start,
     }
 }
 
-pub fn session_title(stored: Option<String>, blocks: &[Block]) -> String {
+pub fn session_title(stored: Option<&str>, blocks: &[Block]) -> String {
     stored
-        .as_deref()
         .or_else(|| {
             blocks.iter().find_map(|block| match block {
                 Block::User { text } => Some(text.as_str()),
                 _ => None,
             })
         })
-        .map(sessions::title_line)
-        .unwrap_or_default()
+        .map_or_default(sessions::title_line)
 }
 
 pub async fn load_history_blocks(runner: &lh_core::api::session::SessionRunner) -> Vec<Block> {

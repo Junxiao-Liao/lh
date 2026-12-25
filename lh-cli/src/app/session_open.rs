@@ -404,7 +404,7 @@ pub(super) async fn open_read_only_inner(
     );
     Ok((
         LoadedBranch {
-            title: background::session_title(metadata.title, &blocks),
+            title: background::session_title(metadata.title.as_deref(), &blocks),
             blocks,
             rewound_to_start,
         },
