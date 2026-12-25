@@ -59,17 +59,24 @@ pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionU
             call_id,
             tool_name,
             status,
+            exit_code,
             bounded_output,
             output_file,
             raw_output,
-        } => encode_v2_tool_finished(
-            call_id,
-            &tool_name,
-            status,
-            bounded_output.as_deref(),
-            output_file.as_deref(),
-            raw_output,
-        ),
+        } => {
+            let terminal = (tool_name == "bash").then(|| {
+                encode_v2_terminal_finished(&call_id, status, exit_code, bounded_output.as_deref())
+            });
+            std::iter::once(encode_v2_tool_finished(
+                call_id,
+                status,
+                bounded_output.as_deref(),
+                output_file.as_deref(),
+                raw_output,
+            ))
+            .chain(terminal)
+            .collect()
+        }
         DomainUpdate::Plan { entries } => {
             vec![v2::schema::SessionUpdate::PlanUpdate(
                 v2::schema::PlanUpdate::new(v2::schema::PlanUpdateContent::Items(
@@ -149,14 +156,12 @@ fn encode_v2_tool_call(
 
 fn encode_v2_tool_finished(
     call_id: String,
-    tool_name: &str,
     status: ToolStatusIr,
     bounded_output: Option<&str>,
     output_file: Option<&str>,
     raw_output: Option<serde_json::Value>,
-) -> Vec<v2::schema::SessionUpdate> {
-    let mut tool_update =
-        v2::schema::ToolCallUpdate::new(call_id.clone()).status(v2_tool_status(status));
+) -> v2::schema::SessionUpdate {
+    let mut tool_update = v2::schema::ToolCallUpdate::new(call_id).status(v2_tool_status(status));
     if let Some(text) = bounded_output {
         tool_update = tool_update.content(vec![v2::schema::ToolCallContent::Content(Box::new(
             v2::schema::Content::new(text_block(text)),
@@ -170,25 +175,25 @@ fn encode_v2_tool_finished(
             "outputFile": path,
         }));
     }
-    let mut out = vec![v2::schema::SessionUpdate::ToolCallUpdate(tool_update)];
-    if tool_name == "bash" {
-        let exit_code = match status {
-            ToolStatusIr::Completed => Some(0),
-            ToolStatusIr::Failed => Some(1),
-            _ => None,
-        };
-        let mut terminal_update = v2::schema::TerminalUpdate::new(call_id);
-        if let Some(text) = bounded_output {
-            let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
-            terminal_update = terminal_update.output(v2::schema::TerminalOutput::new(encoded));
-        }
-        if let Some(code) = exit_code {
-            terminal_update =
-                terminal_update.exit_status(v2::schema::TerminalExitStatus::new().exit_code(code));
-        }
-        out.push(v2::schema::SessionUpdate::TerminalUpdate(terminal_update));
+    v2::schema::SessionUpdate::ToolCallUpdate(tool_update)
+}
+
+fn encode_v2_terminal_finished(
+    call_id: &str,
+    status: ToolStatusIr,
+    exit_code: Option<i32>,
+    bounded_output: Option<&str>,
+) -> v2::schema::SessionUpdate {
+    let mut terminal_update = v2::schema::TerminalUpdate::new(call_id.to_owned());
+    if let Some(text) = bounded_output {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
+        terminal_update = terminal_update.output(v2::schema::TerminalOutput::new(encoded));
     }
-    out
+    if matches!(status, ToolStatusIr::Completed | ToolStatusIr::Failed) {
+        terminal_update = terminal_update
+            .exit_status(v2::schema::TerminalExitStatus::new().exit_code(exit_code.map(i64::from)));
+    }
+    v2::schema::SessionUpdate::TerminalUpdate(terminal_update)
 }
 
 pub(crate) fn v2_tool_kind(kind: ToolKindIr) -> v2::schema::ToolKind {

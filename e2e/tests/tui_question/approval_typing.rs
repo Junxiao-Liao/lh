@@ -62,7 +62,13 @@ fn typing_never_answers_an_approval() {
     assert!(fixture.root.join("made.txt").exists());
     assert!(!finished.contains(QUESTION));
 
-    let row = line_containing(&finished, "✓ bash").unwrap();
+    pty.write("\x0f").unwrap();
+    let full = wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("brief ctrl+o"),
+        "full output",
+    );
+    let row = line_containing(&full, "✓ bash").unwrap();
     assert!(
         row.contains("ms"),
         "the wait is not part of the tool time: {row}"

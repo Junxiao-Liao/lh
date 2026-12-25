@@ -1,11 +1,10 @@
-use lh_core::api::session::{RequestKind, SessionEvent, ToolOutcome};
+use lh_core::api::session::{RequestKind, SessionEvent};
 use rust_i18n::t;
 
 use super::{
     effect::Effect,
     state::{AppState, SessionState, ToastKind},
 };
-use crate::transcript::ToolStatus;
 
 pub(super) fn apply_session_event(
     state: &mut AppState,
@@ -129,52 +128,22 @@ fn apply_tool_event(session_state: &mut SessionState, event: SessionEvent) {
         }
         SessionEvent::ToolResultStored {
             call_id,
-            tool_name,
             outcome,
             bounded_output,
             output_file,
             duration_ms,
             ..
         } => {
-            apply_tool_result(
-                session_state,
-                StoredToolResult {
-                    call_id,
-                    tool_name,
-                    outcome,
-                    bounded_output,
-                    output_file,
-                    duration_ms,
-                },
+            session_state.transcript.tool_finished(
+                &call_id,
+                outcome,
+                duration_ms,
+                bounded_output,
+                output_file,
             );
         }
         _ => {}
     }
-}
-
-struct StoredToolResult {
-    call_id: String,
-    tool_name: String,
-    outcome: ToolOutcome,
-    bounded_output: Option<String>,
-    output_file: Option<String>,
-    duration_ms: u64,
-}
-
-fn apply_tool_result(session_state: &mut SessionState, result: StoredToolResult) {
-    if result.tool_name == "memory"
-        && matches!(result.outcome, ToolOutcome::Completed)
-        && let Some(notice) = &result.bounded_output
-    {
-        session_state.transcript.push_model_system(notice.clone());
-    }
-    session_state.transcript.tool_finished(
-        &result.call_id,
-        tool_status(result.outcome),
-        result.duration_ms,
-        result.bounded_output,
-        result.output_file,
-    );
 }
 
 fn apply_background_event(
@@ -349,16 +318,5 @@ fn upsert_task(
         *existing = task;
     } else {
         tasks.push(task);
-    }
-}
-
-fn tool_status(outcome: ToolOutcome) -> ToolStatus {
-    match outcome {
-        ToolOutcome::Completed => ToolStatus::Completed,
-        ToolOutcome::Running => ToolStatus::Background,
-        ToolOutcome::Failed => ToolStatus::Failed,
-        ToolOutcome::Rejected => ToolStatus::Rejected,
-        ToolOutcome::Interrupted => ToolStatus::Interrupted,
-        ToolOutcome::Unknown => ToolStatus::Unknown,
     }
 }

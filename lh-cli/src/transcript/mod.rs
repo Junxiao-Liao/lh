@@ -12,7 +12,7 @@ pub mod strings;
 mod table;
 mod tool_summary;
 
-pub use block::{Block, BlockId, SystemVisibility, ToolStatus};
+pub use block::{Block, BlockId, SystemVisibility};
 pub use copy_text::{line_selection, trim_copied_edges, word_selection};
 pub use drag_selection::{DragSelection, apply_highlight, extract_markdown};
 pub use export::transcript_markdown;

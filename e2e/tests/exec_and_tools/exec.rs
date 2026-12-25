@@ -385,3 +385,29 @@ fn exec_loads_explicit_ext_flag_tool() {
             .contains("explicit-pong:flag-works")
     );
 }
+
+#[test]
+fn exec_events_carry_the_exit_code_of_a_command() {
+    let server = MockLlmServer::start_texts(vec![
+        MockTurnReply::ToolCall {
+            call_id: "fails".to_owned(),
+            name: "bash".to_owned(),
+            args: json!({ "command": "exit 3" }),
+        },
+        MockTurnReply::Text {
+            text: "saw it".to_owned(),
+            delay_ms: 0,
+        },
+    ]);
+    let fixture = TestFixture::new("exec-exit-code");
+    fixture.suppress_official_extensions();
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model_blocking("mock/m1");
+    let run = fixture.run_exec(&["--jsonl", "--allow-mutations", "run it"]);
+    let finished: Value = String::from_utf8_lossy(&run.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .find(|event: &Value| event["type"] == "tool" && event["phase"] == "completed")
+        .unwrap();
+    assert_eq!(finished["exit_code"], 3, "{finished}");
+}

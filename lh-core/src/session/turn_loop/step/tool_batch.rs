@@ -6,7 +6,7 @@ use crate::{
     provider::ToolCall,
     session::turn_loop::{engine::SessionEngine, error::TurnLoopError, hooks},
     session_debug_log::DebugEventKind,
-    session_events::{SessionEvent, ToolOutcome, ToolProgress},
+    session_events::{SessionEvent, ToolProgress},
     store::TimestampMs,
     tools::{
         EffectOutcome, ExecutionLocation, ExecutionOutcome, Termination, ToolCallContext,
@@ -152,7 +152,7 @@ fn emit_tool_result(
         ordinal,
         call_id: result.call_id.clone(),
         tool_name: result.tool_name.clone(),
-        outcome: tool_outcome(result),
+        outcome: result.outcome(),
         bounded_output: result.bounded_output.clone(),
         output_file: result.output_file.as_ref().map(|file| {
             project_state_paths(&engine.workspace_root)
@@ -172,7 +172,7 @@ fn emit_tool_result(
                 ExecutionLocation::Host => "host".to_owned(),
                 ExecutionLocation::Sandbox => "sandbox".to_owned(),
             },
-            outcome: tool_outcome_name(result).to_owned(),
+            outcome: result.outcome().as_str().to_owned(),
             effect_outcome: effect_outcome_name(result.effect_outcome).to_owned(),
             exit_code: result.exit_code,
             termination: result.termination.map(termination_name).map(str::to_owned),
@@ -183,30 +183,6 @@ fn emit_tool_result(
             duration_ms,
         },
     );
-}
-
-fn tool_outcome(result: &ToolResult) -> ToolOutcome {
-    if matches!(result.termination, Some(Termination::Interrupted)) {
-        return ToolOutcome::Interrupted;
-    }
-    match result.execution_outcome {
-        ExecutionOutcome::Completed => ToolOutcome::Completed,
-        ExecutionOutcome::Running => ToolOutcome::Running,
-        ExecutionOutcome::Failed => ToolOutcome::Failed,
-        ExecutionOutcome::Rejected => ToolOutcome::Rejected,
-        ExecutionOutcome::Unknown => ToolOutcome::Unknown,
-    }
-}
-
-fn tool_outcome_name(result: &ToolResult) -> &'static str {
-    match tool_outcome(result) {
-        ToolOutcome::Completed => "completed",
-        ToolOutcome::Running => "running",
-        ToolOutcome::Failed => "failed",
-        ToolOutcome::Rejected => "rejected",
-        ToolOutcome::Interrupted => "interrupted",
-        ToolOutcome::Unknown => "unknown",
-    }
 }
 
 fn effect_outcome_name(outcome: EffectOutcome) -> &'static str {

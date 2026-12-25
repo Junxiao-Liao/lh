@@ -12,8 +12,8 @@ use crate::{
     status_line::{StatusInfo, status_line_with_hits},
     terminal::{apply_screen_highlight, set_crash_session_directory},
     transcript::{
-        RenderCache, RenderedLineIndex, ToolStatus, ViewportSpec, apply_highlight,
-        backgroundable_tool, render_viewport,
+        RenderCache, RenderedLineIndex, ViewportSpec, apply_highlight, backgroundable_tool,
+        render_viewport,
     },
     ui::{
         HitMap, HitTarget, OverlayInputMetrics, ScrollZone, ScrollbarState, ScrollbarZone,
@@ -91,7 +91,7 @@ fn has_backgroundable_running(session: &SessionState) -> bool {
             crate::transcript::Block::Tool {
                 tool_name,
                 operation,
-                status: ToolStatus::Running,
+                outcome: None,
                 ..
             } if backgroundable_tool(tool_name, operation)
         )

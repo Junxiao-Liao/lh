@@ -10,7 +10,6 @@ use lh_core::api::{
         EntryPayload, EventSink, MessageEntry, PlanEntry, PlanEntryPriority, PlanEntryStatus,
         SessionEvent, ToolOutcome, decode_entry,
     },
-    tools::ExecutionOutcome,
 };
 use tokio::sync::mpsc;
 
@@ -56,11 +55,13 @@ pub(crate) fn project_entries(
             }
             EntryPayload::ToolResult(result) => {
                 let raw_output = serde_json::to_value(result.as_ref()).ok();
+                let outcome = result.outcome();
                 let child = result.child.clone();
                 updates.push(DomainUpdate::ToolFinished {
                     call_id: result.call_id,
                     tool_name: result.tool_name,
-                    status: status_from_execution_outcome(result.execution_outcome),
+                    status: tool_status(outcome),
+                    exit_code: outcome.exit_code(),
                     bounded_output: result.bounded_output,
                     output_file: result.output_file.map(|file| file.path),
                     raw_output,
@@ -198,7 +199,8 @@ impl EventSink for DomainEventSink {
                 self.send(DomainUpdate::ToolFinished {
                     call_id,
                     tool_name,
-                    status: status_from_tool_outcome(outcome),
+                    status: tool_status(outcome),
+                    exit_code: outcome.exit_code(),
                     bounded_output,
                     output_file,
                     raw_output: None,
@@ -252,24 +254,11 @@ fn classify_tool_kind(name: &str) -> ToolKindIr {
     }
 }
 
-fn status_from_tool_outcome(outcome: ToolOutcome) -> ToolStatusIr {
+fn tool_status(outcome: ToolOutcome) -> ToolStatusIr {
     match outcome {
-        ToolOutcome::Completed => ToolStatusIr::Completed,
         ToolOutcome::Running => ToolStatusIr::InProgress,
-        ToolOutcome::Failed
-        | ToolOutcome::Rejected
-        | ToolOutcome::Interrupted
-        | ToolOutcome::Unknown => ToolStatusIr::Failed,
-    }
-}
-
-fn status_from_execution_outcome(outcome: ExecutionOutcome) -> ToolStatusIr {
-    match outcome {
-        ExecutionOutcome::Completed => ToolStatusIr::Completed,
-        ExecutionOutcome::Running => ToolStatusIr::InProgress,
-        ExecutionOutcome::Rejected | ExecutionOutcome::Failed | ExecutionOutcome::Unknown => {
-            ToolStatusIr::Failed
-        }
+        finished if finished.succeeded() => ToolStatusIr::Completed,
+        _ => ToolStatusIr::Failed,
     }
 }
 

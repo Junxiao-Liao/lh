@@ -4,7 +4,7 @@ use super::blocks::{render_block, render_thinking};
 use crate::{
     theme::Theme,
     transcript::{
-        block::{Block, BlockId, ToolStatus},
+        block::{Block, BlockId},
         markdown::render_markdown,
         rendered_line::RenderedLine,
     },
@@ -64,13 +64,7 @@ impl RenderCache {
         if let Block::Streaming { thinking, text } = block {
             return self.render_streaming_block(block_id, thinking, text, ctx);
         }
-        let tick_bucket = if matches!(
-            block,
-            Block::Tool {
-                status: ToolStatus::Running,
-                ..
-            }
-        ) {
+        let tick_bucket = if matches!(block, Block::Tool { outcome: None, .. }) {
             ctx.tick / 2
         } else {
             0

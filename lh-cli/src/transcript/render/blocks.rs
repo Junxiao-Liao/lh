@@ -13,7 +13,7 @@ use crate::{
             COMPACTED_DIVIDER, IN_SYSTEM_PROMPT_TAG, NOT_SENT_TAG, SENT_TAG, THINKING_HEADER,
             THOUGHT_SUMMARY,
         },
-        tool_summary::{ToolRenderSpec, render_tool},
+        tool_summary::{ToolRenderSpec, line_count_label, render_tool},
     },
     ui::{
         PanelTone, box_lines,
@@ -43,7 +43,7 @@ pub(super) fn render_block(
         Block::Tool {
             tool_name,
             operation,
-            status,
+            outcome,
             duration_ms,
             output,
             output_file,
@@ -55,7 +55,7 @@ pub(super) fn render_block(
                 &ToolRenderSpec {
                     tool_name,
                     operation,
-                    status: *status,
+                    outcome: *outcome,
                     duration_ms: *duration_ms,
                     output: output.as_deref(),
                     output_file: output_file.as_deref(),
@@ -274,7 +274,7 @@ pub(super) fn render_thinking(
     if brief_mode {
         let summary = format!(
             "{COLLAPSED}{}",
-            rust_i18n::t!(THOUGHT_SUMMARY, count = line_count.to_string())
+            rust_i18n::t!(THOUGHT_SUMMARY, lines = line_count_label(line_count))
         );
         return vec![RenderedLine::plain(
             Line::from(Span::styled(

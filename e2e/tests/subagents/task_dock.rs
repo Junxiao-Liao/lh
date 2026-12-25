@@ -169,7 +169,10 @@ fn long_failure_reason_wraps_in_the_dock_and_is_complete_in_the_child_view() {
     wait_for(&mut pty, "parent saw the failure");
     pty.write("\x1b[B").unwrap();
     let dock = wait_for(&mut pty, "r resume");
-    let rows: Vec<&str> = dock.lines().collect();
+    let rows: Vec<&str> = dock
+        .lines()
+        .skip_while(|row| !row.contains("Tasks (1)"))
+        .collect();
     let first = rows
         .iter()
         .position(|row| row.contains("FIRST_WORDS"))
@@ -182,6 +185,6 @@ fn long_failure_reason_wraps_in_the_dock_and_is_complete_in_the_child_view() {
     assert!(rows[first + 2].contains("esc back"), "{dock}");
 
     pty.write("\r").unwrap();
-    let child = wait_for(&mut pty, "LAST_WORDS");
-    assert!(child.contains("explore failed:"), "{child}");
+    let child = wait_for(&mut pty, "explore failed:");
+    assert!(child.contains("LAST_WORDS"), "{child}");
 }

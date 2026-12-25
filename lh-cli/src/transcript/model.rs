@@ -3,9 +3,9 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use lh_core::api::session::PlanEntry;
+use lh_core::api::session::{PlanEntry, ToolOutcome};
 
-use super::block::{Block, BlockId, SystemVisibility, ToolStatus};
+use super::block::{Block, BlockId, SystemVisibility};
 
 pub const DEFAULT_BLOCK_LIMIT: usize = 2000;
 
@@ -223,8 +223,8 @@ impl Transcript {
             call_id: call_id.to_owned(),
             tool_name: tool_name.to_owned(),
             operation: operation.to_owned(),
-            status: ToolStatus::Running,
-            duration_ms: 0,
+            outcome: None,
+            duration_ms: None,
             output: None,
             output_file: None,
             live_tail: None,
@@ -244,14 +244,14 @@ impl Transcript {
     pub fn tool_finished(
         &mut self,
         call_id: &str,
-        status: ToolStatus,
+        outcome: ToolOutcome,
         duration_ms: u64,
         output: Option<String>,
         output_file: Option<String>,
     ) {
         if let Some(index) = self.tool_index(call_id) {
             if let Some(Block::Tool {
-                status: slot_status,
+                outcome: slot_outcome,
                 duration_ms: slot_duration,
                 output: slot_output,
                 output_file: slot_file,
@@ -259,8 +259,8 @@ impl Transcript {
                 ..
             }) = self.blocks.get_mut(index)
             {
-                *slot_status = status;
-                *slot_duration = duration_ms;
+                *slot_outcome = Some(outcome);
+                *slot_duration = Some(duration_ms);
                 *slot_output = output;
                 *slot_file = output_file;
                 *live_tail = None;

@@ -8,6 +8,8 @@ mod interop;
 mod models;
 #[path = "acp/native_delegation.rs"]
 mod native_delegation;
+#[path = "acp/outcomes.rs"]
+mod outcomes;
 #[path = "acp/steering.rs"]
 mod steering;
 #[path = "acp/system_prompt.rs"]

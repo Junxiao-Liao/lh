@@ -28,6 +28,30 @@ pub struct Diff {
     pub files: Vec<FileDiff>,
 }
 
+impl FileDiff {
+    pub fn changed_lines(&self) -> (usize, usize) {
+        let count = |kind| {
+            self.hunks
+                .iter()
+                .flat_map(|hunk| &hunk.lines)
+                .filter(|line| line.kind == kind)
+                .count()
+        };
+        (count(LineKind::Add), count(LineKind::Remove))
+    }
+}
+
+impl Diff {
+    pub fn changed_lines(&self) -> (usize, usize) {
+        self.files.iter().map(FileDiff::changed_lines).fold(
+            (0, 0),
+            |(added, removed), (more_added, more_removed)| {
+                (added + more_added, removed + more_removed)
+            },
+        )
+    }
+}
+
 pub fn is_unified_diff(text: &str) -> bool {
     let mut has_header = false;
     let mut has_hunk = false;

@@ -241,11 +241,19 @@ fn build_left_segments(
     }
 
     if info.brief_mode {
-        segments.push(Segment::targeted(
-            "brief",
-            Style::default().fg(theme.text_muted),
-            HitTarget::StatusBrief,
-        ));
+        segments.push(Segment {
+            spans: vec![
+                (
+                    t!("status.brief").to_string(),
+                    Style::default().fg(theme.text_muted),
+                ),
+                (
+                    format!(" {}", t!("status.brief_key")),
+                    Style::default().fg(theme.text_faint),
+                ),
+            ],
+            target: Some(HitTarget::StatusBrief),
+        });
     }
 
     segments

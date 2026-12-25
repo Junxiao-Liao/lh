@@ -21,18 +21,7 @@ pub fn render(diff: &Diff, width: usize, theme: &Theme) -> Vec<Line<'static>> {
     let inner_width = width.saturating_sub(4).max(1);
     let mut lines = Vec::new();
     for file in &diff.files {
-        let additions = file
-            .hunks
-            .iter()
-            .flat_map(|hunk| hunk.lines.iter())
-            .filter(|line| line.kind == LineKind::Add)
-            .count();
-        let removals = file
-            .hunks
-            .iter()
-            .flat_map(|hunk| hunk.lines.iter())
-            .filter(|line| line.kind == LineKind::Remove)
-            .count();
+        let (additions, removals) = file.changed_lines();
         let mut body = Vec::new();
         for hunk in &file.hunks {
             body.extend(render_hunk_header(&hunk.header, inner_width, theme));

@@ -5,8 +5,10 @@ use std::collections::HashMap;
 use lh_core::api::agents::{payload_subtask_report, render_subtask_report};
 use lh_core::api::models::{ReasoningBlock, ToolCall};
 use lh_core::api::project_state::ProjectStatePaths;
-use lh_core::api::session::{EntryKind, MessageEntry, TaskState, payload_partial_assistant};
-use lh_core::api::tools::{ExecutionOutcome, Termination, ToolResult};
+use lh_core::api::session::{
+    EntryKind, MessageEntry, TaskState, ToolOutcome, payload_partial_assistant,
+};
+use lh_core::api::tools::ToolResult;
 use rust_i18n::t;
 use serde::Deserialize;
 
@@ -218,8 +220,8 @@ fn build_tool_result_node(
     let parsed = serde_json::from_str::<ToolResult>(&entry.payload).ok();
     let (ok, summary, preview, call_id) = match parsed {
         Some(result) => {
-            let ok = result.execution_outcome == ExecutionOutcome::Completed
-                && !matches!(result.termination, Some(Termination::Interrupted));
+            let outcome = result.outcome();
+            let ok = (outcome != ToolOutcome::Running).then(|| outcome.succeeded());
             let summary = summarize_tool(&result.tool_name, &result.operation);
             let preview = result
                 .bounded_output
@@ -228,7 +230,7 @@ fn build_tool_result_node(
             (ok, summary, preview, Some(result.call_id))
         }
         None => (
-            false,
+            Some(false),
             t!(SUMMARY_TOOL_RESULT_FALLBACK).to_string(),
             entry.payload.clone(),
             None,
@@ -238,7 +240,7 @@ fn build_tool_result_node(
         && let Some(&call_idx) = call_to_idx.get(id)
         && let Some(call_node) = nodes.get_mut(call_idx)
     {
-        call_node.tool_ok = Some(ok);
+        call_node.tool_ok = ok;
         call_node.rewind = RewindAction::RewindTo(entry.ordinal);
         if !preview.trim().is_empty() {
             call_node.preview = preview.clone();
@@ -253,7 +255,7 @@ fn build_tool_result_node(
         preview: preview.clone(),
         full_text: preview,
         timestamp_ms: entry.created_at.0,
-        tool_ok: Some(ok),
+        tool_ok: ok,
         rewind: RewindAction::RewindTo(entry.ordinal),
         children: Vec::new(),
     }

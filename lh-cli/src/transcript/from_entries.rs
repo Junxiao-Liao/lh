@@ -1,9 +1,8 @@
 use lh_core::api::models::ReasoningBlock;
 use lh_core::api::project_state::ProjectStatePaths;
-use lh_core::api::session::{EntryPayload, MessageEntry, decode_entry};
-use lh_core::api::tools::{ExecutionOutcome, Termination, ToolResult};
+use lh_core::api::session::{EntryPayload, MessageEntry, ToolOutcome, decode_entry};
 
-use super::block::{Block, SystemVisibility, ToolStatus};
+use super::block::{Block, SystemVisibility};
 
 pub fn entries_to_blocks(entries: &[MessageEntry], project: &ProjectStatePaths) -> Vec<Block> {
     let mask = lh_core::api::session::plan_mask(entries);
@@ -80,8 +79,8 @@ fn apply_entry(
                 call_id: call.call_id,
                 tool_name: call.tool_name,
                 operation: call.arguments,
-                status: ToolStatus::Unknown,
-                duration_ms: 0,
+                outcome: Some(ToolOutcome::Unknown),
+                duration_ms: None,
                 output: None,
                 output_file: None,
                 live_tail: None,
@@ -91,7 +90,7 @@ fn apply_entry(
         EntryPayload::ToolResult(result) => {
             flush_pending_thinking(pending_thinking, blocks);
             if let Some(Block::Tool {
-                status,
+                outcome,
                 output,
                 output_file,
                 masked,
@@ -101,9 +100,8 @@ fn apply_entry(
                 .rev()
                 .find(|block| block.tool_call_id() == Some(result.call_id.as_str()))
             {
-                *status = reload_status(&result);
-                let text = result.bounded_output.clone();
-                *output = text.map(|text| append_child_facts(text, &result));
+                *outcome = Some(result.outcome());
+                *output = result.bounded_output;
                 *output_file = result.output_file.map(|file| file.path);
                 *masked = mask.contains(&result.call_id);
             }
@@ -146,33 +144,5 @@ fn flush_pending_thinking(pending_thinking: &mut Option<String>, blocks: &mut Ve
             thinking: Some(thinking),
             text: String::new(),
         });
-    }
-}
-
-fn append_child_facts(text: String, result: &ToolResult) -> String {
-    match &result.child {
-        Some(child) => format!(
-            "{text}\n{}",
-            rust_i18n::t!(
-                super::strings::SUBAGENT_CHILD,
-                agent = child.agent.as_str(),
-                status = child.status.as_str(),
-                id = child.child_id.as_str()
-            )
-        ),
-        None => text,
-    }
-}
-
-fn reload_status(result: &ToolResult) -> ToolStatus {
-    if matches!(result.termination, Some(Termination::Interrupted)) {
-        return ToolStatus::Interrupted;
-    }
-    match result.execution_outcome {
-        ExecutionOutcome::Completed => ToolStatus::Completed,
-        ExecutionOutcome::Running => ToolStatus::Background,
-        ExecutionOutcome::Failed => ToolStatus::Failed,
-        ExecutionOutcome::Rejected => ToolStatus::Rejected,
-        ExecutionOutcome::Unknown => ToolStatus::Unknown,
     }
 }

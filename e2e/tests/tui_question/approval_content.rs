@@ -328,7 +328,13 @@ fn trusting_a_server_of_the_project_shows_its_whole_command() {
     assert!(trust.contains("1 trust until it changes"), "{trust}");
     std::thread::sleep(Duration::from_millis(1_500));
     pty.write("\x1b").unwrap();
-    let denied = wait_for(&mut pty, "Understood.");
+    wait_for(&mut pty, "Understood.");
+    pty.write("\x0f").unwrap();
+    let denied = wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("brief ctrl+o"),
+        "full output",
+    );
     let call = line_containing(&denied, "mcp_call").unwrap();
     assert!(call.contains("ms"), "the wait counts as tool time: {call}");
     assert!(!fixture.root.join("started.txt").exists());
