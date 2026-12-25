@@ -29,7 +29,7 @@ use crate::{
         elicitation::AcpAsker,
         model_catalog::{
             collect_model_choices, credential_present, refresh_empty_provider_catalogs,
-            refresh_stale_provider_catalogs, thinking_levels_for_model,
+            refresh_stale_provider_catalogs,
         },
         permissions::AcpAnswerer,
         strings,
@@ -79,7 +79,7 @@ impl AcpSession {
         };
         let models =
             collect_model_choices(&current_model, &providers, &catalog, &credentials).await;
-        let thought_levels = thinking_levels_for_model(&current_model, &providers, &catalog).await;
+        let thought_levels = catalog.thinking_levels(&current_model).await;
         build_config_options(
             mode,
             cfg!(feature = "bundled"),
@@ -179,11 +179,8 @@ impl AcpSession {
 
     pub(crate) async fn set_thought_level_id(&self, level_id: &str) -> Result<()> {
         let current_model = self.runner.model();
-        let (providers, catalog) = {
-            let runtime = self.workspace.runtime.read().await;
-            (runtime.providers().clone(), runtime.catalog_store().clone())
-        };
-        let levels = thinking_levels_for_model(&current_model, &providers, &catalog).await;
+        let catalog = self.workspace.runtime.read().await.catalog_store().clone();
+        let levels = catalog.thinking_levels(&current_model).await;
         let Some(thinking) = parse_thought_level_id(level_id, &levels) else {
             let supported = if levels.is_empty() {
                 rust_i18n::t!(strings::THOUGHT_LEVELS_OFF_ONLY).to_string()
@@ -245,8 +242,7 @@ impl AcpSession {
         } else {
             model.clone()
         };
-        let levels =
-            thinking_levels_for_model(&model, runtime.providers(), runtime.catalog_store()).await;
+        let levels = runtime.catalog_store().thinking_levels(&model).await;
         let effort = thinking_to_level_id(self.runner.thinking(), &levels);
         let protocol = ProtocolKey::resolve(&config).as_str();
         let mode = self.runner.approval_mode().as_str();

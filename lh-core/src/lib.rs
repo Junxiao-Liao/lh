@@ -164,8 +164,8 @@ pub mod api {
         };
         pub use crate::input_admission::InputAdmissionError;
         pub use crate::request_construction::{
-            ContextReport, ContextSection, ContextSectionKind, RequestConstructionError,
-            UsageBaseline,
+            ContextReport, ContextSection, ContextSectionKind, ContextUsage,
+            RequestConstructionError, UsageBaseline,
         };
         pub use crate::session::{
             EntryPayload, KindTotals, ReadOnlySession, SessionError, SessionListing,

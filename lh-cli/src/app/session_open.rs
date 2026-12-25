@@ -113,9 +113,13 @@ pub(super) async fn finish_session_open(
         Ok(bridge) => {
             handles.bridges.insert(id.clone(), bridge);
             handles.start_storage_cleanup();
+            let measure = Effect::MeasureContext {
+                session: id.clone(),
+            };
             for effect in actions
                 .into_iter()
                 .filter_map(|action| effect_after_open(&id, action))
+                .chain([measure])
             {
                 Box::pin(execute_one(effect, state, handles)).await;
             }

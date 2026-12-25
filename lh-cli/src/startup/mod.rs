@@ -19,8 +19,8 @@ use lh_core::api::tools::{
 use lh_core::bootstrap;
 use tokio::sync::mpsc;
 
+pub use self::initial_state::summarize_extensions;
 use self::initial_state::{InitialStateInputs, build_initial_state};
-pub use self::initial_state::{lookup_cached_window, summarize_extensions};
 use crate::{
     app::{
         background::resolve_provider_choices,
@@ -339,15 +339,7 @@ pub async fn initialize(
     let thinking = ThinkingKey::resolve(configuration).as_f64();
     let declarations: Vec<lh_core::api::models::ProviderDeclaration> =
         runtime.providers().declarations().cloned().collect();
-    let (initial_ctx_window, providers_choices) = tokio::join!(
-        async {
-            match default_model.as_deref() {
-                Some(reference) => lookup_cached_window(runtime.catalog_store(), reference).await,
-                None => None,
-            }
-        },
-        resolve_provider_choices(&declarations, runtime.credentials()),
-    );
+    let providers_choices = resolve_provider_choices(&declarations, runtime.credentials()).await;
     let state = build_initial_state(
         configuration,
         &workspace_root,
@@ -358,7 +350,6 @@ pub async fn initialize(
             default_model: default_model.as_deref(),
             thinking,
             alt_screen,
-            initial_ctx_window,
             providers_choices,
             loaded_extensions: loaded_extensions.clone(),
             official_sync,

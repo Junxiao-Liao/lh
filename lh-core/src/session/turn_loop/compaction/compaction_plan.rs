@@ -1,9 +1,8 @@
 use crate::{
-    compaction::{
-        estimate_entries, reported_context_tokens, select_cut, should_compact, tail_budget,
-    },
+    compaction::{estimate_entries, select_cut, should_compact, tail_budget},
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry},
     provider::Usage,
+    request_construction::UsageBaseline,
 };
 
 pub(in crate::session::turn_loop) struct PlannedCut {
@@ -12,11 +11,11 @@ pub(in crate::session::turn_loop) struct PlannedCut {
     pub previous_summary: Option<i64>,
 }
 
-pub(in crate::session::turn_loop) fn reported_tokens_from_entries(
+pub(in crate::session::turn_loop) fn usage_baseline(
     entries: &[MessageEntry],
     last_turn: Option<(Usage, EntryOrdinal)>,
-) -> Option<u64> {
-    let (usage, leaf) = last_turn?;
+) -> Option<UsageBaseline> {
+    let (reported, leaf) = last_turn?;
     let last_summary = entries
         .iter()
         .rev()
@@ -26,8 +25,27 @@ pub(in crate::session::turn_loop) fn reported_tokens_from_entries(
         return None;
     }
     let position = entries.iter().position(|entry| entry.ordinal == leaf)?;
-    let trailing = estimate_entries(entries.get(position + 1..).unwrap_or_default());
-    Some(reported_context_tokens(usage) + trailing)
+    let trailing_estimate = estimate_entries(
+        entries
+            .get(position + 1..)
+            .unwrap_or_default()
+            .iter()
+            .filter(|entry| !is_part_of_the_reported_answer(entry.kind)),
+    );
+    Some(UsageBaseline {
+        reported,
+        trailing_estimate,
+    })
+}
+
+fn is_part_of_the_reported_answer(kind: EntryKind) -> bool {
+    matches!(
+        kind,
+        EntryKind::AssistantReasoning
+            | EntryKind::PartialAssistant
+            | EntryKind::AssistantMessage
+            | EntryKind::ToolCall
+    )
 }
 
 pub(in crate::session::turn_loop) fn plan_cut(

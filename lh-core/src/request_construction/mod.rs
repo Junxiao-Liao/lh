@@ -8,7 +8,9 @@ mod request;
 mod skills_section;
 mod strings;
 
-pub use context_report::{ContextReport, ContextSection, ContextSectionKind, UsageBaseline};
+pub use context_report::{
+    ContextReport, ContextSection, ContextSectionKind, ContextUsage, UsageBaseline,
+};
 pub(crate) use context_report::{ContextReportInput, assemble_context_report};
 pub use error::RequestConstructionError;
 pub(crate) use mcp_section::render_mcp_section;

@@ -18,7 +18,6 @@ pub(super) struct InitialStateInputs<'a> {
     pub(super) default_model: Option<&'a str>,
     pub(super) thinking: f64,
     pub(super) alt_screen: bool,
-    pub(super) initial_ctx_window: Option<u64>,
     pub(super) providers_choices: Vec<crate::login::ProviderChoice>,
     pub(super) loaded_extensions: Vec<crate::config::ExtensionSummary>,
     pub(super) official_sync: Option<crate::ext::OfficialSyncReport>,
@@ -50,8 +49,7 @@ pub(super) fn build_initial_state(
         || "workspace".to_owned(),
         |name| name.to_string_lossy().to_string(),
     );
-    let (session_id, sessions) =
-        initial_sessions_map(inputs.default_model, inputs.initial_ctx_window);
+    let (session_id, sessions) = initial_sessions_map(inputs.default_model);
     let toast = initial_toast(theme_diagnostic, inputs.official_sync);
     let (width, height) = crossterm::terminal::size().unwrap_or((80, 24));
     AppState {
@@ -125,17 +123,15 @@ fn resolve_current_provider(
         .to_owned()
 }
 
-fn initial_sessions_map(
-    default_model: Option<&str>,
-    initial_ctx_window: Option<u64>,
-) -> (String, HashMap<String, SessionState>) {
+fn initial_sessions_map(default_model: Option<&str>) -> (String, HashMap<String, SessionState>) {
     let session_id = format!("s-{}", now_ms().0);
     let model_label =
         default_model.map_or_else(|| rust_i18n::t!("app.no_model").to_string(), str::to_owned);
     let mut sessions = HashMap::new();
-    let mut initial_session = SessionState::new(&session_id, &model_label);
-    initial_session.ctx_window = initial_ctx_window;
-    sessions.insert(session_id.clone(), initial_session);
+    sessions.insert(
+        session_id.clone(),
+        SessionState::new(&session_id, &model_label),
+    );
     (session_id, sessions)
 }
 
@@ -165,19 +161,6 @@ fn is_bundled_variant() -> bool {
 #[cfg(not(feature = "bundled"))]
 fn is_bundled_variant() -> bool {
     false
-}
-
-pub async fn lookup_cached_window(
-    catalog_store: &lh_core::api::models::CatalogStore,
-    reference: &str,
-) -> Option<u64> {
-    let (provider_id, model_id) = reference.split_once('/')?;
-    let cached = catalog_store.read(provider_id).await.ok()??;
-    cached
-        .entries
-        .iter()
-        .find(|entry| entry.id == model_id)
-        .and_then(|entry| entry.context_window)
 }
 
 pub fn summarize_extensions(

@@ -20,16 +20,15 @@ use crate::{
     tools::{ToolPolicy, approval, stop_leftover_processes},
 };
 
-use self::builders::build_catalog_fetcher_with_http;
+use self::builders::build_catalog_fetcher;
 pub use self::builders::{
-    LoadExtensionsRequest, build_catalog_fetcher, build_decision_provider, build_login_registry,
-    build_openai_login, build_provider, build_provider_factory, build_provider_factory_with_flows,
-    build_provider_set, build_provider_with_flows, extension_config_keys,
-    initialize_config_database, load_extensions, open_auth_database, open_catalog_store,
-    open_configuration_writer, open_credential_store, open_extension_state_store,
-    open_mcp_server_store, open_model_protocol_store, open_project_database, open_project_grants,
-    open_project_install_store, open_stored_project_database, open_trust_store, open_user_database,
-    open_user_install_store,
+    LoadExtensionsRequest, build_decision_provider, build_login_registry, build_openai_login,
+    build_provider, build_provider_factory, build_provider_factory_with_flows, build_provider_set,
+    build_provider_with_flows, extension_config_keys, initialize_config_database, load_extensions,
+    open_auth_database, open_catalog_store, open_configuration_writer, open_credential_store,
+    open_extension_state_store, open_mcp_server_store, open_model_protocol_store,
+    open_project_database, open_project_grants, open_project_install_store,
+    open_stored_project_database, open_trust_store, open_user_database, open_user_install_store,
 };
 
 #[derive(Clone)]
@@ -100,7 +99,6 @@ impl WorkspaceRuntime {
         let auth = open_auth_database(&home);
         let http = HttpClient::new();
         let credentials = open_credential_store(auth.clone());
-        let catalog_store = open_catalog_store(&user);
         let protocol_store = open_model_protocol_store(&project, &user);
         let project_grants = open_project_grants(project.clone());
         let trust_store = open_trust_store(project.clone());
@@ -125,7 +123,8 @@ impl WorkspaceRuntime {
         })
         .await;
         let (providers, provider_errors) = build_provider_set(&extensions);
-        let catalog_fetcher = build_catalog_fetcher_with_http(&http, &user, &extensions);
+        let catalog_store = open_catalog_store(&user, &providers);
+        let catalog_fetcher = build_catalog_fetcher(&http, catalog_store.clone(), &extensions);
         let openai_login =
             OpenAiLogin::new(Endpoints::default(), http.clone(), credentials.clone());
         let login_registry = LoginRegistry::with_openai(openai_login.clone());
@@ -358,7 +357,8 @@ impl WorkspaceRuntime {
         })
         .await;
         let (providers, provider_errors) = build_provider_set(&extensions);
-        let catalog_fetcher = build_catalog_fetcher_with_http(&self.http, &self.user, &extensions);
+        let catalog_store = open_catalog_store(&self.user, &providers);
+        let catalog_fetcher = build_catalog_fetcher(&self.http, catalog_store.clone(), &extensions);
         let mut all_keys = frontend_keys;
         all_keys.extend(extension_config_keys(&extensions));
         let configuration =
@@ -380,6 +380,7 @@ impl WorkspaceRuntime {
         self.extensions = Arc::new(extensions);
         self.providers = providers;
         self.provider_errors = provider_errors;
+        self.catalog_store = catalog_store;
         self.catalog_fetcher = catalog_fetcher;
         self.configuration = configuration;
         self.provider_factory = provider_factory;

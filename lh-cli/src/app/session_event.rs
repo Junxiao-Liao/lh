@@ -39,6 +39,9 @@ pub(super) fn apply_session_event(
         }
         SessionEvent::CompactionCompleted { .. } => {
             session_state.transcript.push(Block::CompactionDivider);
+            effects.push(Effect::MeasureContext {
+                session: session.to_owned(),
+            });
         }
         SessionEvent::CompactionFailed { message } => {
             session_state
@@ -80,14 +83,9 @@ pub(super) fn apply_session_event(
             session_state.transcript.push_message(message);
         }
         SessionEvent::Diagnostic { source, message } => {
-            session_state.transcript.push_message(
-                t!(
-                    "app.diagnostic",
-                    source = source.as_str(),
-                    message = message.as_str()
-                )
-                .to_string(),
-            );
+            session_state
+                .transcript
+                .push_message(t!("app.diagnostic", source = source, message = message).to_string());
         }
         SessionEvent::ChildStarted { .. }
         | SessionEvent::ChildUpdated { .. }

@@ -6,17 +6,18 @@ use crate::{
     entry_tree::{EntryKind, EntryOrdinal},
     project_state::project_state_paths,
     provider::{estimate_request_tokens, estimate_text_tokens},
+    request_construction::ContextUsage,
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent},
     store::TimestampMs,
 };
 
 use crate::session::turn_loop::{
-    compaction_plan::{plan_cut, reported_tokens_from_entries},
+    compaction_plan::{plan_cut, usage_baseline},
     context::ContextReason,
     engine::SessionEngine,
     error::TurnLoopError,
-    request_assembly::{assemble_request_from_entries, chain_entries},
+    request_assembly::{assemble_request_from_entries, chain_entries, open_context_entries},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,16 +39,24 @@ pub(crate) async fn model_window(engine: &SessionEngine) -> (Option<u64>, Option
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    let Some((provider_id, entry_id)) = model.split_once('/') else {
-        return (None, None);
+    engine
+        .catalog
+        .model(&model)
+        .await
+        .map_or((None, None), |entry| {
+            (entry.context_window, entry.output_limit)
+        })
+}
+
+pub(crate) async fn context_usage(engine: &SessionEngine) -> Result<ContextUsage, TurnLoopError> {
+    let entries = open_context_entries(engine).await?;
+    let tokens = if entries.is_empty() {
+        None
+    } else {
+        Some(resolve_context_tokens(engine, &entries).await?)
     };
-    let Ok(Some(cached)) = engine.catalog.read(provider_id).await else {
-        return (None, None);
-    };
-    match cached.entries.iter().find(|entry| entry.id == entry_id) {
-        Some(entry) => (entry.context_window, entry.output_limit),
-        None => (None, None),
-    }
+    let (window, _) = model_window(engine).await;
+    Ok(ContextUsage { tokens, window })
 }
 
 async fn resolve_context_tokens(
@@ -60,8 +69,8 @@ async fn resolve_context_tokens(
         .await
         .map_err(TurnLoopError::Session)?
         .and_then(|row| row.usage.zip(row.leaf));
-    if let Some(tokens) = reported_tokens_from_entries(entries, last_turn) {
-        return Ok(tokens);
+    if let Some(baseline) = usage_baseline(entries, last_turn) {
+        return Ok(baseline.total());
     }
     let plan = engine
         .plan

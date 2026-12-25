@@ -1,11 +1,11 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use rust_i18n::t;
 
 use super::orm::{ModelCatalogRow, ModelEntryRow, ModelThinkingLevelRow, ThinkingStyleRow};
 use crate::{
     provider::{
-        ModelEntry,
+        ModelEntry, ProviderSet, infer_thinking,
         strings::{CATALOG_DROP, CATALOG_READ, CATALOG_WRITE},
     },
     store::{DatabaseError, LazyDatabase, TimestampMs, begin_write_tx, failure},
@@ -47,11 +47,41 @@ pub struct CachedCatalog {
 #[derive(Clone)]
 pub struct CatalogStore {
     database: LazyDatabase,
+    declared: Arc<ProviderSet>,
 }
 
 impl CatalogStore {
-    pub(crate) fn new(database: LazyDatabase) -> Self {
-        Self { database }
+    pub(crate) fn new(database: LazyDatabase, declared: ProviderSet) -> Self {
+        Self {
+            database,
+            declared: Arc::new(declared),
+        }
+    }
+
+    pub async fn model(&self, reference: &str) -> Option<ModelEntry> {
+        let (provider_id, model_id) = reference.split_once('/')?;
+        let fetched = self
+            .read(provider_id)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|catalog| find_model(catalog.entries, model_id));
+        let declared = self
+            .declared
+            .get(provider_id)
+            .and_then(|provider| find_model(provider.models.clone(), model_id));
+        match (fetched, declared) {
+            (Some(fetched), Some(declared)) => Some(fetched.completed_by(declared)),
+            (fetched, declared) => fetched.or(declared),
+        }
+    }
+
+    pub async fn thinking_levels(&self, reference: &str) -> Vec<String> {
+        self.model(reference)
+            .await
+            .map(|entry| entry.thinking_levels)
+            .filter(|levels| !levels.is_empty())
+            .unwrap_or_else(|| infer_thinking(reference, None).0)
     }
 
     pub async fn read(&self, provider_id: &str) -> Result<Option<CachedCatalog>, CatalogError> {
@@ -246,6 +276,10 @@ impl CatalogStore {
         ))?;
         Ok(())
     }
+}
+
+fn find_model(entries: Vec<ModelEntry>, model_id: &str) -> Option<ModelEntry> {
+    entries.into_iter().find(|entry| entry.id == model_id)
 }
 
 fn entry_from_row(row: ModelEntryRow, thinking_levels: Vec<String>) -> ModelEntry {

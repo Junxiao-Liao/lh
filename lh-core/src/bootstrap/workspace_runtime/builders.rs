@@ -92,8 +92,8 @@ pub fn open_credential_store(auth: AuthDatabase) -> CredentialStore {
     CredentialStore::new(auth.database)
 }
 
-pub fn open_catalog_store(user: &UserDatabase) -> CatalogStore {
-    CatalogStore::new(user.database.clone())
+pub fn open_catalog_store(user: &UserDatabase, providers: &ProviderSet) -> CatalogStore {
+    CatalogStore::new(user.database.clone(), providers.clone())
 }
 
 pub fn open_model_protocol_store(
@@ -103,16 +103,9 @@ pub fn open_model_protocol_store(
     ModelProtocolStore::new(project.database.clone(), user.database.clone())
 }
 
-pub fn build_catalog_fetcher(
-    user: &UserDatabase,
-    extensions: &extensions::LoadedExtensions,
-) -> CatalogFetcher {
-    build_catalog_fetcher_with_http(&HttpClient::new(), user, extensions)
-}
-
-pub(super) fn build_catalog_fetcher_with_http(
+pub(super) fn build_catalog_fetcher(
     http: &HttpClient,
-    user: &UserDatabase,
+    catalog_store: CatalogStore,
     extensions: &extensions::LoadedExtensions,
 ) -> CatalogFetcher {
     let mut readers = ReaderRegistry::new();
@@ -132,7 +125,7 @@ pub(super) fn build_catalog_fetcher_with_http(
             }
         }
     }
-    CatalogFetcher::new(http.clone(), open_catalog_store(user), readers)
+    CatalogFetcher::new(http.clone(), catalog_store, readers)
 }
 
 pub fn build_provider_set(

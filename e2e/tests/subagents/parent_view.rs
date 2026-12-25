@@ -65,7 +65,7 @@ fn the_steps_of_a_subagent_stay_out_of_the_conversation_that_started_it() {
     let screen = wait_for(&mut pty, "PARENT_ANSWER");
     assert!(!screen.contains("child-notes.txt"), "{screen}");
     assert_eq!(server.request_count(), 4, "{screen}");
-    wait_for(&mut pty, "ctx 17 ");
+    wait_for(&mut pty, "ctx 0% 17/33k");
 }
 
 #[test]

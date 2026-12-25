@@ -84,6 +84,13 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         }
         EngineMessage::PlanWritten(result) => plan_written(state, result),
         EngineMessage::BtwReplied { session, reply } => btw_replied(state, &session, reply),
+        EngineMessage::ContextMeasured { session, usage } => {
+            if let Some(session_state) = state.sessions.get_mut(&session) {
+                session_state.ctx_window = usage.window;
+                session_state.ctx_used = usage.tokens.or(session_state.ctx_used);
+            }
+            Vec::new()
+        }
         EngineMessage::ContextLoaded { report, totals, .. } => {
             context_loaded(state, report, totals)
         }

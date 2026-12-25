@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use lh_core::api::models::{
     CatalogFetcher, CatalogStore, CredentialStore, ModelEntry, ProviderDeclaration, ProviderSet,
-    infer_thinking, resolve_credential,
+    resolve_credential,
 };
 use lh_core::api::storage::TimestampMs;
 use tokio::task::JoinSet;
@@ -115,30 +115,6 @@ pub(super) async fn collect_model_choices(
         })
         .collect();
     collected
-}
-
-pub(super) async fn thinking_levels_for_model(
-    reference: &str,
-    providers: &ProviderSet,
-    store: &CatalogStore,
-) -> Vec<String> {
-    let Some((provider_id, model_id)) = reference.split_once('/') else {
-        return infer_thinking(reference, None).0;
-    };
-    if let Ok(Some(cached)) = store.read(provider_id).await
-        && let Some(entry) = cached.entries.iter().find(|entry| entry.id == model_id)
-        && !entry.thinking_levels.is_empty()
-    {
-        return entry.thinking_levels.clone();
-    }
-    if let Some(entry) = providers
-        .get(provider_id)
-        .and_then(|declaration| declaration.models.iter().find(|entry| entry.id == model_id))
-        && !entry.thinking_levels.is_empty()
-    {
-        return entry.thinking_levels.clone();
-    }
-    infer_thinking(reference, None).0
 }
 
 pub(super) async fn refresh_empty_provider_catalogs(

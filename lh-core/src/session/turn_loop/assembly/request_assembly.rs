@@ -1,20 +1,22 @@
 use std::sync::Mutex;
 
 use crate::{
-    compaction::{MaskPlan, estimate_entries, plan_mask},
-    entry_tree::{EntryKind, EntryOrdinal, EntryTree, MessageEntry},
+    compaction::{MaskPlan, plan_mask},
+    entry_tree::{EntryOrdinal, EntryTree, MessageEntry},
     project_memory::MemoryIndex,
     project_state::project_state_paths,
     provider::ModelRequest,
     request_construction::{
-        ContextReport, PrefixSections, UsageBaseline, assemble_context_report, build_from_entries,
+        ContextReport, PrefixSections, assemble_context_report, build_from_entries,
         render_mcp_section, render_skills_section,
     },
     session_plan::PlanEntry,
     skills,
 };
 
-use crate::session::turn_loop::{compaction_pass, engine::SessionEngine, error::TurnLoopError};
+use crate::session::turn_loop::{
+    compaction_pass, compaction_plan::usage_baseline, engine::SessionEngine, error::TurnLoopError,
+};
 
 struct CachedBranch {
     start: EntryOrdinal,
@@ -251,14 +253,29 @@ pub(in crate::session::turn_loop) async fn assemble_request(
     assemble_request_from_entries(engine, &entries, plan).await
 }
 
-pub(in crate::session::turn_loop) async fn build_context_report(
+pub(in crate::session::turn_loop) async fn open_context_entries(
     engine: &SessionEngine,
-) -> Result<ContextReport, TurnLoopError> {
+) -> Result<Vec<MessageEntry>, TurnLoopError> {
     let leaf = engine
         .entry_tree
         .active_leaf()
         .await
         .map_err(TurnLoopError::EntryTree)?;
+    let start = engine
+        .live_contexts
+        .open_live_context()
+        .await
+        .map_err(TurnLoopError::LiveContext)?
+        .map_or(EntryOrdinal(0), |open| open.start_entry);
+    match leaf {
+        Some(leaf) => chain_entries(engine, leaf, start).await,
+        None => Ok(Vec::new()),
+    }
+}
+
+pub(in crate::session::turn_loop) async fn build_context_report(
+    engine: &SessionEngine,
+) -> Result<ContextReport, TurnLoopError> {
     let plan = engine
         .plan
         .entries()
@@ -268,43 +285,15 @@ pub(in crate::session::turn_loop) async fn build_context_report(
     let skills_section = cached_skills_section(engine).await;
     let skills_present = skills_section.is_some();
     let mcp_present = cached_mcp_section(engine).await.is_some();
-    let start = engine
-        .live_contexts
-        .open_live_context()
-        .await
-        .map_err(TurnLoopError::LiveContext)?
-        .map_or(EntryOrdinal(0), |open| open.start_entry);
-    let entries = match leaf {
-        Some(leaf) => chain_entries(engine, leaf, start).await?,
-        None => Vec::new(),
-    };
+    let entries = open_context_entries(engine).await?;
     let request = assemble_request_from_entries(engine, &entries, &plan).await?;
-    let mut baseline = None;
-    if let Some(row) = engine
+    let last_turn = engine
         .usage
         .last_turn()
         .await
         .map_err(TurnLoopError::Session)?
-        && let (Some(usage), Some(reported_leaf)) = (row.usage, row.leaf)
-    {
-        let last_summary = entries
-            .iter()
-            .rev()
-            .find(|entry| entry.kind == EntryKind::CompactionSummary)
-            .map(|entry| entry.ordinal);
-        if last_summary.is_none_or(|summary| reported_leaf >= summary)
-            && let Some(position) = entries
-                .iter()
-                .position(|entry| entry.ordinal == reported_leaf)
-        {
-            baseline = Some(UsageBaseline {
-                reported: usage,
-                trailing_estimate: estimate_entries(
-                    entries.get(position + 1..).unwrap_or_default(),
-                ),
-            });
-        }
-    }
+        .and_then(|row| row.usage.zip(row.leaf));
+    let baseline = usage_baseline(&entries, last_turn);
     let (window, _) = compaction_pass::model_window(engine).await;
     Ok(assemble_context_report(
         &crate::request_construction::ContextReportInput {

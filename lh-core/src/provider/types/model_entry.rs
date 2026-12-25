@@ -20,6 +20,23 @@ pub struct ModelCapabilities {
 }
 
 impl ModelEntry {
+    pub(crate) fn completed_by(self, other: Self) -> Self {
+        Self {
+            id: self.id,
+            display_name: self.display_name.or(other.display_name),
+            context_window: self.context_window.or(other.context_window),
+            output_limit: self.output_limit.or(other.output_limit),
+            thinking_levels: if self.thinking_levels.is_empty() {
+                other.thinking_levels
+            } else {
+                self.thinking_levels
+            },
+            thinking_style: self.thinking_style.or(other.thinking_style),
+            input_image: self.input_image.or(other.input_image),
+            format: self.format.or(other.format),
+        }
+    }
+
     pub fn capabilities(&self) -> ModelCapabilities {
         ModelCapabilities {
             thinking_levels: self.thinking_levels.clone(),

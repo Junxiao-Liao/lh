@@ -110,10 +110,6 @@ pub enum EngineMessage {
         scope: lh_core::api::config::WriteScope,
         result: Result<(), String>,
     },
-    ModelWindowLoaded {
-        session: String,
-        window: Option<u64>,
-    },
     TreeLoaded {
         session: String,
         entries: Vec<lh_core::api::session::MessageEntry>,
@@ -132,6 +128,10 @@ pub enum EngineMessage {
     BtwReplied {
         session: String,
         reply: BtwReply,
+    },
+    ContextMeasured {
+        session: String,
+        usage: lh_core::api::session::ContextUsage,
     },
     ContextLoaded {
         session: String,

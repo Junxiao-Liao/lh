@@ -29,6 +29,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         | EngineMessage::PlanLoaded { .. }
         | EngineMessage::PlanWritten(_)
         | EngineMessage::BtwReplied { .. }
+        | EngineMessage::ContextMeasured { .. }
         | EngineMessage::ContextLoaded { .. }
         | EngineMessage::TaskOutputLoaded { .. }
         | EngineMessage::CompactionRequested { .. }
@@ -46,7 +47,6 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         EngineMessage::ModelsLoaded { .. }
         | EngineMessage::ConfigModelSlotLoaded { .. }
         | EngineMessage::OnboardingModelsLoaded { .. }
-        | EngineMessage::ModelWindowLoaded { .. }
         | EngineMessage::ModelSet { .. } => model_reply::handle(state, message),
         EngineMessage::ConfigLoaded { .. }
         | EngineMessage::ConfigWritten(_)

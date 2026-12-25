@@ -77,7 +77,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
 
         let mut model_levels = HashMap::new();
         for reference in model_refs {
-            let levels = lookup_model_levels(&catalog_store, &reference).await;
+            let levels = catalog_store.thinking_levels(&reference).await;
             model_levels.insert(reference, levels);
         }
 
@@ -146,20 +146,6 @@ async fn populate_extension_state(
         );
         extension.config_values = config_values;
     }
-}
-
-async fn lookup_model_levels(
-    catalog_store: &lh_core::api::models::CatalogStore,
-    reference: &str,
-) -> Vec<String> {
-    if let Some((provider_id, model_id)) = reference.split_once('/')
-        && let Ok(Some(cached)) = catalog_store.read(provider_id).await
-        && let Some(entry) = cached.entries.iter().find(|entry| entry.id == model_id)
-        && !entry.thinking_levels.is_empty()
-    {
-        return entry.thinking_levels.clone();
-    }
-    lh_core::api::models::infer_thinking(reference, None).0
 }
 
 #[cfg(feature = "bundled")]

@@ -118,6 +118,19 @@ pub fn spawn_load_plan(handles: &Handles, session: String) {
     });
 }
 
+pub fn spawn_measure_context(handles: &Handles, session: String) {
+    let Some(bridge) = handles.bridges.get(&session) else {
+        return;
+    };
+    let runner = std::sync::Arc::clone(bridge.runner());
+    let tx = handles.engine_tx.clone();
+    tokio::spawn(async move {
+        if let Ok(usage) = runner.context_usage().await {
+            let _ = tx.send(EngineMessage::ContextMeasured { session, usage });
+        }
+    });
+}
+
 pub fn spawn_load_context(handles: &Handles, session: String) {
     let runner = handles
         .bridges

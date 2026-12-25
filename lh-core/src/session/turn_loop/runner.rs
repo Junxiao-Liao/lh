@@ -11,7 +11,7 @@ use crate::{
     input_admission::DurableInput,
     project_state::{ProjectStatePaths, project_state_paths},
     provider::{ModelStreamEvent, Provider},
-    request_construction::ContextReport,
+    request_construction::{ContextReport, ContextUsage},
     session::{SessionMetadata, UsageTotals, usage_totals},
     session_debug_log::DebugEventKind,
     session_plan::PlanEntry,
@@ -332,6 +332,10 @@ impl SessionRunner {
             .await
             .map_err(TurnLoopError::Session)?;
         Ok(usage_totals(&rows))
+    }
+
+    pub async fn context_usage(&self) -> Result<ContextUsage, TurnLoopError> {
+        compaction_pass::context_usage(&self.engine).await
     }
 
     pub async fn context_report(&self) -> Result<ContextReport, TurnLoopError> {

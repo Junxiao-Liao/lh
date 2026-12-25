@@ -34,6 +34,12 @@ impl UsageBaseline {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContextUsage {
+    pub tokens: Option<u64>,
+    pub window: Option<u64>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContextReport {
     pub sections: Vec<ContextSection>,

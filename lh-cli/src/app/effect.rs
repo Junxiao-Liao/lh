@@ -125,6 +125,9 @@ pub enum Effect {
         question: String,
         cancel: tokio_util::sync::CancellationToken,
     },
+    MeasureContext {
+        session: String,
+    },
     LoadContext {
         session: String,
     },
