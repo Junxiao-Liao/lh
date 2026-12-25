@@ -170,3 +170,18 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
 
     verify_uninstall_and_purge(&run, &fixture, &target_bin, &state_files);
 }
+
+#[test]
+fn a_failed_check_names_the_address_once_and_the_reason() {
+    let fixture = UpdateFixture::new("failed-check");
+    let api_url = "http://127.0.0.1:9/api";
+    let failed = fixture
+        .command(&["update", "--check"])
+        .env("LH_RELEASE_API_URL", api_url)
+        .output()
+        .unwrap();
+    let message = String::from_utf8_lossy(&failed.stderr);
+    assert!(!failed.status.success());
+    assert_eq!(message.matches(api_url).count(), 1, "{message}");
+    assert!(message.contains("refused"), "{message}");
+}

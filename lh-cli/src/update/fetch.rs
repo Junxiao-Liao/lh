@@ -138,7 +138,7 @@ impl UpdateHttpClient {
                     t!(
                         super::strings::DOWNLOAD_ERROR,
                         target = url,
-                        error = error.to_string()
+                        error = connection_failure(&error)
                     )
                     .to_string(),
                 )
@@ -172,7 +172,12 @@ impl UpdateHttpClient {
 
         while let Some(chunk) = response.chunk().await.map_err(|error| {
             UpdateError::Download(
-                t!(ERR_READ_FAILED, url = url, error = error.to_string()).to_string(),
+                t!(
+                    ERR_READ_FAILED,
+                    url = url,
+                    error = connection_failure(&error)
+                )
+                .to_string(),
             )
         })? {
             downloaded = downloaded.saturating_add(chunk.len() as u64);
@@ -231,7 +236,7 @@ impl UpdateHttpClient {
             t!(
                 super::strings::DOWNLOAD_ERROR,
                 target = url,
-                error = error.to_string()
+                error = connection_failure(&error)
             )
             .to_string()
         })?;
@@ -250,7 +255,12 @@ impl UpdateHttpClient {
             .map_or(0, |len| len.min(max_bytes));
         let mut bytes = Vec::with_capacity(cap);
         while let Some(chunk) = response.chunk().await.map_err(|error| {
-            t!(ERR_READ_FAILED, url = url, error = error.to_string()).to_string()
+            t!(
+                ERR_READ_FAILED,
+                url = url,
+                error = connection_failure(&error)
+            )
+            .to_string()
         })? {
             if bytes.len().saturating_add(chunk.len()) > max_bytes {
                 return Err(t!(
@@ -288,4 +298,12 @@ fn encode_hex(bytes: &[u8]) -> String {
         let _ = write!(&mut out, "{byte:02x}");
     }
     out
+}
+
+fn connection_failure(error: &reqwest::Error) -> String {
+    std::iter::successors(Some(error as &dyn std::error::Error), |error| {
+        error.source()
+    })
+    .last()
+    .map_or_else(String::new, ToString::to_string)
 }
