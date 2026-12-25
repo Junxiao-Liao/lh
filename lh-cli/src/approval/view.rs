@@ -17,7 +17,7 @@ use crate::theme::Theme;
 pub struct ApprovalView {
     pub question: String,
     pub reason: String,
-    pub place: Option<String>,
+    pub remark: Option<String>,
     pub always: Option<String>,
     pub scroll: usize,
     details: ActionDetails,
@@ -59,7 +59,7 @@ impl ApprovalView {
         Self {
             question: content.question,
             reason: request.reason.clone(),
-            place: content.place,
+            remark: content.remark,
             always: request
                 .always
                 .as_ref()
@@ -77,7 +77,7 @@ impl ApprovalView {
         Self {
             question: visible_line(&t!(TRUST, name = name)),
             reason: t!(TRUST_NOTICE).to_string(),
-            place: None,
+            remark: None,
             always: None,
             scroll: 0,
             details: ActionDetails::Text(summary),

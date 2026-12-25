@@ -177,9 +177,7 @@ impl WriteTool {
             return Ok((None, String::new()));
         };
         let original_text = match files::sniff(bytes) {
-            files::FileKind::Text => {
-                files::normalize(bytes).map_or_default(|original| original.text)
-            }
+            files::FileKind::Text => String::from_utf8_lossy(bytes).into_owned(),
             _ => {
                 return Err(Box::new(file_write_rejected(
                     call,

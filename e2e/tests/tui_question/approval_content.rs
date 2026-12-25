@@ -359,3 +359,41 @@ fn the_count_of_hidden_lines_is_the_whole_rest() {
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Understood.");
 }
+
+#[test]
+fn a_write_without_changed_words_still_says_what_it_does() {
+    let fixture = TestFixture::new("approval-quiet-writes");
+    fs::write(fixture.root.join("windows.txt"), "one\r\ntwo\r\n").unwrap();
+    let write = |call_id: &str, path: &str, content: &str| {
+        tool_call(
+            call_id,
+            "write",
+            json!({ "path": path, "content": content }),
+        )
+    };
+    let server = MockLlmServer::start(
+        vec![
+            tool_call("look", "read", json!({ "path": "windows.txt" })),
+            write("same", "windows.txt", "one\r\ntwo\r\n"),
+            write("endings", "windows.txt", "one\ntwo\n"),
+            write("empty", "empty.txt", ""),
+            final_text("Understood."),
+        ],
+        NEEDS_DECISION,
+    );
+    let mut pty = spawn_asking(&fixture, &server, "manual", (100, 30));
+    wait_for(&mut pty, "/model");
+    pty.write("write them\r").unwrap();
+    let mut asked = |shown: &str| {
+        wait_for_screen(
+            &mut pty,
+            |text| text.contains(shown) && text.contains("enter confirm"),
+            shown,
+        );
+        pty.write("\x1b").unwrap();
+    };
+    asked("The content stays the same.");
+    asked(r"- one\r");
+    asked("an empty file");
+    wait_for(&mut pty, "Understood.");
+}

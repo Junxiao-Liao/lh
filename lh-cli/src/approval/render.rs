@@ -187,9 +187,9 @@ fn title_and_body(
         body.push(Line::default());
         body.extend(details.iter().cloned());
     }
-    if let Some(place) = &view.place {
+    if let Some(remark) = &view.remark {
         body.extend(
-            wrap_line(place, text_width)
+            wrap_line(remark, text_width)
                 .into_iter()
                 .map(|segment| indented(segment, Style::default().fg(theme.text_muted))),
         );

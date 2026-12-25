@@ -1,6 +1,9 @@
 use std::path::Path;
 
-use lh_core::api::tools::{Action, ExecutionLocation, GrantKey, MemoryWriteKind, PathWriteKind};
+use lh_core::api::tools::{
+    Action, CommandAction, ExecutionLocation, GrantKey, MemoryWriteKind, PathWriteAction,
+    PathWriteKind,
+};
 use rust_i18n::t;
 
 use super::{
@@ -8,16 +11,16 @@ use super::{
     strings::{
         ALWAYS_COMMAND, ALWAYS_CONNECT, ALWAYS_READ, ALWAYS_SUBAGENT, ALWAYS_TOOL, ALWAYS_WORKFLOW,
         ALWAYS_WORKFLOW_AGENTS, ALWAYS_WRITE, ALWAYS_WRITING_SUBAGENT, CALL_TOOL, CHANGE_PATH,
-        CONNECT, CREATE_PATH, DELETE_PATH, DIRECTORY, FORGET, IN_SANDBOX, OUTSIDE_SANDBOX,
-        READ_PATH, REMEMBER, RUN_COMMAND, RUN_WORKFLOW, START_SUBAGENT, START_WRITING_SUBAGENT,
-        UPDATE_MEMORY, WORKFLOW_AGENTS, WORKFLOW_ARGUMENTS,
+        CONNECT, CREATE_PATH, DELETE_PATH, DIRECTORY, EMPTY_FILE, FORGET, IN_SANDBOX,
+        OUTSIDE_SANDBOX, READ_PATH, REMEMBER, RUN_COMMAND, RUN_WORKFLOW, SAME_CONTENT,
+        START_SUBAGENT, START_WRITING_SUBAGENT, UPDATE_MEMORY, WORKFLOW_AGENTS, WORKFLOW_ARGUMENTS,
     },
 };
 
 pub struct ActionContent {
     pub question: String,
     pub details: ActionDetails,
-    pub place: Option<String>,
+    pub remark: Option<String>,
 }
 
 pub enum ActionDetails {
@@ -107,17 +110,27 @@ pub fn describe_action(action: &Action, workspace_root: &Path) -> ActionContent 
             ),
         ),
     };
+    let remark = match action {
+        Action::Command(command) => place(command, workspace_root),
+        Action::PathWrite(write) => what_an_empty_diff_means(write),
+        _ => None,
+    };
     ActionContent {
         question: visible_line(&question),
         details,
-        place: place(action, workspace_root).map(|text| visible_line(&text)),
+        remark: remark.map(|text| visible_line(&text)),
     }
 }
 
-fn place(action: &Action, workspace_root: &Path) -> Option<String> {
-    let Action::Command(command) = action else {
-        return None;
+fn what_an_empty_diff_means(write: &PathWriteAction) -> Option<String> {
+    let meaning = match write.kind {
+        PathWriteKind::Create | PathWriteKind::Delete => EMPTY_FILE,
+        PathWriteKind::Change => SAME_CONTENT,
     };
+    (!write.diff.contains("\n@@ ")).then(|| t!(meaning).into_owned())
+}
+
+fn place(command: &CommandAction, workspace_root: &Path) -> Option<String> {
     let directory = (command.working_directory != workspace_root).then(|| {
         t!(
             DIRECTORY,

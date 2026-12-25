@@ -10,6 +10,8 @@
 "approval.create_path" = "Create %{path}?"
 "approval.change_path" = "Change %{path}?"
 "approval.delete_path" = "Delete %{path}?"
+"approval.empty_file" = "an empty file"
+"approval.same_content" = "The content stays the same."
 "approval.connect" = "Connect to %{host}?"
 "approval.remember" = "Remember this for this project?"
 "approval.update_memory" = "Change this memory of the project?"
