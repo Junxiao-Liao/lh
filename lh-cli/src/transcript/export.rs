@@ -6,7 +6,7 @@ use super::{
         EXPORT_ASSISTANT_HEADING, EXPORT_ASSISTANT_PROGRESS_HEADING, EXPORT_DURATION_LINE,
         EXPORT_FULL_OUTPUT_LINE, EXPORT_INPUT_HEADING, EXPORT_MASKED_NOTE, EXPORT_MODEL_LINE,
         EXPORT_OUTPUT_HEADING, EXPORT_PLAN_HEADING, EXPORT_SESSION_LINE, EXPORT_THINKING_SUMMARY,
-        EXPORT_TITLE, EXPORT_TOOL_HEADING, EXPORT_USER_HEADING,
+        EXPORT_TITLE, EXPORT_TOOL_HEADING, EXPORT_USER_HEADING, STATUS_INTERRUPTED,
     },
     tool_summary::outcome_label,
 };
@@ -33,11 +33,18 @@ fn render_block(block: &Block, output: &mut String) {
             let display = crate::skills::display_text(text);
             push_text(&display, output);
         }
-        Block::Assistant { thinking, text } => {
+        Block::Assistant {
+            thinking,
+            text,
+            interrupted,
+        } => {
             output.push_str(t!(EXPORT_ASSISTANT_HEADING).as_ref());
             output.push_str("\n\n");
             push_thinking(thinking.as_deref(), output);
             push_text(text, output);
+            if *interrupted {
+                push_text(&format!("_{}_", t!(STATUS_INTERRUPTED)), output);
+            }
         }
         Block::Streaming { thinking, text } => {
             output.push_str(t!(EXPORT_ASSISTANT_PROGRESS_HEADING).as_ref());

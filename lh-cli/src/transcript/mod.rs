@@ -16,7 +16,9 @@ pub use block::{Block, BlockId};
 pub use copy_text::{line_selection, trim_copied_edges, word_selection};
 pub use drag_selection::{DragSelection, apply_highlight, extract_markdown};
 pub use export::transcript_markdown;
-pub use from_entries::{delivered_input_block, entries_to_blocks, subtask_report_block};
+pub use from_entries::{
+    delivered_input_block, entries_to_blocks, show_as_running, subtask_report_block,
+};
 pub use markdown::{
     char_display_width, display_width, markdown_lines, render_markdown, wrap_line, wrap_with_joins,
 };

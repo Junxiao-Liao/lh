@@ -20,11 +20,9 @@ use crate::{
 
 pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut Handles) {
     match effect {
-        Effect::Submit { session, text } => submit(session, text, state, handles).await,
+        Effect::Submit { session, text } => submit(session, text, handles).await,
         Effect::Interrupt { session } => {
-            if let Some(bridge) = handles.bridges.get(&session) {
-                bridge.interrupt();
-            }
+            interrupt(&session, state, handles);
         }
         Effect::OpenSession { id } => Box::pin(open_session(id, state, handles)).await,
         Effect::NewSession => new_session(state, handles),
@@ -55,7 +53,33 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
     }
 }
 
-async fn submit(session: String, text: String, state: &mut AppState, handles: &mut Handles) {
+fn interrupt(session: &str, state: &mut AppState, handles: &mut Handles) {
+    if let Some(bridge) = handles.bridges.get(session) {
+        bridge.interrupt();
+        return;
+    }
+    let Some(actions) = handles.actions_after_open.get_mut(session) else {
+        return;
+    };
+    let Some(session_state) = state.sessions.get_mut(session) else {
+        return;
+    };
+    let (prompts, others) = std::mem::take(actions)
+        .into_iter()
+        .partition::<Vec<_>, _>(|action| matches!(action, PendingSessionAction::Submit { .. }));
+    *actions = others;
+    let texts = prompts
+        .into_iter()
+        .filter_map(|action| match action {
+            PendingSessionAction::Submit { text } => Some(text),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    session_state.take_back_prompts(&texts);
+    state.clear_interrupting_toast();
+}
+
+async fn submit(session: String, text: String, handles: &mut Handles) {
     if !handles.bridges.contains_key(&session) {
         if let Err(error) = spawn_session_open(
             &session,
@@ -70,17 +94,14 @@ async fn submit(session: String, text: String, state: &mut AppState, handles: &m
         }
         return;
     }
-    if let Some(bridge) = handles.bridges.get(&session) {
-        if let Some(session_state) = state.sessions.get_mut(&session) {
-            session_state.turn_started_ms = Some(now_ms().0);
-        }
-        if let Err(error) = bridge.submit(&text).await {
-            let _ = handles.engine_tx.send(EngineMessage::SubmitFailed {
-                session,
-                text,
-                error,
-            });
-        }
+    if let Some(bridge) = handles.bridges.get(&session)
+        && let Err(error) = bridge.submit(&text).await
+    {
+        let _ = handles.engine_tx.send(EngineMessage::SubmitFailed {
+            session,
+            text,
+            error,
+        });
     }
 }
 

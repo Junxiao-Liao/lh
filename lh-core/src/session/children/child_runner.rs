@@ -387,7 +387,7 @@ pub(super) async fn inspect_database(database: &SessionDatabase) -> ChildDatabas
                 if let Ok(partial) = payload_partial_assistant(&entry.payload)
                     && !partial.text.trim().is_empty()
                 {
-                    last_assistant = Some(format!("{}\n[interrupted]", partial.text));
+                    last_assistant = Some(partial.text);
                 }
             }
             EntryKind::ToolCall => {

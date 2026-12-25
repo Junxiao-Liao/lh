@@ -7,6 +7,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use lh_core::api::models::ProviderErrorKind;
 use lh_core::api::session::{
     Interrupt, SessionCapabilities, SessionRunner, SubmitHandle, TurnLoopError,
 };
@@ -129,7 +130,7 @@ impl SessionBridge {
             let outcome = match Box::pin(runner.run_turns(&mut clock)).await {
                 Ok(turns) => TurnOutcome::Completed(turns.len()),
                 Err(TurnLoopError::Interrupted) => TurnOutcome::Interrupted,
-                Err(error) => TurnOutcome::Failed(error.to_string()),
+                Err(error) => TurnOutcome::Failed(describe_failure(&error)),
             };
             turn_running.store(false, Ordering::SeqCst);
             let sandbox_summary = cached_sandbox_summary(&runner);
@@ -145,6 +146,15 @@ impl SessionBridge {
         self.interrupt.request();
         self.runner.terminate_background(now_ms()).await;
         Box::pin(self.runner.end_session()).await;
+    }
+}
+
+fn describe_failure(error: &TurnLoopError) -> String {
+    match error {
+        TurnLoopError::Provider(provider) if provider.kind == ProviderErrorKind::Authentication => {
+            format!("{error}\n{}", rust_i18n::t!("app.sign_in_again"))
+        }
+        _ => error.to_string(),
     }
 }
 

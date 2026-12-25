@@ -210,9 +210,9 @@ fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
         }
         return Vec::new();
     }
-    let running = state.active_session().is_some_and(|session| {
-        session.running_turn || session.turn_started_ms.is_some() || session.active_slash_runs > 0
-    });
+    let running = state
+        .active_session()
+        .is_some_and(|session| session.is_working() || session.active_slash_runs > 0);
     if running {
         let now = crate::engine::now_ms().0.max(0) as u64;
         if state
@@ -262,9 +262,9 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
         state.last_empty_esc_ms = None;
         return Vec::new();
     }
-    let running = state.active_session().is_some_and(|session| {
-        session.running_turn || session.turn_started_ms.is_some() || session.active_slash_runs > 0
-    });
+    let running = state
+        .active_session()
+        .is_some_and(|session| session.is_working() || session.active_slash_runs > 0);
     if running {
         let session = state.active_id.clone();
         state.set_toast(t!("app.interrupting"), ToastKind::Info);

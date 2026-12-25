@@ -162,30 +162,51 @@ impl Transcript {
         }
     }
 
-    pub fn flush_streaming_before_tool(&mut self) {
-        if !matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
-            return;
+    pub fn stop_unfinished_blocks(&mut self) -> bool {
+        if self.finish_streaming(true) {
+            return true;
         }
-        if let Some((Block::Streaming { thinking, text }, id)) = self.pop_last_with_id() {
-            if !thinking.trim().is_empty() || !text.trim().is_empty() {
-                let kept_thinking = (!thinking.trim().is_empty()).then_some(thinking);
-                let preserved_id = if kept_thinking.is_some() {
-                    id
-                } else {
-                    self.fold_overrides.remove(&id);
-                    next_block_id()
-                };
-                self.push_with_id(
-                    Block::Assistant {
-                        thinking: kept_thinking,
-                        text,
-                    },
-                    preserved_id,
-                );
+        let mut stopped = false;
+        for index in (0..self.blocks.len()).rev() {
+            let Some(Block::Tool {
+                outcome, live_tail, ..
+            }) = self.blocks.get_mut(index)
+            else {
+                break;
+            };
+            if outcome.is_none() {
+                *outcome = Some(ToolOutcome::Interrupted);
+                *live_tail = None;
+                stopped = true;
+                self.bump_version(index);
             } else {
-                self.fold_overrides.remove(&id);
+                stopped |= *outcome == Some(ToolOutcome::Interrupted);
             }
         }
+        stopped
+    }
+
+    fn finish_streaming(&mut self, interrupted: bool) -> bool {
+        if !matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
+            return false;
+        }
+        let Some((Block::Streaming { thinking, text }, id)) = self.pop_last_with_id() else {
+            return false;
+        };
+        let thinking = (!thinking.trim().is_empty()).then_some(thinking);
+        if thinking.is_none() && text.trim().is_empty() {
+            self.fold_overrides.remove(&id);
+            return false;
+        }
+        self.push_with_id(
+            Block::Assistant {
+                thinking,
+                text,
+                interrupted,
+            },
+            id,
+        );
+        true
     }
 
     pub fn commit_assistant_message(&mut self, text: String) {
@@ -207,11 +228,18 @@ impl Transcript {
                 (None, None)
             };
         let id = preserved_id.unwrap_or_else(next_block_id);
-        self.push_with_id(Block::Assistant { thinking, text }, id);
+        self.push_with_id(
+            Block::Assistant {
+                thinking,
+                text,
+                interrupted: false,
+            },
+            id,
+        );
     }
 
     pub fn tool_started(&mut self, call_id: &str, tool_name: &str, operation: &str) {
-        self.flush_streaming_before_tool();
+        self.finish_streaming(false);
         self.push(Block::Tool {
             call_id: call_id.to_owned(),
             tool_name: tool_name.to_owned(),

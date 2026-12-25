@@ -188,3 +188,33 @@ fn long_failure_reason_wraps_in_the_dock_and_is_complete_in_the_child_view() {
     let child = wait_for(&mut pty, "explore failed:");
     assert!(child.contains("LAST_WORDS"), "{child}");
 }
+
+#[test]
+fn a_running_subagent_is_shown_as_running_and_not_as_interrupted() {
+    let part = || MockTurnReply::GatedPartialText {
+        prefix: "PART_OF_AN_ANSWER".to_owned(),
+    };
+    let server = MockLlmServer::start_texts(vec![spawn_child(true), part(), part()]);
+    let fixture = fixture_with("subagent-running-view", &server);
+    let mut pty = fixture.spawn_tui(120, 32);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("delegate\r").unwrap();
+    server.wait_for_requests(3, Duration::from_secs(8));
+    pty.write("\x1b[B").unwrap();
+    wait_for(&mut pty, "enter inspect");
+    pty.write("\r").unwrap();
+    let child = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("read-only") && screen.contains("PART_OF_AN_ANSWER"),
+        "the unfinished answer of the subagent",
+    );
+    assert!(child.contains("running"), "{child}");
+    assert!(!child.contains("interrupted"), "{child}");
+
+    server.release_holds();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("PART_OF_AN_ANSWER") && !screen.contains("running"),
+        "the finished subagent",
+    );
+}

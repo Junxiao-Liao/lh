@@ -21,6 +21,7 @@ pub(super) fn apply_session_event(
     match event {
         SessionEvent::TurnStarted => {
             session_state.running_turn = true;
+            session_state.turn_started_ms = Some(crate::engine::now_ms().0);
         }
         SessionEvent::InputsDelivered { texts } => {
             for text in texts {

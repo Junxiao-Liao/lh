@@ -126,16 +126,22 @@ impl SessionState {
         }
     }
 
-    pub fn take_back_prompt(&mut self, text: &str) {
-        if self
-            .take_undelivered(text)
-            .is_some_and(|prompt| prompt.is_in_transcript)
-        {
-            self.transcript.pop_last_user_if(text);
+    pub fn take_back_prompts(&mut self, texts: &[String]) {
+        for text in texts.iter().rev() {
+            if self
+                .take_undelivered(text)
+                .is_some_and(|prompt| prompt.is_in_transcript)
+            {
+                self.transcript.pop_last_user_if(text);
+            }
         }
         if self.composer.is_empty() {
-            self.composer.set_text(text);
+            self.composer.set_text(&texts.join("\n\n"));
         }
+    }
+
+    pub fn is_working(&self) -> bool {
+        self.running_turn || !self.undelivered_prompts.is_empty()
     }
 
     pub fn waiting_prompts(&self) -> impl Iterator<Item = &str> {
@@ -381,6 +387,16 @@ impl AppState {
         self.sessions.get_mut(&id)
     }
 
+    pub fn is_running_child(&self, session: &str) -> bool {
+        self.sessions
+            .values()
+            .flat_map(|parent| &parent.children)
+            .any(|child| {
+                child.child_id.as_str() == session
+                    && child.state == lh_core::api::session::TaskState::Running
+            })
+    }
+
     pub fn viewing_child(&self) -> bool {
         !self.view_stack.is_empty()
     }
@@ -426,8 +442,7 @@ impl AppState {
     pub fn switching_busy(&self) -> bool {
         let root = self.root_session_id();
         self.sessions.get(root).is_some_and(|session| {
-            session.running_turn
-                || session.turn_started_ms.is_some()
+            session.is_working()
                 || session.active_slash_runs > 0
                 || session
                     .tasks
@@ -446,6 +461,17 @@ impl AppState {
 
     pub fn set_sticky_toast(&mut self, text: impl Into<String>, kind: ToastKind) {
         self.toast = Some(Toast::sticky(text, kind));
+    }
+
+    pub fn clear_interrupting_toast(&mut self) {
+        let is_interrupting = |toast: &Toast| {
+            ["app.interrupting", "app.interrupting_ctrl_c"]
+                .iter()
+                .any(|key| rust_i18n::t!(*key) == toast.text)
+        };
+        if self.toast.as_ref().is_some_and(is_interrupting) {
+            self.toast = None;
+        }
     }
 
     pub fn clear_expired_toast(&mut self) -> bool {

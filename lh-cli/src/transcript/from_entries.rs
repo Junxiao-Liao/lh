@@ -57,6 +57,7 @@ fn apply_entry(
             blocks.push(Block::Assistant {
                 thinking: pending_thinking.take(),
                 text,
+                interrupted: false,
             });
         }
         EntryPayload::PartialAssistant(partial) => {
@@ -68,13 +69,11 @@ fn apply_entry(
                     None => Some(partial.thinking),
                 }
             };
-            let tag = rust_i18n::t!(super::strings::INTERRUPTED_TAG);
-            let text = if partial.text.trim().is_empty() {
-                tag.to_string()
-            } else {
-                format!("{}\n{tag}", partial.text)
-            };
-            blocks.push(Block::Assistant { thinking, text });
+            blocks.push(Block::Assistant {
+                thinking,
+                text: partial.text,
+                interrupted: true,
+            });
         }
         EntryPayload::UserMessage(text) => {
             flush_pending_thinking(pending_thinking, blocks);
@@ -132,6 +131,16 @@ fn apply_entry(
     }
 }
 
+pub fn show_as_running(blocks: &mut [Block]) {
+    match blocks.last_mut() {
+        Some(Block::Assistant { interrupted, .. }) => *interrupted = false,
+        Some(Block::Tool { outcome, .. }) if *outcome == Some(ToolOutcome::Unknown) => {
+            *outcome = None;
+        }
+        _ => {}
+    }
+}
+
 fn reasoning_text(blocks: &[ReasoningBlock]) -> Option<String> {
     let text = blocks
         .iter()
@@ -149,6 +158,7 @@ fn flush_pending_thinking(pending_thinking: &mut Option<String>, blocks: &mut Ve
         blocks.push(Block::Assistant {
             thinking: Some(thinking),
             text: String::new(),
+            interrupted: false,
         });
     }
 }

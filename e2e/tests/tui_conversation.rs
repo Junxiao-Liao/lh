@@ -11,6 +11,8 @@ mod cut_answers;
 mod queued_prompts;
 #[path = "tui_conversation/tool_rows.rs"]
 mod tool_rows;
+#[path = "tui_conversation/unfinished_turns.rs"]
+mod unfinished_turns;
 
 use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::TestFixture;

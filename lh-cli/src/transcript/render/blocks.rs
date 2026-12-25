@@ -10,14 +10,17 @@ use crate::{
         block::Block,
         markdown::render_markdown,
         rendered_line::RenderedLine,
-        strings::{COMPACTED_DIVIDER, IN_SYSTEM_PROMPT_TAG, THINKING_HEADER, THOUGHT_SUMMARY},
+        strings::{
+            COMPACTED_DIVIDER, IN_SYSTEM_PROMPT_TAG, STATUS_INTERRUPTED, THINKING_HEADER,
+            THOUGHT_SUMMARY,
+        },
         tool_summary::{ToolRenderSpec, line_count_label, render_tool},
     },
     ui::{
         PanelTone, box_lines,
         glyphs::{
             BACKGROUND, CALLOUT_BAR, COLLAPSED, CONTENT_GUTTER, EMPTY_GUTTER, ERROR_GUTTER,
-            EXPANDED, FOCUS_GUTTER, HAIRLINE,
+            EXPANDED, FOCUS_GUTTER, HAIRLINE, INTERRUPTED,
         },
         text::{display_width, truncate_ellipsis, wrap_with_joins},
     },
@@ -33,11 +36,24 @@ pub(super) fn render_block(
     let width = width.max(12);
     match block {
         Block::User { text } => render_user_block(text, width, theme),
-        Block::Assistant { thinking, text } => {
-            render_assistant_block(thinking.as_deref(), text, width, brief_mode, theme)
+        Block::Assistant {
+            thinking,
+            text,
+            interrupted,
+        } => {
+            let mut lines =
+                render_assistant_block(thinking.as_deref(), text, width, brief_mode, theme);
+            if *interrupted {
+                lines.push(interrupted_mark(theme));
+            }
+            lines.push(RenderedLine::empty());
+            lines
         }
         Block::Streaming { thinking, text } => {
-            render_assistant_block(Some(thinking.as_str()), text, width, brief_mode, theme)
+            let mut lines =
+                render_assistant_block(Some(thinking.as_str()), text, width, brief_mode, theme);
+            lines.push(RenderedLine::empty());
+            lines
         }
         Block::Notice(notice) => render_notice(notice, width, brief_mode, theme),
         Block::Message { text, is_error } => render_message(text, *is_error, width, theme),
@@ -168,8 +184,17 @@ fn render_assistant_block(
     if !text.is_empty() {
         lines.extend(render_markdown(text, width, theme));
     }
-    lines.push(RenderedLine::empty());
     lines
+}
+
+fn interrupted_mark(theme: &Theme) -> RenderedLine {
+    let mark = format!("{INTERRUPTED} {}", rust_i18n::t!(STATUS_INTERRUPTED));
+    RenderedLine::plain(
+        Line::from(Span::styled(mark, Style::default().fg(theme.warning))),
+        String::new(),
+        0,
+        None,
+    )
 }
 
 fn render_notice(
@@ -217,8 +242,12 @@ fn render_notice(
     push_guttered_text(
         &mut lines,
         shown.trim(),
-        (CONTENT_GUTTER, theme.text_faint),
-        Style::default().fg(theme.text_muted),
+        &GutteredText {
+            gutter: CONTENT_GUTTER,
+            continued_gutter: CONTENT_GUTTER,
+            gutter_color: theme.text_faint,
+            style: Style::default().fg(theme.text_muted),
+        },
         width,
     );
     lines.push(RenderedLine::empty());
@@ -227,37 +256,55 @@ fn render_notice(
 
 fn render_message(text: &str, is_error: bool, width: usize, theme: &Theme) -> Vec<RenderedLine> {
     let mut lines = Vec::new();
-    let (gutter, gutter_color, style) = if is_error {
-        (ERROR_GUTTER, theme.error, Style::default().fg(theme.error))
+    let look = if is_error {
+        GutteredText {
+            gutter: ERROR_GUTTER,
+            continued_gutter: EMPTY_GUTTER,
+            gutter_color: theme.error,
+            style: Style::default().fg(theme.error),
+        }
     } else {
-        (
-            CALLOUT_BAR,
-            theme.border,
-            Style::default()
+        GutteredText {
+            gutter: CALLOUT_BAR,
+            continued_gutter: CALLOUT_BAR,
+            gutter_color: theme.border,
+            style: Style::default()
                 .fg(theme.text_muted)
                 .add_modifier(Modifier::ITALIC),
-        )
+        }
     };
-    push_guttered_text(&mut lines, text, (gutter, gutter_color), style, width);
+    push_guttered_text(&mut lines, text, &look, width);
     lines.push(RenderedLine::empty());
     lines
+}
+
+struct GutteredText {
+    gutter: &'static str,
+    continued_gutter: &'static str,
+    gutter_color: Color,
+    style: Style,
 }
 
 fn push_guttered_text(
     lines: &mut Vec<RenderedLine>,
     text: &str,
-    (gutter, gutter_color): (&'static str, Color),
-    style: Style,
+    look: &GutteredText,
     width: usize,
 ) {
     if text.is_empty() {
         return;
     }
-    for (segment, join) in wrap_with_joins(text, width.saturating_sub(2).max(8)) {
+    let rows = wrap_with_joins(text, width.saturating_sub(2).max(8));
+    for (index, (segment, join)) in rows.into_iter().enumerate() {
+        let gutter = if index == 0 {
+            look.gutter
+        } else {
+            look.continued_gutter
+        };
         lines.push(RenderedLine::plain(
             Line::from(vec![
-                Span::styled(gutter, Style::default().fg(gutter_color)),
-                Span::styled(segment.clone(), style),
+                Span::styled(gutter, Style::default().fg(look.gutter_color)),
+                Span::styled(segment.clone(), look.style),
             ]),
             segment,
             2,

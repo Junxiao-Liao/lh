@@ -11,6 +11,7 @@ pub enum Block {
     Assistant {
         thinking: Option<String>,
         text: String,
+        interrupted: bool,
     },
     Streaming {
         thinking: String,

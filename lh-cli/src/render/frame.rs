@@ -416,11 +416,12 @@ fn draw_status_bar(
         model: session.model.clone(),
         effort: crate::models::effort_label(state.thinking).to_owned(),
         generation_rate: session.generation.rate(),
-        running: session.running_turn,
+        running: session.is_working() || state.is_running_child(&session.id),
+        stoppable: session.is_working(),
         backgroundable_running: has_backgroundable_running(session),
-        elapsed_ms: session.turn_started_ms.map_or(0, |start| {
-            crate::engine::now_ms().0.saturating_sub(start) as u64
-        }),
+        elapsed_ms: session
+            .turn_started_ms
+            .map(|start| crate::engine::now_ms().0.saturating_sub(start).max(0) as u64),
         waiting_for_user: !state.user_requests.is_empty(),
         sandbox: sandbox_status_label(session),
         scroll_offset: metrics.clamped_scroll_offset,

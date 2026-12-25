@@ -100,7 +100,7 @@ fn an_approval_waits_visibly_below_a_full_screen_page() {
     let mut pty = spawn_asking(&fixture, &server, "manual", (100, 30));
     wait_for(&mut pty, "/model");
     pty.write("wait a moment\r").unwrap();
-    wait_for(&mut pty, "esc stop");
+    server.wait_for_requests(1, Duration::from_secs(8));
     pty.write("make a file\r").unwrap();
     wait_for(&mut pty, "· queued");
     pty.write("/config\r").unwrap();
