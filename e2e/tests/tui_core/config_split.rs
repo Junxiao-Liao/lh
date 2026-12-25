@@ -96,7 +96,7 @@ fn config_split_rail_focus_preview_and_home_end_navigation() {
     pty.write("\x1b[B").unwrap();
     wait_for(&mut pty, "Permission mode, saved grants, trust");
     pty.write("\x1b[C").unwrap();
-    wait_for(&mut pty, "manual asks every mutation");
+    wait_for(&mut pty, "manual asks before every change");
     pty.write("\x1b[D").unwrap();
     wait_for(&mut pty, "Permission mode, saved grants, trust");
     pty.write("\x1b[F").unwrap();

@@ -9,6 +9,8 @@ pub const INHERIT: &str = "↳ ";
 
 pub const ON: &str = "✓";
 pub const OFF: &str = "✗";
+pub const CHOSEN: &str = "●";
+pub const NOT_CHOSEN: &str = "○";
 pub const TOGGLE_ON: &str = "✓";
 pub const TOGGLE_OFF: &str = "✗";
 pub const CHECK_TODO: &str = "[ ]";

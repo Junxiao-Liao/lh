@@ -22,12 +22,14 @@ pub(crate) fn handle_overlay_click(
     target: &HitTarget,
     is_double: bool,
 ) -> Vec<Effect> {
-    if matches!(state.active_overlay(), Some(Overlay::Onboarding(flow)) if flow.confirm_quit) {
-        return match target {
-            HitTarget::OnboardingQuitStay => handle_overlay(state, Key::Esc),
-            HitTarget::OnboardingQuitExit => handle_overlay(state, Key::Enter),
-            _ => Vec::new(),
+    if let Some(Overlay::Onboarding(flow)) = state.active_overlay_mut()
+        && flow.quit_question.is_some()
+    {
+        let HitTarget::OnboardingQuit(choice) = *target else {
+            return Vec::new();
         };
+        flow.quit_question = Some(choice);
+        return handle_overlay(state, Key::Enter);
     }
     let mut activate = is_double;
     match *target {

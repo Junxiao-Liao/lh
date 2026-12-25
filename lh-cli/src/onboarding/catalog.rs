@@ -15,94 +15,39 @@ pub struct OnboardingStatus<'a> {
 }
 
 #[cfg(feature = "bundled")]
-pub fn permission_modes() -> &'static [(&'static str, &'static str, &'static str)] {
+pub fn permission_modes() -> &'static [(&'static str, &'static str)] {
     &[
-        (
-            "manual",
-            "onboarding.permission_manual_summary",
-            "onboarding.permission_manual_description",
-        ),
-        (
-            "allow_edits",
-            "onboarding.permission_allow_edits_summary",
-            "onboarding.permission_allow_edits_description",
-        ),
-        (
-            "auto",
-            "onboarding.permission_auto_summary",
-            "onboarding.permission_auto_description",
-        ),
-        (
-            "more_auto",
-            "onboarding.permission_more_auto_summary",
-            "onboarding.permission_more_auto_description",
-        ),
-        (
-            "yolo",
-            "onboarding.permission_yolo_summary",
-            "onboarding.permission_yolo_description",
-        ),
+        ("manual", "onboarding.permission_manual_summary"),
+        ("allow_edits", "onboarding.permission_allow_edits_summary"),
+        ("auto", "onboarding.permission_auto_summary"),
+        ("more_auto", "onboarding.permission_more_auto_summary"),
+        ("yolo", "onboarding.permission_yolo_summary"),
     ]
 }
 
 #[cfg(not(feature = "bundled"))]
-pub fn permission_modes() -> &'static [(&'static str, &'static str, &'static str)] {
+pub fn permission_modes() -> &'static [(&'static str, &'static str)] {
     &[
-        (
-            "manual",
-            "onboarding.permission_manual_summary",
-            "onboarding.permission_manual_description",
-        ),
-        (
-            "allow_edits",
-            "onboarding.permission_allow_edits_summary",
-            "onboarding.permission_allow_edits_description",
-        ),
-        (
-            "auto",
-            "onboarding.permission_auto_summary",
-            "onboarding.permission_auto_description",
-        ),
-        (
-            "yolo",
-            "onboarding.permission_yolo_summary",
-            "onboarding.permission_yolo_description",
-        ),
+        ("manual", "onboarding.permission_manual_summary"),
+        ("allow_edits", "onboarding.permission_allow_edits_summary"),
+        ("auto", "onboarding.permission_auto_summary"),
+        ("yolo", "onboarding.permission_yolo_summary"),
     ]
 }
 
-pub fn edit_modes() -> &'static [(&'static str, &'static str, &'static str)] {
+pub fn edit_modes() -> &'static [(&'static str, &'static str)] {
     &[
-        (
-            "exact",
-            "onboarding.edit_exact_summary",
-            "onboarding.edit_exact_description",
-        ),
-        (
-            "hashline",
-            "onboarding.edit_hashline_summary",
-            "onboarding.edit_hashline_description",
-        ),
-        (
-            "search_replace",
-            "onboarding.edit_search_replace_summary",
-            "onboarding.edit_search_replace_description",
-        ),
-        (
-            "patch",
-            "onboarding.edit_patch_summary",
-            "onboarding.edit_patch_description",
-        ),
-        (
-            "lazy",
-            "onboarding.edit_lazy_summary",
-            "onboarding.edit_lazy_description",
-        ),
+        ("exact", "onboarding.edit_exact_summary"),
+        ("hashline", "onboarding.edit_hashline_summary"),
+        ("search_replace", "onboarding.edit_search_replace_summary"),
+        ("patch", "onboarding.edit_patch_summary"),
+        ("lazy", "onboarding.edit_lazy_summary"),
     ]
 }
 
 pub(crate) fn onboarding_description_lines(step: OnboardingStep, width: usize) -> Vec<String> {
-    wrap_line(&step.description(), width.saturating_sub(2).max(8))
+    step.description()
+        .map_or_default(|text| wrap_line(&text, width.saturating_sub(2).max(8)))
 }
 
 pub fn ordered_extension_groups(

@@ -172,7 +172,7 @@
 "config.desc_editing_lazy" = "exact = verbatim match; hashline = line-hash anchored; search_replace = search/replace blocks; patch = unified diff; lazy = fast apply model merges partial edits. Configure the lazy apply model and effort in Config > Models."
 "config.desc_editing_default" = "exact = full verbatim match; hashline = line-hash anchored; search_replace = search/replace blocks; patch = unified diff; lazy = fast apply model (configured in Config > Models)."
 "config.desc_approval_yolo" = "yolo runs every command and file mutation without asking. Reviewer model and effort for auto modes live in Config > Models."
-"config.desc_approval_default" = "manual asks every mutation; allow_edits auto-allows file edits; auto uses a reviewer model (configured in Config > Models); yolo runs unchecked."
+"config.desc_approval_default" = "manual asks before every change and command; allow_edits changes files without asking; auto also runs commands and lets the reviewer model decide the rest; yolo runs everything."
 "config.desc_no_grants" = "No persistent command, path, egress, or project-extension trust grants are stored."
 "config.desc_revoke_grant" = "Remove this stored permission or project-extension trust grant."
 "config.desc_theme" = "'auto' inherits your terminal background; or pick a built-in/custom theme."

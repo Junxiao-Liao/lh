@@ -59,7 +59,7 @@ pub(crate) fn dismiss_setup(pty: &mut Pty) -> String {
     let confirm = wait_for(pty, "Quit setup?");
     assert!(confirm.contains("[ Stay in setup ]"));
     assert!(confirm.contains("[ Exit anyway ]"));
-    pty.write("\r").unwrap();
+    pty.write("\x1b[C\r").unwrap();
     wait_for(pty, "/model")
 }
 

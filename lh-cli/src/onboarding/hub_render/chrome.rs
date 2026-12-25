@@ -147,7 +147,7 @@ pub(super) fn draw_page_header(
     let (chip_x, chip_y) = if right_start > left_width {
         (right_start, area.y)
     } else {
-        (0, area.y + 1)
+        (display_width(glyphs::EMPTY_GUTTER), area.y + 1)
     };
     let spans = vec![
         Span::raw(glyphs::EMPTY_GUTTER),

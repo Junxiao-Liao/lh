@@ -97,7 +97,7 @@ fn render_provider_step(
         let glyph = if is_connected {
             glyphs::ON
         } else {
-            glyphs::OFF
+            glyphs::NOT_CHOSEN
         };
         let label = format!("{glyph} {provider}");
         let connected_text = rust_i18n::t!(super::strings::PROVIDER_CONNECTED).to_string();
@@ -158,7 +158,7 @@ fn render_permissions_step(
     let modes = permission_modes();
     let label_width = modes
         .iter()
-        .map(|(name, _, _)| display_width(name) + 4)
+        .map(|(name, _)| display_width(name) + 4)
         .max()
         .unwrap_or(14)
         .clamp(14, 22);
@@ -166,18 +166,20 @@ fn render_permissions_step(
     modes
         .iter()
         .enumerate()
-        .map(|(idx, (mode, _, desc))| {
+        .map(|(idx, (mode, summary))| {
             let is_active = status.permission_mode == *mode;
             let is_focused = content_focused && flow.content_index == idx;
-            let glyph = if is_active { glyphs::ON } else { glyphs::OFF };
+            let glyph = if is_active {
+                glyphs::CHOSEN
+            } else {
+                glyphs::NOT_CHOSEN
+            };
             let label = format!("{glyph} {mode}");
-            let description = rust_i18n::t!(*desc).to_string();
-            let active_text = rust_i18n::t!("onboarding.active").to_string();
             render_kv_row(
                 &KvRow {
                     label: &label,
-                    value: &description,
-                    meta: if is_active { active_text.as_str() } else { "" },
+                    value: &rust_i18n::t!(*summary),
+                    meta: "",
                     inherited: false,
                     focused: is_focused,
                     muted_value: !is_focused && !is_active,
@@ -202,7 +204,7 @@ fn render_editing_step(
     let modes = edit_modes();
     let label_width = modes
         .iter()
-        .map(|(name, _, _)| display_width(name) + 4)
+        .map(|(name, _)| display_width(name) + 4)
         .max()
         .unwrap_or(16)
         .clamp(16, 22);
@@ -210,18 +212,20 @@ fn render_editing_step(
     modes
         .iter()
         .enumerate()
-        .map(|(idx, (mode, _, desc))| {
+        .map(|(idx, (mode, summary))| {
             let is_active = status.edit_mode == *mode;
             let is_focused = content_focused && flow.content_index == idx;
-            let glyph = if is_active { glyphs::ON } else { glyphs::OFF };
+            let glyph = if is_active {
+                glyphs::CHOSEN
+            } else {
+                glyphs::NOT_CHOSEN
+            };
             let label = format!("{glyph} {mode}");
-            let description = rust_i18n::t!(*desc).to_string();
-            let active_text = rust_i18n::t!("onboarding.active").to_string();
             render_kv_row(
                 &KvRow {
                     label: &label,
-                    value: &description,
-                    meta: if is_active { active_text.as_str() } else { "" },
+                    value: &rust_i18n::t!(*summary),
+                    meta: "",
                     inherited: false,
                     focused: is_focused,
                     muted_value: !is_focused && !is_active,

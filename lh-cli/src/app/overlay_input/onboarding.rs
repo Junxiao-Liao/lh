@@ -11,7 +11,9 @@ use crate::{
         ModelEffortCommit, ModelEffortKeyOutcome, ModelEffortPicker, ModelEffortStage, ModelSlot,
         PickerContinuation, format_effort, handle_model_effort_key,
     },
-    onboarding::{OnboardingFlow, OnboardingStep, SetupFocus, edit_modes, permission_modes},
+    onboarding::{
+        OnboardingFlow, OnboardingStep, QuitChoice, SetupFocus, edit_modes, permission_modes,
+    },
     terminal::Key,
 };
 
@@ -85,14 +87,17 @@ pub(super) fn handle_onboarding(
         .active_session()
         .is_some_and(|s| !s.model.is_empty() && s.model != rust_i18n::t!("app.no_model").as_ref());
 
-    if flow.confirm_quit {
-        if matches!(key, Key::Enter) {
-            state.drop_suspended_onboarding();
-            return Vec::new();
-        }
-        if matches!(key, Key::Esc) {
-            flow.confirm_quit = false;
-        }
+    if let Some(choice) = flow.quit_question {
+        flow.quit_question = match (key, choice) {
+            (Key::Enter, QuitChoice::Exit) => {
+                state.drop_suspended_onboarding();
+                return Vec::new();
+            }
+            (Key::Enter, QuitChoice::Stay) | (Key::Esc, _) => None,
+            (Key::Right, _) => Some(QuitChoice::Exit),
+            (Key::Left, _) => Some(QuitChoice::Stay),
+            _ => Some(choice),
+        };
         state.push_overlay(Overlay::Onboarding(Box::new(flow)));
         return Vec::new();
     }
@@ -197,7 +202,7 @@ fn handle_hub(
                 state.drop_suspended_onboarding();
                 return Vec::new();
             }
-            flow.confirm_quit = true;
+            flow.quit_question = Some(QuitChoice::Stay);
         }
         _ => {}
     }
@@ -352,14 +357,14 @@ fn handle_mode_step(
     _state: &mut AppState,
     flow: &mut OnboardingFlow,
     key: Key,
-    modes: &[(&'static str, &'static str, &'static str)],
+    modes: &[(&'static str, &'static str)],
     spec: ModeStepSpec,
 ) -> Option<StepOutcome> {
     match key {
         Key::Up => flow.move_content_up(modes.len()),
         Key::Down => flow.move_content_down(modes.len()),
         Key::Enter => {
-            let (mode_id, _, _) = modes.get(flow.content_index)?;
+            let (mode_id, _) = modes.get(flow.content_index)?;
             flow.return_to_hub(
                 spec.hub_index,
                 Some(rust_i18n::t!(spec.saved_message_key).to_string()),

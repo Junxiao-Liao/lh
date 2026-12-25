@@ -64,3 +64,19 @@ fn the_custom_provider_form_shows_every_choice_and_whole_errors() {
     assert!(refused.contains("Base URL is required"), "{refused}");
     assert!(refused.contains("▶ Provider ID"), "{refused}");
 }
+
+#[test]
+fn enter_stays_in_setup_and_leaving_it_is_a_choice() {
+    let fixture = fixture_with_keyed_provider("quit-setup");
+    let mut pty = fixture.spawn_tui(80, 24);
+    wait_for(&mut pty, "Setup Checklist");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Quit setup?");
+    pty.write("\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |text| text.contains("Setup Checklist") && !text.contains("Quit setup?"),
+        "Enter keeps the setup open",
+    );
+    assert!(super::dismiss_setup(&mut pty).contains("/model"));
+}

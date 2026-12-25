@@ -55,16 +55,15 @@ impl OnboardingStep {
         t!(key).to_string()
     }
 
-    pub fn description(self) -> String {
+    pub fn description(self) -> Option<String> {
         let key = match self {
             Self::Provider => strings::STEP_PROVIDER_DESCRIPTION,
             Self::Model => strings::STEP_MODEL_DESCRIPTION,
-            Self::Permissions => strings::STEP_PERMISSIONS_DESCRIPTION,
-            Self::Editing => strings::STEP_EDITING_DESCRIPTION,
+            Self::Permissions | Self::Editing => return None,
             Self::Subagents => strings::STEP_SUBAGENTS_DESCRIPTION,
             Self::Extensions => strings::STEP_EXTENSIONS_DESCRIPTION,
         };
-        t!(key).to_string()
+        Some(t!(key).to_string())
     }
 
     pub fn is_required(self) -> bool {
@@ -102,6 +101,12 @@ pub enum SetupFocus {
     Content,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuitChoice {
+    Stay,
+    Exit,
+}
+
 #[derive(Clone, Debug)]
 pub struct OnboardingFlow {
     pub current: OnboardingStep,
@@ -112,7 +117,7 @@ pub struct OnboardingFlow {
     pub focus: SetupFocus,
     pub content_index: usize,
     pub model_picker: Option<ModelEffortPicker>,
-    pub confirm_quit: bool,
+    pub quit_question: Option<QuitChoice>,
     pub in_hub: bool,
 }
 
@@ -150,7 +155,7 @@ impl OnboardingFlow {
             focus: SetupFocus::Content,
             content_index: 0,
             model_picker: None,
-            confirm_quit: false,
+            quit_question: None,
             in_hub: true,
             scroll: 0,
             scope: lh_core::api::config::WriteScope::Project,
@@ -202,20 +207,20 @@ impl OnboardingFlow {
         self.content_index = match self.current {
             OnboardingStep::Permissions => crate::onboarding::permission_modes()
                 .iter()
-                .position(|(candidate, _, _)| *candidate == mode)
+                .position(|(candidate, _)| *candidate == mode)
                 .unwrap_or(0),
             OnboardingStep::Editing => crate::onboarding::edit_modes()
                 .iter()
-                .position(|(candidate, _, _)| *candidate == edit_mode)
+                .position(|(candidate, _)| *candidate == edit_mode)
                 .unwrap_or(0),
             _ => 0,
         };
         self.scroll = 0;
-        self.confirm_quit = false;
+        self.quit_question = None;
     }
 
     pub fn open_step(&mut self, step: OnboardingStep) {
-        self.confirm_quit = false;
+        self.quit_question = None;
         self.in_hub = false;
         self.current = step;
         self.focus = SetupFocus::Content;
@@ -224,7 +229,7 @@ impl OnboardingFlow {
     }
 
     pub fn return_to_hub(&mut self, selected_row: usize, message: Option<String>) {
-        self.confirm_quit = false;
+        self.quit_question = None;
         self.in_hub = true;
         self.focus = SetupFocus::Content;
         self.content_index = selected_row.min(6);
@@ -236,7 +241,7 @@ impl OnboardingFlow {
     }
 
     pub fn jump_to(&mut self, step: OnboardingStep) {
-        self.confirm_quit = false;
+        self.quit_question = None;
         let curr_idx = self.current.index();
         if let Some(slot) = self.statuses.get_mut(curr_idx)
             && *slot == StepStatus::Current
