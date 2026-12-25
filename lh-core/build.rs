@@ -8,6 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let skills_root = manifest_dir.join("skills");
     let mut out = io::stdout().lock();
+    writeln!(out, "cargo:rerun-if-changed=locales")?;
     writeln!(out, "cargo:rerun-if-changed={}", skills_root.display())?;
 
     let mut entries: Vec<(String, PathBuf)> = Vec::new();
