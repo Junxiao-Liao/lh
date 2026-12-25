@@ -86,7 +86,7 @@
 "welcome.ask_anything" = "Ask anything, or start with"
 "welcome.command_model" = "choose a model"
 "welcome.command_config" = "settings"
-"welcome.command_skills" = "skills"
+"welcome.command_skills" = "ready-made instructions"
 "welcome.command_tree" = "earlier messages"
 "welcome.command_resume" = "earlier sessions"
 "welcome.command_help" = "commands and keys"

@@ -3,7 +3,7 @@
 "command.model" = "choose the model"
 "command.effort" = "choose the effort"
 "command.config" = "settings"
-"command.skills" = "browse the skills"
+"command.skills" = "ready-made instructions"
 "command.new" = "start a new session"
 "command.resume" = "open an earlier session"
 "command.tree" = "go back to an earlier message"

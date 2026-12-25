@@ -64,7 +64,7 @@
 "acp.run_error" = "lh: %{error}"
 "acp.error_resource_not_found" = "Resource not found"
 "acp.error_cwd_absolute" = "cwd must be an absolute path"
-"acp.error_workspace_missing" = "workspace directory does not exist"
+"acp.error_workspace_missing" = "the directory of the project does not exist"
 "acp.error_session_already_attached" = "session `%{id}` is open already"
 "acp.error_session_attached" = "the session is open already"
 "acp.error_child_attach" = "session `%{id}` belongs to a subagent and cannot be opened by itself"
