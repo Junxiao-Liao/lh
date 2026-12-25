@@ -9,7 +9,6 @@ pub(crate) const FORM_HINT_BACK: &str = "ui.form_hint_back";
 pub(crate) const FORM_REQUIRED_ERROR: &str = "ui.form_required_error";
 pub(crate) const SEARCH: &str = "ui.search";
 pub(crate) const NO_MATCH: &str = "ui.no_match";
-pub(crate) const SCOPE: &str = "ui.scope";
 pub(crate) const SCOPE_PROJECT: &str = "ui.scope_project";
 pub(crate) const SCOPE_GLOBAL: &str = "ui.scope_global";
 pub(crate) const HINT_SCROLL: &str = "ui.hint_scroll";

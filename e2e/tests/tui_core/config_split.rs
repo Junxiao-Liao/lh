@@ -89,13 +89,13 @@ fn config_split_rail_focus_preview_and_home_end_navigation() {
     assert!(!wait_for(&mut pty, "API format").contains("Approval mode"));
     pty.write("\x1b[B").unwrap();
     let preview = wait_for(&mut pty, "Approval mode");
-    assert!(!preview.contains("asks before every change"), "{preview}");
+    assert!(!preview.contains("asks before edits"), "{preview}");
     pty.write("\x1b[C").unwrap();
-    wait_for(&mut pty, "asks before every change and command");
+    wait_for(&mut pty, "asks before edits and commands");
     pty.write("\x1b[D").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| !s.contains("asks before every change"),
+        |s| !s.contains("asks before edits"),
         "the note belongs to the focused row",
     );
     pty.write("\x1b[F").unwrap();

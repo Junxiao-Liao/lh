@@ -15,10 +15,9 @@ pub fn render_scope_chips(scope: WriteScope, theme: &Theme) -> RenderedSegmented
         .position(|candidate| *candidate == scope)
         .unwrap_or(0);
     render_chip_group_with_hits(
-        &tr(strings::SCOPE),
         &[&tr(strings::SCOPE_PROJECT), &tr(strings::SCOPE_GLOBAL)],
         selected,
-        Some("ctrl+s"),
+        "ctrl+s",
         theme,
     )
 }

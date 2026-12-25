@@ -40,8 +40,7 @@ pub fn draw_tree_screen(
         .map(|mode| tr(filter_key(*mode)))
         .collect();
     let filter_refs: Vec<&str> = filter_labels.iter().map(String::as_str).collect();
-    let chips =
-        render_chip_group_with_hits("", &filter_refs, state.filter.index(), Some("tab"), theme);
+    let chips = render_chip_group_with_hits(&filter_refs, state.filter.index(), "tab", theme);
     let metrics = draw_empty_screen_with_chips(
         frame,
         area,
