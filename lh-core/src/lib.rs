@@ -152,7 +152,7 @@ pub mod api {
     }
 
     pub mod session {
-        pub use crate::compaction::{MaskPlan, plan_mask};
+        pub use crate::compaction::{MaskPlan, plan_branch_mask};
         pub use crate::entry_tree::{
             EntryKind, EntryOrdinal, EntryTreeError, MessageEntry, PartialAssistantPayload,
             payload_partial_assistant,

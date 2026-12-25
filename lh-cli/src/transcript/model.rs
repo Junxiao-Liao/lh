@@ -3,7 +3,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use lh_core::api::session::{PlanEntry, ToolOutcome};
+use lh_core::api::session::{MaskPlan, PlanEntry, ToolOutcome};
 
 use super::block::{Block, BlockId};
 
@@ -260,6 +260,19 @@ impl Transcript {
                 *live_tail = None;
             }
             self.bump_version(index);
+        }
+    }
+
+    pub fn mark_masked_outputs(&mut self, mask: &MaskPlan) {
+        for index in 0..self.blocks.len() {
+            if let Some(Block::Tool {
+                call_id, masked, ..
+            }) = self.blocks.get_mut(index)
+                && *masked != mask.contains(call_id)
+            {
+                *masked = !*masked;
+                self.bump_version(index);
+            }
         }
     }
 

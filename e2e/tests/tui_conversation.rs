@@ -13,6 +13,8 @@ mod compaction;
 mod context_size;
 #[path = "tui_conversation/cut_answers.rs"]
 mod cut_answers;
+#[path = "tui_conversation/masked_rows.rs"]
+mod masked_rows;
 #[path = "tui_conversation/queued_prompts.rs"]
 mod queued_prompts;
 #[path = "tui_conversation/read_only.rs"]

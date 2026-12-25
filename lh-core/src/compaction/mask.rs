@@ -39,7 +39,7 @@ struct MaskStep {
     changed_at: EntryOrdinal,
 }
 
-pub fn plan_mask(entries: &[MessageEntry]) -> MaskPlan {
+pub(crate) fn plan_mask(entries: &[&MessageEntry]) -> MaskPlan {
     let Some(step) = last_worthwhile_step(entries) else {
         return MaskPlan::default();
     };
@@ -60,7 +60,7 @@ pub fn plan_mask(entries: &[MessageEntry]) -> MaskPlan {
     }
 }
 
-fn last_worthwhile_step(entries: &[MessageEntry]) -> Option<MaskStep> {
+fn last_worthwhile_step(entries: &[&MessageEntry]) -> Option<MaskStep> {
     let boundaries: Vec<(usize, EntryOrdinal)> = entries
         .iter()
         .enumerate()
@@ -87,13 +87,13 @@ fn last_worthwhile_step(entries: &[MessageEntry]) -> Option<MaskStep> {
 }
 
 fn removes_more_than_it_repeats(
-    entries: &[MessageEntry],
+    entries: &[&MessageEntry],
     newly_old: Range<usize>,
     now: usize,
 ) -> bool {
     let start = newly_old.start;
     let candidates = entries.get(newly_old).unwrap_or_default();
-    let Some(first) = candidates.iter().position(may_be_masked) else {
+    let Some(first) = candidates.iter().position(|entry| may_be_masked(entry)) else {
         return false;
     };
     let removed = payload_bytes(candidates.iter().filter(|entry| may_be_masked(entry)));
@@ -105,7 +105,7 @@ fn may_be_masked(entry: &MessageEntry) -> bool {
     entry.kind == EntryKind::ToolResult && entry.payload.len() > MASK_MIN_CHARS
 }
 
-fn payload_bytes<'a>(entries: impl Iterator<Item = &'a MessageEntry>) -> usize {
+fn payload_bytes<'a>(entries: impl Iterator<Item = &'a &'a MessageEntry>) -> usize {
     entries.map(|entry| entry.payload.len()).sum()
 }
 

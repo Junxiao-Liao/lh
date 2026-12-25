@@ -134,6 +134,7 @@ pub enum EngineMessage {
         session: String,
         model: String,
         usage: lh_core::api::session::ContextUsage,
+        masked_outputs: Option<lh_core::api::session::MaskPlan>,
     },
     ContextLoaded {
         session: String,

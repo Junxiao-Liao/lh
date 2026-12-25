@@ -110,7 +110,7 @@ async fn entries_kept_by(
     };
     let covered_end = EntryOrdinal(payload.covered_end);
     let mut kept = branch_entries(engine, parent, Some(covered_end)).await?;
-    kept.retain(|entry| entry.ordinal > covered_end && entry.kind != EntryKind::CompactionSummary);
+    kept.retain(|entry| payload.keeps(entry));
     Ok(kept)
 }
 

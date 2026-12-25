@@ -1,3 +1,4 @@
+mod branch_context;
 mod budget;
 mod checkpoint;
 mod error;
@@ -8,10 +9,12 @@ mod strings;
 mod summarize;
 mod summary;
 
+pub use branch_context::plan_branch_mask;
 pub(crate) use budget::{should_compact, tail_budget};
 pub(crate) use checkpoint::validate_checkpoint;
 pub(crate) use error::CompactionError;
-pub use mask::{MaskPlan, plan_mask};
+pub use mask::MaskPlan;
+pub(crate) use mask::plan_mask;
 pub(crate) use span::{estimate_entries, select_cut};
 pub(crate) use span_text::summarize_input;
 pub(crate) use summarize::{SummarizeRequest, summarize};

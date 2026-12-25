@@ -7,6 +7,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
     agents::ChildSpawner,
+    compaction::MaskPlan,
     entry_tree::{EntryOrdinal, MessageEntry},
     input_admission::DurableInput,
     project_state::{ProjectStatePaths, project_state_paths},
@@ -342,6 +343,10 @@ impl SessionRunner {
 
     pub async fn context_usage(&self) -> Result<ContextUsage, TurnLoopError> {
         compaction_pass::context_usage(&self.engine).await
+    }
+
+    pub async fn masked_outputs(&self) -> Result<MaskPlan, TurnLoopError> {
+        request_assembly::masked_outputs(&self.engine).await
     }
 
     pub async fn context_report(&self) -> Result<ContextReport, TurnLoopError> {

@@ -8,7 +8,7 @@ use rust_i18n::t;
 use super::{block::Block, strings::SUBTASK_REPORT};
 
 pub fn entries_to_blocks(entries: &[MessageEntry], project: &ProjectStatePaths) -> Vec<Block> {
-    let mask = lh_core::api::session::plan_mask(entries);
+    let mask = lh_core::api::session::plan_branch_mask(entries);
     let mut blocks = Vec::new();
     let mut pending_thinking = None;
     for entry in entries {

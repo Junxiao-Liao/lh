@@ -129,14 +129,18 @@ pub fn spawn_measure_context(handles: &Handles, session: String, model: String) 
     let providers = handles.providers().clone();
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
-        let usage = match runner {
-            Some(runner) => runner.context_usage().await.ok(),
+        let (usage, masked_outputs) = match runner {
+            Some(runner) => (
+                runner.context_usage().await.ok(),
+                runner.masked_outputs().await.ok(),
+            ),
             None => {
                 let entry = providers.find_model(&catalog_store, &model).await;
-                Some(ContextUsage {
+                let usage = ContextUsage {
                     tokens: None,
                     window: entry.and_then(|entry| entry.context_window),
-                })
+                };
+                (Some(usage), None)
             }
         };
         if let Some(usage) = usage {
@@ -144,6 +148,7 @@ pub fn spawn_measure_context(handles: &Handles, session: String, model: String) 
                 session,
                 model,
                 usage,
+                masked_outputs,
             });
         }
     });

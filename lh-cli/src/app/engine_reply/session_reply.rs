@@ -70,12 +70,16 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             session,
             model,
             usage,
+            masked_outputs,
         } => {
             if let Some(session_state) = state.sessions.get_mut(&session)
                 && session_state.model == model
             {
                 session_state.ctx_window = usage.window;
                 session_state.ctx_used = usage.tokens.or(session_state.ctx_used);
+                if let Some(mask) = masked_outputs {
+                    session_state.transcript.mark_masked_outputs(&mask);
+                }
             }
             Vec::new()
         }
@@ -318,15 +322,14 @@ fn turn_finished(
     if state.active_id == session {
         state.clear_interrupting_toast();
     }
-    let measure = (!matches!(outcome, TurnOutcome::Completed(_))).then(|| Effect::MeasureContext {
-        session: session.to_owned(),
-    });
-    measure
-        .into_iter()
-        .chain([Effect::EnsureTurn {
+    vec![
+        Effect::MeasureContext {
             session: session.to_owned(),
-        }])
-        .collect()
+        },
+        Effect::EnsureTurn {
+            session: session.to_owned(),
+        },
+    ]
 }
 
 fn rewound(

@@ -1,5 +1,5 @@
 use crate::{
-    compaction::plan_mask,
+    compaction::{MaskPlan, plan_mask},
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry},
     project_state::project_state_paths,
     provider::ModelRequest,
@@ -22,7 +22,7 @@ pub(in crate::session::turn_loop) async fn assemble_request_from_entries(
     entries: &[MessageEntry],
 ) -> Result<ModelRequest, TurnLoopError> {
     let system = system_sections(engine, context_start(entries)).await?;
-    let mask = plan_mask(entries);
+    let mask = mask_of(entries);
     let changed_at = [
         summary_ordinal(entries),
         mask.changed_at(),
@@ -50,6 +50,18 @@ pub(in crate::session::turn_loop) async fn assemble_request_from_entries(
         thinking: engine.thinking_value(),
         ..Default::default()
     })
+}
+
+pub(in crate::session::turn_loop) async fn masked_outputs(
+    engine: &SessionEngine,
+) -> Result<MaskPlan, TurnLoopError> {
+    active_context_entries(engine)
+        .await
+        .map(|entries| mask_of(&entries))
+}
+
+fn mask_of(entries: &[MessageEntry]) -> MaskPlan {
+    plan_mask(&entries.iter().collect::<Vec<_>>())
 }
 
 fn summary_ordinal(entries: &[MessageEntry]) -> Option<EntryOrdinal> {
