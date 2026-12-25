@@ -1,4 +1,5 @@
 pub(super) const INVALID_TITLE: &str = "session.invalid_title";
+pub(super) const COPIED_TITLE: &str = "session.copied_title";
 pub(super) const UNEXPECTED_SCHEMA: &str = "session.unexpected_schema";
 pub(super) const SESSION_MISMATCH: &str = "session.session_mismatch";
 

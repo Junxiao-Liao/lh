@@ -6,6 +6,7 @@ use crate::{
 
 use super::{
     Session,
+    title::copied_title,
     turn_loop::{LiveContexts, TurnLoopError},
 };
 
@@ -51,7 +52,7 @@ pub(crate) async fn copy_open_session(
     let target_session = Session::new(target);
     if let Some(title) = metadata.title {
         target_session
-            .set_title(&title, now)
+            .set_title(&copied_title(&title), now)
             .await
             .map_err(TurnLoopError::Session)?;
     }

@@ -141,7 +141,7 @@ fn fork_preserves_compaction_boundaries_and_plan_entries_and_blocks_while_busy()
         },
         "fork compaction",
     );
-    wait_for(&mut pty, "copied session");
+    wait_for(&mut pty, "you are now in the copy");
     submit_prompt(&mut pty, "FOLLOWUP_AFTER_FORK", "FOLLOWUP_AFTER_FORK_REPLY");
     let followup = &server.recorded_requests()[3];
     assert!(
@@ -217,7 +217,15 @@ fn verify_clone_isolates_grants() {
         ),
         (0, 1)
     );
-    wait_for(&mut pty, "copied session");
+    wait_for(&mut pty, "you are now in the copy");
+    pty.write("/resume\r").unwrap();
+    wait_for(&mut pty, "copy: ");
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("copy: "),
+        "the list of sessions is closed",
+    );
     submit_prompt(&mut pty, "CLONE_FOLLOWUP", "CLONE_FOLLOWUP_REPLY");
     assert!(
         fixture
@@ -249,7 +257,7 @@ fn verify_clone_empty_session() {
     wait_for(&mut ep, "Quick Start");
     assert!(empty.session_ids().is_empty());
     ep.write("/clone\r").unwrap();
-    wait_for(&mut ep, "copied session");
+    wait_for(&mut ep, "you are now in the copy");
     ep.wait_for_condition(
         |_| empty.session_ids().len() == 2,
         "empty clone ids",

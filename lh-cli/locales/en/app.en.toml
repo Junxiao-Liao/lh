@@ -52,7 +52,7 @@
 "app.interrupting" = "interrupting..."
 "app.interrupting_ctrl_c" = "interrupting... (press Ctrl+C again to quit)"
 "app.rewound" = "conversation rewound; files are unchanged"
-"app.session_copied" = "copied session %{id}"
+"app.session_copied" = "you are now in the copy; /resume has the original"
 "app.session_copy_busy" = "cannot copy the conversation while a turn runs"
 "app.rewound_to_start" = "rewound to the start of the conversation; earlier turns remain in /tree"
 "app.nothing_to_copy" = "nothing to copy"

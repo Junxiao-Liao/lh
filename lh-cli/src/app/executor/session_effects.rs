@@ -164,10 +164,7 @@ async fn fork_session(session: String, state: &mut AppState, handles: &mut Handl
     match result {
         Ok(id) => {
             let id = id.as_str().to_owned();
-            state.set_toast(
-                t!("app.session_copied", id = id.as_str()),
-                ToastKind::Success,
-            );
+            state.set_toast(t!("app.session_copied"), ToastKind::Success);
             Box::pin(open_session(id, state, handles)).await;
         }
         Err(error) => state.set_toast(error, ToastKind::Error),

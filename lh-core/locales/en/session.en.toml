@@ -1,4 +1,5 @@
 "session.invalid_title" = "invalid session title: titles must not be empty"
+"session.copied_title" = "copy: %{title}"
 "session.unexpected_schema" = "open %{path}: session database schema does not match this build"
 "session.session_mismatch" = "open %{path}: expected session %{expected}, found %{found}"
 "session.operation.initialize" = "initialize session"
