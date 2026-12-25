@@ -9,7 +9,7 @@ use lh_core::bootstrap;
 
 use rust_i18n::t;
 
-use crate::{engine::now_ms, ext::ensure_auto_installed, paths};
+use crate::{engine::now_ms, ext::ensure_auto_installed, paths, terminal::read_secret};
 
 use super::strings::{
     CLI_API_KEY_EMPTY, CLI_API_KEY_PROMPT, CLI_AVAILABLE_HEADING, CLI_CANCELLED, CLI_ERROR,
@@ -138,8 +138,11 @@ async fn run_api_key_login(
     runtime: &bootstrap::WorkspaceRuntime,
     declaration: &ProviderDeclaration,
 ) -> i32 {
-    let prompt = t!(CLI_API_KEY_PROMPT, provider = declaration.id.as_str()).to_string();
-    let line = match prompt_line(&prompt) {
+    let prompt = t!(CLI_API_KEY_PROMPT, provider = declaration.id.as_str());
+    let entered = read_secret(&prompt)
+        .map_err(|error| error.to_string())
+        .and_then(|line| line.ok_or_else(|| t!(CLI_CANCELLED).to_string()));
+    let line = match entered {
         Ok(line) => line,
         Err(message) => {
             write_stderr(t!(CLI_ERROR, error = message.as_str()));

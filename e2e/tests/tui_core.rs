@@ -27,6 +27,8 @@ mod fork_clone;
 mod keys;
 #[path = "tui_core/live_ux.rs"]
 mod live_ux;
+#[path = "tui_core/login_and_setup.rs"]
+mod login_and_setup;
 #[path = "tui_core/models.rs"]
 mod models;
 #[path = "tui_core/selection.rs"]
