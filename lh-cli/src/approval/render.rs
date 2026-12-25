@@ -8,6 +8,7 @@ use rust_i18n::t;
 
 use super::{
     content::ActionDetails,
+    hidden_characters::visible_text,
     strings::{
         ALWAYS, HINT_CHOOSE, HINT_CONFIRM, HINT_DENY, HINT_SCROLL, LINES_ABOVE, LINES_BELOW,
         LINES_LEFT_OUT,
@@ -161,7 +162,7 @@ fn title_and_body(
         .map(|span| display_width(&span.content) + 2)
         .sum::<usize>();
     let mut question = wrap_line(
-        &visible_text(&view.question),
+        &view.question,
         width.saturating_sub(position_width + 2).max(8),
     )
     .into_iter();
@@ -188,7 +189,7 @@ fn title_and_body(
     }
     if let Some(place) = &view.place {
         body.extend(
-            wrap_line(&visible_text(place), text_width)
+            wrap_line(place, text_width)
                 .into_iter()
                 .map(|segment| indented(segment, Style::default().fg(theme.text_muted))),
         );
@@ -218,7 +219,7 @@ fn render_always(view: &ApprovalView, width: usize, theme: &Theme) -> Vec<Line<'
         return Vec::new();
     };
     wrap_line(
-        &t!(ALWAYS, what = visible_text(always)),
+        &t!(ALWAYS, what = always.as_str()),
         width.saturating_sub(2).max(1),
     )
     .into_iter()
@@ -274,10 +275,8 @@ pub(super) fn render_details(
     let Some(text) = details.text() else {
         return Vec::new();
     };
-    let total = text.lines().count();
     let shown = visible_text(
-        &text
-            .lines()
+        &whole_lines(text)
             .take(MAX_DETAIL_LINES)
             .collect::<Vec<_>>()
             .join("\n"),
@@ -291,7 +290,7 @@ pub(super) fn render_details(
             .map(|segment| Line::styled(segment, Style::default().fg(theme.text_strong)))
             .collect(),
     };
-    let left_out = total.saturating_sub(MAX_DETAIL_LINES);
+    let left_out = whole_lines(text).count().saturating_sub(MAX_DETAIL_LINES);
     content
         .into_iter()
         .chain((left_out > 0).then(|| {
@@ -312,24 +311,6 @@ pub(super) fn render_details(
         .collect()
 }
 
-fn visible_text(text: &str) -> String {
-    let mut shown = String::with_capacity(text.len());
-    for character in text.chars() {
-        match character {
-            '\n' => shown.push('\n'),
-            '\t' => shown.push_str("    "),
-            hidden if hidden.is_control() || is_invisible(hidden) => {
-                shown.extend(hidden.escape_unicode());
-            }
-            visible => shown.push(visible),
-        }
-    }
-    shown
-}
-
-fn is_invisible(character: char) -> bool {
-    matches!(
-        character,
-        '\u{ad}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'
-    )
+fn whole_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.strip_suffix('\n').unwrap_or(text).split('\n')
 }

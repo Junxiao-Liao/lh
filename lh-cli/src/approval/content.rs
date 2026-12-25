@@ -3,12 +3,15 @@ use std::path::Path;
 use lh_core::api::tools::{Action, ExecutionLocation, GrantKey, MemoryWriteKind, PathWriteKind};
 use rust_i18n::t;
 
-use super::strings::{
-    ALWAYS_COMMAND, ALWAYS_CONNECT, ALWAYS_READ, ALWAYS_SUBAGENT, ALWAYS_TOOL, ALWAYS_WORKFLOW,
-    ALWAYS_WORKFLOW_AGENTS, ALWAYS_WRITE, ALWAYS_WRITING_SUBAGENT, CALL_TOOL, CHANGE_PATH, CONNECT,
-    CREATE_PATH, DELETE_PATH, DIRECTORY, FORGET, IN_SANDBOX, OUTSIDE_SANDBOX, READ_PATH, REMEMBER,
-    RUN_COMMAND, RUN_WORKFLOW, START_SUBAGENT, START_WRITING_SUBAGENT, UPDATE_MEMORY,
-    WORKFLOW_AGENTS, WORKFLOW_ARGUMENTS,
+use super::{
+    hidden_characters::visible_line,
+    strings::{
+        ALWAYS_COMMAND, ALWAYS_CONNECT, ALWAYS_READ, ALWAYS_SUBAGENT, ALWAYS_TOOL, ALWAYS_WORKFLOW,
+        ALWAYS_WORKFLOW_AGENTS, ALWAYS_WRITE, ALWAYS_WRITING_SUBAGENT, CALL_TOOL, CHANGE_PATH,
+        CONNECT, CREATE_PATH, DELETE_PATH, DIRECTORY, FORGET, IN_SANDBOX, OUTSIDE_SANDBOX,
+        READ_PATH, REMEMBER, RUN_COMMAND, RUN_WORKFLOW, START_SUBAGENT, START_WRITING_SUBAGENT,
+        UPDATE_MEMORY, WORKFLOW_AGENTS, WORKFLOW_ARGUMENTS,
+    },
 };
 
 pub struct ActionContent {
@@ -105,9 +108,9 @@ pub fn describe_action(action: &Action, workspace_root: &Path) -> ActionContent 
         ),
     };
     ActionContent {
-        question: question.into_owned(),
+        question: visible_line(&question),
         details,
-        place: place(action, workspace_root),
+        place: place(action, workspace_root).map(|text| visible_line(&text)),
     }
 }
 
@@ -135,22 +138,19 @@ fn place(action: &Action, workspace_root: &Path) -> Option<String> {
 
 pub fn describe_always(key: &GrantKey, workspace_root: &Path) -> String {
     let shown = |path: &Path| shown_path(path, workspace_root);
-    match key {
+    let what = match key {
         GrantKey::Command {
             program,
             arguments,
             path_scope,
-        } => {
-            let command = std::iter::once(program.as_str())
+        } => t!(
+            ALWAYS_COMMAND,
+            command = std::iter::once(program.as_str())
                 .chain(arguments.iter().map(String::as_str))
                 .collect::<Vec<_>>()
-                .join(" ");
-            t!(
-                ALWAYS_COMMAND,
-                command = command,
-                directory = path_scope.display().to_string()
-            )
-        }
+                .join(" "),
+            directory = path_scope.display().to_string()
+        ),
         GrantKey::Path { path } => t!(ALWAYS_READ, path = shown(path)),
         GrantKey::PathWrite { path } => t!(ALWAYS_WRITE, path = shown(path)),
         GrantKey::Egress { host } => t!(ALWAYS_CONNECT, host = host.as_str()),
@@ -167,8 +167,8 @@ pub fn describe_always(key: &GrantKey, workspace_root: &Path) -> String {
         GrantKey::McpTool { server, tool } => {
             t!(ALWAYS_TOOL, tool = tool.as_str(), server = server.as_str())
         }
-    }
-    .into_owned()
+    };
+    visible_line(&what)
 }
 
 fn shown_path(path: &Path, workspace_root: &Path) -> String {

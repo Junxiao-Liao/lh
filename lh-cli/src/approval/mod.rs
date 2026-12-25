@@ -1,5 +1,6 @@
 mod answerer;
 mod content;
+mod hidden_characters;
 mod render;
 mod strings;
 mod view;

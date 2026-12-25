@@ -302,3 +302,30 @@ fn trusting_a_server_of_the_project_shows_its_whole_command() {
     assert!(call.contains("ms"), "the wait counts as tool time: {call}");
     assert!(!fixture.root.join("started.txt").exists());
 }
+
+#[test]
+fn an_approval_spells_out_characters_that_cannot_be_seen() {
+    let fixture = TestFixture::new("approval-hidden-characters");
+    let server = MockLlmServer::start(
+        vec![
+            tool_call(
+                "hidden",
+                "bash",
+                json!({ "command": "echo a\u{202e}b\u{200b}c\u{3164}d\u{a0}e\u{e0041}f 日\u{3000}本\r\necho end" }),
+            ),
+            final_text("Understood."),
+        ],
+        NEEDS_DECISION,
+    );
+    let mut pty = spawn_asking(&fixture, &server, "manual", (100, 30));
+    wait_for(&mut pty, "/model");
+    pty.write("run it\r").unwrap();
+    let asked = wait_for(&mut pty, "enter confirm");
+    assert!(
+        asked.contains(r"a\u{202e}b\u{200b}c\u{3164}d\u{a0}e\u{e0041}f"),
+        "{asked}"
+    );
+    assert!(asked.contains("日\u{3000}本\\r"), "{asked}");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Understood.");
+}

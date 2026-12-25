@@ -8,6 +8,7 @@ use tokio::sync::oneshot;
 use super::{
     answerer::ApprovalRequest,
     content::{ActionDetails, describe_action, describe_always},
+    hidden_characters::visible_line,
     render::render_details,
     strings::{ALLOW_ONCE, ALLOW_PROJECT, ALLOW_SESSION, ALLOW_TRUST, DENY, TRUST, TRUST_NOTICE},
 };
@@ -74,7 +75,7 @@ impl ApprovalView {
 
     pub fn for_trust(name: &str, summary: String, reply: oneshot::Sender<bool>) -> Self {
         Self {
-            question: t!(TRUST, name = name).to_string(),
+            question: visible_line(&t!(TRUST, name = name)),
             reason: t!(TRUST_NOTICE).to_string(),
             place: None,
             always: None,
