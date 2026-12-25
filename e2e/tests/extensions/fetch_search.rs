@@ -27,7 +27,8 @@ fn opt_in_searxng_and_firecrawl_route_to_mock_backends() {
                     "markdown": "FIRECRAWL_MOCK_MARKDOWN_CONTENT",
                     "metadata": {
                         "title": "FIRECRAWL_MOCK_TITLE",
-                        "sourceURL": "https://example.invalid/firecrawl-page"
+                        "sourceURL": "https://example.invalid/firecrawl-page",
+                        "statusCode": 404
                     }
                 }
             }),
@@ -49,9 +50,15 @@ fn opt_in_searxng_and_firecrawl_route_to_mock_backends() {
     );
 
     assert!(outputs[0].contains("SEARXNG_MOCK_TITLE"), "{outputs:?}");
-    assert!(
-        outputs[1].contains("FIRECRAWL_MOCK_MARKDOWN_CONTENT"),
-        "{outputs:?}"
+    assert_eq!(
+        parse_output(&outputs[1]),
+        json!({
+            "backend": "firecrawl",
+            "final_url": "https://example.invalid/article",
+            "status": 404,
+            "title": "FIRECRAWL_MOCK_TITLE",
+            "text": "FIRECRAWL_MOCK_MARKDOWN_CONTENT"
+        })
     );
     assert_eq!(web.requests_to("GET", "/search").len(), 1);
     assert_eq!(web.requests_to("POST", "/v1/scrape").len(), 1);

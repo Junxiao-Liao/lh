@@ -42,7 +42,7 @@ fn a_side_question_is_answered_while_a_command_runs() {
         "the running command",
     );
     pty.read_for(Duration::from_millis(300));
-    pty.write("/btw what is it doing\r").unwrap();
+    pty.write("/btw what is {{question}} doing\r").unwrap();
     wait_for(&mut pty, "SIDE_REPLY");
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "MAIN_REPLY");
@@ -59,5 +59,11 @@ fn a_side_question_is_answered_while_a_command_runs() {
             .as_array()
             .unwrap()
             .starts_with(requests[0]["messages"].as_array().unwrap())
+    );
+    assert!(
+        requests[1]["messages"]
+            .to_string()
+            .contains("what is {{question}} doing"),
+        "text in braces stays as the person typed it"
     );
 }
