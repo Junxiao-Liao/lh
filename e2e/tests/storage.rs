@@ -21,6 +21,8 @@ mod project_import;
 mod retired_keys;
 #[path = "storage/ro_agents_compat.rs"]
 mod ro_agents_compat;
+#[path = "storage/saved_theme.rs"]
+mod saved_theme;
 #[path = "storage/user_dirs.rs"]
 mod user_dirs;
 #[path = "storage/user_state_upgrade.rs"]

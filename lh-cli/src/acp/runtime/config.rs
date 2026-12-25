@@ -212,7 +212,7 @@ impl AcpSession {
         runtime
             .reload_extensions(
                 &[],
-                Vec::new(),
+                crate::startup::frontend_config_keys(),
                 &FailClosedTrust,
                 Arc::new(AtomicBool::new(false)),
                 now_ms(),

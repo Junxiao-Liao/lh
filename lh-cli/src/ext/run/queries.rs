@@ -27,9 +27,10 @@ pub(super) async fn run_list(cwd: &Path, home: &Path) -> Result<String, String> 
         .map_err(|error| error.to_string())?;
     let state_store = bootstrap::open_extension_state_store(&project, &user);
     let state_map = state_store.list_map().await.unwrap_or_default();
-    let writer = bootstrap::open_configuration_writer(project, user, Vec::new())
-        .await
-        .map_err(|error| error.to_string())?;
+    let writer =
+        bootstrap::open_configuration_writer(project, user, crate::startup::frontend_config_keys())
+            .await
+            .map_err(|error| error.to_string())?;
     let configuration = writer.configuration();
     let auth = bootstrap::open_auth_database(home);
     let credentials = bootstrap::open_credential_store(auth);

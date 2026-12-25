@@ -44,7 +44,7 @@ pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
         workspace_root,
         home,
         explicit_extensions: &[],
-        frontend_keys: Vec::new(),
+        frontend_keys: crate::startup::frontend_config_keys(),
         trust: &FailClosedTrust,
         interrupt: Arc::new(AtomicBool::new(false)),
         now: now_ms(),

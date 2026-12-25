@@ -155,7 +155,7 @@ async fn open_exec_runtime(
         workspace_root: workspace_root.clone(),
         home: home.clone(),
         explicit_extensions: &options.explicit_extensions,
-        frontend_keys: Vec::new(),
+        frontend_keys: crate::startup::frontend_config_keys(),
         trust: &FailClosedTrust,
         interrupt: Arc::new(AtomicBool::new(false)),
         now: now_ms(),

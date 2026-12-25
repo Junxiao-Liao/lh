@@ -43,10 +43,13 @@ pub(super) async fn run_enable(
 
     let user = bootstrap::open_user_database(home);
     let project = bootstrap::open_project_database(&workspace_root);
-    let mut writer =
-        bootstrap::open_configuration_writer(project.clone(), user.clone(), Vec::new())
-            .await
-            .map_err(|error| error.to_string())?;
+    let mut writer = bootstrap::open_configuration_writer(
+        project.clone(),
+        user.clone(),
+        crate::startup::frontend_config_keys(),
+    )
+    .await
+    .map_err(|error| error.to_string())?;
     let mut config_values = read_manifest_config_values(&manifest, writer.configuration());
     for (key, value) in sets {
         config_values.insert(key.clone(), value.clone());
@@ -142,10 +145,13 @@ pub(super) async fn run_config(
 
     let user = bootstrap::open_user_database(home);
     let project = bootstrap::open_project_database(&workspace_root);
-    let mut writer =
-        bootstrap::open_configuration_writer(project.clone(), user.clone(), Vec::new())
-            .await
-            .map_err(|error| error.to_string())?;
+    let mut writer = bootstrap::open_configuration_writer(
+        project.clone(),
+        user.clone(),
+        crate::startup::frontend_config_keys(),
+    )
+    .await
+    .map_err(|error| error.to_string())?;
     let auth = bootstrap::open_auth_database(home);
     let credentials = bootstrap::open_credential_store(auth);
 

@@ -413,7 +413,7 @@ async fn open_workspace_context(root: PathBuf) -> Result<WorkspaceContext> {
         workspace_root: root.clone(),
         home: home.clone(),
         explicit_extensions: &[],
-        frontend_keys: Vec::new(),
+        frontend_keys: crate::startup::frontend_config_keys(),
         trust: &FailClosedTrust,
         interrupt: Arc::new(AtomicBool::new(false)),
         now: now_ms(),
