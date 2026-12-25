@@ -314,3 +314,5 @@ Options:
 "cli.storage.status_never" = "never"
 "cli.storage.prune_done" = "pruned %{projects} project(s): %{sessions} sessions, %{children} child sessions, %{spools} spool files, %{runs} deep research runs, staging %{staging}, caches %{caches}; reclaimed %{reclaimed}"
 "cli.storage.prune_dry_run" = "dry run across %{projects} project(s): would remove %{sessions} sessions, %{children} child sessions, %{spools} spool files, %{runs} deep research runs, staging %{staging}, caches %{caches}; would reclaim %{reclaimed}"
+"cli.storage.prune_refused" = "nothing was removed because the storage limits cannot be read: %{reason}"
+"cli.storage.prune_skipped" = "project %{key} skipped because its storage limits cannot be read: %{reason}"

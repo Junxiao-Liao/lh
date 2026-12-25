@@ -17,16 +17,24 @@ use crate::{
         http::HttpClient,
         login::{Endpoints, OpenAiLogin},
     },
-    store::{LazyDatabase, TimestampMs},
+    store::{LazyDatabase, StoredProject, TimestampMs},
     tools::approval,
 };
 
 use super::{AuthDatabase, ProjectDatabase, UserDatabase};
 
 pub fn open_project_database(workspace_root: &Path) -> ProjectDatabase {
+    open_project_database_at(project_config_database(workspace_root))
+}
+
+pub fn open_stored_project_database(project: &StoredProject) -> ProjectDatabase {
+    open_project_database_at(project.config_database.clone())
+}
+
+fn open_project_database_at(path: PathBuf) -> ProjectDatabase {
     ProjectDatabase {
         database: LazyDatabase::with_kind(
-            project_config_database(workspace_root),
+            path,
             crate::store::lease::DbKind::Project,
             crate::store::DbSchemaKind::Project,
             project_models(),

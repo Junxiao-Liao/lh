@@ -1,12 +1,8 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::Path;
 
 use crate::{
     project_state::{
-        UserStateRoots, read_last_gc_ms_at, record_last_gc_ms_at, sweep_stale_staging,
-        user_state_roots,
+        read_last_gc_ms_at, record_last_gc_ms_at, sweep_stale_staging, user_state_roots,
     },
     store::TimestampMs,
 };
@@ -18,13 +14,13 @@ use super::{
     prune_report::PruneReport,
     removal::{carry_out, clear_directory_contents, compact_database},
     removal_plan::plan_removal,
+    stored_project::ProjectLimits,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PruneOptions {
-    pub policy: StoragePolicy,
+    pub projects: Vec<ProjectLimits>,
     pub prune_caches: bool,
-    pub all_projects: bool,
     pub dry_run: bool,
     pub now: TimestampMs,
 }
@@ -56,11 +52,7 @@ pub async fn maybe_run_throttled_gc(
     Some(report)
 }
 
-pub async fn prune_storage(
-    home: &Path,
-    workspace_root: Option<&Path>,
-    options: &PruneOptions,
-) -> PruneReport {
+pub async fn prune_storage(home: &Path, options: &PruneOptions) -> PruneReport {
     let roots = user_state_roots(home);
     let mut total = PruneReport {
         dry_run: options.dry_run,
@@ -78,12 +70,11 @@ pub async fn prune_storage(
         total.bytes_reclaimed = total.bytes_reclaimed.saturating_add(staging);
     }
 
-    let project_dirs = collect_project_dirs(&roots, workspace_root, options.all_projects);
-    for project_dir in project_dirs {
+    for ProjectLimits { project, policy } in &options.projects {
         let project_report =
-            prune_project(&project_dir, options.policy, options.dry_run, options.now).await;
+            prune_project(&project.directory, *policy, options.dry_run, options.now).await;
         if !options.dry_run {
-            record_last_gc_ms_at(&project_dir, options.now.0);
+            record_last_gc_ms_at(&project.directory, options.now.0);
         }
         total = total.merged(project_report);
     }
@@ -131,23 +122,4 @@ pub async fn prune_project(
         compact_database(&project_dir.join("config.db")).await;
     }
     report.merged(removed)
-}
-
-fn collect_project_dirs(
-    roots: &UserStateRoots,
-    workspace_root: Option<&Path>,
-    all_projects: bool,
-) -> Vec<PathBuf> {
-    if !all_projects && let Some(workspace) = workspace_root {
-        let dir = roots.project(workspace).root().to_path_buf();
-        return if dir.is_dir() { vec![dir] } else { Vec::new() };
-    }
-    let Ok(entries) = fs::read_dir(roots.projects_dir()) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
-        .collect()
 }

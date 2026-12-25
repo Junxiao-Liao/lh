@@ -363,6 +363,6 @@ pub async fn initialize(
     Ok((state, handles))
 }
 
-fn frontend_config_keys() -> Vec<KeyEntry> {
+pub(crate) fn frontend_config_keys() -> Vec<KeyEntry> {
     vec![KeyEntry::of::<ThemeKey>()]
 }

@@ -6,6 +6,7 @@ mod prune_report;
 mod removal;
 mod removal_plan;
 mod session_record;
+mod stored_project;
 
 pub use inspect::{CacheStorageStatus, ProjectStorageStatus, StorageStatus, storage_status};
 pub use keys::{
@@ -14,3 +15,4 @@ pub use keys::{
 };
 pub use prune::{PruneOptions, maybe_run_throttled_gc, prune_project, prune_storage};
 pub use prune_report::PruneReport;
+pub use stored_project::{ProjectLimits, StoredProject, stored_projects};
