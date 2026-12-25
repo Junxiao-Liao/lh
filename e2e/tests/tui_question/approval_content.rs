@@ -1,13 +1,18 @@
 use std::{fs, time::Duration};
 
+use lh_core::api::project_state::resolve_workspace_root;
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, tool_output};
-use lh_e2e::pty::{line_containing, wait_for, wait_for_screen};
+use lh_e2e::pty::{compact_screen, line_containing, visible, wait_for, wait_for_screen};
 use serde_json::json;
 
 use super::{final_text, spawn_asking, tool_call};
 
 const NEEDS_DECISION: &str = "REVIEW\nneeds your decision";
+
+fn shows_wrapped(screen: &str, text: &str) -> bool {
+    visible(screen).contains(&visible(text))
+}
 
 #[test]
 fn an_approval_shows_the_whole_command_and_its_end() {
@@ -207,13 +212,15 @@ fn approvals_of_subagents_and_tool_servers_show_everything_passed_on() {
 #[test]
 fn always_says_what_it_remembers_and_remembers_only_that() {
     let fixture = TestFixture::new("approval-always");
+    let project = resolve_workspace_root(&fixture.root).unwrap();
+    let base = project.parent().unwrap();
     let outside = |name: &str| {
-        let path = fixture.base.join(name);
+        let path = base.join(name);
         fs::write(&path, format!("content of {name}\n")).unwrap();
         path
     };
     let (first, second) = (outside("first.txt"), outside("second.txt"));
-    let folder = fixture.base.join("folder");
+    let folder = base.join("folder");
     fs::create_dir(&folder).unwrap();
     let read =
         |call_id: &str, path: &std::path::Path| tool_call(call_id, "read", json!({ "path": path }));
@@ -237,7 +244,7 @@ fn always_says_what_it_remembers_and_remembers_only_that() {
     pty.write("read them\r").unwrap();
     let asked = wait_for(&mut pty, "enter confirm");
     assert!(
-        asked.contains(&format!("always: reading {}", first.display())),
+        shows_wrapped(&asked, &format!("always: reading {}", first.display())),
         "{asked}"
     );
     assert!(asked.contains("2 always, this session"), "{asked}");
@@ -247,11 +254,15 @@ fn always_says_what_it_remembers_and_remembers_only_that() {
     let other = wait_for_screen(
         &mut pty,
         |text| {
-            text.contains(&format!("Read {}?", second.display())) && text.contains("enter confirm")
+            shows_wrapped(text, &format!("Read {}?", second.display()))
+                && text.contains("enter confirm")
         },
         "another file is asked for again",
     );
-    assert!(!other.contains(&format!("always: reading {}", first.display())));
+    assert!(!shows_wrapped(
+        &other,
+        &format!("always: reading {}", first.display())
+    ));
     pty.write("\x1b").unwrap();
     let directory = wait_for_screen(
         &mut pty,
@@ -259,7 +270,7 @@ fn always_says_what_it_remembers_and_remembers_only_that() {
         "a directory is granted with all it contains",
     );
     assert!(
-        directory.contains(&format!("in {}", folder.display())),
+        shows_wrapped(&directory, &format!("in {}", folder.display())),
         "{directory}"
     );
     pty.write("\x1b").unwrap();
@@ -281,12 +292,17 @@ fn always_says_what_it_remembers_and_remembers_only_that() {
     wait_for(&mut pty, "Approvals");
     pty.write("\x1b[B").unwrap();
     let saved = wait_for(&mut pty, "Saved permissions");
-    let row = line_containing(&saved, &format!("reading {}", first.display())).unwrap();
+    let row = line_containing(&saved, "reading ").unwrap();
     assert!(row.contains("session"), "{row}");
     pty.write("\x1b[C").unwrap();
     wait_for(&mut pty, "enter change");
     pty.write("\x1b[B").unwrap();
-    wait_for(&mut pty, &format!("▶ reading {}", first.display()));
+    let whole = compact_screen(&format!("reading {}", first.display()));
+    wait_for_screen(
+        &mut pty,
+        |text| text.contains("▶ reading ") && compact_screen(text).contains(&whole),
+        "the selected permission is shown in full",
+    );
 }
 
 #[test]
@@ -460,7 +476,10 @@ fn trusting_an_extension_of_the_project_shows_where_it_is_and_what_it_can_use() 
     let mut pty = fixture.spawn_tui_with_args(&["hello"], &[], 200, 30);
     let trust = wait_for(&mut pty, "enter confirm");
     assert!(trust.contains("Trust helper?"), "{trust}");
-    assert!(trust.contains(installed.to_str().unwrap()), "{trust}");
+    assert!(
+        shows_wrapped(&trust, installed.to_str().unwrap()),
+        "{trust}"
+    );
     assert!(trust.contains("adds: tool"), "{trust}");
     assert!(trust.contains("can use: exec"), "{trust}");
     pty.write("\x1b").unwrap();

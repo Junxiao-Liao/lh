@@ -5,6 +5,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use lh_core::api::project_state::resolve_workspace_root;
 use lh_e2e::{
     fixtures::{TestFixture, days_ago_ms, execute_statements},
     mock_llm::{MockLlmServer, MockTurnReply, tool_output},
@@ -304,6 +305,9 @@ async fn reports_of_every_earlier_version_can_be_listed_and_printed() {
     }
     let damaged = agents.join("deep_research/deep-research-4-d.db");
     fs::write(&damaged, "not a database").unwrap();
+    let damaged = resolve_workspace_root(&fixture.root)
+        .unwrap()
+        .join(".agents/deep_research/deep-research-4-d.db");
     let before = files_below(&agents);
 
     let list = storage(&fixture, &["reports"]);
