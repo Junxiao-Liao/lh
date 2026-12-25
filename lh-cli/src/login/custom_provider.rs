@@ -104,16 +104,13 @@ impl CustomProviderForm {
                 &rust_i18n::t!(super::strings::CUSTOM_STEP_DESCRIPTION),
                 false,
             )
-            .with_placeholder(&rust_i18n::t!(
-                super::strings::CUSTOM_DESCRIPTION_PLACEHOLDER
-            )),
+            .with_default(&rust_i18n::t!(super::strings::CUSTOM_DEFAULT_DESCRIPTION)),
         ];
         let spec = crate::ui::FormSpec::new(
             &rust_i18n::t!(super::strings::CUSTOM_FORM_TITLE),
             &rust_i18n::t!(super::strings::CUSTOM_FORM_SUBMIT),
             fields,
         )
-        .with_intro(&rust_i18n::t!(super::strings::CUSTOM_FORM_INTRO))
         .with_validator(validate_custom_provider_values);
         Self {
             dialog: crate::ui::FormDialog::new(spec),
@@ -231,14 +228,9 @@ pub fn plan_custom_provider(
     let mut toml = String::new();
     toml.push_str(&format!("name = \"{}\"\n", escape_toml(&spec.id)));
     toml.push_str("version = \"0.1.0\"\n");
-    let default_description = rust_i18n::t!(super::strings::CUSTOM_DEFAULT_DESCRIPTION).to_string();
     toml.push_str(&format!(
         "description = \"{}\"\n",
-        escape_toml(if spec.description.trim().is_empty() {
-            default_description.as_str()
-        } else {
-            spec.description.as_str()
-        })
+        escape_toml(&spec.description)
     ));
     toml.push_str("entry = \"main.lua\"\n");
     toml.push_str("primitives = []\n");

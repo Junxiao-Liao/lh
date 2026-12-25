@@ -10,9 +10,9 @@ use super::{ExtensionSetupFlow, strings};
 use crate::{
     theme::Theme,
     ui::{
-        HitMap, HitTarget, KeyHint, KvRow, PanelSpec, PanelTone, ScreenFrame, ScreenRenderMetrics,
-        glyphs, register_action_bar_keys, render_action_bar_with_hits, render_form_dialog,
-        render_kv_row, render_screen_with_metrics_hits, render_section_box,
+        FormDialog, HitMap, HitTarget, KeyHint, KvRow, PanelSpec, PanelTone, ScreenFrame,
+        ScreenRenderMetrics, glyphs, register_action_bar_keys, render_action_bar_with_hits,
+        render_form_dialog, render_kv_row, render_screen_with_metrics_hits, render_section_box, tr,
     },
 };
 
@@ -24,42 +24,20 @@ pub fn draw_extension_setup_screen(
     hit_map: &mut HitMap,
 ) -> ScreenRenderMetrics {
     let width = area.width as usize;
-    let fields_label = rust_i18n::t!(strings::HINT_FIELDS).to_string();
-    let save_label = rust_i18n::t!(strings::HINT_SAVE).to_string();
-    let back_label = rust_i18n::t!(strings::HINT_BACK).to_string();
-    let move_label = rust_i18n::t!(strings::HINT_MOVE).to_string();
-    let open_label = rust_i18n::t!(strings::HINT_OPEN).to_string();
-    let hints: Vec<KeyHint<'_>> = if flow.form_dialog().is_some() {
-        vec![
-            KeyHint {
-                key: "↑↓",
-                label: &fields_label,
-            },
-            KeyHint {
-                key: "enter",
-                label: &save_label,
-            },
-            KeyHint {
-                key: "esc",
-                label: &back_label,
-            },
-        ]
-    } else {
-        vec![
-            KeyHint {
-                key: "↑↓",
-                label: &move_label,
-            },
-            KeyHint {
-                key: "enter",
-                label: &open_label,
-            },
-            KeyHint {
-                key: "esc",
-                label: &back_label,
-            },
-        ]
-    };
+    let labelled = flow.form_dialog().map_or_else(
+        || {
+            vec![
+                ("↑↓", tr(strings::HINT_MOVE)),
+                ("enter", tr(strings::HINT_OPEN)),
+                ("esc", tr(strings::HINT_BACK)),
+            ]
+        },
+        FormDialog::key_hints,
+    );
+    let hints: Vec<KeyHint<'_>> = labelled
+        .iter()
+        .map(|(key, label)| KeyHint { key, label })
+        .collect();
     let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let metrics = render_screen_with_metrics_hits(
         frame,

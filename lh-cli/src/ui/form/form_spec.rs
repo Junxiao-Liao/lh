@@ -114,7 +114,6 @@ pub struct FormFieldError {
 #[derive(Clone, Debug)]
 pub struct FormSpec {
     pub title: String,
-    pub intro: Option<String>,
     pub submit_label: String,
     pub cancel_label: String,
     pub fields: Vec<FormFieldSpec>,
@@ -129,17 +128,11 @@ impl FormSpec {
     pub fn new(title: &str, submit_label: &str, fields: Vec<FormFieldSpec>) -> Self {
         Self {
             title: title.to_owned(),
-            intro: None,
             submit_label: submit_label.to_owned(),
             cancel_label: tr(CANCEL),
             fields,
             validator: no_extra_validation,
         }
-    }
-
-    pub fn with_intro(mut self, intro: &str) -> Self {
-        self.intro = Some(intro.to_owned());
-        self
     }
 
     pub fn with_cancel_label(mut self, label: &str) -> Self {

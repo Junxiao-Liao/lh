@@ -5,18 +5,12 @@ use ratatui::{
 
 use crate::{theme::Theme, transcript::display_width, ui::filled_style};
 
+const SEGMENT_GAP: &str = "  ";
+
+#[derive(Default)]
 pub struct RenderedSegmented {
     pub spans: Vec<Span<'static>>,
     pub ranges: Vec<(usize, usize, usize)>,
-}
-
-pub fn render_segmented(
-    options: &[&str],
-    selected: usize,
-    focused: bool,
-    theme: &Theme,
-) -> Vec<Span<'static>> {
-    render_segmented_with_hits(options, selected, focused, theme).spans
 }
 
 pub fn render_segmented_with_hits(
@@ -25,42 +19,68 @@ pub fn render_segmented_with_hits(
     focused: bool,
     theme: &Theme,
 ) -> RenderedSegmented {
-    let mut spans = Vec::new();
-    let mut ranges = Vec::new();
-    let mut column = 0usize;
+    render_segmented_rows(options, selected, focused, usize::MAX, theme)
+        .into_iter()
+        .next()
+        .unwrap_or_default()
+}
 
-    for (index, option) in options.iter().enumerate() {
-        if index > 0 {
-            spans.push(Span::raw("  "));
-            column += 2;
+pub fn render_segmented_rows(
+    options: &[&str],
+    selected: usize,
+    focused: bool,
+    width: usize,
+    theme: &Theme,
+) -> Vec<RenderedSegmented> {
+    let segments = options
+        .iter()
+        .enumerate()
+        .map(|(index, option)| segment(option, index == selected, focused, theme));
+    lay_out_segments(segments, width)
+}
+
+pub fn lay_out_segments(
+    segments: impl Iterator<Item = Span<'static>>,
+    width: usize,
+) -> Vec<RenderedSegmented> {
+    let mut rows: Vec<RenderedSegmented> = Vec::new();
+    for (index, segment) in segments.enumerate() {
+        let segment_width = display_width(&segment.content);
+        let next_start = rows
+            .last()
+            .and_then(|row| row.ranges.last())
+            .map(|(_, end, _)| end + SEGMENT_GAP.len())
+            .filter(|start| start + segment_width <= width);
+        let start = next_start.unwrap_or(0);
+        if next_start.is_none() {
+            rows.push(RenderedSegmented::default());
         }
-        let start = column;
-        if index == selected {
-            let (text, style) = if focused {
-                (format!(" {option} "), filled_style(theme))
-            } else {
-                let mut style = Style::default()
-                    .fg(theme.text_strong)
-                    .add_modifier(Modifier::BOLD);
-                if theme.surface_raised != Color::Reset {
-                    style = style.bg(theme.surface_raised);
-                }
-                (format!("[{option}]"), style)
-            };
-            column += display_width(&text);
-            spans.push(Span::styled(text, style));
-        } else {
-            let text = if focused {
-                (*option).to_owned()
-            } else {
-                format!("[{option}]")
-            };
-            column += display_width(&text);
-            spans.push(Span::styled(text, Style::default().fg(theme.text_muted)));
+        if let Some(row) = rows.last_mut() {
+            if start > 0 {
+                row.spans.push(Span::raw(SEGMENT_GAP));
+            }
+            row.spans.push(segment);
+            row.ranges.push((start, start + segment_width, index));
         }
-        ranges.push((start, column, index));
     }
-    RenderedSegmented { spans, ranges }
+    rows
+}
+
+fn segment(option: &str, selected: bool, focused: bool, theme: &Theme) -> Span<'static> {
+    let raised = Style::default()
+        .fg(theme.text_strong)
+        .add_modifier(Modifier::BOLD);
+    match (selected, focused) {
+        (true, true) => Span::styled(format!(" {option} "), filled_style(theme)),
+        (true, false) if theme.surface_raised != Color::Reset => {
+            Span::styled(format!("[{option}]"), raised.bg(theme.surface_raised))
+        }
+        (true, false) => Span::styled(format!("[{option}]"), raised),
+        (false, true) => Span::styled(option.to_owned(), Style::default().fg(theme.text_muted)),
+        (false, false) => {
+            Span::styled(format!("[{option}]"), Style::default().fg(theme.text_muted))
+        }
+    }
 }
 
 pub fn render_chip_group(

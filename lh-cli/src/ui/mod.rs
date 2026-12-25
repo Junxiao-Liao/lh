@@ -18,8 +18,8 @@ pub use dock::{
 };
 pub use form::{
     FormControl, FormDialog, FormFieldError, FormFieldSpec, FormFieldState, FormFocus, FormOutcome,
-    FormRenderMetrics, FormSpec, FormValue, FormValues, InlineFieldSpec, draw_inline_field,
-    render_form_dialog, render_input_line,
+    FormSpec, FormValue, FormValues, InlineFieldSpec, draw_inline_field, render_form_dialog,
+    render_input_line,
 };
 pub use hit_map::{HitMap, HitTarget, OverlayInputMetrics, ScrollZone, ScrollbarZone};
 pub use i18n::{tr, tr_replace};
@@ -42,9 +42,9 @@ pub use text::{
 };
 pub use widgets::{
     Callout, CalloutTone, KeyHint, KvRow, RenderedActionBar, RenderedSegmented, ScrollbarMetrics,
-    ScrollbarState, SplitResult, StatusBannerTone, clamp_scroll, register_action_bar_keys,
-    render_action_bar, render_action_bar_with_hits, render_callout, render_chip_group,
-    render_chip_group_with_hits, render_kv_row, render_scrollbar, render_section_header,
-    render_section_header_wide, render_segmented, render_segmented_with_hits, render_split_panes,
-    render_status_banner,
+    ScrollbarState, SplitResult, StatusBannerTone, clamp_scroll, lay_out_segments,
+    register_action_bar_keys, render_action_bar, render_action_bar_with_hits, render_callout,
+    render_chip_group, render_chip_group_with_hits, render_kv_row, render_scrollbar,
+    render_section_header, render_section_header_wide, render_segmented_rows,
+    render_segmented_with_hits, render_split_panes, render_status_banner,
 };

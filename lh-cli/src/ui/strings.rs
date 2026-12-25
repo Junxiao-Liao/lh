@@ -1,7 +1,12 @@
 pub(crate) const FORM_OPTIONAL: &str = "ui.form_optional";
 pub(crate) const FORM_DEFAULT: &str = "ui.form_default";
 pub(crate) const CHARS_COUNT: &str = "ui.chars_count";
-pub(crate) const FORM_FIX_TO_CONTINUE: &str = "ui.form_fix_to_continue";
+pub(crate) const FORM_HINT_FIELDS: &str = "ui.form_hint_fields";
+pub(crate) const FORM_HINT_CHOOSE: &str = "ui.form_hint_choose";
+pub(crate) const FORM_HINT_TOGGLE: &str = "ui.form_hint_toggle";
+pub(crate) const FORM_HINT_NEXT: &str = "ui.form_hint_next";
+pub(crate) const FORM_HINT_SELECT: &str = "ui.form_hint_select";
+pub(crate) const FORM_HINT_BACK: &str = "ui.form_hint_back";
 pub(crate) const FORM_REQUIRED_ERROR: &str = "ui.form_required_error";
 pub(crate) const CANCEL: &str = "ui.cancel";
 pub(crate) const ACTIVE_BADGE: &str = "ui.active_badge";

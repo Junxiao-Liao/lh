@@ -1,4 +1,7 @@
-use crate::ui::{i18n::tr_replace, strings::FORM_REQUIRED_ERROR};
+use crate::ui::{
+    i18n::{tr, tr_replace},
+    strings::{self, FORM_REQUIRED_ERROR},
+};
 use crate::{composer::Editor, terminal::Key};
 
 use super::form_spec::{
@@ -83,6 +86,32 @@ impl FormDialog {
             *slot = !*slot;
             *cursor = option;
         }
+    }
+
+    pub fn key_hints(&self) -> Vec<(&'static str, String)> {
+        let own_keys: &[(&'static str, &str)] = match self.focus {
+            FormFocus::Field(index) => match self.states.get(index) {
+                Some(FormFieldState::Choice { .. }) => &[
+                    ("←→", strings::FORM_HINT_CHOOSE),
+                    ("enter", strings::FORM_HINT_NEXT),
+                ],
+                Some(FormFieldState::MultiToggle { .. }) => &[
+                    ("←→", strings::FORM_HINT_CHOOSE),
+                    ("space", strings::FORM_HINT_TOGGLE),
+                    ("enter", strings::FORM_HINT_NEXT),
+                ],
+                _ => &[("enter", strings::FORM_HINT_NEXT)],
+            },
+            FormFocus::Submit | FormFocus::Cancel => &[
+                ("←→", strings::FORM_HINT_CHOOSE),
+                ("enter", strings::FORM_HINT_SELECT),
+            ],
+        };
+        std::iter::once(&("↑↓", strings::FORM_HINT_FIELDS))
+            .chain(own_keys)
+            .chain(std::iter::once(&("esc", strings::FORM_HINT_BACK)))
+            .map(|(key, label)| (*key, tr(label)))
+            .collect()
     }
 
     pub fn handle_paste(&mut self, text: &str) -> FormOutcome {
@@ -227,13 +256,12 @@ impl FormDialog {
         if self.errors.is_empty() {
             return Some(values);
         }
-        if let Some(first) = self.errors.first()
-            && let Some(index) = self
-                .spec
-                .fields
-                .iter()
-                .position(|field| field.id == first.field_id)
-        {
+        let first_wrong_field = self
+            .spec
+            .fields
+            .iter()
+            .position(|field| self.errors.iter().any(|error| error.field_id == field.id));
+        if let Some(index) = first_wrong_field {
             self.focus = FormFocus::Field(index);
         }
         None

@@ -193,10 +193,6 @@ fn hint_pairs(flow: &LoginFlow) -> Vec<(&'static str, String)> {
             ("esc", hint_text(strings::HINT_BACK)),
         ],
         LoginStage::Subscription { .. } => vec![("esc", hint_text(strings::HINT_BACK))],
-        LoginStage::CustomProvider(_) => vec![
-            ("↑↓", hint_text(strings::HINT_FIELDS)),
-            ("enter", hint_text(strings::HINT_CREATE)),
-            ("esc", hint_text(strings::HINT_BACK)),
-        ],
+        LoginStage::CustomProvider(form) => form.dialog.key_hints(),
     }
 }
