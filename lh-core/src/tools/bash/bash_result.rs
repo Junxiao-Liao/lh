@@ -64,13 +64,11 @@ pub(super) fn from_run(
             None,
         ),
         RawExit::SpawnFailed { .. } => (ExecutionOutcome::Failed, EffectOutcome::None, None, None),
-        RawExit::Denied { .. } => (ExecutionOutcome::Rejected, EffectOutcome::None, None, None),
     };
     let bounded_output = match &run.exit {
         RawExit::SpawnFailed { source } => {
             Some(t!(START_FAILED, source = source.to_string().as_str()).to_string())
         }
-        RawExit::Denied { reason } => Some(reason.clone()),
         _ => bounded.text,
     };
     ToolResult {

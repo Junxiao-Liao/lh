@@ -21,21 +21,6 @@ use super::{
     table::{is_table_row, is_table_start, render_table},
 };
 
-pub fn markdown_lines(text: &str, width: usize) -> Vec<String> {
-    let theme = crate::theme::default_theme();
-    render_markdown(text, width, &theme)
-        .into_iter()
-        .map(|rendered| {
-            rendered
-                .line
-                .spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect::<String>()
-        })
-        .collect()
-}
-
 pub(super) struct InlineLineSpec<'a> {
     pub display_src: &'a str,
     pub full_source: &'a str,

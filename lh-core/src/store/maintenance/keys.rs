@@ -1,8 +1,8 @@
-pub const DEFAULT_MAX_SESSIONS_PER_PROJECT: u32 = 100;
-pub const DEFAULT_MAX_SESSION_AGE_DAYS: u32 = 90;
-pub const DEFAULT_MAX_DEEP_RESEARCH_RUNS_PER_PROJECT: u32 = 20;
-pub const DEFAULT_MAX_PROJECT_BYTES: u64 = 512 * 1024 * 1024;
-pub const GC_INTERVAL_MS: i64 = 24 * 60 * 60 * 1000;
+pub(crate) const DEFAULT_MAX_SESSIONS_PER_PROJECT: u32 = 100;
+pub(crate) const DEFAULT_MAX_SESSION_AGE_DAYS: u32 = 90;
+pub(crate) const DEFAULT_MAX_DEEP_RESEARCH_RUNS_PER_PROJECT: u32 = 20;
+pub(crate) const DEFAULT_MAX_PROJECT_BYTES: u64 = 512 * 1024 * 1024;
+pub(crate) const GC_INTERVAL_MS: i64 = 24 * 60 * 60 * 1000;
 pub(crate) const ACTIVE_SANDBOXES_DIRECTORY: &str = "active-sandboxes";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

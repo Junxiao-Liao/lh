@@ -33,10 +33,6 @@ impl CatalogFetcher {
         &self.readers
     }
 
-    pub fn readers_mut(&mut self) -> &mut ReaderRegistry {
-        &mut self.readers
-    }
-
     pub async fn fetch(
         &self,
         declaration: &ProviderDeclaration,

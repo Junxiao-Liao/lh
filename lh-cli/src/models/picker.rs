@@ -25,19 +25,15 @@ pub enum ModelPickerTarget {
         label: String,
         continuation: PickerContinuation,
     },
-    Slot {
-        slot: ModelSlot,
-        continuation: PickerContinuation,
-    },
     AutoModeReviewer,
 }
 
 impl ModelPickerTarget {
     pub fn continuation(&self) -> PickerContinuation {
         match self {
-            Self::SessionModel { continuation }
-            | Self::ConfigKey { continuation, .. }
-            | Self::Slot { continuation, .. } => continuation.clone(),
+            Self::SessionModel { continuation } | Self::ConfigKey { continuation, .. } => {
+                continuation.clone()
+            }
             Self::AutoModeReviewer => PickerContinuation::Close,
         }
     }
@@ -48,7 +44,6 @@ impl ModelPickerTarget {
             Self::ConfigKey { key, .. } => {
                 ModelSlot::from_model_key(key).unwrap_or(ModelSlot::Primary)
             }
-            Self::Slot { slot, .. } => *slot,
             Self::AutoModeReviewer => ModelSlot::Reviewer,
         }
     }

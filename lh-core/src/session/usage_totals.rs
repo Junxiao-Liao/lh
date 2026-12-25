@@ -70,20 +70,6 @@ impl UsageTotals {
             + self.deep_research.output
     }
 
-    pub fn output_rate(&self) -> Option<f64> {
-        let output = self.total_output();
-        let ms = self.turn.generation_ms
-            + self.side.generation_ms
-            + self.summary.generation_ms
-            + self.child.generation_ms
-            + self.deep_research.generation_ms;
-        if ms == 0 {
-            None
-        } else {
-            Some(output as f64 / (ms as f64 / 1000.0))
-        }
-    }
-
     pub fn cache_share(&self) -> Option<f64> {
         let input = self.total_input();
         let reported = self.turn.reported

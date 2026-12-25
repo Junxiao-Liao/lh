@@ -29,23 +29,24 @@ pub(crate) use path_normalize::{
     strip_windows_verbatim_prefix,
 };
 pub use roots::{
-    ProjectStatePaths, UserStateRoots, current_user_state_roots, resolve_user_state_roots,
-    user_state_roots, workspace_key,
+    ProjectStatePaths, UserStateRoots, resolve_user_state_roots, user_state_roots, workspace_key,
 };
-pub(crate) use roots::{ensure_project_metadata, read_last_gc_ms_at, record_last_gc_ms_at};
-pub(crate) use staging::stale_staging_bytes;
-pub use staging::{StagingDirectory, move_dir_or_copy, move_file_or_copy, sweep_stale_staging};
+pub(crate) use roots::{
+    current_user_state_roots, ensure_project_metadata, read_last_gc_ms_at, record_last_gc_ms_at,
+};
+pub use staging::{StagingDirectory, move_file_or_copy};
+pub(crate) use staging::{move_dir_or_copy, stale_staging_bytes, sweep_stale_staging};
 pub use state_error::StateError;
 pub(crate) use state_paths::{
     deep_research_directory, deep_research_passage_recorded_path, deep_research_run_database,
     deep_research_run_passages_directory, project_config_database,
     project_dynamic_workflows_directory, project_extensions_overrides_directory,
-    project_memory_directory, project_skills_directory,
+    project_memory_directory, project_skills_directory, session_output_file,
+    session_output_recorded_path,
 };
 pub use state_paths::{
     project_extensions_directory, project_state_paths, project_themes_directory, session_directory,
-    session_output_directory, session_output_file, session_output_recorded_path,
-    sessions_directory,
+    session_output_directory, sessions_directory,
 };
 pub(crate) use user_paths::{
     global_dynamic_workflows_directory, user_agents_skills_directory, user_auth_database,

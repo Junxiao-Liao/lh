@@ -130,7 +130,6 @@
 "login.key_title" = "API key:"
 "login.key_placeholder" = "enter the API key for %{provider}..."
 "login.subscription_waiting" = "Complete sign-in in your browser; waiting for confirmation."
-"login.choices_title" = "Choices"
 "login.warning_title" = "Check input"
 "login.note_title" = "Note"
 "login.hint_choose" = "choose"

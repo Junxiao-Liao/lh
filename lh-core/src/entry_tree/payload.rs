@@ -14,7 +14,7 @@ pub(crate) fn text_payload(text: &str) -> Result<String, EntryTreeError> {
     serde_json::to_string(text).map_err(|source| EntryTreeError::PayloadEncode { source })
 }
 
-pub fn partial_assistant_payload(
+pub(crate) fn partial_assistant_payload(
     payload: &PartialAssistantPayload,
 ) -> Result<String, EntryTreeError> {
     serde_json::to_string(payload).map_err(|source| EntryTreeError::PayloadEncode { source })

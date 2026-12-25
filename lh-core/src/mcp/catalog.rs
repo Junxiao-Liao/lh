@@ -16,8 +16,8 @@ use super::types::McpToolDescriptor;
 const CATALOG_TTL_MS: i64 = 60 * 60 * 1000;
 const MAX_CACHE_FILES: usize = 64;
 const MAX_CACHE_FILE_BYTES: u64 = 2 * 1024 * 1024;
-pub const DEFAULT_SEARCH_LIMIT: usize = 5;
-pub const MAX_SEARCH_LIMIT: usize = 15;
+pub(crate) const DEFAULT_SEARCH_LIMIT: usize = 5;
+pub(crate) const MAX_SEARCH_LIMIT: usize = 15;
 pub(crate) const COMPACT_TOOL_THRESHOLD: usize = 40;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -121,7 +121,7 @@ fn prune_cache_dir(dir: &Path) {
     }
 }
 
-pub fn search_catalog(
+pub(crate) fn search_catalog(
     tools: &[McpToolDescriptor],
     query: &str,
     server_filter: Option<&str>,

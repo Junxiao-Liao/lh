@@ -43,7 +43,7 @@ impl QuestionAsker for AcpAsker {
 
     async fn ask(&self, prompt: &QuestionPrompt) -> Result<QuestionAnswer, QuestionError> {
         if !self.supported {
-            return Err(QuestionError::unavailable(
+            return Err(QuestionError::new(
                 rust_i18n::t!(super::strings::ERROR_NO_ELICITATION).as_ref(),
             ));
         }

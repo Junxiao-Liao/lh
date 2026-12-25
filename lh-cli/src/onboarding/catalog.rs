@@ -133,13 +133,6 @@ pub fn ordered_extension_groups(
     ordered
 }
 
-pub fn flat_ordered_extensions(extensions: &[ExtensionSummary]) -> Vec<&ExtensionSummary> {
-    ordered_extension_groups(extensions)
-        .into_iter()
-        .flat_map(|(_, group)| group)
-        .collect()
-}
-
 pub(crate) fn row_lines_for_step(
     step: OnboardingStep,
     provider_count: usize,

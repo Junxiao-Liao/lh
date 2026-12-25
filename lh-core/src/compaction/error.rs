@@ -6,7 +6,7 @@ use super::{
     checkpoint::CheckpointFailure,
     strings::{
         CHECKPOINT_EMPTY_SUMMARY, CHECKPOINT_LEAF_CHANGED, CHECKPOINT_NOT_SMALLER,
-        CHECKPOINT_UNBALANCED, PAYLOAD_ENCODE,
+        CHECKPOINT_UNBALANCED,
     },
 };
 use crate::{entry_tree::EntryTreeError, provider::ProviderError};
@@ -15,7 +15,6 @@ use crate::{entry_tree::EntryTreeError, provider::ProviderError};
 pub enum CompactionError {
     Provider(ProviderError),
     EntryTree(EntryTreeError),
-    PayloadEncode { source: serde_json::Error },
     Checkpoint(CheckpointFailure),
 }
 
@@ -36,9 +35,6 @@ impl fmt::Display for CompactionError {
         match self {
             Self::Provider(source) => write!(f, "{source}"),
             Self::EntryTree(source) => write!(f, "{source}"),
-            Self::PayloadEncode { source } => {
-                write!(f, "{}", t!(PAYLOAD_ENCODE, source = source))
-            }
             Self::Checkpoint(failure) => {
                 let key = match failure {
                     CheckpointFailure::LeafChanged => CHECKPOINT_LEAF_CHANGED,
@@ -57,7 +53,6 @@ impl Error for CompactionError {
         match self {
             Self::Provider(source) => Some(source),
             Self::EntryTree(source) => Some(source),
-            Self::PayloadEncode { source } => Some(source),
             Self::Checkpoint(_) => None,
         }
     }

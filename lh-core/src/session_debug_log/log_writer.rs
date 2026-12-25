@@ -23,7 +23,7 @@ use super::{
         RotationBounds, RotationStep, active_log_path, needs_rotation, parse_rotated_index,
         plan_rotation,
     },
-    keys::{DEFAULT_MAX_BYTES, DEFAULT_MAX_FILES, resolve_bounds},
+    keys::resolve_bounds,
     log_events::{DebugEvent, DebugEventKind, encode_event_line},
     strings::WRITE_FAILED,
 };
@@ -51,11 +51,14 @@ impl WriterState {
     }
 }
 
+struct LogTarget {
+    output_dir: PathBuf,
+    configuration: SharedConfiguration,
+}
+
 pub struct SessionDebugLog {
     session_id: String,
-    output_dir: Option<PathBuf>,
-    configuration: Option<SharedConfiguration>,
-    fallback_bounds: RotationBounds,
+    target: Option<LogTarget>,
     state: Mutex<WriterState>,
     event_sink: Mutex<Option<Arc<dyn EventSink>>>,
     failure_reported: AtomicBool,
@@ -68,46 +71,21 @@ impl SessionDebugLog {
         configuration: SharedConfiguration,
     ) -> Arc<Self> {
         let session_id = session_id.into();
-        let output_dir = session_directory(workspace_root, &session_id);
-        Arc::new(Self {
-            session_id,
-            output_dir: Some(output_dir),
-            configuration: Some(configuration),
-            fallback_bounds: RotationBounds {
-                max_bytes: DEFAULT_MAX_BYTES,
-                max_files: DEFAULT_MAX_FILES,
-            },
-            state: Mutex::new(WriterState::new()),
-            event_sink: Mutex::new(None),
-            failure_reported: AtomicBool::new(false),
-        })
-    }
-
-    pub fn for_directory(
-        output_dir: PathBuf,
-        session_id: impl Into<String>,
-        bounds: RotationBounds,
-    ) -> Arc<Self> {
-        Arc::new(Self {
-            session_id: session_id.into(),
-            output_dir: Some(output_dir),
-            configuration: None,
-            fallback_bounds: bounds,
-            state: Mutex::new(WriterState::new()),
-            event_sink: Mutex::new(None),
-            failure_reported: AtomicBool::new(false),
-        })
+        let target = LogTarget {
+            output_dir: session_directory(workspace_root, &session_id),
+            configuration,
+        };
+        Self::writing_to(session_id, Some(target))
     }
 
     pub fn noop() -> Arc<Self> {
+        Self::writing_to(String::new(), None)
+    }
+
+    fn writing_to(session_id: String, target: Option<LogTarget>) -> Arc<Self> {
         Arc::new(Self {
-            session_id: String::new(),
-            output_dir: None,
-            configuration: None,
-            fallback_bounds: RotationBounds {
-                max_bytes: DEFAULT_MAX_BYTES,
-                max_files: DEFAULT_MAX_FILES,
-            },
+            session_id,
+            target,
             state: Mutex::new(WriterState::new()),
             event_sink: Mutex::new(None),
             failure_reported: AtomicBool::new(false),
@@ -122,7 +100,11 @@ impl SessionDebugLog {
     }
 
     pub fn record(&self, timestamp: TimestampMs, kind: DebugEventKind) {
-        let Some(output_dir) = &self.output_dir else {
+        let Some(LogTarget {
+            output_dir,
+            configuration,
+        }) = &self.target
+        else {
             return;
         };
         let event = DebugEvent {
@@ -133,7 +115,7 @@ impl SessionDebugLog {
         let Some(line) = encode_event_line(&event) else {
             return;
         };
-        let bounds = self.bounds();
+        let bounds = resolve_bounds(&configuration.get());
         let mut state = self
             .state
             .lock()
@@ -169,13 +151,6 @@ impl SessionDebugLog {
         if let Some(writer) = state.writer.as_mut() {
             let _ = writer.flush();
             state.last_flush = Instant::now();
-        }
-    }
-
-    fn bounds(&self) -> RotationBounds {
-        match &self.configuration {
-            Some(configuration) => resolve_bounds(&configuration.get()),
-            None => self.fallback_bounds,
         }
     }
 }

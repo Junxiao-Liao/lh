@@ -38,10 +38,6 @@ impl CliStatusBar {
         }
     }
 
-    pub fn is_interactive(&self) -> bool {
-        lock_unpoisoned(&self.state).interactive
-    }
-
     pub fn announce_stage(&self, step: usize, total: usize, label: &str) {
         self.stop_spinner();
         let mut state = lock_unpoisoned(&self.state);

@@ -123,6 +123,5 @@ fn end_state(exit: &RawExit, terminating: bool) -> (TaskState, Option<i32>) {
         RawExit::Interrupted { .. } => (TaskState::Interrupted, None),
         RawExit::Signaled { .. } | RawExit::Unobserved => (TaskState::Unknown, None),
         RawExit::SpawnFailed { .. } => (TaskState::Failed, None),
-        RawExit::Denied { .. } => (TaskState::Interrupted, None),
     }
 }

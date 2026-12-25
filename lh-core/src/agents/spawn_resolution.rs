@@ -1,9 +1,6 @@
 use crate::{
     configuration::Configuration,
-    provider::{
-        ModelReference, ThinkingValue,
-        keys::{ModelKey, ThinkingKey},
-    },
+    provider::{ModelReference, ThinkingValue, keys::ModelKey},
 };
 
 use super::keys::{
@@ -38,11 +35,6 @@ pub(crate) fn configured_effort_override(
         _ => None,
     };
     per_agent.or_else(|| SubagentsDefaultEffortKey::resolve(configuration))
-}
-
-pub fn configured_effort(configuration: &Configuration, agent: &str) -> ThinkingValue {
-    configured_effort_override(configuration, agent)
-        .unwrap_or_else(|| ThinkingKey::resolve(configuration))
 }
 
 pub(super) fn resolve_model(

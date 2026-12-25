@@ -227,9 +227,7 @@ impl TaskRegistry {
         exit: &RawExit,
     ) -> Result<(), BackgroundTaskError> {
         let state = match exit {
-            RawExit::Denied { .. } | RawExit::Interrupted { started: false } => {
-                TaskState::Interrupted
-            }
+            RawExit::Interrupted { started: false } => TaskState::Interrupted,
             _ => TaskState::Failed,
         };
         self.live

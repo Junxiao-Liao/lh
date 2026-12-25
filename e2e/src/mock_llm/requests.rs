@@ -1,4 +1,4 @@
-use std::{collections::HashMap, io};
+use std::collections::HashMap;
 
 use axum::{
     body::{Body, Bytes},
@@ -47,10 +47,6 @@ impl StaticReleaseServer {
     pub fn base_url(&self) -> String {
         self.base_url.clone()
     }
-}
-
-pub fn static_release_server(routes: HashMap<String, (u16, Vec<u8>)>) -> StaticReleaseServer {
-    StaticReleaseServer::start(routes)
 }
 
 pub fn captured_json_requests(server: &MockLlmServer) -> Vec<Value> {
@@ -120,8 +116,4 @@ pub fn tool_output(server: &MockLlmServer, call_id: &str) -> String {
                 server.recorded_requests()
             )
         })
-}
-
-pub fn io_other(error: impl std::fmt::Display) -> io::Error {
-    io::Error::other(error.to_string())
 }

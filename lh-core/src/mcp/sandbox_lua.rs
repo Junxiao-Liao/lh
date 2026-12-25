@@ -20,11 +20,11 @@ use super::{
     strings::{LUA_OUTPUT_TRUNCATED, UNAVAILABLE},
 };
 
-pub const MCP_LUA_MEMORY_LIMIT: usize = 4 * 1024 * 1024;
-pub const MCP_LUA_INSTRUCTION_BUDGET: u64 = 2_000_000;
+pub(crate) const MCP_LUA_MEMORY_LIMIT: usize = 4 * 1024 * 1024;
+pub(crate) const MCP_LUA_INSTRUCTION_BUDGET: u64 = 2_000_000;
 pub(super) const DEFAULT_TIMEOUT_MS: u64 = 30_000;
-pub const MAX_TIMEOUT_MS: u64 = 120_000;
-pub const MAX_OUTPUT_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_TIMEOUT_MS: u64 = 120_000;
+pub(crate) const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 
 enum BridgeCommand {
     Servers,

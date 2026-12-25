@@ -120,7 +120,7 @@ fn is_sandbox_cache_in_use(sandbox_cache: &Path) -> bool {
         .any(|entry| LockFile::is_held(&entry.path()))
 }
 
-pub async fn prune_project(
+pub(crate) async fn prune_project(
     project_dir: &Path,
     policy: StoragePolicy,
     dry_run: bool,

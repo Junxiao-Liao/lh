@@ -11,7 +11,6 @@ pub(super) const SCRIPT_FAILED: &str = "dynamic_workflows.script_failed";
 pub(super) const SPAWN_FAILED: &str = "dynamic_workflows.spawn_failed";
 pub(super) const FANOUT_DENIED: &str = "dynamic_workflows.fanout_denied";
 pub(super) const INTERRUPTED: &str = "dynamic_workflows.interrupted";
-pub(super) const TRUST_REQUIRED: &str = "dynamic_workflows.trust_required";
 pub(super) const TRUST_FAILED: &str = "dynamic_workflows.trust_failed";
 pub(super) const DISCOVERY_READ: &str = "dynamic_workflows.discovery_read";
 pub(super) const INVALID_ARGUMENTS: &str = "dynamic_workflows.invalid_arguments";

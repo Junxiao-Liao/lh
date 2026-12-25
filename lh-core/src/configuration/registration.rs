@@ -59,7 +59,6 @@ pub(crate) fn opaque_extension_entry(key: &str) -> Option<(Validation, InvalidMe
 pub struct KeyFamily {
     pub(crate) prefix: &'static str,
     pub(crate) fields: &'static [FamilyField],
-    pub(crate) reserved_names: &'static [&'static str],
 }
 
 pub struct FamilyField {
@@ -70,23 +69,7 @@ pub struct FamilyField {
 
 impl KeyFamily {
     pub const fn new(prefix: &'static str, fields: &'static [FamilyField]) -> Self {
-        Self {
-            prefix,
-            fields,
-            reserved_names: &[],
-        }
-    }
-
-    pub const fn with_reserved(
-        prefix: &'static str,
-        fields: &'static [FamilyField],
-        reserved_names: &'static [&'static str],
-    ) -> Self {
-        Self {
-            prefix,
-            fields,
-            reserved_names,
-        }
+        Self { prefix, fields }
     }
 
     pub fn prefix(&self) -> &'static str {
@@ -96,11 +79,7 @@ impl KeyFamily {
     pub(crate) fn match_key<'a>(&self, key: &'a str) -> Option<(&'a str, &'static FamilyField)> {
         let rest = key.strip_prefix(self.prefix)?;
         let (name, suffix) = rest.split_once('.')?;
-        if name.is_empty()
-            || name.contains('.')
-            || name.chars().any(char::is_whitespace)
-            || self.reserved_names.contains(&name)
-        {
+        if name.is_empty() || name.contains('.') || name.chars().any(char::is_whitespace) {
             return None;
         }
         let field = self.fields.iter().find(|field| field.suffix == suffix)?;

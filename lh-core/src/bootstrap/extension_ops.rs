@@ -32,14 +32,6 @@ impl ExtensionInstaller {
         }
     }
 
-    pub fn scaffold_starter(
-        &self,
-        scope: extensions::InstallScope,
-        spec: &extensions::StarterExtensionSpec,
-    ) -> Result<extensions::ScaffoldPlan, extensions::InstallError> {
-        scaffold_starter_extension(&self.workspace_root, &self.home, scope, spec)
-    }
-
     pub async fn install(
         &self,
         cwd: &Path,
@@ -130,15 +122,6 @@ impl ExtensionInstaller {
     ) -> Result<String, extensions::InstallError> {
         revert_extension(&self.workspace_root, &self.home, scope, name, &self.project).await
     }
-}
-
-pub fn scaffold_extension(
-    directory: &Path,
-    explicit_name: Option<&str>,
-) -> Result<extensions::ScaffoldPlan, extensions::InstallError> {
-    let plan = extensions::install::plan_scaffold(directory, explicit_name)?;
-    extensions::install::write_scaffold(&plan)?;
-    Ok(plan)
 }
 
 pub fn scaffold_starter_extension(

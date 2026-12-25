@@ -32,26 +32,13 @@ pub enum QuestionAnswer {
 #[derive(Debug)]
 pub struct QuestionError {
     message: String,
-    unavailable: bool,
 }
 
 impl QuestionError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
-            unavailable: false,
         }
-    }
-
-    pub fn unavailable(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-            unavailable: true,
-        }
-    }
-
-    pub fn is_unavailable(&self) -> bool {
-        self.unavailable
     }
 }
 
@@ -81,7 +68,7 @@ impl QuestionAsker for UnavailableAsker {
     }
 
     async fn ask(&self, _prompt: &QuestionPrompt) -> Result<QuestionAnswer, QuestionError> {
-        Err(QuestionError::unavailable(
+        Err(QuestionError::new(
             t!(crate::tools::strings::ASK_NO_QUESTION_SURFACE).as_ref(),
         ))
     }

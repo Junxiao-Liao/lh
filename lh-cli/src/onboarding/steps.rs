@@ -71,13 +71,6 @@ impl OnboardingStep {
         matches!(self, Self::Provider | Self::Model)
     }
 
-    pub fn is_optional(self) -> bool {
-        matches!(
-            self,
-            Self::Permissions | Self::Editing | Self::Subagents | Self::Extensions
-        )
-    }
-
     pub fn next(self) -> Option<Self> {
         Self::ALL.get(self.index() + 1).copied()
     }
@@ -163,22 +156,6 @@ impl OnboardingFlow {
             .get(step.index())
             .copied()
             .unwrap_or(StepStatus::Upcoming)
-    }
-
-    pub fn can_advance(&self, has_provider: bool, has_model: bool) -> bool {
-        match self.current {
-            OnboardingStep::Provider => has_provider,
-            OnboardingStep::Model => {
-                has_model
-                    || self
-                        .model_picker
-                        .as_ref()
-                        .and_then(ModelEffortPicker::highlighted_reference)
-                        .is_some()
-            }
-            OnboardingStep::Extensions => has_provider && has_model,
-            _ => true,
-        }
     }
 
     pub fn move_content_up(&mut self, len: usize) {

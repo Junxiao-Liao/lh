@@ -1,7 +1,7 @@
 use super::types::{Credential, Secret};
 use crate::provider::declaration::AuthEntry;
 
-pub fn api_key_env_var(provider_id: &str) -> String {
+pub(crate) fn api_key_env_var(provider_id: &str) -> String {
     format!(
         "LH_API_KEY_{}",
         provider_id.to_uppercase().replace('-', "_")

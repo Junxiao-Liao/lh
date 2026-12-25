@@ -122,15 +122,6 @@ impl SkillsView {
         }
     }
 
-    pub fn scroll_by(&mut self, up: bool, amount: usize) {
-        let current = self.scroll_offset.unwrap_or(0);
-        self.scroll_offset = Some(if up {
-            current.saturating_sub(amount)
-        } else {
-            current.saturating_add(amount)
-        });
-    }
-
     pub fn set_scroll(&mut self, offset: usize) {
         self.scroll_offset = Some(offset);
     }

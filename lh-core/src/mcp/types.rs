@@ -9,12 +9,12 @@ use crate::{configuration::WriteScope, store::TimestampMs};
 
 use super::error::McpError;
 
-pub const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 300;
+pub(crate) const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 300;
 pub const INHERITED_IDLE_TIMEOUT_SECS: u64 = 0;
-pub const MIN_IDLE_TIMEOUT_SECS: u64 = 10;
-pub const MAX_IDLE_TIMEOUT_SECS: u64 = 3600;
-pub const DEFAULT_MAX_SUB_CALLS: usize = 32;
-pub const MAX_SUB_CALLS_LIMIT: usize = 128;
+pub(crate) const MIN_IDLE_TIMEOUT_SECS: u64 = 10;
+pub(crate) const MAX_IDLE_TIMEOUT_SECS: u64 = 3600;
+pub(crate) const DEFAULT_MAX_SUB_CALLS: usize = 32;
+pub(crate) const MAX_SUB_CALLS_LIMIT: usize = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

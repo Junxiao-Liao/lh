@@ -15,7 +15,7 @@ pub(crate) use listing::{list_extensions, locate_extension};
 pub(crate) use mutate::{
     InstallExtensionParams, copy_extension, install_extension, remove_extension,
 };
-pub(crate) use scaffold_plan::{plan_scaffold, plan_starter_scaffold};
+pub(crate) use scaffold_plan::plan_starter_scaffold;
 pub(crate) use scaffold_write::write_scaffold;
 pub(crate) use staging::scope_directory;
 pub use store::InstallStore;

@@ -28,7 +28,7 @@ impl QuestionAsker for InteractiveAsker {
                 prompt: prompt.clone(),
                 answer: answer_tx,
             })
-            .map_err(|_| QuestionError::unavailable(t!(SURFACE_UNAVAILABLE).as_ref()))?;
+            .map_err(|_| QuestionError::new(t!(SURFACE_UNAVAILABLE).as_ref()))?;
         Ok(answer_rx.await.unwrap_or(QuestionAnswer::Cancelled))
     }
 }

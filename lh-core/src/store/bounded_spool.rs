@@ -11,13 +11,13 @@ use rust_i18n::t;
 use super::strings::SPOOL_TRUNCATED_MARKER;
 
 pub const MAX_BASH_SPOOL_BYTES: u64 = 16 * 1024 * 1024;
-pub const BASH_ROLLING_TAIL_BYTES: usize = 64 * 1024;
-pub const DEFAULT_EXTERNAL_SPOOL_BYTES: u64 = 8 * 1024 * 1024;
-pub const MAX_EXTERNAL_SPOOL_BYTES: u64 = 32 * 1024 * 1024;
-pub const MAX_TOOL_REPORT_SPOOL_BYTES: u64 = 4 * 1024 * 1024;
-pub const MAX_PASSAGE_BYTES: u64 = 2 * 1024 * 1024;
-pub const MAX_RUN_PASSAGES_BYTES: u64 = 64 * 1024 * 1024;
-pub const MAX_SESSION_SPOOL_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const BASH_ROLLING_TAIL_BYTES: usize = 64 * 1024;
+pub(crate) const DEFAULT_EXTERNAL_SPOOL_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_EXTERNAL_SPOOL_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_TOOL_REPORT_SPOOL_BYTES: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_PASSAGE_BYTES: u64 = 2 * 1024 * 1024;
+pub(crate) const MAX_RUN_PASSAGES_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_SESSION_SPOOL_BYTES: u64 = 64 * 1024 * 1024;
 
 const BUDGET_CHECK_INTERVAL_BYTES: u64 = 1024 * 1024;
 
@@ -178,10 +178,6 @@ impl BoundedSpool {
         self.truncated
     }
 
-    pub fn tail_bytes(&self) -> Vec<u8> {
-        self.tail_ring.iter().copied().collect()
-    }
-
     fn push_tail(&mut self, bytes: &[u8]) {
         let limit = self.cap.retain_tail_bytes;
         if limit == 0 || bytes.is_empty() {
@@ -267,7 +263,7 @@ impl Drop for BoundedSpool {
     }
 }
 
-pub fn write_bounded_file(
+pub(crate) fn write_bounded_file(
     path: &Path,
     bytes: &[u8],
     cap: SpoolCap,
@@ -298,7 +294,7 @@ pub fn write_bounded_file(
     result
 }
 
-pub fn enforce_directory_budget(
+pub(crate) fn enforce_directory_budget(
     dir: &Path,
     max_total_bytes: u64,
     incoming_bytes: u64,

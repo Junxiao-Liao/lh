@@ -21,8 +21,6 @@
 "entry_tree.unknown_entry" = "transcript entry %{ordinal} does not exist"
 "entry_tree.invalid_transcript" = "transcript entry %{ordinal} is missing or carries a payload invalid for its kind"
 "entry_tree.payload_encode" = "encode text payload: %{source}"
-"input_admission.unknown_entry" = "transcript entry %{ordinal} does not exist"
-"input_admission.input_not_pending" = "admitted input %{sequence} is not pending: unknown or already delivered"
 "input_admission.operation.admit_input" = "admit input"
 "input_admission.operation.page_pending_inputs" = "page pending inputs after %{after}"
 "input_admission.operation.claim_pending_inputs" = "claim pending inputs"

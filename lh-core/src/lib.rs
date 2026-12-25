@@ -39,8 +39,8 @@ pub mod api {
         };
         pub use crate::agents::{
             AgentsError, CatalogEntry, ChildCancelScope, ChildInspection, ChildToolCallSnapshot,
-            SubtaskReport, catalog_entries, configured_effort, configured_model,
-            payload_subtask_report, render_subtask_report,
+            SubtaskReport, catalog_entries, configured_model, payload_subtask_report,
+            render_subtask_report,
         };
     }
 
@@ -105,14 +105,11 @@ pub mod api {
 
     pub mod mcp {
         pub use crate::mcp::{
-            CachedServerCatalog, DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_MAX_SUB_CALLS,
-            DEFAULT_SEARCH_LIMIT, INHERITED_IDLE_TIMEOUT_SECS, MAX_IDLE_TIMEOUT_SECS,
-            MAX_OUTPUT_BYTES, MAX_SEARCH_LIMIT, MAX_SUB_CALLS_LIMIT, MAX_TIMEOUT_MS,
-            MCP_LUA_INSTRUCTION_BUDGET, MCP_LUA_MEMORY_LIMIT, MIN_IDLE_TIMEOUT_SECS,
-            McpCallContext, McpCallTool, McpCatalogCache, McpClientManager, McpError, McpRunTool,
-            McpSearchTool, McpServerConfig, McpServerSecrets, McpServerStore, McpServerSummary,
-            McpToolCallResult, McpToolDescriptor, McpTransportKind, SecretsOfRemovedServer,
-            UnavailableServer, parse_mcp_json_servers, search_catalog, validate_server_name,
+            CachedServerCatalog, INHERITED_IDLE_TIMEOUT_SECS, McpCallContext, McpCallTool,
+            McpCatalogCache, McpClientManager, McpError, McpRunTool, McpSearchTool,
+            McpServerConfig, McpServerSecrets, McpServerStore, McpServerSummary, McpToolCallResult,
+            McpToolDescriptor, McpTransportKind, SecretsOfRemovedServer, UnavailableServer,
+            parse_mcp_json_servers, validate_server_name,
         };
     }
 
@@ -127,21 +124,19 @@ pub mod api {
             ModelStreamEvent, OpenAiLogin, ProtocolStoreError, Provider, ProviderDeclaration,
             ProviderError, ProviderErrorKind, ProviderFactory, ProviderSet, ReaderRegistry,
             ReasoningBlock, ResolvedProvider, ResponseFormat, Secret, ThinkingStyle, ThinkingValue,
-            ToolCall, ToolDefinition, Usage, WireProtocol, api_key_env_var, auth_headers,
-            infer_thinking, network_failure_reason, resolve_credential, select_level,
+            ToolCall, ToolDefinition, Usage, WireProtocol, auth_headers, infer_thinking,
+            network_failure_reason, resolve_credential, select_level,
         };
     }
 
     pub mod project_state {
         pub use crate::project_state::{
-            ProjectStatePaths, StagingDirectory, StateError, UserStateRoots,
-            current_user_state_roots, ensure_state_tree, global_themes_directory,
-            is_read_only_project_path, migrate_user_state_if_needed, move_dir_or_copy,
+            ProjectStatePaths, StagingDirectory, StateError, UserStateRoots, ensure_state_tree,
+            global_themes_directory, is_read_only_project_path, migrate_user_state_if_needed,
             move_file_or_copy, project_extensions_directory, project_state_paths,
             project_themes_directory, read_only_project_themes_directory, resolve_user_state_roots,
             resolve_workspace_root, sandbox_cache_directory, session_directory,
-            session_output_directory, session_output_file, session_output_recorded_path,
-            sessions_directory, sweep_stale_staging, user_crash_log_path, user_data_directory,
+            session_output_directory, sessions_directory, user_crash_log_path, user_data_directory,
             user_exports_directory, user_extensions_directory, user_staging_directory,
             user_state_roots, workspace_key, write_atomic,
         };
@@ -160,7 +155,7 @@ pub mod api {
         pub use crate::compaction::{MaskPlan, plan_mask};
         pub use crate::entry_tree::{
             EntryKind, EntryOrdinal, EntryTreeError, MessageEntry, PartialAssistantPayload,
-            partial_assistant_payload, payload_partial_assistant,
+            payload_partial_assistant,
         };
         pub use crate::input_admission::InputAdmissionError;
         pub use crate::request_construction::{
@@ -199,16 +194,10 @@ pub mod api {
             StorageMaxSessionAgeDaysKey, StorageMaxSessionsPerProjectKey, resolve_storage_policy,
         };
         pub use crate::store::{
-            BASH_ROLLING_TAIL_BYTES, BoundedSpool, BoundedWriteSummary, CacheStorageStatus,
-            DEFAULT_EXTERNAL_SPOOL_BYTES, DEFAULT_MAX_DEEP_RESEARCH_RUNS_PER_PROJECT,
-            DEFAULT_MAX_PROJECT_BYTES, DEFAULT_MAX_SESSION_AGE_DAYS,
-            DEFAULT_MAX_SESSIONS_PER_PROJECT, DatabaseError, GC_INTERVAL_MS, MAX_BASH_SPOOL_BYTES,
-            MAX_EXTERNAL_SPOOL_BYTES, MAX_PASSAGE_BYTES, MAX_RUN_PASSAGES_BYTES,
-            MAX_SESSION_SPOOL_BYTES, MAX_TOOL_REPORT_SPOOL_BYTES, ProjectLimits,
-            ProjectStorageStatus, PruneOptions, PruneReport, SessionDatabase, SessionId, SpoolCap,
-            StoragePolicy, StorageStatus, StoredProject, TimestampMs, enforce_directory_budget,
-            maybe_run_throttled_gc, prune_project, prune_storage, storage_status, stored_projects,
-            write_bounded_file,
+            BoundedSpool, BoundedWriteSummary, CacheStorageStatus, DatabaseError,
+            MAX_BASH_SPOOL_BYTES, ProjectLimits, ProjectStorageStatus, PruneOptions, PruneReport,
+            SessionDatabase, SessionId, SpoolCap, StoragePolicy, StorageStatus, StoredProject,
+            TimestampMs, maybe_run_throttled_gc, prune_storage, storage_status, stored_projects,
         };
     }
 

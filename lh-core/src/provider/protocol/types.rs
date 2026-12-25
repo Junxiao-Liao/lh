@@ -16,13 +16,6 @@ impl WireProtocol {
         Self::Gemini,
     ];
 
-    pub const EXPLICIT: &'static [WireProtocol] = &[
-        Self::ChatCompletions,
-        Self::Responses,
-        Self::Messages,
-        Self::Gemini,
-    ];
-
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim() {
             "auto" => Some(Self::Auto),

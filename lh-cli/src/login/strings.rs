@@ -1,7 +1,6 @@
 pub const TITLE: &str = "login.title";
 pub const LOGOUT_TITLE: &str = "login.logout_title";
 pub const SUBSCRIPTION_URL: &str = "login.subscription_url";
-pub const SIGNED_IN: &str = "login.signed_in";
 pub const REMOVED: &str = "login.removed";
 pub const FAILED: &str = "login.failed";
 pub const AUTH_NOT_REQUIRED: &str = "login.auth_not_required";
@@ -16,7 +15,6 @@ pub const PROVIDERS_TITLE: &str = "login.providers_title";
 pub const EMPTY_FILTERED: &str = "login.empty_filtered";
 pub const CONFIGURED: &str = "login.configured";
 pub const SUBSCRIPTION_WAITING: &str = "login.subscription_waiting";
-pub const CHOICES_TITLE: &str = "login.choices_title";
 pub const NOTE_TITLE: &str = "login.note_title";
 pub const WARNING_TITLE: &str = "login.warning_title";
 pub const HINT_CHOOSE: &str = "login.hint_choose";

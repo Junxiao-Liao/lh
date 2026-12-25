@@ -4,11 +4,6 @@ pub fn colors_enabled(is_terminal: bool) -> bool {
     is_terminal && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
 }
 
-pub fn format_stage(step: usize, total: usize, label: &str, styled: bool) -> String {
-    let prefix = ansi_wrap("1;36", &format!("[{step}/{total}]"), styled);
-    format!("{prefix} {label}")
-}
-
 pub fn format_bytes(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = 1024.0 * 1024.0;
@@ -49,36 +44,6 @@ pub fn format_elapsed(duration: Duration) -> String {
         let mins = total_secs / 60;
         let rem_secs = total_secs % 60;
         format!("{mins}m {rem_secs:02}s")
-    }
-}
-
-pub fn format_progress_bar(
-    downloaded: u64,
-    total: Option<u64>,
-    width: usize,
-    styled: bool,
-) -> String {
-    match total.filter(|&bytes| bytes > 0) {
-        Some(total_bytes) => {
-            let clamped = downloaded.min(total_bytes);
-            let ratio = clamped as f64 / total_bytes as f64;
-            let percent = ((ratio * 100.0).round() as usize).min(100);
-            let bar = render_bar_glyphs(ratio, width, styled);
-            format!(
-                "[{bar}] {percent:>3}% ({} / {})",
-                format_bytes(clamped),
-                format_bytes(total_bytes)
-            )
-        }
-        None => ansi_wrap(
-            "36",
-            rust_i18n::t!(
-                crate::strings::DOWNLOAD_PROGRESS,
-                size = format_bytes(downloaded)
-            )
-            .as_ref(),
-            styled,
-        ),
     }
 }
 

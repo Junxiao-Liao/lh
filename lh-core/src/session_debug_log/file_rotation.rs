@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 pub(crate) const ACTIVE_LOG_NAME: &str = "debug.jsonl";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RotationBounds {
+pub(crate) struct RotationBounds {
     pub max_bytes: u64,
     pub max_files: u32,
 }

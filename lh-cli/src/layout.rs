@@ -1,7 +1,5 @@
 use ratatui::layout::Rect;
 
-pub const MIN_WIDTH: u16 = 40;
-pub const MIN_HEIGHT: u16 = 8;
 pub const MAX_COMPOSER_LINES: u16 = 10;
 pub const MAX_FOOTER_LINES: u16 = 4;
 
@@ -105,8 +103,4 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
         status,
         tasks,
     }
-}
-
-pub fn is_compact(width: u16, height: u16) -> bool {
-    width < MIN_WIDTH || height < MIN_HEIGHT
 }

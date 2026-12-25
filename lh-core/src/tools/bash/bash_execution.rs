@@ -56,7 +56,6 @@ pub enum RawExit {
     Signaled { signal: i32 },
     Unobserved,
     SpawnFailed { source: std::io::Error },
-    Denied { reason: String },
 }
 
 pub struct RawRun {

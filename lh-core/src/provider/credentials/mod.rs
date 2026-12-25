@@ -4,7 +4,8 @@ mod resolution;
 mod store;
 mod types;
 
-pub use resolution::{api_key_env_var, resolve_credential};
+pub(crate) use resolution::api_key_env_var;
+pub use resolution::resolve_credential;
 pub use store::CredentialStore;
 pub use types::{Credential, LoginTokens, Secret};
 

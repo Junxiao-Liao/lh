@@ -11,11 +11,8 @@ use crate::{
     extensions, mcp,
     project_state::{project_config_database, user_auth_database, user_config_database},
     provider::{
-        self, CatalogFetcher, CatalogStore, CredentialStore, DecisionProvider, DeclaredProvider,
-        LoginRegistry, ModelProtocolStore, ProviderError, ProviderFactory, ProviderSet,
-        ReaderRegistry,
-        http::HttpClient,
-        login::{Endpoints, OpenAiLogin},
+        self, CatalogFetcher, CatalogStore, CredentialStore, DecisionProvider, ModelProtocolStore,
+        ProviderError, ProviderSet, ReaderRegistry, http::HttpClient,
     },
     store::{LazyDatabase, StoredProject, TimestampMs},
     tools::approval,
@@ -103,13 +100,6 @@ pub fn open_model_protocol_store(
     ModelProtocolStore::new(project.database.clone(), user.database.clone())
 }
 
-pub fn build_catalog_fetcher(
-    user: &UserDatabase,
-    extensions: &extensions::LoadedExtensions,
-) -> CatalogFetcher {
-    build_catalog_fetcher_with_http(&HttpClient::new(), user, extensions)
-}
-
 pub(super) fn build_catalog_fetcher_with_http(
     http: &HttpClient,
     user: &UserDatabase,
@@ -147,66 +137,6 @@ pub fn build_provider_set(
     ProviderSet::new(declarations)
 }
 
-pub fn build_provider(
-    declaration: provider::ProviderDeclaration,
-    credentials: CredentialStore,
-    catalog: CatalogFetcher,
-    login: OpenAiLogin,
-) -> Result<DeclaredProvider, ProviderError> {
-    DeclaredProvider::new(
-        declaration,
-        credentials,
-        catalog,
-        HttpClient::new(),
-        LoginRegistry::with_openai(login),
-    )
-}
-
-pub fn build_provider_with_flows(
-    declaration: provider::ProviderDeclaration,
-    credentials: CredentialStore,
-    catalog: CatalogFetcher,
-    login_flows: LoginRegistry,
-) -> Result<DeclaredProvider, ProviderError> {
-    DeclaredProvider::new(
-        declaration,
-        credentials,
-        catalog,
-        HttpClient::new(),
-        login_flows,
-    )
-}
-
-pub fn build_provider_factory(
-    providers: ProviderSet,
-    credentials: CredentialStore,
-    catalog: CatalogFetcher,
-    login: OpenAiLogin,
-) -> ProviderFactory {
-    ProviderFactory::new(
-        providers,
-        credentials,
-        catalog,
-        LoginRegistry::with_openai(login),
-        HttpClient::new(),
-    )
-}
-
-pub fn build_provider_factory_with_flows(
-    providers: ProviderSet,
-    credentials: CredentialStore,
-    catalog: CatalogFetcher,
-    login_flows: LoginRegistry,
-) -> ProviderFactory {
-    ProviderFactory::new(
-        providers,
-        credentials,
-        catalog,
-        login_flows,
-        HttpClient::new(),
-    )
-}
-
 pub fn extension_config_keys(extensions: &extensions::LoadedExtensions) -> Vec<KeyEntry> {
     extensions::config_keys(extensions)
 }
@@ -216,14 +146,6 @@ pub fn build_decision_provider(
     credentials: CredentialStore,
 ) -> DecisionProvider {
     DecisionProvider::new(declaration, credentials, HttpClient::new())
-}
-
-pub fn build_openai_login(credentials: CredentialStore) -> OpenAiLogin {
-    OpenAiLogin::new(Endpoints::default(), HttpClient::new(), credentials)
-}
-
-pub fn build_login_registry(credentials: CredentialStore) -> LoginRegistry {
-    LoginRegistry::with_openai(build_openai_login(credentials))
 }
 
 pub async fn open_configuration_writer(

@@ -74,14 +74,6 @@ impl TestFixture {
         self.configure_key_async("model", model).await;
     }
 
-    pub async fn configure_model_and_delegates(&self, model: &str) {
-        self.configure_key_async("model", model).await;
-        self.configure_key_async("subagents.default_model", model)
-            .await;
-        self.configure_key_async("dynamic_workflows.default_model", model)
-            .await;
-    }
-
     pub async fn configure_key_async(&self, key: &str, value: &str) {
         self.configure_scoped_async(key, value, WriteScope::Project)
             .await;

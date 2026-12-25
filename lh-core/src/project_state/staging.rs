@@ -69,7 +69,7 @@ impl Drop for StagingDirectory {
     }
 }
 
-pub fn sweep_stale_staging(cache_staging_root: &Path) -> u64 {
+pub(crate) fn sweep_stale_staging(cache_staging_root: &Path) -> u64 {
     stale_staging_directories(cache_staging_root)
         .iter()
         .map(|path| (path, directory_bytes(path)))
@@ -143,7 +143,7 @@ pub fn move_file_or_copy(source: &Path, destination: &Path) -> io::Result<()> {
     }
 }
 
-pub fn move_dir_or_copy(source: &Path, destination: &Path) -> io::Result<()> {
+pub(crate) fn move_dir_or_copy(source: &Path, destination: &Path) -> io::Result<()> {
     if let Some(parent) = destination
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())

@@ -88,10 +88,6 @@ impl UserStateRoots {
         self.global_dir().join(CONFIG_DATABASE)
     }
 
-    pub fn global_memory_dir(&self) -> PathBuf {
-        self.global_dir().join("memory")
-    }
-
     pub fn global_extensions_dir(&self) -> PathBuf {
         self.global_dir().join("extensions")
     }
@@ -282,7 +278,7 @@ pub fn user_state_roots(home: &Path) -> UserStateRoots {
     resolve_user_state_roots(home, |key| std::env::var_os(key))
 }
 
-pub fn current_user_state_roots() -> UserStateRoots {
+pub(crate) fn current_user_state_roots() -> UserStateRoots {
     let home = resolve_home_from_env(|key| std::env::var_os(key), cfg!(windows));
     resolve_user_state_roots(&home, |key| std::env::var_os(key))
 }

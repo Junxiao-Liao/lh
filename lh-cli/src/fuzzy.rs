@@ -27,13 +27,6 @@ impl FuzzyMatcher {
     }
 }
 
-pub fn fuzzy_score(query: &str, candidate: &str) -> Option<i32> {
-    if query.trim().is_empty() {
-        return Some(0);
-    }
-    FuzzyMatcher::new(query).score(candidate)
-}
-
 pub fn filter_ranked(items: &[String], query: &str) -> Vec<usize> {
     if query.trim().is_empty() {
         return (0..items.len()).collect();

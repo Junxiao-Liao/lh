@@ -70,13 +70,4 @@ impl HookKind {
     }
 }
 
-impl Registration {
-    pub fn kind_name(&self) -> &'static str {
-        match self {
-            Self::Tool(_) => "tool",
-            Self::Command(_) => "command",
-            Self::Hook(_) => "hook",
-            Self::CatalogReader(_) => "catalog-reader",
-        }
-    }
-}
+impl Registration {}

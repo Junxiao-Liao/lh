@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::{
-    bootstrap::{extension_ops::ExtensionInstaller, session_open::open_runner_from_runtime},
+    bootstrap::session_open::open_runner_from_runtime,
     configuration::{ConfigurationError, ConfigurationWriter, KeyEntry, SharedConfiguration},
     extensions, mcp,
     provider::{
@@ -22,9 +22,7 @@ use crate::{
 
 use self::builders::build_catalog_fetcher_with_http;
 pub use self::builders::{
-    LoadExtensionsRequest, build_catalog_fetcher, build_decision_provider, build_login_registry,
-    build_openai_login, build_provider, build_provider_factory, build_provider_factory_with_flows,
-    build_provider_set, build_provider_with_flows, extension_config_keys,
+    LoadExtensionsRequest, build_decision_provider, build_provider_set, extension_config_keys,
     initialize_config_database, load_extensions, open_auth_database, open_catalog_store,
     open_configuration_writer, open_credential_store, open_extension_state_store,
     open_mcp_server_store, open_model_protocol_store, open_project_database, open_project_grants,
@@ -277,15 +275,6 @@ impl WorkspaceRuntime {
 
     pub fn provider_factory(&self) -> &ProviderFactory {
         &self.provider_factory
-    }
-
-    pub fn extension_installer(&self) -> ExtensionInstaller {
-        ExtensionInstaller::new(
-            self.workspace_root.clone(),
-            self.home.clone(),
-            self.user.clone(),
-            self.project.clone(),
-        )
     }
 
     pub fn build_decision_provider(&self, declaration: ProviderDeclaration) -> DecisionProvider {

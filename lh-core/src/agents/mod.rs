@@ -29,7 +29,7 @@ pub use error::AgentsError;
 pub(crate) use policy::tool_policy;
 pub(crate) use prompts::prompt_for;
 pub(crate) use spawn_approval::{SpawnApprovalRequest, SpawnApprover};
-pub use spawn_resolution::{configured_effort, configured_model};
+pub use spawn_resolution::configured_model;
 pub(crate) use spawn_resolution::{configured_effort_override, resolve_with_default};
 pub(crate) use store::{ChildEndUpdate, ChildRunRecord, ChildRuns};
 pub(crate) use subagent_tool::SubagentTool;

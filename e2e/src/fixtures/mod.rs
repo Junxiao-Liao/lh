@@ -22,7 +22,3 @@ pub use self::workspace::{
     apply_isolated_env_std, apply_isolated_env_tokio, isolated_env_pairs, isolated_env_removals,
     user_state_roots_for_home,
 };
-
-pub type AcpFixture = TestFixture;
-pub type CoreFixture = TestFixture;
-pub type ExecFixture = TestFixture;

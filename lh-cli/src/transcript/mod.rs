@@ -18,7 +18,7 @@ pub use drag_selection::{DragSelection, apply_highlight, extract_markdown};
 pub use export::transcript_markdown;
 pub use from_entries::entries_to_blocks;
 pub use markdown::{
-    char_display_width, display_width, markdown_lines, render_markdown, wrap_line, wrap_with_joins,
+    char_display_width, display_width, render_markdown, wrap_line, wrap_with_joins,
 };
 pub use model::{DEFAULT_BLOCK_LIMIT, Transcript};
 pub use render::{RenderCache, RenderedLineIndex, RenderedViewport, ViewportSpec, render_viewport};

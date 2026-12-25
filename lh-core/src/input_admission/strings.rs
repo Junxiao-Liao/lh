@@ -1,6 +1,3 @@
-pub(super) const UNKNOWN_ENTRY: &str = "input_admission.unknown_entry";
-pub(super) const INPUT_NOT_PENDING: &str = "input_admission.input_not_pending";
-
 pub(super) const OPERATION_ADMIT_INPUT: &str = "input_admission.operation.admit_input";
 pub(super) const OPERATION_PAGE_PENDING_INPUTS: &str =
     "input_admission.operation.page_pending_inputs";

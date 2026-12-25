@@ -30,13 +30,13 @@ pub fn session_output_directory(workspace_root: &Path, id: &str) -> PathBuf {
         .session_output_directory(id)
 }
 
-pub fn session_output_file(workspace_root: &Path, id: &str, file_name: &str) -> PathBuf {
+pub(crate) fn session_output_file(workspace_root: &Path, id: &str, file_name: &str) -> PathBuf {
     current_user_state_roots()
         .project(workspace_root)
         .session_output_file(id, file_name)
 }
 
-pub fn session_output_recorded_path(id: &str, file_name: &str) -> String {
+pub(crate) fn session_output_recorded_path(id: &str, file_name: &str) -> String {
     ProjectStatePaths::session_output_recorded_path(id, file_name)
 }
 

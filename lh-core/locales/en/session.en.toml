@@ -12,7 +12,6 @@
 "compaction.checkpoint.empty_summary" = "compaction checkpoint rejected: the summary is empty"
 "compaction.checkpoint.not_smaller" = "compaction checkpoint rejected: the summary is not smaller than the span it replaces"
 "compaction.checkpoint.unbalanced" = "compaction checkpoint rejected: the kept view splits a tool call from its result"
-"compaction.payload_encode" = "encode compaction payload: %{source}"
 "request_construction.invalid_transcript" = "transcript entry %{ordinal} is missing or carries a payload invalid for its kind"
 "session_plan.empty_content" = "plan entry %{position} must have non-empty content"
 "session_plan.operation.read_entries" = "read plan entries"
