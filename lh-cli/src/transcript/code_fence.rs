@@ -38,6 +38,7 @@ pub(super) fn push_code_fence(
         }
         index += 1;
     }
+    out.push(render_code_fence_bottom("", width, theme));
     index
 }
 

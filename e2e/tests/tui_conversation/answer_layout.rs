@@ -54,6 +54,22 @@ fn an_answer_keeps_the_shape_the_model_gave_it() {
 }
 
 #[test]
+fn code_without_an_end_still_stands_in_a_closed_box() {
+    let server = MockLlmServer::start_texts(vec![text("```rust\nfn unfinished() {")]);
+    let fixture = fixture_with("open-code", &server);
+    let mut pty = open(&fixture, 60, 24);
+    pty.write("write code\r").unwrap();
+    let screen = wait_for_end_of_turn(&mut pty, "fn unfinished() {");
+    let below = screen
+        .lines()
+        .skip_while(|line| !line.contains("fn unfinished() {"))
+        .nth(1)
+        .unwrap()
+        .trim_end();
+    assert!(below.starts_with('╰') && below.ends_with('╯'), "{screen}");
+}
+
+#[test]
 fn the_lines_below_are_counted_once() {
     let mut answer = String::new();
     for line in 0..60 {
