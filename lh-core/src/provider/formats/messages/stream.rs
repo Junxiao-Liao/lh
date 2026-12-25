@@ -1,137 +1,12 @@
 use rust_i18n::t;
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 
-use super::format::{StreamDecoder, WireFormat, join_base, selected_level};
 use crate::provider::{
-    FinishReason, ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent,
-    ProviderError, ReasoningBlock, ResponseFormat, ThinkingStyle, ToolCall, Usage,
-    http::{HttpRequest, SseEvent},
+    FinishReason, ModelResponse, ModelStreamEvent, ProviderError, ReasoningBlock, ToolCall, Usage,
+    formats::format::StreamDecoder, http::SseEvent,
 };
 
-const ANTHROPIC_VERSION: &str = "2023-06-01";
-const DEFAULT_MAX_TOKENS: u64 = 8192;
-
-pub(crate) struct Messages;
-
-impl WireFormat for Messages {
-    fn name(&self) -> &'static str {
-        "messages"
-    }
-
-    fn endpoint(&self, base_url: &str) -> String {
-        join_base(base_url, "messages")
-    }
-
-    fn build_request(
-        &self,
-        base_url: &str,
-        request: &ModelRequest,
-        capabilities: &ModelCapabilities,
-    ) -> Result<HttpRequest, ProviderError> {
-        let messages = build_messages(&request.messages, capabilities);
-        let level = selected_level(self.name(), request, capabilities)?;
-        let mut max_tokens = request.max_output_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
-        let mut body = Map::new();
-        body.insert("model".to_owned(), json!(request.model));
-        body.insert("messages".to_owned(), Value::Array(messages));
-        if !request.system.is_empty() {
-            body.insert("system".to_owned(), json!(request.system.join("\n\n")));
-        }
-        let mut output_config = Map::new();
-        if let Some(level) = &level {
-            match capabilities.thinking_style {
-                Some(ThinkingStyle::Budget) => {
-                    let budget: u64 = level.parse().map_err(|_| {
-                        ProviderError::invalid_request(
-                            self.name(),
-                            t!(
-                                crate::provider::strings::THINKING_BUDGET_NOT_COUNT,
-                                level = level
-                            )
-                            .to_string(),
-                        )
-                    })?;
-                    max_tokens = max_tokens.max(budget + 4096);
-                    body.insert(
-                        "thinking".to_owned(),
-                        json!({ "type": "enabled", "budget_tokens": budget }),
-                    );
-                }
-                _ => {
-                    body.insert("thinking".to_owned(), json!({ "type": "adaptive" }));
-                    output_config.insert("effort".to_owned(), json!(level));
-                }
-            }
-        }
-        if let Some(response_format) = &request.response_format {
-            let format = match response_format {
-                ResponseFormat::JsonObject => json!({
-                    "type": "json_schema",
-                    "schema": { "type": "object" },
-                }),
-                ResponseFormat::JsonSchema { schema, .. } => json!({
-                    "type": "json_schema",
-                    "schema": schema,
-                }),
-            };
-            output_config.insert("format".to_owned(), format);
-        }
-        if !output_config.is_empty() {
-            body.insert("output_config".to_owned(), Value::Object(output_config));
-        }
-        body.insert("max_tokens".to_owned(), json!(max_tokens));
-        if !request.tools.is_empty() {
-            let tools: Vec<Value> = request
-                .tools
-                .iter()
-                .map(|tool| {
-                    json!({
-                        "name": tool.name,
-                        "description": tool.description,
-                        "input_schema": tool.input_schema,
-                    })
-                })
-                .collect();
-            body.insert("tools".to_owned(), Value::Array(tools));
-            body.insert("tool_choice".to_owned(), json!({ "type": "auto" }));
-        }
-        Ok(HttpRequest::post(
-            self.endpoint(base_url),
-            "application/json",
-            Value::Object(body).to_string(),
-        )
-        .with_header("anthropic-version", ANTHROPIC_VERSION))
-    }
-
-    fn uses_stream(&self) -> bool {
-        true
-    }
-
-    fn parse_response(&self, provider: &str, _body: &str) -> Result<ModelResponse, ProviderError> {
-        Err(ProviderError::invalid_request(
-            provider,
-            t!(
-                crate::provider::strings::FORMAT_IS_STREAMED,
-                format = self.name()
-            )
-            .as_ref(),
-        ))
-    }
-
-    fn new_stream_decoder(&self, provider: &str) -> Box<dyn StreamDecoder> {
-        Box::new(MessagesStreamDecoder {
-            provider: provider.to_owned(),
-            format_name: self.name(),
-            blocks: Vec::new(),
-            input_usage: Usage::default(),
-            output_tokens: 0,
-            finish_reason: None,
-            tool_call_count: 0,
-        })
-    }
-}
-
-struct MessagesStreamDecoder {
+pub(super) struct MessagesStreamDecoder {
     provider: String,
     format_name: &'static str,
     blocks: Vec<Block>,
@@ -142,6 +17,18 @@ struct MessagesStreamDecoder {
 }
 
 impl MessagesStreamDecoder {
+    pub(super) fn new(provider: &str, format_name: &'static str) -> Self {
+        Self {
+            provider: provider.to_owned(),
+            format_name,
+            blocks: Vec::new(),
+            input_usage: Usage::default(),
+            output_tokens: 0,
+            finish_reason: None,
+            tool_call_count: 0,
+        }
+    }
+
     fn on_content_block_start(&mut self, block: &Value, events: &dyn Fn(ModelStreamEvent)) {
         let next = match block.get("type").and_then(Value::as_str) {
             Some("tool_use") => {
@@ -373,102 +260,6 @@ enum Block {
         name: String,
         json: String,
     },
-}
-
-fn build_messages(messages: &[ModelMessage], capabilities: &ModelCapabilities) -> Vec<Value> {
-    let mut output: Vec<Value> = Vec::new();
-    let mut assistant_content: Vec<Value> = Vec::new();
-    let flush_assistant = |output: &mut Vec<Value>, assistant_content: &mut Vec<Value>| {
-        if !assistant_content.is_empty() {
-            let content = std::mem::take(assistant_content);
-            output.push(json!({ "role": "assistant", "content": content }));
-        }
-    };
-    for message in messages {
-        match message {
-            ModelMessage::AssistantReasoning { blocks } => {
-                for block in blocks {
-                    if block.format != "messages" {
-                        continue;
-                    }
-                    match block.kind.as_str() {
-                        "thinking" => {
-                            let mut entry = Map::new();
-                            entry.insert("type".to_owned(), json!("thinking"));
-                            entry.insert(
-                                "thinking".to_owned(),
-                                json!(block.text.as_deref().unwrap_or("")),
-                            );
-                            if let Some(signature) = &block.signature {
-                                entry.insert("signature".to_owned(), json!(signature));
-                            }
-                            assistant_content.push(Value::Object(entry));
-                        }
-                        "redacted_thinking" => {
-                            if let Some(data) = &block.data {
-                                assistant_content.push(json!({
-                                    "type": "redacted_thinking",
-                                    "data": data,
-                                }));
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            ModelMessage::Assistant { text } => {
-                assistant_content.push(json!({ "type": "text", "text": text }));
-            }
-            ModelMessage::AssistantToolCall { call } => {
-                let input: Value = serde_json::from_str(&call.arguments).unwrap_or(json!({}));
-                assistant_content.push(json!({
-                    "type": "tool_use",
-                    "id": call.call_id,
-                    "name": call.tool_name,
-                    "input": input,
-                }));
-            }
-            ModelMessage::User { text } => {
-                flush_assistant(&mut output, &mut assistant_content);
-                output
-                    .push(json!({ "role": "user", "content": [{ "type": "text", "text": text }] }));
-            }
-            ModelMessage::ToolResult {
-                call_id,
-                text,
-                images,
-            } => {
-                flush_assistant(&mut output, &mut assistant_content);
-                let content = if images.is_empty() {
-                    json!(text)
-                } else if !super::format::vision_enabled(capabilities) {
-                    json!(format!("{text}\n\n{}", super::format::image_note()))
-                } else {
-                    let mut parts = vec![json!({ "type": "text", "text": text })];
-                    for image in images {
-                        parts.push(json!({
-                            "type": "image",
-                            "source": {
-                                "type": "base64",
-                                "media_type": image.mime,
-                                "data": base64::Engine::encode(
-                                    &base64::engine::general_purpose::STANDARD,
-                                    &image.bytes,
-                                ),
-                            },
-                        }));
-                    }
-                    Value::Array(parts)
-                };
-                output.push(json!({
-                    "role": "user",
-                    "content": [{ "type": "tool_result", "tool_use_id": call_id, "content": content }],
-                }));
-            }
-        }
-    }
-    flush_assistant(&mut output, &mut assistant_content);
-    output
 }
 
 fn parse_input_usage(usage: &Value) -> Usage {

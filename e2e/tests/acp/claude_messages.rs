@@ -125,3 +125,64 @@ async fn a_compaction_leaves_out_the_thinking_of_the_messages_that_it_keeps() {
         "the messages before this thinking are gone: {sent}"
     );
 }
+
+fn marked_paths(value: &Value, path: &str) -> Vec<String> {
+    let children: Vec<(String, &Value)> = match value {
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| (index.to_string(), item))
+            .collect(),
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(name, item)| (name.clone(), item))
+            .collect(),
+        _ => Vec::new(),
+    };
+    children
+        .into_iter()
+        .flat_map(|(name, item)| match name.as_str() {
+            "cache_control" => vec![path.to_owned()],
+            _ => marked_paths(item, &format!("{path}/{name}")),
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn every_request_marks_where_the_next_one_can_reuse_it() {
+    let fixture = TestFixture::new("claude-cache-marks");
+    let mut session = ClaudeSession::start(
+        &fixture,
+        vec![
+            claude_reply(10, &[claude_thinking("SIGNATURE"), read_notes("read-1")]),
+            claude_reply(10, &[claude_text("")]),
+            claude_reply(10, &[claude_text("done")]),
+        ],
+    )
+    .await;
+    session.prompt("read the notes").await;
+    session.prompt("go on").await;
+
+    let requests = session.server.captured_json_requests();
+    let marked: Vec<Vec<String>> = requests
+        .iter()
+        .map(|request| marked_paths(&request["messages"], ""))
+        .collect();
+    assert_eq!(
+        marked,
+        [
+            vec!["/0/content/0"],
+            vec!["/0/content/0", "/2/content/0"],
+            vec!["/0/content/0", "/3/content/0"],
+        ],
+        "{requests:#?}"
+    );
+    for request in &requests {
+        let last_tool = request["tools"].as_array().unwrap().len() - 1;
+        assert_eq!(
+            marked_paths(&request["tools"], ""),
+            [format!("/{last_tool}")]
+        );
+        assert_eq!(marked_paths(&request["system"], "").len(), 1);
+    }
+}
