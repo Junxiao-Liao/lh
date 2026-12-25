@@ -111,6 +111,29 @@ impl CredentialStore {
         Ok(credential_from_row(row, scopes))
     }
 
+    pub async fn auth_methods(&self, provider_id: &str) -> Result<Vec<String>, CredentialError> {
+        let Some(mut db) = self
+            .database
+            .existing()
+            .await
+            .map_err(CredentialError::Database)?
+        else {
+            return Ok(Vec::new());
+        };
+        let rows = CredentialRow::filter(
+            CredentialRow::fields()
+                .provider_id()
+                .eq(provider_id.to_owned()),
+        )
+        .exec(&mut *db)
+        .await
+        .map_err(failure::<CredentialError>(
+            self.database.path(),
+            t!(CREDENTIAL_READ),
+        ))?;
+        Ok(rows.into_iter().map(|row| row.auth_method).collect())
+    }
+
     pub async fn put(
         &self,
         provider_id: &str,

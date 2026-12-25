@@ -2,13 +2,15 @@ use std::{collections::BTreeMap, path::Path};
 
 use lh_core::api::config::WriteScope;
 use lh_core::api::mcp::{
-    INHERITED_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, parse_mcp_json_servers,
+    INHERITED_IDLE_TIMEOUT_SECS, McpServerConfig, McpServerSecrets, McpServerStore,
+    McpTransportKind, parse_mcp_json_servers,
 };
 use lh_core::bootstrap;
 use rust_i18n::t;
 
 use crate::engine::now_ms;
 
+use super::mcp_secret;
 use super::strings::{
     MCP_ADDED, MCP_DISABLED, MCP_EMPTY, MCP_ENABLED, MCP_IMPORT_EMPTY, MCP_IMPORTED, MCP_NOT_FOUND,
     MCP_REMOVED, MCP_SERVER_LINE,
@@ -47,6 +49,14 @@ pub enum McpSubcommand {
         path: String,
         scope: WriteScope,
     },
+    StoreSecret {
+        server: String,
+        secret: String,
+    },
+    RemoveSecret {
+        server: String,
+        secret: String,
+    },
 }
 
 pub(super) async fn run_mcp_subcommand(
@@ -59,20 +69,14 @@ pub(super) async fn run_mcp_subcommand(
     let project = bootstrap::open_project_database(&workspace_root);
     let user = bootstrap::open_user_database(home);
     let store = bootstrap::open_mcp_server_store(&project, &user);
+    let secrets = McpServerSecrets::new(bootstrap::open_credential_store(
+        bootstrap::open_auth_database(home),
+    ));
     match subcommand {
         McpSubcommand::List => run_mcp_list(&store).await,
         McpSubcommand::Add { .. } => run_mcp_add(&store, &workspace_root, subcommand).await,
         McpSubcommand::Remove { name, scope } => {
-            let removed = store
-                .remove(scope, &name)
-                .await
-                .map_err(|error| error.to_string())?;
-            if !removed {
-                return Err(
-                    t!(MCP_NOT_FOUND, name = name.as_str(), scope = scope.as_str()).to_string(),
-                );
-            }
-            Ok(t!(MCP_REMOVED, name = name.as_str(), scope = scope.as_str()).to_string())
+            run_mcp_remove(&store, &secrets, scope, &name).await
         }
         McpSubcommand::Enable { name, scope } => {
             set_mcp_enabled(&store, scope, &name, true, MCP_ENABLED).await
@@ -83,11 +87,39 @@ pub(super) async fn run_mcp_subcommand(
         McpSubcommand::Import { path, scope } => {
             run_mcp_import(&store, &workspace_root, &path, scope).await
         }
+        McpSubcommand::StoreSecret { server, secret } => {
+            mcp_secret::store_secret(&store, &secrets, &server, &secret).await
+        }
+        McpSubcommand::RemoveSecret { server, secret } => {
+            mcp_secret::remove_secret(&secrets, &server, &secret).await
+        }
     }
 }
 
+async fn run_mcp_remove(
+    store: &McpServerStore,
+    secrets: &McpServerSecrets,
+    scope: WriteScope,
+    name: &str,
+) -> Result<String, String> {
+    let removed = store
+        .remove(scope, name)
+        .await
+        .map_err(|error| error.to_string())?;
+    if !removed {
+        return Err(t!(MCP_NOT_FOUND, name = name, scope = scope.as_str()).to_string());
+    }
+    let report = t!(MCP_REMOVED, name = name, scope = scope.as_str()).to_string();
+    let secret_report =
+        mcp_secret::clean_up_after_server_removal(store, secrets, name, scope).await?;
+    Ok(match secret_report {
+        Some(secret_report) => format!("{report}\n{secret_report}"),
+        None => report,
+    })
+}
+
 async fn set_mcp_enabled(
-    store: &lh_core::api::mcp::McpServerStore,
+    store: &McpServerStore,
     scope: WriteScope,
     name: &str,
     enabled: bool,
@@ -103,7 +135,7 @@ async fn set_mcp_enabled(
     Ok(t!(ok_key, name = name, scope = scope.as_str()).to_string())
 }
 
-async fn run_mcp_list(store: &lh_core::api::mcp::McpServerStore) -> Result<String, String> {
+async fn run_mcp_list(store: &McpServerStore) -> Result<String, String> {
     let servers = store
         .list_merged()
         .await
@@ -141,7 +173,7 @@ async fn run_mcp_list(store: &lh_core::api::mcp::McpServerStore) -> Result<Strin
 }
 
 async fn run_mcp_add(
-    store: &lh_core::api::mcp::McpServerStore,
+    store: &McpServerStore,
     workspace_root: &Path,
     subcommand: McpSubcommand,
 ) -> Result<String, String> {
@@ -200,7 +232,7 @@ async fn run_mcp_add(
 }
 
 async fn run_mcp_import(
-    store: &lh_core::api::mcp::McpServerStore,
+    store: &McpServerStore,
     workspace_root: &Path,
     path: &str,
     scope: WriteScope,

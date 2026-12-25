@@ -1,4 +1,5 @@
 mod mcp;
+mod mcp_secret;
 mod official;
 mod official_catalog;
 mod output;

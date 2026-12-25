@@ -14,3 +14,5 @@ mod mcp_connections;
 mod mcp_lazy;
 #[path = "extensions/mcp_lua_codemode.rs"]
 mod mcp_lua_codemode;
+#[path = "extensions/mcp_secrets.rs"]
+mod mcp_secrets;

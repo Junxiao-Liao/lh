@@ -108,7 +108,7 @@ At most once a day `lh` removes old data from the current project: by default se
 | `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |
 | `lh list` | List installed and overridden user/project extensions |
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
-| `lh ext <list\|enable\|disable\|config\|mcp\|new\|copy\|sync\|diff\|revert\|verify\|inspect>` | Manage extension enablement, validated config, MCP servers (`add`/`remove`/`enable`/`disable`/`import`/`list`), starter scaffolds, overrides, sync (`--official`), diff, revert, verify, or inspect |
+| `lh ext <list\|enable\|disable\|config\|mcp\|new\|copy\|sync\|diff\|revert\|verify\|inspect>` | Manage extension enablement, validated config, MCP servers (`add`/`remove`/`enable`/`disable`/`import`/`list`, and `secret` for tokens that HTTP headers refer to as `{{secret:name}}`), starter scaffolds, overrides, sync (`--official`), diff, revert, verify, or inspect |
 | `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |
 
 ## ACP system instructions

@@ -5,6 +5,7 @@ mod manager;
 mod orm;
 mod protocol;
 mod sandbox_lua;
+mod secrets;
 mod stdio;
 mod store;
 mod strings;
@@ -20,6 +21,7 @@ pub use manager::{McpCallContext, McpClientManager};
 pub use sandbox_lua::{
     MAX_OUTPUT_BYTES, MAX_TIMEOUT_MS, MCP_LUA_INSTRUCTION_BUDGET, MCP_LUA_MEMORY_LIMIT,
 };
+pub use secrets::McpServerSecrets;
 pub use store::{McpServerStore, parse_mcp_json_servers};
 pub use tools::{McpCallTool, McpRunTool, McpSearchTool};
 pub(crate) use tools::{configured_idle_timeout, default_trust_decider};

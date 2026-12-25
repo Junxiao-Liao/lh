@@ -119,6 +119,15 @@ enum ExtMcpSubcommand {
     Enable(ExtMcpNamedArgs),
     Disable(ExtMcpNamedArgs),
     Import(ExtMcpNamedArgs),
+    Secret(ExtMcpSecretArgs),
+}
+
+#[derive(Debug, Args)]
+struct ExtMcpSecretArgs {
+    #[arg(long)]
+    remove: bool,
+    server: Option<String>,
+    secret: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -284,8 +293,21 @@ impl ExtMcpArgs {
                 path: require_name(args.target, t!("cli.usage_ext_mcp").as_ref())?,
                 scope: args.scope.write_scope(),
             },
+            ExtMcpSubcommand::Secret(args) => args.into_subcommand()?,
         };
         Ok(CliCommand::ExtMcp(sub))
+    }
+}
+
+impl ExtMcpSecretArgs {
+    fn into_subcommand(self) -> Result<McpSubcommand, CliParseError> {
+        let server = require_name(self.server, t!("cli.usage_ext_mcp_secret").as_ref())?;
+        let secret = require_name(self.secret, t!("cli.usage_ext_mcp_secret").as_ref())?;
+        Ok(if self.remove {
+            McpSubcommand::RemoveSecret { server, secret }
+        } else {
+            McpSubcommand::StoreSecret { server, secret }
+        })
     }
 }
 

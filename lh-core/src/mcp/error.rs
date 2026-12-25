@@ -7,8 +7,8 @@ use super::strings::{
     INVALID_SERVER_NAME, INVALID_TRANSPORT, INVALID_URL, JSON_PARSE_ERROR, LUA_BUDGET,
     LUA_CALL_LIMIT, LUA_CANCELLED, LUA_INVALID_ARGS, LUA_MEMORY, LUA_RUNTIME, LUA_TIMEOUT,
     MISSING_COMMAND, MISSING_RESULT, PAGINATION_LIMIT, PROTOCOL_ERROR, RESPONSE_TOO_LARGE,
-    SCHEMA_MISMATCH, SECRET_INVALID_ENV, SECRET_NOT_CONFIGURED, SECRET_UNCLOSED, SERVER_NOT_FOUND,
-    TIMEOUT, TOOL_NOT_FOUND, TRANSPORT_CLOSED, TRUST_REQUIRED,
+    SCHEMA_MISMATCH, SECRET_INVALID_ENV, SECRET_NOT_CONFIGURED, SECRET_STORE, SECRET_UNCLOSED,
+    SERVER_NOT_FOUND, TIMEOUT, TOOL_NOT_FOUND, TRANSPORT_CLOSED, TRUST_REQUIRED,
 };
 
 #[derive(Debug)]
@@ -76,6 +76,9 @@ pub enum McpError {
         server: String,
         secret: String,
         env: String,
+    },
+    SecretStore {
+        detail: String,
     },
     SecretUnclosed,
     SecretInvalidEnv {
@@ -205,6 +208,7 @@ impl McpError {
                 env = env.as_str()
             )
             .to_string(),
+            Self::SecretStore { detail } => t!(SECRET_STORE, detail = detail.as_str()).to_string(),
             Self::SecretUnclosed => t!(SECRET_UNCLOSED).to_string(),
             Self::SecretInvalidEnv { env } => {
                 t!(SECRET_INVALID_ENV, env = env.as_str()).to_string()

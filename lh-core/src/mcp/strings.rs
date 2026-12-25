@@ -21,6 +21,7 @@ pub(super) const STORE_DELETE: &str = "mcp.store_delete";
 pub(super) const INVALID_JSON: &str = "mcp.invalid_json";
 pub(super) const INVALID_FIELD: &str = "mcp.invalid_field";
 pub(super) const SECRET_NOT_CONFIGURED: &str = "mcp.secret_not_configured";
+pub(super) const SECRET_STORE: &str = "mcp.secret_store";
 pub(super) const SECRET_UNCLOSED: &str = "mcp.secret_unclosed";
 pub(super) const SECRET_INVALID_ENV: &str = "mcp.secret_invalid_env";
 pub(super) const RESPONSE_TOO_LARGE: &str = "mcp.response_too_large";

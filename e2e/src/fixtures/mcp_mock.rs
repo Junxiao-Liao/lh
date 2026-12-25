@@ -69,6 +69,18 @@ impl MockMcpHttpServer {
     pub fn tool_call_count(&self) -> usize {
         self.call_count("tools/call")
     }
+
+    pub fn received_header_values(&self, name: &str) -> Vec<String> {
+        self.state
+            .headers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .flatten()
+            .filter(|(header, _)| header.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.clone())
+            .collect()
+    }
 }
 
 impl TestFixture {

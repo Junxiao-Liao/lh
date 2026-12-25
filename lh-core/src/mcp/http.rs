@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     entry_tree::EntryOrdinal,
-    provider::{Credential, CredentialStore},
+    provider::CredentialStore,
     store::TimestampMs,
     tools::{Action, Approver, Decision, EgressAction, ExecutionLocation},
 };
@@ -21,6 +21,7 @@ use crate::{
 use super::{
     error::McpError,
     protocol::{MAX_MESSAGE_BYTES, McpTransport, extract_jsonrpc_result},
+    secrets::McpServerSecrets,
     strings::{HTTP_REDIRECT_BLOCKED, HTTP_STATUS},
     types::McpServerConfig,
 };
@@ -90,13 +91,13 @@ impl HttpMcpTransport {
                 return Err(McpError::EgressDenied { host, reason });
             }
         }
+        let secrets = McpServerSecrets::new(credentials.clone());
         let mut headers = Vec::with_capacity(config.headers.len());
         let mut redacted_secrets = Vec::new();
         for (name, template) in &config.headers {
-            let resolved =
-                resolve_header_value(&config.name, template, credentials, &mut redacted_secrets)
-                    .await?;
-            headers.push((name.clone(), resolved));
+            let resolved = secrets.resolve_header(&config.name, template).await?;
+            headers.push((name.clone(), resolved.value));
+            redacted_secrets.extend(resolved.secrets);
         }
         Ok(Self {
             server_name: config.name.clone(),
@@ -112,9 +113,7 @@ impl HttpMcpTransport {
     fn redact(&self, text: &str) -> String {
         let mut out = text.to_owned();
         for secret in &self.redacted_secrets {
-            if !secret.is_empty() {
-                out = out.replace(secret, "<redacted>");
-            }
+            out = out.replace(secret, "<redacted>");
         }
         out
     }
@@ -349,105 +348,5 @@ async fn read_sse_response(
     }
     Err(McpError::MissingResult {
         name: server_name.to_owned(),
-    })
-}
-
-async fn resolve_header_value(
-    server_name: &str,
-    template: &str,
-    credentials: &CredentialStore,
-    redacted: &mut Vec<String>,
-) -> Result<String, McpError> {
-    let mut output = String::with_capacity(template.len());
-    let mut rest = template;
-    while !rest.is_empty() {
-        let next_secret = rest.find("{{secret:");
-        let next_env = rest.find("${");
-        match (next_secret, next_env) {
-            (Some(s), Some(e)) if s <= e => {
-                output.push_str(&rest[..s]);
-                let after = &rest[s + "{{secret:".len()..];
-                let Some(end) = after.find("}}") else {
-                    return Err(McpError::SecretUnclosed);
-                };
-                let secret_name = after[..end].trim();
-                let value = resolve_secret(server_name, secret_name, credentials).await?;
-                if !value.is_empty() && !redacted.contains(&value) {
-                    redacted.push(value.clone());
-                }
-                output.push_str(&value);
-                rest = &after[end + 2..];
-            }
-            (Some(s), None) => {
-                output.push_str(&rest[..s]);
-                let after = &rest[s + "{{secret:".len()..];
-                let Some(end) = after.find("}}") else {
-                    return Err(McpError::SecretUnclosed);
-                };
-                let secret_name = after[..end].trim();
-                let value = resolve_secret(server_name, secret_name, credentials).await?;
-                if !value.is_empty() && !redacted.contains(&value) {
-                    redacted.push(value.clone());
-                }
-                output.push_str(&value);
-                rest = &after[end + 2..];
-            }
-            (_, Some(e)) => {
-                output.push_str(&rest[..e]);
-                let after = &rest[e + "${".len()..];
-                let Some(end) = after.find('}') else {
-                    return Err(McpError::SecretUnclosed);
-                };
-                let env_name = after[..end].trim();
-                let value = std::env::var(env_name)
-                    .ok()
-                    .filter(|val| !val.is_empty())
-                    .ok_or_else(|| McpError::SecretInvalidEnv {
-                        env: env_name.to_owned(),
-                    })?;
-                if !redacted.contains(&value) {
-                    redacted.push(value.clone());
-                }
-                output.push_str(&value);
-                rest = &after[end + 1..];
-            }
-            (None, None) => {
-                output.push_str(rest);
-                break;
-            }
-        }
-    }
-    Ok(output)
-}
-
-async fn resolve_secret(
-    server_name: &str,
-    secret_name: &str,
-    credentials: &CredentialStore,
-) -> Result<String, McpError> {
-    let provider_id = format!("mcp:{server_name}");
-    if let Ok(Some(Credential::ApiKey { api_key })) =
-        credentials.get(&provider_id, secret_name).await
-    {
-        return Ok(api_key.expose().to_owned());
-    }
-    if let Ok(Some(Credential::ApiKey { api_key })) = credentials.get("ext:mcp", secret_name).await
-    {
-        return Ok(api_key.expose().to_owned());
-    }
-    let env_name = format!(
-        "LH_SECRET_MCP_{}_{}",
-        server_name.to_ascii_uppercase().replace('-', "_"),
-        secret_name.to_ascii_uppercase().replace('-', "_")
-    );
-    if let Ok(value) = std::env::var(&env_name)
-        && !value.is_empty()
-    {
-        return Ok(value);
-    }
-    Err(McpError::SecretNotConfigured {
-        server: server_name.to_owned(),
-        secret: secret_name.to_owned(),
-        env: env_name,
     })
 }

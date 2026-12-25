@@ -6,7 +6,7 @@ Usage:
   lh ext enable <name> [--project] [--set k=v ...]   Validate config and enable an extension
   lh ext disable <name> [--project]                  Disable an extension
   lh ext config <name> [--project] [--set k=v ...] [--unset k ...]  Show or update extension settings
-  lh ext mcp <list|add|remove|enable|disable|import> Manage configured MCP servers
+  lh ext mcp <list|add|remove|enable|disable|import|secret> Manage configured MCP servers
   lh ext new   <name> [--local]
   lh ext copy <name> [-l|--local] [--as <new-name>]  Copy an extension to edit without breaking upstream sync
   lh ext sync [name] [-l|--local] | --official       Re-fetch git/local extensions or refresh built-in official extensions
@@ -316,6 +316,7 @@ Usage:
   lh ext mcp enable <name> [--project|-l|--local]
   lh ext mcp disable <name> [--project|-l|--local]
   lh ext mcp import <path-to-mcp.json> [--project|-l|--local]
+  lh ext mcp secret <name> <secret> [--remove]
 
 Options:
   -l, --local, --project  Store server definition in project scope instead of global scope
@@ -324,7 +325,8 @@ Options:
   -h, --help              Show this help message
 
 Notes:
-  HTTP headers support {{secret:name}} (resolved from auth.db or LH_SECRET_MCP_<SERVER>_<NAME>) and ${ENV_VAR}.
+  Header values can use {{secret:<secret>}} and ${ENV_VAR}, so that a token is not stored in plain text with the server.
+  `secret` asks for the value without showing it, or reads one line from standard input, and stores it in auth.db; without a stored value, LH_SECRET_MCP_<NAME>_<SECRET> is used.
   Project-scoped stdio servers require content-hash trust before execution."""
 "ext.mcp_empty" = "no MCP servers configured"
 "ext.mcp_server_line" = "%{name} [%{state}] (%{transport}, %{scope}): %{target}"
@@ -335,6 +337,16 @@ Notes:
 "ext.mcp_not_found" = "MCP server %{name} was not found in %{scope} scope"
 "ext.mcp_import_empty" = "no MCP servers found in import file"
 "ext.mcp_imported" = "imported %{count} MCP server(s) into %{scope}: %{names}"
+"ext.mcp_not_configured" = "MCP server %{name} is not configured; run `lh ext mcp list` to see the configured servers"
+"ext.mcp_secret_prompt" = "Value of secret %{secret} for MCP server %{server} (hidden): "
+"ext.mcp_secret_cancelled" = "cancelled; no secret was stored"
+"ext.mcp_secret_empty" = "the secret value is empty; nothing was stored"
+"ext.mcp_secret_stored" = "stored secret %{secret} for MCP server %{server}"
+"ext.mcp_secret_unused" = "no header of %{server} uses it yet; refer to it as {{secret:%{secret}}} in --header"
+"ext.mcp_secret_removed" = "removed secret %{secret} of MCP server %{server}"
+"ext.mcp_secret_missing" = "no secret %{secret} is stored for MCP server %{server}"
+"ext.mcp_secrets_removed" = "removed its stored secrets: %{names}"
+"ext.mcp_secrets_kept" = "kept its stored secrets (%{names}) because a server named %{server} in another project may use them; delete one with `lh ext mcp secret %{server} <secret> --remove`"
 "ext.progress_installing_official" = "Installing official extensions"
 "ext.progress_installed_official" = "Installed %{count} official extension(s)"
 "ext.progress_installing_official_one" = "Installing official extension %{name}"
