@@ -61,26 +61,17 @@ pub(super) fn draw_tasks_footer(
             HitTarget::TasksFooterFocus,
         );
     }
-    if let Some(action_bar) = &rendered_tasks.action_bar {
-        let action_row = tasks_area.bottom().saturating_sub(1);
-        for (start, end, index) in &action_bar.hint_ranges {
-            let key = match index {
-                0 => Some(crate::terminal::Key::Enter),
-                1 => Some(crate::terminal::Key::Esc),
-                _ => None,
-            };
-            if let Some(key) = key {
-                hit_map.push_target(
-                    Rect::new(
-                        tasks_area.x.saturating_add(*start),
-                        action_row,
-                        end.saturating_sub(*start),
-                        1,
-                    ),
-                    HitTarget::MainKey(key),
-                );
-            }
-        }
+    let action_row = tasks_area.bottom().saturating_sub(1);
+    for hit in &rendered_tasks.action_hits {
+        hit_map.push_target(
+            Rect::new(
+                tasks_area.x.saturating_add(hit.start),
+                action_row,
+                hit.end.saturating_sub(hit.start),
+                1,
+            ),
+            HitTarget::MainKey(hit.key),
+        );
     }
     frame.render_widget(Paragraph::new(rendered_tasks.lines), tasks_area);
     if show_tasks_scrollbar && let Some((first_row, _)) = rendered_tasks.rows.first() {

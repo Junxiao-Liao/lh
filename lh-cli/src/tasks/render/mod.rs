@@ -1,3 +1,4 @@
+mod focused_footer;
 mod footer;
 mod output;
 

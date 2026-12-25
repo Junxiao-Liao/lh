@@ -14,6 +14,7 @@ use crate::{
     },
     commands,
     keymap::Action,
+    tasks::can_resume,
     terminal::{Input, Key, MouseAction},
 };
 
@@ -186,13 +187,7 @@ fn handle_footer_key(state: &mut AppState, key: Key, count: usize) -> Option<Vec
             let resume = state.active_session().and_then(|session_state| {
                 let child_index = selection.checked_sub(session_state.tasks.len())?;
                 let child = session_state.children.get(child_index)?;
-                (child.resumable
-                    && matches!(
-                        child.state,
-                        lh_core::api::session::TaskState::Interrupted
-                            | lh_core::api::session::TaskState::Failed
-                    ))
-                .then(|| Effect::ResumeChild {
+                can_resume(child).then(|| Effect::ResumeChild {
                     session: session.clone(),
                     child_id: child.child_id.clone(),
                 })
