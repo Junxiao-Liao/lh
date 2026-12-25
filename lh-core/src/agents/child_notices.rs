@@ -22,6 +22,6 @@ pub(crate) fn cancelled_by_user_notice(child: &ChildSummary) -> String {
     }
 }
 
-fn resume_hint(child_id: &str) -> String {
+pub(crate) fn resume_hint(child_id: &str) -> String {
     render_template(prompt_text(RESUME_HINT), &[("child_id", child_id)])
 }

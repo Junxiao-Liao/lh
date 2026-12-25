@@ -5,7 +5,7 @@ use super::{
     plan_section::render_plan_section,
 };
 use crate::{
-    agents::{payload_subtask_report, render_subtask_report},
+    agents::{payload_subtask_report, subtask_report_for_model},
     compaction::{MaskPlan, decode_summary, render_summary_message},
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text, payload_partial_assistant},
     project_memory::MemoryIndex,
@@ -84,7 +84,7 @@ pub(crate) async fn build_from_entries(
                 let report = payload_subtask_report(&entry.payload)
                     .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
                 ModelMessage::User {
-                    text: render_subtask_report(&report),
+                    text: subtask_report_for_model(&report),
                 }
             }
             EntryKind::CompactionSummary => {

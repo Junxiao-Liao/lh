@@ -18,7 +18,7 @@ mod subtask_report;
 pub(crate) use backend::{BUILTIN_BACKEND, resolve_agent};
 pub(crate) use catalog::{AgentDefinition, builtin};
 pub use catalog::{CatalogEntry, catalog_entries};
-pub(crate) use child_notices::cancelled_by_user_notice;
+pub(crate) use child_notices::{cancelled_by_user_notice, resume_hint};
 pub use child_spawner::{
     ChildCancelScope, ChildCompletion, ChildInspection, ChildRunResult, ChildSpawnError,
     ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, ChildToolCallSnapshot,
@@ -31,7 +31,7 @@ pub use spawn_resolution::{configured_effort, configured_model};
 pub(crate) use spawn_resolution::{configured_effort_override, resolve_with_default};
 pub(crate) use store::{ChildEndUpdate, ChildRunRecord, ChildRuns};
 pub(crate) use subagent_tool::SubagentTool;
-pub(crate) use subtask_report::subtask_report_payload;
 pub use subtask_report::{SubtaskReport, payload_subtask_report, render_subtask_report};
+pub(crate) use subtask_report::{subtask_report_for_model, subtask_report_payload};
 
 pub(crate) use orm::register;

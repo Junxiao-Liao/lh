@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::resume_hint;
 use crate::{
     prompts::{prompt_text, render_template},
     provider::Usage,
@@ -32,6 +33,15 @@ pub(crate) fn subtask_report_payload(report: &SubtaskReport) -> Result<String, s
 
 pub fn payload_subtask_report(payload: &str) -> Result<SubtaskReport, serde_json::Error> {
     serde_json::from_str(payload)
+}
+
+pub(crate) fn subtask_report_for_model(report: &SubtaskReport) -> String {
+    let rendered = render_subtask_report(report);
+    if matches!(report.status, TaskState::Failed | TaskState::Interrupted) {
+        format!("{rendered}\n{}", resume_hint(report.child_id.as_str()))
+    } else {
+        rendered
+    }
 }
 
 pub fn render_subtask_report(report: &SubtaskReport) -> String {
