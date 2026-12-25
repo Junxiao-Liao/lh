@@ -118,6 +118,9 @@ fn execute_background_or_ui(effect: Effect, state: &mut AppState, handles: &mut 
         Effect::LoadTaskOutput { session, task_id } => {
             background::spawn_load_task_output(handles, session, task_id);
         }
+        Effect::RefreshTaskOutput { session, task_id } => {
+            background::spawn_refresh_task_output(handles, &session, task_id);
+        }
         Effect::Copy { text } => {
             let _ = terminal::copy_text(&text);
         }

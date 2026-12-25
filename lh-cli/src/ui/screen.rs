@@ -10,20 +10,20 @@ use ratatui::{
 use crate::theme::Theme;
 
 use super::{
-    Callout, KeyHint, OverlayInputMetrics, ScrollbarMetrics, ScrollbarState,
+    KeyHint, OverlayInputMetrics, ScrollbarMetrics, ScrollbarState,
     glyphs::{CRUMB_SEP, HAIRLINE},
     hit_map::HitMap,
     panel::register_box_line_regions,
-    register_action_bar_keys, register_scope_chips, render_action_bar_with_hits, render_callout,
+    register_action_bar_keys, register_scope_chips, render_action_bar_with_hits,
     render_scope_chips, render_scrollbar,
     text::{display_width, truncate_spans_ellipsis},
+    viewport::line_window_bounds,
 };
 
 pub struct ScreenFrame<'a> {
     pub breadcrumbs: &'a [&'a str],
     pub right_chips: Vec<Span<'static>>,
     pub body: Vec<Line<'static>>,
-    pub callout: Option<Callout<'a>>,
     pub bottom_line: Line<'static>,
     pub scroll: usize,
 }
@@ -73,18 +73,18 @@ pub fn draw_empty_screen_with_chips(
         .map(|(key, label)| KeyHint { key, label })
         .collect();
     let action_bar = render_action_bar_with_hits(&hints, area.width as usize, theme);
-    let metrics = render_screen_with_metrics_hits(
+    let metrics = render_screen(
         frame,
         area,
         ScreenFrame {
             breadcrumbs,
             right_chips,
             body: Vec::new(),
-            callout: None,
             bottom_line: action_bar.line.clone(),
             scroll: 0,
         },
         theme,
+        false,
         hit_map,
     );
     register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
@@ -116,64 +116,13 @@ pub fn draw_empty_screen_with_scope(
     screen
 }
 
-pub fn render_screen(frame: &mut Frame<'_>, area: Rect, screen: ScreenFrame<'_>, theme: &Theme) {
-    render_screen_with_metrics(frame, area, screen, theme);
-}
-
-pub fn render_screen_with_metrics(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    screen: ScreenFrame<'_>,
-    theme: &Theme,
-) -> ScreenRenderMetrics {
-    render_screen_inner(frame, area, screen, theme, false, None)
-}
-
-pub fn render_screen_with_metrics_hits(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    screen: ScreenFrame<'_>,
-    theme: &Theme,
-    hit_map: &mut HitMap,
-) -> ScreenRenderMetrics {
-    render_screen_inner(frame, area, screen, theme, false, Some(hit_map))
-}
-
-pub fn render_screen_with_metrics_drag(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    screen: ScreenFrame<'_>,
-    theme: &Theme,
-    dragging_scrollbar: bool,
-) -> ScreenRenderMetrics {
-    render_screen_inner(frame, area, screen, theme, dragging_scrollbar, None)
-}
-
-pub fn render_screen_with_metrics_drag_hits(
+pub fn render_screen(
     frame: &mut Frame<'_>,
     area: Rect,
     screen: ScreenFrame<'_>,
     theme: &Theme,
     dragging_scrollbar: bool,
     hit_map: &mut HitMap,
-) -> ScreenRenderMetrics {
-    render_screen_inner(
-        frame,
-        area,
-        screen,
-        theme,
-        dragging_scrollbar,
-        Some(hit_map),
-    )
-}
-
-fn render_screen_inner(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    screen: ScreenFrame<'_>,
-    theme: &Theme,
-    dragging_scrollbar: bool,
-    mut hit_map: Option<&mut HitMap>,
 ) -> ScreenRenderMetrics {
     if area.width == 0 || area.height == 0 {
         return ScreenRenderMetrics {
@@ -184,20 +133,12 @@ fn render_screen_inner(
         };
     }
     clear_surface(frame, area, theme);
-    if let Some(hit_map) = hit_map.as_deref_mut() {
-        hit_map.push_selection_region(Rect::new(area.x, area.y, area.width, 1));
-        if area.height > 0 {
-            hit_map.push_selection_region(Rect::new(
-                area.x,
-                area.y + area.height - 1,
-                area.width,
-                1,
-            ));
-        }
-    }
+    hit_map.push_selection_region(Rect::new(area.x, area.y, area.width, 1));
+    hit_map.push_selection_region(Rect::new(area.x, area.bottom() - 1, area.width, 1));
 
     let title_spans = build_breadcrumb_spans(screen.breadcrumbs, theme);
-    let title_line = compose_title_row(title_spans, screen.right_chips, area.width as usize);
+    let title_line =
+        compose_title_row(title_spans, screen.right_chips.clone(), area.width as usize);
     frame.render_widget(
         Paragraph::new(title_line),
         Rect::new(area.x, area.y, area.width, 1),
@@ -224,7 +165,7 @@ fn render_screen_inner(
     }
     if area.height == 3 {
         frame.render_widget(
-            Paragraph::new(screen.bottom_line),
+            Paragraph::new(screen.bottom_line.clone()),
             Rect::new(area.x, area.y + 2, area.width, 1),
         );
         return ScreenRenderMetrics {
@@ -243,7 +184,7 @@ fn render_screen_inner(
         theme,
     );
     frame.render_widget(
-        Paragraph::new(screen.bottom_line),
+        Paragraph::new(screen.bottom_line.clone()),
         Rect::new(area.x, bottom_y, area.width, 1),
     );
 
@@ -254,18 +195,12 @@ fn render_screen_inner(
         area.width,
         area.height.saturating_sub(4 + breathing),
     );
-    if let Some(hit_map) = hit_map.as_deref_mut() {
-        hit_map.push_selection_region(middle_area);
-    }
-    let scrollbar = render_middle_with_callout(
+    hit_map.push_selection_region(middle_area);
+    let scrollbar = render_body(
         frame,
         middle_area,
-        MiddleAreaSpec {
-            body: &screen.body,
-            callout: screen.callout.as_ref(),
-            scroll: screen.scroll,
-            dragging_scrollbar,
-        },
+        &screen,
+        dragging_scrollbar,
         theme,
         hit_map,
     );
@@ -383,105 +318,40 @@ pub(super) fn compose_title_row(
     Line::from(spans)
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct MiddleAreaSpec<'a> {
-    pub(super) body: &'a [Line<'static>],
-    pub(super) callout: Option<&'a Callout<'a>>,
-    pub(super) scroll: usize,
-    pub(super) dragging_scrollbar: bool,
-}
-
-pub(super) fn render_middle_with_callout(
+fn render_body(
     frame: &mut Frame<'_>,
     area: Rect,
-    spec: MiddleAreaSpec<'_>,
+    screen: &ScreenFrame<'_>,
+    dragging_scrollbar: bool,
     theme: &Theme,
-    mut hit_map: Option<&mut HitMap>,
+    hit_map: &mut HitMap,
 ) -> Option<ScrollbarMetrics> {
-    let MiddleAreaSpec {
-        body,
-        callout,
-        scroll,
-        dragging_scrollbar,
-    } = spec;
-    if area.height == 0 || area.width == 0 {
+    let body_height = area.height as usize;
+    if body_height == 0 || area.width == 0 || screen.body.is_empty() {
         return None;
     }
-    let middle_height = area.height as usize;
-    let callout_lines = callout.map_or_default(|c| render_callout(c, area.width as usize, theme));
-
-    let (body_height, callout_start_offset) = if callout_lines.is_empty() {
-        (middle_height, None)
-    } else if middle_height >= callout_lines.len() + 2 {
-        let body_h = middle_height - callout_lines.len() - 1;
-        (body_h, Some(body_h + 1))
-    } else {
-        let shown_callout = callout_lines.len().min(middle_height);
-        let body_h = middle_height.saturating_sub(shown_callout);
-        (body_h, Some(body_h))
+    let text_area = Rect {
+        width: area.width.saturating_sub(1).max(1),
+        ..area
     };
-
-    let needs_scrollbar = body_height > 0 && body.len() > body_height;
-    let body_width = area.width.saturating_sub(1).max(1);
-    if let Some(hit_map) = hit_map.as_deref_mut() {
-        hit_map.push_selection_region(Rect::new(area.x, area.y, body_width, area.height));
+    let (offset, end) =
+        line_window_bounds(screen.body.len(), body_height, None, Some(screen.scroll));
+    hit_map.push_selection_region(text_area);
+    register_box_line_regions(hit_map, &screen.body, text_area, offset);
+    let visible = screen.body.get(offset..end).unwrap_or_default();
+    frame.render_widget(Paragraph::new(visible.to_vec()), text_area);
+    if screen.body.len() <= body_height {
+        return None;
     }
-    if body_height > 0 && !body.is_empty() {
-        let max_scroll = body.len().saturating_sub(body_height);
-        let clamped_scroll = scroll.min(max_scroll);
-        let end = (clamped_scroll + body_height).min(body.len());
-        if let Some(hit_map) = hit_map.as_deref_mut() {
-            register_box_line_regions(
-                hit_map,
-                body,
-                Rect::new(area.x, area.y, body_width, body_height as u16),
-                clamped_scroll,
-            );
-        }
-        if let Some(visible_body) = body.get(clamped_scroll..end) {
-            frame.render_widget(
-                Paragraph::new(visible_body.to_vec()),
-                Rect::new(area.x, area.y, body_width, body_height as u16),
-            );
-        }
-    }
-    let scrollbar = if needs_scrollbar {
-        render_scrollbar(
-            frame,
-            Rect::new(area.x, area.y, area.width, body_height as u16),
-            ScrollbarState {
-                total_items: body.len(),
-                viewport_items: body_height,
-                offset: scroll,
-            },
-            theme,
-            dragging_scrollbar,
-        )
-    } else {
-        None
-    };
-
-    if let Some(offset) = callout_start_offset {
-        let available = middle_height.saturating_sub(offset);
-        if available > 0 && !callout_lines.is_empty() {
-            let shown = callout_lines
-                .into_iter()
-                .take(available)
-                .collect::<Vec<_>>();
-            let count = shown.len() as u16;
-            if let Some(hit_map) = hit_map {
-                hit_map.push_selection_region(Rect::new(
-                    area.x,
-                    area.y + offset as u16,
-                    area.width,
-                    count,
-                ));
-            }
-            frame.render_widget(
-                Paragraph::new(shown),
-                Rect::new(area.x, area.y + offset as u16, area.width, count),
-            );
-        }
-    }
-    scrollbar
+    render_scrollbar(
+        frame,
+        area,
+        ScrollbarState {
+            total_items: screen.body.len(),
+            viewport_items: body_height,
+            offset,
+        },
+        theme,
+        dragging_scrollbar,
+    )
 }

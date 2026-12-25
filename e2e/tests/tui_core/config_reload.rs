@@ -125,7 +125,7 @@ fn a_background_command_survives_extension_changes_and_reload() {
     pty.write("START_COMMAND\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| s.contains("COMMAND_STARTED") && s.contains("Tasks (1)") && !turn_is_running(s),
+        |s| s.contains("COMMAND_STARTED") && s.contains("Tasks · 1 running") && !turn_is_running(s),
         "the command runs in the background",
     );
 
@@ -152,6 +152,8 @@ fn a_background_command_survives_extension_changes_and_reload() {
     wait_for(&mut pty, "reloaded");
 }
 
+const SPINNER: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
 #[test]
 fn a_reload_waits_for_a_side_question_that_outlives_the_turn() {
     let fixture = TestFixture::new("config-reload-side");
@@ -175,7 +177,11 @@ fn a_reload_waits_for_a_side_question_that_outlives_the_turn() {
     wait_for(&mut pty, "SIDE_ANSWER");
     pty.read_for(Duration::from_secs(3));
     server.release_holds();
-    wait_for(&mut pty, "Answer · done");
+    wait_for_screen(
+        &mut pty,
+        |s| s.contains("SIDE_ANSWER") && !s.contains(SPINNER),
+        "the side question is answered",
+    );
     pty.write("\x1b").unwrap();
     let transcript = wait_for(&mut pty, "FIRST_REPLY");
     assert!(transcript.contains("reloaded"), "{transcript}");

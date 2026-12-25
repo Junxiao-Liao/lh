@@ -136,7 +136,9 @@ pub(super) async fn try_execute_slash(
 fn command_input_hint(shape: ArgShape) -> Option<String> {
     match shape {
         ArgShape::None => None,
-        ArgShape::Text => Some(t!(super::strings::HINT_ARGUMENTS).to_string()),
+        ArgShape::Text | ArgShape::OptionalText => {
+            Some(t!(super::strings::HINT_ARGUMENTS).to_string())
+        }
         ArgShape::Selection => Some(t!(super::strings::HINT_SELECTION).to_string()),
         ArgShape::ChoiceThenText => Some(t!(super::strings::HINT_CHOICE_ARGUMENTS).to_string()),
     }
@@ -146,6 +148,7 @@ pub(super) fn usage_failure(name: &str) -> SlashDisposition {
     let args = match find(name).map(|command| command.args) {
         Some(ArgShape::None) | None => "",
         Some(ArgShape::Text) => "<text>",
+        Some(ArgShape::OptionalText) => "[text]",
         Some(ArgShape::Selection) => "<selection>",
         Some(ArgShape::ChoiceThenText) => "<choice> <text>",
     };

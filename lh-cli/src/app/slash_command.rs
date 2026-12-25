@@ -1,3 +1,4 @@
+use crate::ui::TextScroll;
 use lh_core::api::config::WriteScope;
 use lh_core::api::tools::ApprovalMode;
 use rust_i18n::t;
@@ -56,7 +57,9 @@ pub(super) fn execute_command_with_typed(
     }
     match command.name {
         "help" => {
-            state.push_overlay(Overlay::Help { scroll: 0 });
+            state.push_overlay(Overlay::Help {
+                scroll: TextScroll::default(),
+            });
             Vec::new()
         }
         "config" => vec![Effect::LoadConfig(Some(ConfigOpenTarget {
@@ -130,7 +133,7 @@ fn execute_session_command(state: &mut AppState, command: &str, args: &str) -> V
                 .active_session()
                 .is_some_and(|session| session.running_turn)
             {
-                state.set_toast(t!("app.tree_busy"), ToastKind::Warning);
+                state.set_toast(t!("app.wait_for_turn"), ToastKind::Warning);
                 return Vec::new();
             }
             vec![Effect::LoadTree { session }]
@@ -138,8 +141,8 @@ fn execute_session_command(state: &mut AppState, command: &str, args: &str) -> V
         "fork" => {
             let refusal = match state.running_work() {
                 None => return vec![Effect::ForkSession { session }],
-                Some(RunningWork::Turn) => t!("app.session_copy_busy"),
-                Some(RunningWork::Tasks) => t!("app.session_copy_tasks"),
+                Some(RunningWork::Turn) => t!("app.wait_for_turn"),
+                Some(RunningWork::Tasks) => t!("app.wait_for_tasks"),
             };
             state.set_toast(refusal, ToastKind::Warning);
             Vec::new()

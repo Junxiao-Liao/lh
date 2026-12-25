@@ -1,12 +1,13 @@
 use tokio_util::sync::CancellationToken;
 
+use crate::ui::TextScroll;
+
 pub struct BtwOverlay {
     pub question: String,
     pub answer: String,
     pub pending: bool,
-    pub cancelled: bool,
     pub error: Option<String>,
-    pub scroll: usize,
+    pub scroll: TextScroll,
     pub cancel: CancellationToken,
 }
 
@@ -16,9 +17,8 @@ impl BtwOverlay {
             question: question.to_owned(),
             answer: String::new(),
             pending: true,
-            cancelled: false,
             error: None,
-            scroll: 0,
+            scroll: TextScroll::default(),
             cancel,
         }
     }
@@ -39,15 +39,6 @@ impl BtwOverlay {
 
     pub fn close(&mut self) {
         self.cancel.cancel();
-        self.cancelled = true;
         self.pending = false;
-    }
-
-    pub fn scroll_up(&mut self) {
-        self.scroll = self.scroll.saturating_sub(1);
-    }
-
-    pub fn scroll_down(&mut self) {
-        self.scroll += 1;
     }
 }

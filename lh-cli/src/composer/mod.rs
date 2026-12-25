@@ -9,7 +9,7 @@ mod paste_chips;
 mod render;
 pub(crate) mod strings;
 
-pub use completion::{InlineTrigger, Menu, MenuKind, detect_trigger};
+pub use completion::{InlineTrigger, Menu, MenuItem, MenuKind, detect_trigger};
 pub use editor::Editor;
 pub use editor_motion::apply_editing_key;
 pub use file_completion::complete_files;

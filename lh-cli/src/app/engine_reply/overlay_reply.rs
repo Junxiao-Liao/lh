@@ -168,11 +168,8 @@ fn subtask_finished(
         Ok(lh_core::api::session::SubtaskOutcome::Recorded(_)) => {
             state.set_toast(t!("app.subtask_done"), ToastKind::Success);
         }
-        Ok(lh_core::api::session::SubtaskOutcome::Detached(child)) => {
-            state.set_toast(
-                t!("app.subtask_detached", child_id = child.child_id.as_str()),
-                ToastKind::Info,
-            );
+        Ok(lh_core::api::session::SubtaskOutcome::Detached(_)) => {
+            state.set_toast(t!("app.subtask_detached"), ToastKind::Info);
         }
         Ok(lh_core::api::session::SubtaskOutcome::Refused(reason)) => {
             state.set_toast(reason, ToastKind::Warning);

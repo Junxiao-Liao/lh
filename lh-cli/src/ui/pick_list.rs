@@ -18,6 +18,7 @@ use crate::{composer::Editor, theme::Theme};
 const SEARCH_HEIGHT: u16 = 3;
 const SMALLEST_LIST_HEIGHT: u16 = 4;
 const COLUMN_GAP: &str = "  ";
+const SCROLLBAR_WIDTH: usize = 1;
 
 pub struct PickRow {
     pub name: String,
@@ -92,8 +93,7 @@ pub fn draw_pick_list(
         None => (None, area),
     };
     let rest = draw_notice(frame, rest, spec.notice, theme, hit_map);
-    let row_width = rest.width.saturating_sub(2) as usize;
-    let columns = PickColumns::of(spec.rows, row_width);
+    let columns = PickColumns::of(spec.rows, rest.width.saturating_sub(2) as usize);
     let most_about_lines = spec
         .rows
         .iter()
@@ -121,14 +121,15 @@ pub fn split_top(area: Rect, height: u16) -> (Rect, Rect) {
     )
 }
 
-struct PickColumns {
+pub struct PickColumns {
     name_width: usize,
     detail_width: usize,
 }
 
 impl PickColumns {
-    fn of(rows: &[PickRow], width: usize) -> Self {
-        let available = width.saturating_sub(display_width(glyphs::FOCUS_GUTTER));
+    pub fn of(rows: &[PickRow], width: usize) -> Self {
+        let taken = display_width(glyphs::FOCUS_GUTTER) + SCROLLBAR_WIDTH;
+        let available = width.saturating_sub(taken);
         let longest = |text: fn(&PickRow) -> &str| {
             rows.iter()
                 .map(|row| display_width(text(row)))
@@ -143,15 +144,22 @@ impl PickColumns {
             };
         }
         let for_both = available.saturating_sub(COLUMN_GAP.len());
-        let name_width =
-            longest(|row| &row.name).min(for_both.saturating_sub(longest_detail).max(for_both / 2));
+        let name_width = longest(|row| &row.name).min(
+            for_both
+                .saturating_sub(longest_detail)
+                .max(for_both * 2 / 5),
+        );
         Self {
             name_width,
             detail_width: for_both - name_width,
         }
     }
 
-    fn about_lines(&self, row: &PickRow) -> Vec<String> {
+    pub fn name_width(&self) -> usize {
+        self.name_width
+    }
+
+    pub fn about_lines(&self, row: &PickRow) -> Vec<String> {
         let cut_name = (display_width(&row.name) > self.name_width).then_some(&row.name);
         let cut_detail = (display_width(&row.detail) > self.detail_width).then_some(&row.detail);
         let width = self.name_width + self.detail_width;
@@ -190,7 +198,15 @@ impl PickColumns {
     }
 }
 
-pub fn draw_muted_lines(frame: &mut Frame<'_>, area: Rect, lines: Vec<String>, theme: &Theme) {
+pub fn draw_muted_lines(frame: &mut Frame<'_>, area: Rect, mut lines: Vec<String>, theme: &Theme) {
+    let height = area.height as usize;
+    if lines.len() > height {
+        lines.truncate(height);
+        if let Some(last) = lines.last_mut() {
+            let width = (area.width as usize).saturating_sub(display_width(glyphs::EMPTY_GUTTER));
+            *last = truncate_ellipsis(&format!("{last} …"), width);
+        }
+    }
     let lines: Vec<Line<'static>> = lines
         .into_iter()
         .map(|line| {
@@ -224,23 +240,60 @@ fn draw_rows(
         false,
         theme,
     );
-    let width = inner.width as usize;
     if spec.rows.is_empty() {
-        let text_width = width.saturating_sub(display_width(glyphs::EMPTY_GUTTER) + 1);
+        let text_width = (inner.width as usize)
+            .saturating_sub(display_width(glyphs::EMPTY_GUTTER) + SCROLLBAR_WIDTH);
         let lines = wrap_line(spec.empty_text, text_width.max(1));
         draw_muted_lines(frame, inner, lines, theme);
         hit_map.push_selection_region(inner);
         hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
         return;
     }
+    draw_pick_rows(
+        frame,
+        inner,
+        &PickRows {
+            rows: spec.rows,
+            columns,
+            selected: spec.selected,
+            view: LineWindowView {
+                scroll: spec.scroll,
+                scroll_zone: ScrollZone::OverlayList,
+                scrollbar_zone: ScrollbarZone::OverlayList,
+                dragging: spec.dragging,
+            },
+        },
+        theme,
+        hit_map,
+    );
+}
+
+pub struct PickRows<'a> {
+    pub rows: &'a [PickRow],
+    pub columns: &'a PickColumns,
+    pub selected: Option<usize>,
+    pub view: LineWindowView,
+}
+
+pub fn draw_pick_rows(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    list: &PickRows<'_>,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
+    let width = area.width as usize;
     let mut window = LineWindow::new(
-        spec.rows
+        list.rows
             .iter()
             .enumerate()
-            .map(|(position, row)| columns.line(row, spec.selected == Some(position), width, theme))
+            .map(|(position, row)| {
+                list.columns
+                    .line(row, list.selected == Some(position), width, theme)
+            })
             .collect(),
     );
-    window.hits = spec
+    window.hits = list
         .rows
         .iter()
         .enumerate()
@@ -251,18 +304,6 @@ fn draw_rows(
             target: row.target.clone(),
         })
         .collect();
-    window.follow_line = spec.selected.filter(|_| spec.scroll.is_none());
-    draw_line_window(
-        frame,
-        inner,
-        &window,
-        LineWindowView {
-            scroll: spec.scroll,
-            scroll_zone: ScrollZone::OverlayList,
-            scrollbar_zone: ScrollbarZone::OverlayList,
-            dragging: spec.dragging,
-        },
-        hit_map,
-        theme,
-    );
+    window.follow_line = list.selected.filter(|_| list.view.scroll.is_none());
+    draw_line_window(frame, area, &window, list.view, hit_map, theme);
 }

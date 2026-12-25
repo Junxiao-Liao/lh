@@ -171,7 +171,7 @@ fn enter_in_the_task_list_opens_the_task_and_not_the_approval() {
     );
     let (column, row) = text_position(&listed, "↓ tasks").unwrap();
     mouse_click(&mut pty, column + 1, row);
-    let in_list = wait_for(&mut pty, "enter expand");
+    let in_list = wait_for(&mut pty, "enter output");
     assert!(in_list.contains("esc answer this"), "{in_list}");
     assert!(!in_list.contains("enter confirm"), "{in_list}");
 
@@ -179,7 +179,7 @@ fn enter_in_the_task_list_opens_the_task_and_not_the_approval() {
     pty.write("\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |text| !text.contains("enter expand"),
+        |text| !text.contains("enter output"),
         "enter opens the output of the task",
     );
     assert!(!fixture.root.join("made.txt").exists());

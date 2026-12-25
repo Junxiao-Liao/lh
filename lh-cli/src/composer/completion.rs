@@ -17,44 +17,78 @@ pub struct InlineTrigger {
 }
 
 #[derive(Clone, Debug)]
+pub struct MenuItem {
+    pub name: String,
+    pub description: String,
+    pub search_text: String,
+}
+
+impl MenuItem {
+    pub fn command_name(&self) -> &str {
+        self.name
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .trim_start_matches('/')
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Menu {
     pub kind: MenuKind,
     pub line_index: usize,
     pub start_char: usize,
     pub end_char: usize,
     pub query: String,
+    pub items: Vec<MenuItem>,
     pub selection: Selection,
     pub scroll_offset: Option<usize>,
     pub pending_file_request: Option<u64>,
 }
 
 impl Menu {
-    pub fn commands(names: Vec<String>, trigger: &InlineTrigger) -> Self {
-        let mut selection = Selection::new(names);
-        selection.set_filter(&trigger.query);
+    pub fn commands(items: Vec<MenuItem>, trigger: &InlineTrigger) -> Self {
+        let mut menu = Self::with_items(items, trigger);
+        menu.selection.set_filter(&trigger.query);
+        menu
+    }
+
+    pub fn files(paths: Vec<String>, trigger: &InlineTrigger) -> Self {
+        let items = paths
+            .into_iter()
+            .map(|path| MenuItem {
+                search_text: path.clone(),
+                name: path,
+                description: String::new(),
+            })
+            .collect();
+        Self::with_items(items, trigger)
+    }
+
+    fn with_items(items: Vec<MenuItem>, trigger: &InlineTrigger) -> Self {
         Self {
-            kind: MenuKind::Commands,
+            kind: trigger.kind,
             line_index: trigger.line_index,
             start_char: trigger.start_char,
             end_char: trigger.end_char,
             query: trigger.query.clone(),
-            selection,
+            selection: Selection::new(search_texts(&items)),
+            items,
             scroll_offset: None,
             pending_file_request: None,
         }
     }
 
-    pub fn files(paths: Vec<String>, trigger: &InlineTrigger) -> Self {
-        Self {
-            kind: MenuKind::Files,
-            line_index: trigger.line_index,
-            start_char: trigger.start_char,
-            end_char: trigger.end_char,
-            query: trigger.query.clone(),
-            selection: Selection::new(paths),
-            scroll_offset: None,
-            pending_file_request: None,
-        }
+    pub fn visible_items(&self) -> Vec<&MenuItem> {
+        self.selection
+            .visible()
+            .into_iter()
+            .filter_map(|(index, _)| self.items.get(index))
+            .collect()
+    }
+
+    pub fn selected_item(&self) -> Option<&MenuItem> {
+        self.items.get(self.selection.selected_index()?)
     }
 
     pub fn update_trigger(&mut self, trigger: &InlineTrigger) {
@@ -70,9 +104,9 @@ impl Menu {
         }
     }
 
-    pub fn replace_items(&mut self, items: Vec<String>) {
+    pub fn replace_items(&mut self, items: Vec<MenuItem>) {
         let selected = self.selection.selected_item().map(str::to_owned);
-        let mut selection = Selection::new(items);
+        let mut selection = Selection::new(search_texts(&items));
         if self.kind == MenuKind::Commands {
             selection.set_filter(&self.query);
         }
@@ -87,6 +121,7 @@ impl Menu {
         } else {
             self.scroll_offset = None;
         }
+        self.items = items;
         self.selection = selection;
     }
 
@@ -104,6 +139,10 @@ impl Menu {
         self.selection.select_position(position);
         self.scroll_offset = None;
     }
+}
+
+fn search_texts(items: &[MenuItem]) -> Vec<String> {
+    items.iter().map(|item| item.search_text.clone()).collect()
 }
 
 pub fn detect_trigger(editor: &Editor) -> Option<InlineTrigger> {

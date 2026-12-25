@@ -1,3 +1,4 @@
+use crate::ui::TextScroll;
 use rust_i18n::t;
 
 use crate::{
@@ -83,6 +84,10 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         EngineMessage::TaskOutputLoaded { session, output } => {
             task_output_loaded(state, &session, output)
         }
+        EngineMessage::TaskOutputRefreshed(task) => {
+            task_output_refreshed(state, task);
+            Vec::new()
+        }
         EngineMessage::CompactionRequested { session, result } => {
             compaction_requested(state, &session, result)
         }
@@ -122,7 +127,7 @@ fn context_loaded(
         Ok(report) => state.push_overlay(Overlay::Context {
             report,
             totals: totals.map(|t| *t),
-            scroll: 0,
+            scroll: TextScroll::default(),
         }),
         Err(error) => state.set_toast(error, ToastKind::Error),
     }
@@ -136,11 +141,22 @@ fn task_output_loaded(
 ) -> Vec<Effect> {
     if state.active_id == session {
         match output {
-            Ok(task) => state.push_overlay(Overlay::TaskOutput { task, scroll: 0 }),
+            Ok(task) => state.push_overlay(Overlay::TaskOutput {
+                task,
+                scroll: TextScroll::at_end(),
+            }),
             Err(error) => state.set_toast(error, ToastKind::Error),
         }
     }
     Vec::new()
+}
+
+fn task_output_refreshed(state: &mut AppState, refreshed: crate::tasks::TaskOutput) {
+    if let Some(Overlay::TaskOutput { task, .. }) = state.active_overlay_mut()
+        && task.summary.task_id == refreshed.summary.task_id
+    {
+        *task = refreshed;
+    }
 }
 
 fn unfinished_child_note(state: &AppState, child_id: &str) -> Option<String> {

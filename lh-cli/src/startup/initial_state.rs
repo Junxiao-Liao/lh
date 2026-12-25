@@ -87,7 +87,7 @@ pub(super) fn build_initial_state(
         home: home.to_path_buf(),
         skills: SkillCatalog::default(),
         file_completion_request_id: 0,
-        child_view_refreshed_ms: 0,
+        refreshed_ms: 0,
         child_view_generation: 0,
     }
 }

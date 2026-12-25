@@ -1,7 +1,7 @@
 use lh_core::api::session::TaskState;
 use ratatui::{
-    style::{Modifier, Style},
-    text::{Line, Span},
+    style::{Color, Modifier, Style},
+    text::Line,
 };
 use rust_i18n::t;
 
@@ -9,143 +9,80 @@ use super::status_color;
 use crate::{
     tasks::{
         output::TaskOutput,
-        strings::{OUTPUT_COMMAND_TITLE, OUTPUT_EMPTY},
+        strings::{EXIT_CODE, NO_OUTPUT, NO_OUTPUT_YET},
     },
     theme::Theme,
-    ui::{PanelTone, box_lines},
+    transcript::wrap_line,
+    ui::glyphs::SPINNER_FRAMES,
 };
 
+const COMMAND_PROMPT: &str = "$ ";
+
 pub fn output_lines(task: &TaskOutput, width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    let width = width.max(1);
-    let inner_width = width.saturating_sub(4).max(1);
-    let mut lines = render_metadata_box(task, width, inner_width, theme);
-    if !task.command.trim().is_empty() {
-        let command_style = Style::default().fg(theme.text);
-        let command_body = task
-            .command
-            .lines()
-            .flat_map(|line| crate::transcript::wrap_line(line, inner_width))
-            .map(|wrapped| Line::from(Span::styled(wrapped, command_style)))
-            .collect();
-        lines.push(Line::default());
-        lines.extend(box_lines(
-            Some(t!(OUTPUT_COMMAND_TITLE).as_ref()),
-            None,
-            command_body,
+    let is_running = task.summary.state.is_active();
+    let strong = Style::default()
+        .fg(theme.text_strong)
+        .add_modifier(Modifier::BOLD);
+    let label = task.summary.label.as_str();
+    let title = (label != task.command).then_some(label).into_iter();
+    let command = format!("{COMMAND_PROMPT}{}", task.command);
+    let output = task.output.as_deref().filter(|text| !text.is_empty());
+    let mut lines: Vec<Line<'static>> = title
+        .flat_map(|title| styled_lines(title, strong, width))
+        .chain(styled_lines(
+            &command,
+            Style::default().fg(theme.accent),
             width,
-            false,
-            PanelTone::Default,
-            theme,
-        ));
-    }
+        ))
+        .collect();
     lines.push(Line::default());
-    lines.extend(render_output_box(task, width, inner_width, theme));
+    lines.extend(match output {
+        Some(text) => styled_lines(text, Style::default().fg(theme.text), width),
+        None => {
+            let nothing = t!(if is_running { NO_OUTPUT_YET } else { NO_OUTPUT });
+            styled_lines(&nothing, Style::default().fg(theme.text_muted), width)
+        }
+    });
     lines
 }
 
-fn render_metadata_box(
-    task: &TaskOutput,
-    width: usize,
-    inner_width: usize,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
-    let summary = &task.summary;
-    let color = status_color(summary.state, theme);
-    let label = summary.label.lines().next().unwrap_or("");
-    let mut rows = if summary.label == task.command {
-        Vec::new()
-    } else {
-        let heading = Span::styled(
-            label.to_owned(),
-            Style::default()
-                .fg(theme.text_strong)
-                .add_modifier(Modifier::BOLD),
-        );
-        crate::ui::wrap_spans(&[heading], inner_width)
-            .into_iter()
-            .map(Line::from)
-            .collect::<Vec<_>>()
-    };
-    let state_label = if summary.state == TaskState::Running {
-        let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
-            .get(((crate::engine::now_ms().0 / 120) % 10) as usize)
-            .copied()
-            .unwrap_or("⠋");
-        format!("{spinner} {}", summary.state.as_str())
-    } else {
-        summary.state.as_str().to_owned()
-    };
-    let mut details = vec![
-        Span::styled(
-            state_label,
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("  "),
-        Span::styled(
-            summary.disposition.as_str().to_owned(),
-            Style::default().fg(theme.text_muted),
-        ),
-    ];
-    if let Some(exit_code) = summary.exit_code {
-        details.push(Span::raw("  "));
-        details.push(Span::styled(
-            t!("tasks.exit_code", code = exit_code).to_string(),
-            Style::default().fg(theme.text_muted),
-        ));
-    }
-    if let Some(duration_ms) = task.duration_ms(crate::engine::now_ms()) {
-        details.push(Span::raw("  "));
-        details.push(Span::styled(
-            format_duration_ms(duration_ms),
-            Style::default().fg(theme.text_faint),
-        ));
-    }
-    rows.push(Line::from(details));
-    box_lines(None, None, rows, width, false, PanelTone::Default, theme)
+pub fn state_note(task: &TaskOutput, tick: u64, theme: &Theme) -> (String, Color) {
+    let state = task.summary.state;
+    let spinner = SPINNER_FRAMES
+        .get(tick as usize / 2 % SPINNER_FRAMES.len())
+        .filter(|_| state == TaskState::Running)
+        .map(|spinner| (*spinner).to_owned());
+    let exit_code = task
+        .summary
+        .exit_code
+        .filter(|code| *code != 0)
+        .map(|code| t!(EXIT_CODE, code = code).to_string());
+    let duration = task
+        .duration_ms(crate::engine::now_ms())
+        .map(format_duration_ms);
+    let state_and_exit_code = [Some(state.as_str().to_owned()), exit_code];
+    let words: Vec<String> = state_and_exit_code
+        .into_iter()
+        .flatten()
+        .chain(duration)
+        .collect();
+    let note = words.join(" · ");
+    let text = spinner.map_or(note.clone(), |spinner| format!("{spinner} {note}"));
+    (text, status_color(state, theme))
 }
 
-fn render_output_box(
-    task: &TaskOutput,
-    width: usize,
-    inner_width: usize,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
-    let mut body = Vec::new();
-    match task.output.as_deref().filter(|text| !text.is_empty()) {
-        Some(text) => {
-            let body_style = Style::default().fg(theme.text);
-            for line in text.lines() {
-                for wrapped in crate::transcript::wrap_line(line, inner_width) {
-                    body.push(Line::from(Span::styled(wrapped, body_style)));
-                }
-            }
-        }
-        None => body.push(Line::from(Span::styled(
-            t!(OUTPUT_EMPTY).to_string(),
-            Style::default().fg(theme.text_muted),
-        ))),
-    }
-    box_lines(
-        Some(t!("tasks.output_body_title").as_ref()),
-        None,
-        body,
-        width,
-        false,
-        PanelTone::Default,
-        theme,
-    )
+fn styled_lines(text: &str, style: Style, width: usize) -> Vec<Line<'static>> {
+    text.lines()
+        .flat_map(|line| wrap_line(line, width))
+        .map(|line| Line::styled(line, style))
+        .collect()
 }
 
 fn format_duration_ms(duration_ms: u64) -> String {
-    if duration_ms < 1000 {
-        format!("{duration_ms}ms")
-    } else if duration_ms < 60_000 {
-        format!("{:.1}s", duration_ms as f64 / 1000.0)
+    let seconds = duration_ms / 1000;
+    if seconds < 60 {
+        format!("{seconds}s")
     } else {
-        format!(
-            "{}m {:02}s",
-            duration_ms / 60_000,
-            (duration_ms / 1000) % 60
-        )
+        format!("{}m {:02}s", seconds / 60, seconds % 60)
     }
 }

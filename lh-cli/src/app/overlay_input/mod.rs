@@ -44,6 +44,7 @@ pub(super) fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effe
             tree.sync_search();
         }
         Some(Overlay::Plan(editor)) => editor.edit_input(&single_line),
+        Some(Overlay::Skills(view)) => view.list.paste(&single_line),
         Some(Overlay::Subtask(flow)) => flow.paste(&single_line),
         Some(Overlay::DynamicWorkflow(flow)) => flow.paste(&single_line),
         Some(Overlay::DeepResearch(flow)) => flow.input(&single_line),
@@ -70,6 +71,7 @@ fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
         Overlay::SessionPicker(picker) => Some(&mut picker.list.search),
         Overlay::Tree(tree) => Some(&mut tree.search_editor),
         Overlay::Plan(editor) => editor.active_editor_mut(),
+        Overlay::Skills(view) => Some(&mut view.list.search),
         Overlay::Subtask(flow) => Some(flow.active_editor_mut()),
         Overlay::DynamicWorkflow(flow) => Some(flow.active_editor_mut()),
         Overlay::DeepResearch(flow) => flow.active_editor_mut(),
@@ -83,7 +85,6 @@ pub(super) fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
 
     match state.pop_overlay() {
         Some(Overlay::Help { scroll }) => flows::handle_help(state, scroll, key, is_interrupt),
-        Some(Overlay::Skills(view)) => flows::handle_skills(state, view, key, is_interrupt),
         Some(Overlay::Context {
             report,
             totals,
@@ -93,11 +94,13 @@ pub(super) fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             flows::handle_task_output(state, task, scroll, key, is_interrupt)
         }
         Some(Overlay::Btw(overlay)) => flows::handle_btw(state, overlay, key, is_interrupt),
-        Some(Overlay::SessionPicker(_) | Overlay::Subtask(_) | Overlay::DynamicWorkflow(_))
-            if is_interrupt =>
-        {
-            Vec::new()
-        }
+        Some(
+            Overlay::SessionPicker(_)
+            | Overlay::Subtask(_)
+            | Overlay::DynamicWorkflow(_)
+            | Overlay::Skills(_),
+        ) if is_interrupt => Vec::new(),
+        Some(Overlay::Skills(view)) => flows::handle_skills(state, view, key, action),
         Some(Overlay::SessionPicker(picker)) => {
             flows::handle_session_picker(state, picker, key, action)
         }

@@ -48,7 +48,7 @@ lh uninstall
 |---|---|
 | `/login`, `/connect` | Connect providers, add custom API providers interactively, or manage keys |
 | `/logout` | Remove a saved API key or sign-in |
-| `/model` | Choose the model and its reasoning effort for this project or globally (`Ctrl+S`) |
+| `/model [text]` | Choose the model and its reasoning effort for this project or globally (`Ctrl+S`); the text is a provider or what to search for |
 | `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
 | `/config` | Settings by page: models and API format, approvals, editing, deep research, extensions, theme, storage limits. `Ctrl+S` chooses whether changes apply to this project or to all of them; the settings of an extension are saved when you leave them |
 | `/new` | Start a new session |
@@ -65,7 +65,7 @@ lh uninstall
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/deep-research` | Run or resume a standalone deep research run with retained evidence |
 | `/reload` | Reload extensions, providers, skills, and extension config keys live; waits for a running turn, background command, subagent, side question or compaction to finish |
-| `/skills` | Browse project, user, and built-in skills and prefill an invocation with Enter |
+| `/skills` | Search the skills of the project, your own and the built-in ones; `Enter` puts one into the input line |
 | `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt (`Tab` prefills) |
 | `/help` | Show the read-only command and keybinding reference |
 
@@ -73,7 +73,7 @@ There is no `/setup` command: an unconfigured interactive launch opens the setup
 
 Approvals and questions open above the composer. The arrow keys or a digit choose, and only `Enter` or a click answers; anything else you type goes to the composer, and `Esc` leaves the draft to answer. An approval shows the whole command, diff, task or arguments, and names what an `always` choice remembers; `/config` (Approvals) lists what is remembered and revokes it. The `manual` mode asks every time and remembers nothing.
 
-Running background commands and subagents are listed below the composer. Press `Down` there, or click `tasks`, to select one. A title that is cut off, and why a subagent failed, stands in up to two lines below; `Enter` shows a command's output or opens a subagent's conversation read-only, with the whole reason (`Esc` goes back), `x` stops a running command or subagent, and the model is told, and `r` resumes a failed or interrupted one.
+Running background commands and subagents are listed below the composer, and finished subagents are counted there. Press `Down`, or click `tasks`, to see and select all of them. A title that is cut off, and why a subagent failed, stands in up to two lines below; `Enter` shows a command's output, which follows its end while the command runs, or opens a subagent's conversation read-only, with the whole reason (`Esc` goes back), `x` stops a running command or subagent, and the model is told, and `r` resumes a failed or interrupted one. Quitting stops what is still running, so the first `Ctrl+C` says how many there are.
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 

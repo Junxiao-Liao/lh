@@ -3,7 +3,7 @@ use ratatui::layout::Rect;
 pub const MIN_WIDTH: u16 = 40;
 pub const MIN_HEIGHT: u16 = 8;
 pub const MAX_COMPOSER_LINES: u16 = 10;
-pub const MAX_FOOTER_LINES: u16 = 4;
+
 const DOCK_FIRST_BELOW_HEIGHT: u16 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,8 +25,7 @@ pub struct LayoutSpec {
     pub width: u16,
     pub height: u16,
     pub composer_lines: u16,
-    pub task_count: usize,
-    pub footer_focus_rows: u16,
+    pub task_rows: u16,
     pub toast_rows: u16,
     pub dock_lines: u16,
     pub waiting_prompt_rows: u16,
@@ -37,8 +36,7 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
         width,
         height,
         composer_lines,
-        task_count,
-        footer_focus_rows,
+        task_rows,
         toast_rows,
         dock_lines,
         waiting_prompt_rows,
@@ -55,12 +53,7 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
         0
     };
     let toast_h = toast_rows.min(height / 6);
-    let raw_footer = if task_count > 0 {
-        (task_count as u16).min(MAX_FOOTER_LINES) + 1 + footer_focus_rows
-    } else {
-        0
-    };
-    let footer_h = raw_footer.min(height.saturating_sub(header_h + header_rule_h + status_h + 2));
+    let footer_h = task_rows.min(height.saturating_sub(header_h + header_rule_h + status_h + 2));
 
     let max_composer = height
         .saturating_sub(header_h + header_rule_h + status_h + rules_h + toast_h + footer_h + 1)

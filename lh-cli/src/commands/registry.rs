@@ -3,6 +3,7 @@ use super::strings;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArgShape {
     None,
+    OptionalText,
     Text,
     Selection,
     ChoiceThenText,
@@ -109,7 +110,7 @@ const COMMANDS: &[Command] = &[
         name: "compact",
         aliases: &[],
         description_key: strings::COMPACT,
-        args: ArgShape::Text,
+        args: ArgShape::OptionalText,
     },
     Command {
         name: "context",
@@ -133,7 +134,7 @@ const COMMANDS: &[Command] = &[
         name: "export",
         aliases: &[],
         description_key: strings::EXPORT,
-        args: ArgShape::None,
+        args: ArgShape::OptionalText,
     },
     Command {
         name: "subtask",
@@ -169,11 +170,4 @@ pub fn find(name: &str) -> Option<Command> {
     registry()
         .into_iter()
         .find(|command| command.name == name || command.aliases.contains(&name))
-}
-
-pub fn names() -> Vec<String> {
-    registry()
-        .into_iter()
-        .map(|command| command.display_label())
-        .collect()
 }

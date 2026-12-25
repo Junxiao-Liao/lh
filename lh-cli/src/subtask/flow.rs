@@ -76,6 +76,15 @@ impl SubtaskFlow {
     }
 
     pub fn choose(&mut self, agent_name: &str) {
+        let visible = self.list.selection.visible();
+        let named = |(index, _): &(usize, &str)| {
+            self.agents
+                .get(*index)
+                .is_some_and(|agent| agent.name == agent_name)
+        };
+        if let Some(position) = visible.iter().position(named) {
+            self.list.selection.select_position(position);
+        }
         self.prompt = Some(SubtaskPrompt {
             agent: agent_name.to_owned(),
             editor: Editor::new(),

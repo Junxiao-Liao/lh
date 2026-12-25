@@ -159,7 +159,7 @@ fn fork_preserves_compaction_boundaries_and_plan_entries_and_blocks_while_busy()
     );
     let before = busy.session_ids();
     bp.write("/fork\r").unwrap();
-    wait_for(&mut bp, "cannot copy the conversation while a turn runs");
+    wait_for(&mut bp, "stop the running turn or wait for it first");
     assert_eq!(busy.session_ids(), before);
     release.send(()).unwrap();
     wait_for_screen(
@@ -314,7 +314,7 @@ fn verify_clone_read_only_child_session() {
         "child done",
     );
     cp.write("\x1b[B").unwrap();
-    wait_for(&mut cp, "enter inspect");
+    wait_for(&mut cp, "enter open");
     cp.write("\r").unwrap();
     wait_for_screen(
         &mut cp,

@@ -1,5 +1,7 @@
 use std::borrow::Cow;
 
+use crate::composer::MenuItem;
+
 const ARGUMENTS: &str = "\n\nUser instructions:\n";
 const HEADER_PREFIX: &str = "# Skill: ";
 const MARKER_PREFIX: &str = "<!-- lh-skill:v1 body-bytes=";
@@ -67,22 +69,29 @@ pub fn display_text(text: &str) -> Cow<'_, str> {
     }
 }
 
-pub fn completion_items(catalog: &lh_core::api::skills::SkillCatalog) -> Vec<String> {
-    let mut items = crate::commands::names();
-    items.extend(
-        catalog
-            .summaries
-            .iter()
-            .filter(|skill| slash_available(&skill.name))
-            .map(|skill| {
-                format!(
-                    "/{}  [skill]  {}",
-                    skill.name,
-                    short_description(&skill.description)
-                )
-            }),
-    );
-    items
+pub fn completion_items(catalog: &lh_core::api::skills::SkillCatalog) -> Vec<MenuItem> {
+    let commands = crate::commands::registry().into_iter().map(|command| {
+        let name = command.display_label();
+        MenuItem {
+            search_text: name.clone(),
+            name,
+            description: rust_i18n::t!(command.description_key).to_string(),
+        }
+    });
+    let skills = catalog
+        .summaries
+        .iter()
+        .filter(|skill| slash_available(&skill.name))
+        .map(|skill| {
+            let name = format!("/{}", skill.name);
+            let description = short_description(&skill.description).to_owned();
+            MenuItem {
+                search_text: format!("{name} {description}"),
+                name,
+                description,
+            }
+        });
+    commands.chain(skills).collect()
 }
 
 fn short_description(description: &str) -> &str {

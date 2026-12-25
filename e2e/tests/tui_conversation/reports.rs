@@ -23,7 +23,9 @@ fn a_command_of_several_lines_has_one_title_in_its_row_and_in_its_report() {
     pty.write("start the job\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("Tasks (1)") && screen.contains("echo first sleep 2 exit 3"),
+        |screen| {
+            screen.contains("Tasks · 1 running") && screen.contains("echo first sleep 2 exit 3")
+        },
         "the row of the command",
     );
     let live = wait_for_end_of_turn(&mut pty, "REPORT_READ");

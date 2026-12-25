@@ -31,7 +31,7 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
         |s| s.contains(".agents/skills/round-five-catalog/SKILL.md"),
         "skills overlay",
     );
-    assert!(skills.contains("A catalog fixture") && skills.contains("move"));
+    assert!(skills.contains("A catalog fixture") && skills.contains("enter use"));
     pty.write("\r").unwrap();
     let prefilled = wait_for_screen(
         &mut pty,
@@ -124,7 +124,7 @@ fn running_foreground_bash_shows_ctrl_b_hint_and_hover_highlight_tracks_span() {
     loop {
         pty.write("\x02").unwrap();
         let _ = pty.wait_for_screen(
-            |s| backgrounded(s) || s.contains("no running command to background"),
+            |s| backgrounded(s) || s.contains("no running command"),
             "ctrl+b",
             Duration::from_millis(300),
         );

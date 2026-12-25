@@ -1,5 +1,4 @@
-use rust_i18n::t;
-
+use crate::ui::TextScroll;
 use crate::{
     app::{
         effect::Effect,
@@ -13,14 +12,14 @@ use crate::{
 
 pub(super) fn handle_help(
     state: &mut AppState,
-    mut scroll: usize,
+    mut scroll: TextScroll,
     key: Key,
     is_interrupt: bool,
 ) -> Vec<Effect> {
     if is_interrupt || matches!(key, Key::Esc) {
         return Vec::new();
     }
-    scroll = scroll_text_key(scroll, key);
+    scroll.handle_key(key);
     state.push_overlay(Overlay::Help { scroll });
     Vec::new()
 }
@@ -29,51 +28,21 @@ pub(super) fn handle_skills(
     state: &mut AppState,
     mut view: Box<crate::skills::SkillsView>,
     key: Key,
-    is_interrupt: bool,
+    action: Option<Action>,
 ) -> Vec<Effect> {
-    if is_interrupt || matches!(key, Key::Esc) {
-        return Vec::new();
-    }
-    if matches!(
-        key,
-        Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End
-    ) {
-        view.clear_notice();
-    }
     match key {
-        Key::Up => view.move_up(),
-        Key::Down => view.move_down(),
-        Key::PageUp => view.move_page_up(8),
-        Key::PageDown => view.move_page_down(8),
-        Key::Home => {
-            view.select(0);
-            view.scroll_offset = None;
-        }
-        Key::End => {
-            view.select(view.rows.len().saturating_sub(1));
-            view.scroll_offset = None;
-        }
+        Key::Esc => return Vec::new(),
         Key::Enter => {
-            if let Some(invocation) = view.selected_invocation().map(str::to_owned) {
-                if let Some(session) = state.active_session_mut() {
-                    session.menu = None;
-                    session.composer.set_text(&format!("{invocation} "));
-                }
+            let usable = view.selected_row().filter(|row| row.is_usable);
+            if let Some(row) = usable
+                && let Some(session) = state.active_session_mut()
+            {
+                session.menu = None;
+                session.composer.set_text(&format!("{} ", row.name));
                 return Vec::new();
             }
-            if let Some(reason) = view
-                .selected_row()
-                .and_then(|row| row.unavailable_reason.clone())
-            {
-                view.set_notice(reason, false);
-            }
         }
-        Key::Char('r') | Key::Char('R') => {
-            view.set_notice(t!("skills.refreshing").to_string(), true);
-            state.push_overlay(Overlay::Skills(view));
-            return vec![Effect::RefreshSkills];
-        }
-        _ => {}
+        _ => view.list.handle_key(key, action),
     }
     state.push_overlay(Overlay::Skills(view));
     Vec::new()
@@ -83,14 +52,14 @@ pub(super) fn handle_context(
     state: &mut AppState,
     report: Box<lh_core::api::session::ContextReport>,
     totals: Option<lh_core::api::session::UsageTotals>,
-    mut scroll: usize,
+    mut scroll: TextScroll,
     key: Key,
     is_interrupt: bool,
 ) -> Vec<Effect> {
     if is_interrupt || matches!(key, Key::Esc | Key::Enter) {
         return Vec::new();
     }
-    scroll = scroll_text_key(scroll, key);
+    scroll.handle_key(key);
     state.push_overlay(Overlay::Context {
         report,
         totals,
@@ -102,14 +71,14 @@ pub(super) fn handle_context(
 pub(super) fn handle_task_output(
     state: &mut AppState,
     task: crate::tasks::TaskOutput,
-    mut scroll: usize,
+    mut scroll: TextScroll,
     key: Key,
     is_interrupt: bool,
 ) -> Vec<Effect> {
     if is_interrupt || matches!(key, Key::Esc | Key::Enter) {
         return Vec::new();
     }
-    scroll = scroll_text_key(scroll, key);
+    scroll.handle_key(key);
     state.push_overlay(Overlay::TaskOutput { task, scroll });
     Vec::new()
 }
@@ -124,14 +93,7 @@ pub(super) fn handle_btw(
         overlay.close();
         return Vec::new();
     }
-    match key {
-        Key::Up => overlay.scroll_up(),
-        Key::Down => overlay.scroll_down(),
-        Key::PageUp => overlay.scroll = overlay.scroll.saturating_sub(10),
-        Key::PageDown => overlay.scroll = overlay.scroll.saturating_add(10),
-        Key::Home => overlay.scroll = 0,
-        _ => {}
-    }
+    overlay.scroll.handle_key(key);
     state.push_overlay(Overlay::Btw(overlay));
     Vec::new()
 }
@@ -265,17 +227,6 @@ pub(super) fn handle_plan(
         _ => crate::plans::PlanOutcome::None,
     };
     finish_plan(state, editor, outcome)
-}
-
-fn scroll_text_key(scroll: usize, key: Key) -> usize {
-    match key {
-        Key::Up => scroll.saturating_sub(1),
-        Key::Down => scroll.saturating_add(1),
-        Key::PageUp => scroll.saturating_sub(10),
-        Key::PageDown => scroll.saturating_add(10),
-        Key::Home => 0,
-        _ => scroll,
-    }
 }
 
 fn finish_plan(

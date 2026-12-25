@@ -1,25 +1,34 @@
-use lh_core::api::session::{ChildSummary, TaskSummary};
+use lh_core::api::session::{ChildSummary, TaskState, TaskSummary};
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
 use rust_i18n::t;
-use unicode_width::UnicodeWidthStr;
 
 use super::{
     focused_footer::{FooterActionHit, append_focused_footer, detail_rows},
     row::{TaskRow, TaskRowView},
+    status_color,
 };
 use crate::{
     tasks::{
         FooterState,
-        strings::{HEADER, HEADER_MORE},
+        strings::{CUE, HEADER},
     },
     theme::Theme,
-    ui::{glyphs::HAIRLINE, truncate_ellipsis},
+    ui::{display_width, glyphs::HAIRLINE, spans_display_width, truncate_spans_ellipsis},
 };
 
 const MIN_FOCUSED_HEIGHT: usize = 3;
+const MOST_ROWS: usize = 4;
+const SHOWN_STATES: [TaskState; 6] = [
+    TaskState::Running,
+    TaskState::Queued,
+    TaskState::Failed,
+    TaskState::Interrupted,
+    TaskState::Completed,
+    TaskState::Unknown,
+];
 
 pub struct RenderedFooter {
     pub lines: Vec<Line<'static>>,
@@ -37,6 +46,24 @@ pub struct FooterRenderSpec<'a> {
     pub max_height: usize,
 }
 
+pub fn footer_height(
+    tasks: &[TaskSummary],
+    children: &[ChildSummary],
+    focused: bool,
+    width: usize,
+) -> usize {
+    if tasks.is_empty() && children.is_empty() {
+        return 0;
+    }
+    let rows = shown_rows(tasks, children, focused).len().min(MOST_ROWS);
+    let below = if focused {
+        detail_rows(tasks, children, width) + 1
+    } else {
+        0
+    };
+    1 + rows + below
+}
+
 pub fn footer_lines(spec: &FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> RenderedFooter {
     let FooterRenderSpec {
         tasks,
@@ -45,78 +72,60 @@ pub fn footer_lines(spec: &FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Re
         width,
         max_height,
     } = *spec;
-    let len = tasks.len() + children.len();
+    let shown = shown_rows(tasks, children, footer.focused);
     let shown_detail_rows = if footer.focused {
         detail_rows(tasks, children, width).min(max_height.saturating_sub(MIN_FOCUSED_HEIGHT))
     } else {
         0
     };
     let chrome_rows = 1 + usize::from(footer.focused) + shown_detail_rows;
-    let item_budget = max_height.saturating_sub(chrome_rows).min(4);
-    let follow = if len <= item_budget || item_budget == 0 {
-        0
-    } else {
-        footer
-            .selection
-            .saturating_sub(item_budget / 2)
-            .min(len - item_budget)
-    };
+    let item_budget = max_height.saturating_sub(chrome_rows).min(MOST_ROWS);
+    let last_start = shown.len().saturating_sub(item_budget);
     let start = footer
         .scroll_offset
-        .unwrap_or(follow)
-        .min(len.saturating_sub(item_budget));
-    let visible_count = len.saturating_sub(start).min(item_budget);
-    let row_width = if len > item_budget && visible_count > 0 {
+        .unwrap_or_else(|| footer.selection.saturating_sub(item_budget / 2))
+        .min(last_start);
+    let row_width = if shown.len() > item_budget {
         width.saturating_sub(1).max(1)
     } else {
         width
     };
-    let (mut rows, mut visible) =
-        render_visible_items(spec, start, visible_count, row_width, theme, tick);
-    let hidden = len.saturating_sub(visible.len());
-    visible.insert(
-        0,
-        footer_header_line(footer.focused, len, hidden, width, theme),
-    );
-    for row in &mut rows {
-        row.0 += 1;
-    }
+    let visible = shown.iter().skip(start).take(item_budget).enumerate();
+    let (rows, item_lines): (Vec<_>, Vec<_>) = visible
+        .map(|(offset, (index, row))| {
+            let view = TaskRowView {
+                selected: footer.focused && *index == footer.selection,
+                width: row_width,
+                tick,
+            };
+            ((offset + 1, *index), row.render(&view, theme))
+        })
+        .unzip();
+    let mut lines = vec![footer_header_line(spec, theme)];
+    lines.extend(item_lines);
     let action_hits = if footer.focused {
-        append_focused_footer(&mut visible, spec, shown_detail_rows, theme)
+        append_focused_footer(&mut lines, spec, shown_detail_rows, theme)
     } else {
         Vec::new()
     };
     RenderedFooter {
-        lines: visible,
+        lines,
         rows,
         offset: start,
-        total_items: len,
+        total_items: shown.len(),
         action_hits,
     }
 }
 
-fn render_visible_items(
-    spec: &FooterRenderSpec<'_>,
-    start: usize,
-    visible_count: usize,
-    row_width: usize,
-    theme: &Theme,
-    tick: u64,
-) -> (Vec<(usize, usize)>, Vec<Line<'static>>) {
-    dock_rows(spec.tasks, spec.children)
+fn shown_rows(
+    tasks: &[TaskSummary],
+    children: &[ChildSummary],
+    focused: bool,
+) -> Vec<(usize, TaskRow)> {
+    dock_rows(tasks, children)
         .enumerate()
-        .skip(start)
-        .take(visible_count)
-        .enumerate()
-        .map(|(row, (index, item))| {
-            let view = TaskRowView {
-                selected: spec.footer.focused && index == spec.footer.selection,
-                width: row_width,
-                tick,
-            };
-            ((row, index), item.render(&view, theme))
-        })
-        .unzip()
+        .filter(|(_, row)| focused || row.state().is_active())
+        .collect()
 }
 
 pub(super) fn dock_rows(
@@ -129,53 +138,60 @@ pub(super) fn dock_rows(
         .chain(children.iter().map(TaskRow::from))
 }
 
-fn footer_header_line(
-    focused: bool,
-    len: usize,
-    hidden: usize,
-    width: usize,
-    theme: &Theme,
-) -> Line<'static> {
-    let title = if hidden > 0 {
-        format!(" {} ", t!(HEADER_MORE, count = len, hidden = hidden))
+fn footer_header_line(spec: &FooterRenderSpec<'_>, theme: &Theme) -> Line<'static> {
+    let focused = spec.footer.focused;
+    let (border_color, title_color) = if focused {
+        (theme.border_focus, theme.accent)
     } else {
-        format!(" {} ", t!(HEADER, count = len))
+        (theme.border, theme.text_muted)
     };
-    let cue = if !focused && len > 0 && width >= 10 {
-        t!("tasks.cue").to_string()
-    } else {
-        String::new()
-    };
-    let cue_width = UnicodeWidthStr::width(cue.as_str());
-    let title_width = UnicodeWidthStr::width(title.as_str());
-    let title_budget = width.saturating_sub(cue_width + 2).max(1);
-    let header_border = if focused {
-        theme.border_focus
-    } else {
-        theme.border
-    };
-    let mut header = vec![
-        Span::styled(HAIRLINE, Style::default().fg(header_border)),
+    let border = Style::default().fg(border_color);
+    let title = Style::default().fg(title_color);
+    let mut spans = vec![
+        Span::styled(HAIRLINE, border),
         Span::styled(
-            truncate_ellipsis(&title, title_budget),
-            Style::default()
-                .fg(if focused {
-                    theme.accent
-                } else {
-                    theme.text_muted
-                })
-                .add_modifier(Modifier::BOLD),
+            format!(" {}", t!(HEADER)),
+            title.add_modifier(Modifier::BOLD),
         ),
     ];
-    let used = 1 + title_width.min(title_budget) + cue_width;
-    if used < width {
-        header.push(Span::styled(
-            HAIRLINE.repeat(width - used),
-            Style::default().fg(header_border),
+    for (state, count) in counts_by_state(spec) {
+        let color = if state.is_active() || state == TaskState::Completed {
+            title_color
+        } else {
+            status_color(state, theme)
+        };
+        spans.push(Span::styled(" · ", title));
+        spans.push(Span::styled(
+            format!("{count} {}", state.as_str()),
+            Style::default().fg(color),
         ));
     }
-    if !cue.is_empty() {
-        header.push(Span::styled(cue, Style::default().fg(theme.text_faint)));
-    }
-    Line::from(header)
+    spans.push(Span::raw(" "));
+    let cue = if focused {
+        String::new()
+    } else {
+        t!(CUE).to_string()
+    };
+    let title_width = spec.width.saturating_sub(display_width(&cue) + 1);
+    let mut spans = truncate_spans_ellipsis(spans, title_width);
+    let line = spec
+        .width
+        .saturating_sub(spans_display_width(&spans) + display_width(&cue));
+    spans.push(Span::styled(HAIRLINE.repeat(line), border));
+    spans.push(Span::styled(cue, Style::default().fg(theme.text_faint)));
+    Line::from(spans)
+}
+
+fn counts_by_state(spec: &FooterRenderSpec<'_>) -> Vec<(TaskState, usize)> {
+    let states: Vec<TaskState> = dock_rows(spec.tasks, spec.children)
+        .map(|row| row.state())
+        .collect();
+    SHOWN_STATES
+        .into_iter()
+        .map(|shown| {
+            let count = states.iter().filter(|state| **state == shown).count();
+            (shown, count)
+        })
+        .filter(|(_, count)| *count > 0)
+        .collect()
 }

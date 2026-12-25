@@ -8,9 +8,8 @@ pub(crate) fn clamp_overlay_primary_scroll(
     match state.active_overlay_mut() {
         Some(Overlay::Help { scroll })
         | Some(Overlay::Context { scroll, .. })
-        | Some(Overlay::TaskOutput { scroll, .. }) => *scroll = (*scroll).min(max_offset),
-        Some(Overlay::Btw(overlay)) => overlay.scroll = overlay.scroll.min(max_offset),
-        Some(Overlay::Skills(view)) => view.clamp_scroll(max_offset),
+        | Some(Overlay::TaskOutput { scroll, .. }) => scroll.set_end(max_offset),
+        Some(Overlay::Btw(overlay)) => overlay.scroll.set_end(max_offset),
         Some(_) => {}
         None => state
             .user_requests
@@ -22,9 +21,8 @@ pub(crate) fn set_overlay_primary_scroll(state: &mut AppState, offset: usize) {
     match state.active_overlay_mut() {
         Some(Overlay::Help { scroll })
         | Some(Overlay::Context { scroll, .. })
-        | Some(Overlay::TaskOutput { scroll, .. }) => *scroll = offset,
-        Some(Overlay::Btw(overlay)) => overlay.scroll = offset,
-        Some(Overlay::Skills(view)) => view.set_scroll(offset),
+        | Some(Overlay::TaskOutput { scroll, .. }) => scroll.scroll_to(offset),
+        Some(Overlay::Btw(overlay)) => overlay.scroll.scroll_to(offset),
         Some(_) => {}
         None => state.user_requests.set_scroll(offset),
     }
@@ -36,6 +34,7 @@ pub(crate) fn set_overlay_list_scroll(state: &mut AppState, offset: usize) {
         Some(Overlay::Plan(editor)) => editor.set_scroll(offset),
         Some(Overlay::SessionPicker(picker)) => picker.list.scroll_offset = Some(offset),
         Some(Overlay::Login(flow)) => flow.list.scroll_offset = Some(offset),
+        Some(Overlay::Skills(view)) => view.list.scroll_offset = Some(offset),
         Some(Overlay::Subtask(flow)) => flow.list.scroll_offset = Some(offset),
         Some(Overlay::DynamicWorkflow(flow)) => flow.list.scroll_offset = Some(offset),
         Some(Overlay::DeepResearch(flow)) => flow.set_scroll(offset),

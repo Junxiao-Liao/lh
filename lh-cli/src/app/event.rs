@@ -128,6 +128,7 @@ pub enum EngineMessage {
         session: String,
         output: Result<crate::tasks::TaskOutput, String>,
     },
+    TaskOutputRefreshed(crate::tasks::TaskOutput),
     CompactionRequested {
         session: String,
         result: Result<lh_core::api::session::CompactionOutcome, String>,

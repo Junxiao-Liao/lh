@@ -28,7 +28,7 @@ fn an_answer_stopped_with_esc_stays_and_looks_the_same_after_a_resume() {
     assert_marked_as_interrupted(&wait_for(&mut pty, "■ interrupted"));
     pty.read_for(Duration::from_millis(500));
     let stopped = pty.screen_text();
-    assert!(!stopped.contains("interrupting"), "{stopped}");
+    assert!(!stopped.contains("stopping"), "{stopped}");
 
     drop(pty);
     server.release_holds();

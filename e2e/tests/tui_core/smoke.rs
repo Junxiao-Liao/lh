@@ -154,31 +154,22 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
         |s| visible(s).contains("/login(/connect)"),
         "help login alias",
     ));
-    assert!(
-        output.contains("/effort(/thinking)")
-            && output.contains("/resume(/session)")
-            && output.contains("/skills")
-    );
-    pty.write("\x1b[6~\x1b[6~").unwrap();
-    let scrolled = wait_for_visible(&mut pty, "cycle approval mode");
+    assert!(output.contains("/effort(/thinking)") && output.contains("nextapprovalmode"));
+    pty.write("\x1b[F").unwrap();
+    let scrolled = wait_for_visible(&mut pty, "/reload");
+    assert!(scrolled.contains("/resume(/session)") && scrolled.contains("/skills"));
     assert!(!scrolled.contains("wordleft") && !scrolled.contains("deletebackward"));
     pty.write("\x1b").unwrap();
-    wait_for_screen(
-        &mut pty,
-        |s| !s.contains("keys & commands"),
-        "Esc closes help",
-    );
+    wait_for_screen(&mut pty, |s| !s.contains("lh › help"), "Esc closes help");
     pty.write("z").unwrap();
     wait_for_visible(&mut pty, "z");
     pty.write("?").unwrap();
     assert!(
         !wait_for_screen(&mut pty, |s| s.contains("z?"), "? inserted as text")
-            .contains("keys & commands")
+            .contains("lh › help")
     );
     pty.write("\x1bOP!").unwrap();
-    assert!(
-        !wait_for_screen(&mut pty, |s| s.contains("z?!"), "F1 ignored").contains("keys & commands")
-    );
+    assert!(!wait_for_screen(&mut pty, |s| s.contains("z?!"), "F1 ignored").contains("lh › help"));
 }
 
 #[test]
@@ -213,12 +204,12 @@ fn btw_login_resume_and_export_work() {
     pty.write("/btw hello\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("Answer ·") && screen.contains("BTW_REPLY"),
+        |screen| screen.contains("lh › btw") && screen.contains("BTW_REPLY"),
         "side question answer",
     );
     pty.write("\r").unwrap();
     pty.read_for(Duration::from_millis(250));
-    assert!(pty.screen_text().contains("Answer ·"));
+    assert!(pty.screen_text().contains("lh › btw"));
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Quick Start");
 

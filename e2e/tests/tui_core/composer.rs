@@ -266,21 +266,21 @@ fn typing_brief_mode_and_setup_removal_contracts_hold() {
     pty.write("mod").unwrap();
     let model_completion = wait_for_screen(
         &mut pty,
-        |s| s.contains("/model") && s.contains("search and select the session model"),
+        |s| s.contains("/model") && s.contains("choose the model"),
         "model completion",
     );
     assert!(model_completion.contains("enter run"));
     pty.write("\x1b\x7f\x7f\x7f\x7f/help\r").unwrap();
     let help = wait_for_screen(
         &mut pty,
-        |screen| screen.contains("keys & commands") && screen.contains("/login"),
+        |screen| screen.contains("lh › help") && screen.contains("/login"),
         "help overlay opens",
     );
     assert!(!help.contains("/setup"));
     pty.write("\x1b").unwrap();
     let closed = wait_for_screen(
         &mut pty,
-        |screen| !screen.contains("keys & commands"),
+        |screen| !screen.contains("lh › help"),
         "Esc closes help overlay",
     );
     assert!(status_line(&closed).contains("brief"));
@@ -308,7 +308,7 @@ fn typing_brief_mode_and_setup_removal_contracts_hold() {
 
     let empty = TestFixture::new("resume-esc");
     let mut resume_pty = empty.spawn_tui_with_args(&["resume", "--last"], &[], 80, 24);
-    wait_for(&mut resume_pty, "no previous sessions to resume");
+    wait_for(&mut resume_pty, "no earlier sessions");
     resume_pty.write("abc\x1b").unwrap();
     resume_pty.read_for(Duration::from_millis(120));
     resume_pty.write("\x1b").unwrap();

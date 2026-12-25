@@ -106,6 +106,10 @@ pub enum Effect {
         session: String,
         task_id: lh_core::api::session::TaskId,
     },
+    RefreshTaskOutput {
+        session: String,
+        task_id: lh_core::api::session::TaskId,
+    },
     EnsureTurn {
         session: String,
     },

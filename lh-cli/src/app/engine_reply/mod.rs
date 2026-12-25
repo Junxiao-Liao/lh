@@ -29,6 +29,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         | EngineMessage::ContextMeasured { .. }
         | EngineMessage::ContextLoaded { .. }
         | EngineMessage::TaskOutputLoaded { .. }
+        | EngineMessage::TaskOutputRefreshed(_)
         | EngineMessage::CompactionRequested { .. }
         | EngineMessage::FilesLoaded { .. } => session_reply::handle(state, message),
         EngineMessage::Approval { .. }

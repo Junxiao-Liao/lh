@@ -1,3 +1,4 @@
+use crate::ui::TextScroll;
 use std::{collections::HashMap, path::PathBuf};
 
 pub use super::event::{
@@ -195,7 +196,7 @@ pub enum Overlay {
     ExtensionSetup(Box<crate::extension_setup::ExtensionSetupFlow>),
     Onboarding(Box<crate::onboarding::OnboardingFlow>),
     Help {
-        scroll: usize,
+        scroll: TextScroll,
     },
     Tree(Box<TreeState>),
     Plan(Box<crate::plans::PlanEditor>),
@@ -203,11 +204,11 @@ pub enum Overlay {
     Context {
         report: Box<lh_core::api::session::ContextReport>,
         totals: Option<lh_core::api::session::UsageTotals>,
-        scroll: usize,
+        scroll: TextScroll,
     },
     TaskOutput {
         task: crate::tasks::TaskOutput,
-        scroll: usize,
+        scroll: TextScroll,
     },
     Subtask(crate::subtask::SubtaskFlow),
     DynamicWorkflow(crate::dynamic_workflows::DynamicWorkflowFlow),
@@ -290,7 +291,7 @@ pub struct AppState {
     pub home: PathBuf,
     pub skills: lh_core::api::skills::SkillCatalog,
     pub file_completion_request_id: u64,
-    pub child_view_refreshed_ms: u64,
+    pub refreshed_ms: u64,
     pub child_view_generation: u64,
 }
 

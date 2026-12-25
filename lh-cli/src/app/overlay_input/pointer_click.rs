@@ -86,9 +86,6 @@ pub(crate) fn handle_overlay_click(
             click_scope(state, scope);
             activate = false;
         }
-        HitTarget::SkillPrefill => return handle_overlay(state, Key::Enter),
-        HitTarget::SkillRefresh => return handle_overlay(state, Key::Char('r')),
-        HitTarget::SkillClose => return handle_overlay(state, Key::Esc),
         HitTarget::OverlayKey(key) => return handle_overlay(state, key),
         _ => activate = false,
     }
@@ -195,11 +192,7 @@ fn click_selection_row(state: &mut AppState, target: &HitTarget) -> bool {
                 false
             }
         }
-        (HitTarget::SkillRow(index), Some(Overlay::Skills(view))) => {
-            let was_selected = view.selected == *index;
-            view.select(*index);
-            was_selected
-        }
+        (HitTarget::SkillRow(index), Some(Overlay::Skills(view))) => view.list.click(*index),
         _ => false,
     }
 }
