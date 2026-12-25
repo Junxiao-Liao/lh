@@ -1,12 +1,10 @@
 use std::time::Duration;
 
-use crate::{CTRL_C, DOWN, END, ESC, press};
+use crate::{CTRL_C, DOWN, END, ESC, HOME, press};
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use lh_e2e::pty::{line_containing, wait_for, wait_for_screen};
 use serde_json::json;
-
-const HOME: &str = "\x1b[H";
 
 fn command_that_prints_and_waits() -> &'static str {
     if cfg!(windows) {

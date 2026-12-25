@@ -1,9 +1,12 @@
 use lh_core::api::models::WireProtocol;
 
-use crate::config::{
-    key_catalog::wire_protocol_options,
-    model::{ConfigItemAction, ConfigOutcome, InlineChoice, InlineChoiceTarget},
-    surface::ConfigSurface,
+use crate::{
+    config::{
+        key_catalog::wire_protocol_options,
+        model::{ConfigItemAction, ConfigOutcome, InlineChoice, InlineChoiceTarget},
+        surface::ConfigSurface,
+    },
+    ui::RowMove,
 };
 
 impl ConfigSurface {
@@ -37,9 +40,9 @@ impl ConfigSurface {
         self.inline_choice = None;
     }
 
-    pub fn move_inline_choice(&mut self, forward: bool) {
+    pub fn move_inline_choice(&mut self, movement: RowMove) {
         if let Some(choice) = &mut self.inline_choice {
-            choice.position = neighbour(choice.position, choice.options.len(), forward);
+            choice.position = movement.applied(choice.position, choice.options.len());
         }
     }
 

@@ -159,11 +159,13 @@ fn handle_text_edit(
 
 fn handle_inline_choice(surface: &mut ConfigSurface, key: Key) -> ConfigOutcome {
     match key {
-        Key::Up => surface.move_inline_choice(false),
-        Key::Down => surface.move_inline_choice(true),
         Key::Enter => return surface.confirm_inline_choice(),
         Key::Esc | Key::Char(' ') => surface.close_inline_choice(),
-        _ => {}
+        _ => {
+            if let Some(movement) = RowMove::from_key(key) {
+                surface.move_inline_choice(movement);
+            }
+        }
     }
     ConfigOutcome::None
 }

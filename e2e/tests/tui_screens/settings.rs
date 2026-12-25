@@ -1,4 +1,4 @@
-use crate::{CTRL_C, CTRL_S, DOWN, END, LEFT, RIGHT, configured, press, selected_row};
+use crate::{CTRL_C, CTRL_S, DOWN, END, HOME, LEFT, RIGHT, configured, press, selected_row};
 use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::wait_for_project_config_value;
 use lh_e2e::pty::{Pty, focused_pane_column, line_containing, wait_for, wait_for_screen};
@@ -82,7 +82,11 @@ fn a_value_for_all_projects_says_when_this_project_keeps_its_own() {
     press(&mut pty, "\r");
     let choices = wait_for(&mut pty, "enter select");
     assert!(choices.contains("● patch"), "{choices}");
-    press(&mut pty, &format!("{DOWN}\r"));
+    press(&mut pty, HOME);
+    wait_for(&mut pty, "▶ ○ exact");
+    press(&mut pty, END);
+    wait_for(&mut pty, "▶ ○ lazy");
+    press(&mut pty, "\r");
     wait_for(&mut pty, "this project keeps its own value");
     assert_eq!(
         fixture
