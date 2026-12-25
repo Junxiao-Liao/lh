@@ -1,7 +1,6 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
 };
 
 use lh_e2e::fixtures::TestFixture;
@@ -375,10 +374,10 @@ fn a_process_left_in_the_background_neither_delays_nor_changes_the_finished_comm
         ],
         "ALLOW",
     );
-    let started = Instant::now();
+    let started = std::time::Instant::now();
     fixture.run_exec(&["--json", "--allow-mutations", "start a server"]);
     let took = started.elapsed();
-    assert!(took < Duration::from_secs(8), "took {took:?}");
+    assert!(took < std::time::Duration::from_secs(8), "took {took:?}");
 
     let result = tool_output(&server, "leaves-a-writer");
     let saved = fs::read_to_string(advertised_path(&result, "Full output: ")).unwrap();
