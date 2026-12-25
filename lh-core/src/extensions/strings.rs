@@ -196,4 +196,6 @@ pub(super) const SECRET_HOST_DENIED: &str = "extensions.secret_host_denied";
 pub(super) const SECRET_NOT_CONFIGURED: &str = "extensions.secret_not_configured";
 pub(super) const SECRET_UNCLOSED_PLACEHOLDER: &str = "extensions.secret_unclosed_placeholder";
 pub(super) const CATALOG_ENTRY_NO_ID: &str = "extensions.catalog_entry_no_id";
-pub(super) const TRUST_SUMMARY: &str = "extensions.trust_summary";
+pub(super) const TRUST_SUBJECT: &str = "extensions.trust_subject";
+pub(super) const TRUST_ADDS: &str = "extensions.trust_adds";
+pub(super) const TRUST_USES: &str = "extensions.trust_uses";

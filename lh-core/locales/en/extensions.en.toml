@@ -160,4 +160,6 @@
 "extensions.secret_not_configured" = "secret %{secret} for extension %{extension} is not configured (set in auth store or %{env})"
 "extensions.secret_unclosed_placeholder" = "unclosed {{secret:...}} placeholder"
 "extensions.catalog_entry_no_id" = "entry %{index} has no id"
-"extensions.trust_summary" = "%{name} %{version} (%{source})\nprimitives: %{primitives}\nkinds: %{kinds}"
+"extensions.trust_subject" = "%{name} %{version}\n%{directory}"
+"extensions.trust_adds" = "adds: %{kinds}"
+"extensions.trust_uses" = "can use: %{primitives}"

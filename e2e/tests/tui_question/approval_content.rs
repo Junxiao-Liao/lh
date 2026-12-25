@@ -428,3 +428,36 @@ fn a_write_without_changed_words_still_says_what_it_does() {
     asked("an empty file");
     wait_for(&mut pty, "Understood.");
 }
+
+#[test]
+fn trusting_an_extension_of_the_project_shows_where_it_is_and_what_it_can_use() {
+    let fixture = TestFixture::new("approval-extension-trust");
+    let server = MockLlmServer::start(vec![final_text("Understood.")], "ALLOW");
+    fixture.configured_mock_server(&server.base_url());
+    let source = fixture.write_extension(
+        "helper-ext",
+        "name = \"helper\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nprimitives = [\"exec\"]\nkinds = [\"tool\"]\n",
+        "return {}\n",
+    );
+    let install = fixture.run_lh(&["install", source.to_str().unwrap(), "-l"]);
+    assert!(install.status.success(), "{install:?}");
+    let installed = fixture
+        .project_paths()
+        .extensions_directory()
+        .join("helper");
+    fs::write(
+        installed.join("main.lua"),
+        "local changed = true\nreturn {}\n",
+    )
+    .unwrap();
+
+    let mut pty = fixture.spawn_tui_with_args(&["hello"], &[], 200, 30);
+    let trust = wait_for(&mut pty, "enter confirm");
+    assert!(trust.contains("Trust helper?"), "{trust}");
+    assert!(trust.contains(installed.to_str().unwrap()), "{trust}");
+    assert!(trust.contains("adds: tool"), "{trust}");
+    assert!(trust.contains("can use: exec"), "{trust}");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "project extension helper is not trusted");
+    wait_for(&mut pty, "Understood.");
+}
