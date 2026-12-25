@@ -8,16 +8,18 @@ use toasty::stmt::Value;
 
 use crate::{
     project_state::{
-        StagingDirectory, copy_database, legacy_deep_research_directories, user_state_roots,
+        StagingDirectory, copy_database, legacy_deep_research_directories, read_workspace_root_at,
+        user_state_roots,
     },
     store::connect_existing_raw,
 };
 
 use super::{
-    inspect::{db_modified_ms, is_db_locked},
+    inspect::{db_modified_ms, directory_usage, is_db_locked},
     items::{database_files, stored_item},
     prune_report::PruneReport,
     removal::remove_unused_item,
+    stored_project::stored_projects,
 };
 
 const RUN_TABLES: [&str; 2] = ["deep_research_run", "research_run"];
@@ -36,8 +38,42 @@ pub struct StoredResearchRuns {
     pub unreadable_databases: Vec<PathBuf>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResearchDirectoryUsage {
+    pub path: PathBuf,
+    pub runs: usize,
+    pub bytes: u64,
+}
+
 pub(super) fn research_directory(project_dir: &Path) -> PathBuf {
     project_dir.join("deep_research")
+}
+
+pub(super) fn research_directory_usage(path: PathBuf) -> ResearchDirectoryUsage {
+    ResearchDirectoryUsage {
+        runs: database_files(&path).len(),
+        bytes: directory_usage(&path).bytes,
+        path,
+    }
+}
+
+pub fn read_only_research_directories(
+    home: &Path,
+    workspace_root: Option<&Path>,
+) -> Vec<ResearchDirectoryUsage> {
+    let workspaces = match workspace_root {
+        Some(workspace) => vec![workspace.to_path_buf()],
+        None => stored_projects(home, None)
+            .iter()
+            .filter_map(|project| read_workspace_root_at(&project.directory))
+            .collect(),
+    };
+    workspaces
+        .iter()
+        .flat_map(|workspace| legacy_deep_research_directories(workspace))
+        .map(research_directory_usage)
+        .filter(|usage| usage.runs > 0)
+        .collect()
 }
 
 pub(super) fn prune_research_runs(project_dir: &Path, dry_run: bool) -> PruneReport {

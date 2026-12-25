@@ -180,9 +180,10 @@ pub mod api {
         pub use crate::store::{
             BoundedSpool, BoundedWriteSummary, CacheStorageStatus, DatabaseError,
             MAX_BASH_SPOOL_BYTES, ProjectLimits, ProjectStorageStatus, PruneOptions, PruneReport,
-            SessionDatabase, SessionId, SpoolCap, StoragePolicy, StorageStatus, StoredProject,
-            StoredResearchRun, StoredResearchRuns, TimestampMs, maybe_run_throttled_gc,
-            prune_storage, storage_status, stored_projects, stored_research_runs,
+            ResearchDirectoryUsage, SessionDatabase, SessionId, SpoolCap, StoragePolicy,
+            StorageStatus, StoredProject, StoredResearchRun, StoredResearchRuns, TimestampMs,
+            maybe_run_throttled_gc, prune_storage, read_only_research_directories, storage_status,
+            stored_projects, stored_research_runs,
         };
     }
 

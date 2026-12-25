@@ -188,6 +188,75 @@ async fn old_deep_research_runs_stay_until_the_person_asks_for_their_removal() {
 }
 
 #[tokio::test]
+async fn runs_in_the_directory_that_lh_only_reads_are_shown_and_never_removed() {
+    let fixture = TestFixture::new("old-research-read-only");
+    fixture.suppress_official_extensions();
+    let server = MockLlmServer::start_texts(vec![text_reply("hello")]);
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+    let agents = fixture.root.join(".agents");
+    for (name, table) in [
+        ("deep_research", "deep_research_run"),
+        ("research", "research_run"),
+    ] {
+        let run = OldRun {
+            id: "deep-research-1-a",
+            table,
+            question: "why is the sky blue",
+            report: Some("# Sky"),
+            age_days: 400,
+        };
+        write_old_run(&agents.join(name), &run).await;
+    }
+    let ends = ["deep_research", "research"]
+        .map(|name| Path::new(".agents").join(name).display().to_string());
+    let before = files_below(&agents);
+
+    let first_status = storage(&fixture, &["status"]);
+    fixture.run_exec(&["--json", "say hello"]);
+    for status in [
+        first_status,
+        storage(&fixture, &["status"]),
+        storage(&fixture, &["status", "--all-projects"]),
+    ] {
+        for end in &ends {
+            assert!(
+                status.lines().any(|line| {
+                    line.starts_with("  deep research runs 1, ") && line.ends_with(end)
+                }),
+                "{status}"
+            );
+        }
+        assert!(
+            status.contains("`lh storage reports`") && !status.contains("--deep-research"),
+            "{status}"
+        );
+    }
+
+    assert_eq!(storage(&fixture, &["prune"]).trim(), "nothing to remove");
+    for arguments in [
+        ["prune", "--deep-research", "--dry-run"],
+        ["prune", "--deep-research", "--all-projects"],
+    ] {
+        let pruned = storage(&fixture, &arguments);
+        let lines: Vec<&str> = pruned.lines().collect();
+        assert_eq!(
+            (lines[0], lines.len()),
+            ("nothing to remove", 3),
+            "{pruned}"
+        );
+        for (line, end) in lines[1..].iter().zip(&ends) {
+            assert!(
+                line.starts_with("deep research runs 1 kept because lh only reads ")
+                    && line.ends_with(end),
+                "{pruned}"
+            );
+        }
+    }
+    assert_eq!(files_below(&agents), before, ".agents is only read");
+}
+
+#[tokio::test]
 async fn reports_of_every_earlier_version_can_be_listed_and_printed() {
     let fixture = TestFixture::new("old-research-reports");
     fixture.suppress_official_extensions();

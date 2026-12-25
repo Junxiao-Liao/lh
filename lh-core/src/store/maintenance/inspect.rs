@@ -14,7 +14,7 @@ use crate::{
 
 use super::{
     items::{database_files, recorded_parents},
-    research_runs::research_directory,
+    research_runs::{ResearchDirectoryUsage, research_directory, research_directory_usage},
     session_record::read_session_record,
 };
 
@@ -34,9 +34,7 @@ pub struct ProjectStorageStatus {
     pub session_db_bytes: u64,
     pub spool_bytes: u64,
     pub debug_log_bytes: u64,
-    pub deep_research_directory: PathBuf,
-    pub deep_research_runs: usize,
-    pub deep_research_bytes: u64,
+    pub deep_research: ResearchDirectoryUsage,
     pub last_gc_ms: Option<i64>,
 }
 
@@ -136,9 +134,7 @@ async fn inspect_project_dir(workspace_key: String, root: PathBuf) -> ProjectSto
             }
         }
     }
-    let deep_research_directory = research_directory(&root);
-    let deep_research_runs = database_files(&deep_research_directory).len();
-    let deep_research_bytes = directory_usage(&deep_research_directory).bytes;
+    let deep_research = research_directory_usage(research_directory(&root));
     let total_bytes = directory_usage(&root).bytes;
     let last_gc_ms = read_last_gc_ms_at(&root);
     ProjectStorageStatus {
@@ -150,9 +146,7 @@ async fn inspect_project_dir(workspace_key: String, root: PathBuf) -> ProjectSto
         session_db_bytes,
         spool_bytes,
         debug_log_bytes,
-        deep_research_directory,
-        deep_research_runs,
-        deep_research_bytes,
+        deep_research,
         last_gc_ms,
     }
 }

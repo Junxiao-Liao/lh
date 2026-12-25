@@ -316,10 +316,7 @@ pub(crate) fn ensure_project_metadata(project: &ProjectStatePaths, workspace_roo
     let canonical_root = canonicalize_deepest_existing_ancestor(workspace_root)
         .to_string_lossy()
         .into_owned();
-    let metadata = match fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<WorkspaceMetadata>(&text).ok())
-    {
+    let metadata = match read_workspace_metadata(&path) {
         Some(mut existing) => {
             existing.canonical_root = canonical_root;
             existing.last_opened_ms = now;
@@ -337,20 +334,22 @@ pub(crate) fn ensure_project_metadata(project: &ProjectStatePaths, workspace_roo
     }
 }
 
+fn read_workspace_metadata(path: &Path) -> Option<WorkspaceMetadata> {
+    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+}
+
 pub(crate) fn read_last_gc_ms_at(project_root: &Path) -> Option<i64> {
-    let path = project_root.join(WORKSPACE_METADATA_FILE);
-    fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<WorkspaceMetadata>(&text).ok())
-        .and_then(|metadata| metadata.last_gc_ms)
+    read_workspace_metadata(&project_root.join(WORKSPACE_METADATA_FILE))?.last_gc_ms
+}
+
+pub(crate) fn read_workspace_root_at(project_root: &Path) -> Option<PathBuf> {
+    let metadata = read_workspace_metadata(&project_root.join(WORKSPACE_METADATA_FILE))?;
+    Some(PathBuf::from(metadata.canonical_root)).filter(|root| root.is_absolute())
 }
 
 pub(crate) fn record_last_gc_ms_at(project_root: &Path, now_ms: i64) {
     let path = project_root.join(WORKSPACE_METADATA_FILE);
-    let existing = fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<WorkspaceMetadata>(&text).ok());
-    let metadata = match existing {
+    let metadata = match read_workspace_metadata(&path) {
         Some(mut existing) => {
             existing.last_gc_ms = Some(now_ms);
             existing

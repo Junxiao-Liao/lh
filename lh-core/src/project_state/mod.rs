@@ -34,7 +34,8 @@ pub use roots::{
     ProjectStatePaths, UserStateRoots, resolve_user_state_roots, user_state_roots, workspace_key,
 };
 pub(crate) use roots::{
-    current_user_state_roots, ensure_project_metadata, read_last_gc_ms_at, record_last_gc_ms_at,
+    current_user_state_roots, ensure_project_metadata, read_last_gc_ms_at, read_workspace_root_at,
+    record_last_gc_ms_at,
 };
 pub use staging::{StagingDirectory, move_file_or_copy};
 pub(crate) use staging::{move_dir_or_copy, stale_staging_bytes, sweep_stale_staging};

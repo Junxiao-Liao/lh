@@ -5,9 +5,10 @@ use lh_core::{
         config::ConfigurationError,
         project_state::resolve_workspace_root,
         storage::{
-            ProjectLimits, ProjectStorageStatus, PruneOptions, PruneReport, StoragePolicy,
-            StoredProject, StoredResearchRun, prune_storage, resolve_storage_policy,
-            storage_status, stored_projects, stored_research_runs,
+            ProjectLimits, ProjectStorageStatus, PruneOptions, PruneReport, ResearchDirectoryUsage,
+            StoragePolicy, StoredProject, StoredResearchRun, prune_storage,
+            read_only_research_directories, resolve_storage_policy, storage_status,
+            stored_projects, stored_research_runs,
         },
     },
     bootstrap,
@@ -36,6 +37,7 @@ pub async fn run_storage_status(
         Some(resolve_workspace_root(cwd).map_err(|error| error.to_string())?)
     };
     let status = Box::pin(storage_status(home, workspace_root.as_deref())).await;
+    let read_only = read_only_research_directories(home, workspace_root.as_deref());
     let styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
     let caches = amounts([
         (strings::STORAGE_SANDBOX, status.caches.sandbox_bytes),
@@ -75,25 +77,56 @@ pub async fn run_storage_status(
         .into_iter()
         .chain(project_details(project).map(|details| format!("  {details}")))
     });
-    let has_deep_research = status
+    let read_only_lines: Vec<String> = read_only
+        .iter()
+        .map(|usage| format!("  {}", deep_research_line(usage)))
+        .collect();
+    let read_only_heading = (!read_only_lines.is_empty()).then(|| {
+        [
+            String::new(),
+            heading(&t!(strings::STORAGE_STATUS_READ_ONLY)),
+        ]
+    });
+    let has_removable_research = status
         .projects
         .iter()
-        .any(|project| project.deep_research_runs > 0);
-    let scope = if all_projects { " --all-projects" } else { "" };
-    let deep_research_commands = has_deep_research.then(|| {
-        let commands = t!(
-            strings::STORAGE_STATUS_DEEP_RESEARCH_COMMANDS,
-            scope = scope
-        );
-        format!("\n{commands}")
-    });
+        .any(|project| project.deep_research.runs > 0);
     Ok(user_lines
         .into_iter()
         .chain((!caches.is_empty()).then(|| format!("  {caches}")))
         .chain(project_lines)
-        .chain(deep_research_commands)
+        .chain(read_only_heading.into_iter().flatten())
+        .chain(read_only_lines)
+        .chain(deep_research_commands(
+            has_removable_research,
+            !read_only.is_empty(),
+            all_projects,
+        ))
         .collect::<Vec<_>>()
         .join("\n"))
+}
+
+fn deep_research_commands(
+    has_removable: bool,
+    has_read_only: bool,
+    all_projects: bool,
+) -> impl Iterator<Item = String> {
+    let scope = if all_projects { " --all-projects" } else { "" };
+    let read = (has_removable || has_read_only)
+        .then(|| format!("\n{}", t!(strings::STORAGE_STATUS_READ_REPORTS)));
+    let remove = has_removable
+        .then(|| t!(strings::STORAGE_STATUS_REMOVE_DEEP_RESEARCH, scope = scope).to_string());
+    read.into_iter().chain(remove)
+}
+
+fn deep_research_line(usage: &ResearchDirectoryUsage) -> String {
+    t!(
+        strings::STORAGE_STATUS_DEEP_RESEARCH,
+        runs = usage.runs,
+        size = cli_ui::format_bytes(usage.bytes),
+        path = usage.path.display().to_string()
+    )
+    .to_string()
 }
 
 fn project_details(project: &ProjectStorageStatus) -> impl Iterator<Item = String> {
@@ -113,15 +146,8 @@ fn project_details(project: &ProjectStorageStatus) -> impl Iterator<Item = Strin
         )
         .to_string()
     });
-    let deep_research = (project.deep_research_runs > 0).then(|| {
-        t!(
-            strings::STORAGE_STATUS_DEEP_RESEARCH,
-            runs = project.deep_research_runs,
-            size = cli_ui::format_bytes(project.deep_research_bytes),
-            path = project.deep_research_directory.display().to_string()
-        )
-        .to_string()
-    });
+    let deep_research =
+        (project.deep_research.runs > 0).then(|| deep_research_line(&project.deep_research));
     [counts, sizes]
         .into_iter()
         .filter(|line| !line.is_empty())
@@ -204,9 +230,23 @@ pub async fn run_storage_prune(
         )
         .to_string()
     });
+    let read_only = if request.deep_research {
+        read_only_research_directories(home, workspace_root.as_deref())
+    } else {
+        Vec::new()
+    };
+    let read_only_lines = read_only.iter().map(|usage| {
+        t!(
+            strings::STORAGE_PRUNE_DEEP_RESEARCH_READ_ONLY,
+            runs = usage.runs,
+            path = usage.path.display().to_string()
+        )
+        .to_string()
+    });
     Ok(std::iter::once(prune_summary(&report))
         .chain(kept_line)
         .chain(deep_research_kept_line)
+        .chain(read_only_lines)
         .chain(skipped_lines)
         .collect::<Vec<_>>()
         .join("\n"))

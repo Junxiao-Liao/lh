@@ -27,8 +27,9 @@ pub(crate) use lock_file::LockFile;
 pub(crate) use maintenance::ACTIVE_SANDBOXES_DIRECTORY;
 pub use maintenance::{
     CacheStorageStatus, ProjectLimits, ProjectStorageStatus, PruneOptions, PruneReport,
-    StoragePolicy, StorageStatus, StoredProject, StoredResearchRun, StoredResearchRuns,
-    maybe_run_throttled_gc, prune_storage, storage_status, stored_projects, stored_research_runs,
+    ResearchDirectoryUsage, StoragePolicy, StorageStatus, StoredProject, StoredResearchRun,
+    StoredResearchRuns, maybe_run_throttled_gc, prune_storage, read_only_research_directories,
+    storage_status, stored_projects, stored_research_runs,
 };
 pub(crate) use maintenance::{
     DEFAULT_MAX_PROJECT_BYTES, DEFAULT_MAX_SESSION_AGE_DAYS, DEFAULT_MAX_SESSIONS_PER_PROJECT,

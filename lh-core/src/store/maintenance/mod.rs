@@ -18,5 +18,8 @@ pub(crate) use keys::{
 };
 pub use prune::{PruneOptions, maybe_run_throttled_gc, prune_storage};
 pub use prune_report::PruneReport;
-pub use research_runs::{StoredResearchRun, StoredResearchRuns, stored_research_runs};
+pub use research_runs::{
+    ResearchDirectoryUsage, StoredResearchRun, StoredResearchRuns, read_only_research_directories,
+    stored_research_runs,
+};
 pub use stored_project::{ProjectLimits, StoredProject, stored_projects};
