@@ -218,6 +218,10 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
         |text| text.contains("Review your answers") && text.contains("enter confirm"),
         "multi-question review can be answered",
     );
+    pty.write("\x1b[C").unwrap();
+    wait_for(&mut pty, "▶ [2] Cancel");
+    pty.write("\x1b[D").unwrap();
+    wait_for(&mut pty, "▶ [1] Submit answers");
     pty.write("\r").unwrap();
     wait_for(&mut pty, "Batch configuration saved.");
 

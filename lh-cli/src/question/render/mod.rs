@@ -59,7 +59,7 @@ fn action_hints(
 fn question_hints(view: &QuestionView, scrollable: bool) -> Vec<(String, String)> {
     let mut hints = match view.current_entry() {
         None => vec![
-            hint("↑↓", HINT_CHOOSE),
+            hint("←→", HINT_CHOOSE),
             hint("tab", HINT_QUESTIONS),
             hint("enter", HINT_CONFIRM),
             hint("esc", HINT_CANCEL),

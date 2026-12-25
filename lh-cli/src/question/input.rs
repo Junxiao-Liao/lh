@@ -59,6 +59,9 @@ pub fn handle_question_key(
         }
         Key::Up => view.move_up(),
         Key::Down => view.move_down(),
+        Key::Left | Key::Right if view.is_in_review() => {
+            view.select_row(usize::from(key == Key::Right));
+        }
         Key::Home => view.focus_boundary(false),
         Key::End => view.focus_boundary(true),
         Key::PageUp => view.scroll_up(PAGE_ROWS),
