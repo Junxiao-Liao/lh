@@ -59,6 +59,10 @@ pub(super) async fn execute_tool_batch(
                 None => notice,
             });
         }
+        let waited_ms = engine.approval.take_user_wait(entry.ordinal).as_millis() as u64;
+        let elapsed_ms = now().0.saturating_sub(tool_start.0).max(0) as u64;
+        let duration_ms = elapsed_ms.saturating_sub(waited_ms);
+        result.duration_ms = Some(duration_ms);
         let result_entry = append_entry(
             engine,
             EntryKind::ToolResult,
@@ -67,17 +71,7 @@ pub(super) async fn execute_tool_batch(
             now(),
         )
         .await?;
-        let result_ts = now();
-        let waited_ms = engine.approval.take_user_wait(entry.ordinal).as_millis() as u64;
-        let elapsed_ms = result_ts.0.saturating_sub(tool_start.0).max(0) as u64;
-        let tool_duration_ms = elapsed_ms.saturating_sub(waited_ms);
-        emit_tool_result(
-            engine,
-            &result,
-            result_entry.ordinal,
-            tool_duration_ms,
-            result_ts,
-        );
+        emit_tool_result(engine, &result, result_entry.ordinal, duration_ms, now());
         leaf = result_entry.ordinal;
         if matches!(result.termination, Some(Termination::Interrupted)) {
             return Ok(None);

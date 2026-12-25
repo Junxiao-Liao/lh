@@ -98,6 +98,7 @@ fn apply_entry(
             flush_pending_thinking(pending_thinking, blocks);
             if let Some(Block::Tool {
                 outcome,
+                duration_ms,
                 output,
                 output_file,
                 masked,
@@ -108,6 +109,7 @@ fn apply_entry(
                 .find(|block| block.tool_call_id() == Some(result.call_id.as_str()))
             {
                 *outcome = Some(result.outcome());
+                *duration_ms = result.duration_ms;
                 *output = result.bounded_output;
                 *output_file = result.output_file.map(|file| file.path);
                 *masked = mask.contains(&result.call_id);

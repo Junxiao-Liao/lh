@@ -86,6 +86,8 @@ pub struct ToolResult {
     pub task: Option<TaskReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub child: Option<ChildReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
 }
 
 impl OutputFileReference {
@@ -125,6 +127,7 @@ impl ToolResult {
             image: None,
             task: None,
             child: None,
+            duration_ms: None,
         }
     }
 

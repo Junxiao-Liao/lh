@@ -92,6 +92,7 @@ impl DeepResearchTool {
             image: None,
             task: None,
             child: None,
+            duration_ms: None,
         }
     }
 }

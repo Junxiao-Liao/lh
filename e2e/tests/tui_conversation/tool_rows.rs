@@ -32,6 +32,7 @@ fn each_tool_row_tells_what_the_tool_did_and_looks_the_same_after_a_resume() {
             json!({ "command": "echo early; echo b; echo c; echo LAST_WORDS; exit 3" }),
         ),
         tool_call("missing", "read", json!({ "path": "missing.txt" })),
+        tool_call("slow", "bash", json!({ "command": "sleep 1.2" })),
         tool_call(
             "delegate",
             "subagent",
@@ -68,6 +69,8 @@ fn each_tool_row_tells_what_the_tool_did_and_looks_the_same_after_a_resume() {
     assert!(live.contains("╎ LAST_WORDS"), "{live}");
     assert!(!live.contains("╎ early"), "{live}");
     assert!(row("read missing.txt").contains('✗'), "{live}");
+    let slow = row("bash sleep 1.2");
+    assert!(slow.trim_end().ends_with('s'), "{live}");
     assert!(
         row("subagent").contains("subagent explore: read the notes"),
         "{live}"
