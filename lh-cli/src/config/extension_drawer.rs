@@ -169,10 +169,7 @@ impl ExtensionDrawerState {
                 if decl.options.is_empty() {
                     return false;
                 }
-                let current = self
-                    .config_values
-                    .get(&decl.name)
-                    .map_or("", String::as_str);
+                let current = value_of(&self.config_values, &decl.name);
                 let position = decl
                     .options
                     .iter()
@@ -262,8 +259,7 @@ impl ExtensionDrawerState {
 
     pub fn field_error(&self, key: &str) -> Option<String> {
         let decl = self.config_keys.iter().find(|decl| decl.name == key)?;
-        let value = self.config_values.get(key).map_or("", String::as_str);
-        validate_config_field_value(decl, value).err()
+        validate_config_field_value(decl, value_of(&self.config_values, key)).err()
     }
 
     pub fn secret_configured_after_edits(&self, name: &str) -> bool {
@@ -335,63 +331,73 @@ impl ExtensionDrawerState {
     }
 
     pub fn finish_on_exit(self) -> Option<ExtensionConfigApply> {
-        let issues = self.validation_issues();
-        let mut config_changes = Vec::new();
-        for decl in &self.config_keys {
-            let initial = self
-                .initial_config_values
-                .get(&decl.name)
-                .map_or("", String::as_str);
-            let current = self
-                .config_values
-                .get(&decl.name)
-                .map_or("", String::as_str);
-            if current != initial && validate_config_field_value(decl, current).is_ok() {
-                let value = if current.trim().is_empty() && decl.default.is_none() {
-                    None
-                } else {
-                    Some(current.to_owned())
-                };
-                config_changes.push((decl.name.clone(), value));
-            }
-        }
-        let secret_changes: Vec<(String, String)> = self.secret_values.into_iter().collect();
-
-        let (final_enabled, write_enabled, validation_warning) =
-            if self.enabled && !issues.is_empty() {
-                let joined = issues
-                    .iter()
-                    .map(|issue| issue.message.as_str())
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                let note = t!(
-                    super::strings::EXT_KEPT_DISABLED_NOTE,
-                    name = self.extension_name.as_str(),
-                    issues = joined.as_str()
-                )
-                .to_string();
-                (false, self.initial_enabled, Some(note))
-            } else {
-                (self.enabled, self.enabled != self.initial_enabled, None)
-            };
-
+        let kept_disabled =
+            self.enabled && !self.initial_enabled && !self.validation_issues().is_empty();
+        let enabled = self.enabled && !kept_disabled;
+        let write_enabled = enabled != self.initial_enabled;
+        let validation_warning = if kept_disabled {
+            self.validation_note.clone()
+        } else {
+            self.rejected_edits_note()
+        };
+        let config_changes = self.accepted_edits();
         if !write_enabled
             && config_changes.is_empty()
-            && secret_changes.is_empty()
+            && self.secret_values.is_empty()
             && validation_warning.is_none()
         {
             return None;
         }
-
         Some(ExtensionConfigApply {
             name: self.extension_name,
             scope: self.scope,
             source_kind: self.source_kind,
-            enabled: final_enabled,
+            enabled,
             write_enabled,
             config_changes,
-            secret_changes,
+            secret_changes: self.secret_values.into_iter().collect(),
             validation_warning,
         })
     }
+
+    fn edited_values(&self) -> impl Iterator<Item = (&ConfigKeyDecl, &str)> {
+        self.config_keys.iter().filter_map(|decl| {
+            let initial = value_of(&self.initial_config_values, &decl.name);
+            let current = value_of(&self.config_values, &decl.name);
+            (current != initial).then_some((decl, current))
+        })
+    }
+
+    fn accepted_edits(&self) -> Vec<(String, Option<String>)> {
+        self.edited_values()
+            .filter(|(decl, value)| validate_config_field_value(decl, value).is_ok())
+            .map(|(decl, value)| {
+                let resets = value.trim().is_empty() && decl.default.is_none();
+                (decl.name.clone(), (!resets).then(|| value.to_owned()))
+            })
+            .collect()
+    }
+
+    fn rejected_edits_note(&self) -> Option<String> {
+        let rejected: Vec<String> = self
+            .edited_values()
+            .filter_map(|(decl, value)| {
+                let reason = validate_config_field_value(decl, value).err()?;
+                Some(
+                    t!(
+                        super::strings::EXT_VALUE_NOT_SAVED,
+                        name = self.extension_name.as_str(),
+                        key = decl.name.as_str(),
+                        reason = reason.as_str()
+                    )
+                    .to_string(),
+                )
+            })
+            .collect();
+        (!rejected.is_empty()).then(|| rejected.join("; "))
+    }
+}
+
+fn value_of<'a>(values: &'a BTreeMap<String, String>, key: &str) -> &'a str {
+    values.get(key).map_or("", String::as_str)
 }

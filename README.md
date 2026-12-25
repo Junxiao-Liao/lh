@@ -73,7 +73,7 @@ There is no `/setup` command: an unconfigured interactive launch opens onboardin
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
-In `/config`, project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
+In `/config`, project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. Leaving an extension's settings saves the valid edits and reports the others; only an extension you are just turning on stays off while a required field is missing or invalid. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
 
 ## State and storage
 

@@ -353,6 +353,7 @@ async fn apply_extension_config(
         return;
     }
     let message = match apply.validation_warning {
+        Some(warning) if !has_mutations => warning,
         Some(warning) => t!(
             "config.ext_applied_with_warning",
             name = apply.name.as_str(),

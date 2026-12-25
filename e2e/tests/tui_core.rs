@@ -7,6 +7,8 @@
 
 #[path = "tui_core/composer.rs"]
 mod composer;
+#[path = "tui_core/config_extension_drawer.rs"]
+mod config_extension_drawer;
 #[path = "tui_core/config_extensions.rs"]
 mod config_extensions;
 #[path = "tui_core/config_overlay.rs"]
