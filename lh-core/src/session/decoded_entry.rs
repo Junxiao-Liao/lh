@@ -2,6 +2,7 @@ use crate::{
     agents::{SubtaskReport, payload_subtask_report},
     compaction::{CompactionSummaryPayload, decode_summary},
     entry_tree::{EntryKind, MessageEntry, PartialAssistantPayload, payload_partial_assistant},
+    project_state::ProjectStatePaths,
     provider::{ReasoningBlock, ToolCall},
     tools::ToolResult,
 };
@@ -18,6 +19,20 @@ pub enum EntryPayload {
     CompactionSummary(CompactionSummaryPayload),
     SubtaskReport(SubtaskReport),
     Malformed { kind: EntryKind, raw: String },
+}
+
+impl EntryPayload {
+    pub fn with_output_files_resolved_in(self, project: &ProjectStatePaths) -> Self {
+        match self {
+            Self::ToolResult(result) => {
+                Self::ToolResult(Box::new(result.with_output_file_resolved_in(project)))
+            }
+            Self::SubtaskReport(report) => {
+                Self::SubtaskReport(report.with_output_file_resolved_in(project))
+            }
+            other => other,
+        }
+    }
 }
 
 pub fn decode_entry(entry: &MessageEntry) -> EntryPayload {

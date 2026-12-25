@@ -6,10 +6,10 @@ mod workspace;
 
 pub use self::config::SessionSnapshot;
 pub use self::db::{
-    consistent, execute_statements, graph_signature, query_count, query_i64s, query_strings,
-    recreate_table_with_legacy_variants, turn_boundaries, user_texts, user_version,
-    wait_for_child_session_id, wait_for_new_session_id, wait_for_project_config_condition,
-    wait_for_project_config_value, wait_for_session_snapshot,
+    consistent, execute_statements, execute_statements_without_checkpoint, graph_signature,
+    query_count, query_i64s, query_strings, recreate_table_with_legacy_variants, turn_boundaries,
+    user_texts, user_version, wait_for_child_session_id, wait_for_new_session_id,
+    wait_for_project_config_condition, wait_for_project_config_value, wait_for_session_snapshot,
 };
 pub use self::mcp_mock::{MockMcpHttpServer, write_mock_mcp_stdio_script};
 pub use self::web_mock::MockWebBackendServer;

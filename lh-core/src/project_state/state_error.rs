@@ -1,18 +1,53 @@
 use std::error::Error;
 use std::fmt;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
 
-use super::strings::{CREATE_DIRECTORY, INSPECT_PATH, NOT_A_DIRECTORY, RESOLVE_START};
+use super::strings::{
+    CREATE_DIRECTORY, IMPORT_PROJECT_STATE, INSPECT_PATH, LOCK_UPGRADE, MOVE_USER_STATE,
+    NOT_A_DIRECTORY, RESOLVE_START,
+};
 
 #[derive(Debug)]
 pub enum StateError {
-    ResolveStart { path: PathBuf, source: io::Error },
-    InspectPath { path: PathBuf, source: io::Error },
-    CreateDirectory { path: PathBuf, source: io::Error },
-    NotADirectory { path: PathBuf },
+    ResolveStart {
+        path: PathBuf,
+        source: io::Error,
+    },
+    InspectPath {
+        path: PathBuf,
+        source: io::Error,
+    },
+    CreateDirectory {
+        path: PathBuf,
+        source: io::Error,
+    },
+    NotADirectory {
+        path: PathBuf,
+    },
+    LockUpgrade {
+        path: PathBuf,
+        source: io::Error,
+    },
+    MoveUserState {
+        from: PathBuf,
+        to: PathBuf,
+        source: io::Error,
+    },
+    ImportProjectState {
+        from: PathBuf,
+        to: PathBuf,
+        source: io::Error,
+    },
+}
+
+pub(super) fn path_exists(path: &Path) -> Result<bool, StateError> {
+    path.try_exists().map_err(|source| StateError::InspectPath {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 impl fmt::Display for StateError {
@@ -36,6 +71,31 @@ impl fmt::Display for StateError {
             Self::NotADirectory { path } => {
                 write!(f, "{}", t!(NOT_A_DIRECTORY, path = path.display()))
             }
+            Self::LockUpgrade { path, source } => write!(
+                f,
+                "{}",
+                t!(LOCK_UPGRADE, path = path.display(), source = source)
+            ),
+            Self::MoveUserState { from, to, source } => write!(
+                f,
+                "{}",
+                t!(
+                    MOVE_USER_STATE,
+                    from = from.display(),
+                    to = to.display(),
+                    source = source
+                )
+            ),
+            Self::ImportProjectState { from, to, source } => write!(
+                f,
+                "{}",
+                t!(
+                    IMPORT_PROJECT_STATE,
+                    from = from.display(),
+                    to = to.display(),
+                    source = source
+                )
+            ),
         }
     }
 }
@@ -45,7 +105,10 @@ impl Error for StateError {
         match self {
             Self::ResolveStart { source, .. }
             | Self::InspectPath { source, .. }
-            | Self::CreateDirectory { source, .. } => Some(source),
+            | Self::CreateDirectory { source, .. }
+            | Self::LockUpgrade { source, .. }
+            | Self::MoveUserState { source, .. }
+            | Self::ImportProjectState { source, .. } => Some(source),
             Self::NotADirectory { .. } => None,
         }
     }

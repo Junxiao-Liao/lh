@@ -4,6 +4,7 @@ use crate::{
     compaction::{MaskPlan, estimate_entries, plan_mask},
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, MessageEntry},
     project_memory::MemoryIndex,
+    project_state::project_state_paths,
     provider::ModelRequest,
     request_construction::{
         ContextReport, PrefixSections, UsageBaseline, assemble_context_report, build_from_entries,
@@ -224,7 +225,7 @@ pub(in crate::session::turn_loop) async fn assemble_request_from_entries(
     let mut request = build_from_entries(
         entries,
         &engine.output_files,
-        &engine.workspace_root,
+        &project_state_paths(&engine.workspace_root),
         &sections,
         &mask,
     )

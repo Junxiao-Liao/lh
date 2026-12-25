@@ -1,6 +1,6 @@
 use crate::{
     agents::{ChildEndUpdate, ChildRunResult, ChildSpawnRequest},
-    project_state::session_output_recorded_path,
+    project_state::{project_state_paths, session_output_recorded_path},
     session_debug_log::DebugEventKind,
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
     store::{SessionDatabase, SessionId, SpoolCap, TimestampMs, write_bounded_file},
@@ -55,8 +55,17 @@ pub(super) async fn finish(
             )
             .await;
     }
-    let notification =
-        build_notification(request, &summary, &output, &report, output_file.as_ref()).await;
+    let readable_output_file = output_file
+        .clone()
+        .map(|file| file.resolved_in(&project_state_paths(&inner.assembly.workspace_root)));
+    let notification = build_notification(
+        request,
+        &summary,
+        &output,
+        &report,
+        readable_output_file.as_ref(),
+    )
+    .await;
     if owns_live
         && !notification.is_empty()
         && let Ok(payload) = serde_json::to_string(&notification)

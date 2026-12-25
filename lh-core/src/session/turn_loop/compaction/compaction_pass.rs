@@ -4,6 +4,7 @@ use crate::{
         estimate_entries, summarize, summarize_input, validate_checkpoint,
     },
     entry_tree::{EntryKind, EntryOrdinal},
+    project_state::project_state_paths,
     provider::{estimate_request_tokens, estimate_text_tokens},
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent},
@@ -172,7 +173,7 @@ async fn summarize_span(
     instructions: Option<&str>,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<SummaryStep, TurnLoopError> {
-    let input = summarize_input(span);
+    let input = summarize_input(span, &project_state_paths(&engine.workspace_root));
     let summarize_start = now();
     let call = summarize(
         SummarizeRequest {

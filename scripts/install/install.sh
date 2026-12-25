@@ -314,6 +314,21 @@ detect_platform() {
   esac
 }
 
+user_state_dir() {
+  if [ -n "${LH_DATA_DIR:-}" ]; then
+    printf '%s' "$LH_DATA_DIR"
+    return
+  fi
+  if [ "$PLATFORM_OS" = "macos" ]; then
+    printf '%s' "$HOME/Library/Application Support/lh"
+    return
+  fi
+  case "${XDG_DATA_HOME:-}" in
+    /*) printf '%s' "$XDG_DATA_HOME/lh" ;;
+    *) printf '%s' "$HOME/.local/share/lh" ;;
+  esac
+}
+
 sanitize_tty_input() {
   cleaned="$(printf '%s' "$1" | tr -d '\000-\037\177' | tr '[:upper:]' '[:lower:]')"
   cleaned="${cleaned#"${cleaned%%[! ]*}"}"
@@ -576,7 +591,7 @@ main() {
 
   printf 'Installed binary: %s\n' "$dest"
   printf 'Release: %s (%s)\n' "$TAG" "$VARIANT"
-  printf 'Preserved user state: %s\n' "${LH_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/lh}"
+  printf 'Preserved user state: %s\n' "$(user_state_dir)"
   printf 'Initializing official extensions...\n' >&2
   if ! official_out="$("$dest" install official 2>&1)"; then
     printf 'lh install: warning: `lh install official` failed (non-fatal):\n' >&2

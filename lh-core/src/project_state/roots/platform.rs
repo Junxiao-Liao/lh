@@ -1,107 +1,16 @@
 use std::{
     ffi::OsString,
-    fs,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use super::{
-    APP_DIR, AUTH_DATABASE, CONFIG_DATABASE, LEGACY_OFFICIAL_LOCK, LEGACY_OFFICIAL_SENTINEL,
-    MAX_SLUG_LEN, UserStateRoots,
-};
+use super::{APP_DIR, MAX_SLUG_LEN, UserStateRoots};
 
-pub(crate) fn migrate_legacy_root_if_needed(roots: &UserStateRoots, home: &Path) {
-    if cfg!(any(target_os = "macos", target_os = "windows")) {
-        let legacy = home.join(".local").join("share").join(APP_DIR);
-        if legacy != roots.data_dir
-            && !roots.data_dir.exists()
-            && (legacy.join(AUTH_DATABASE).is_file() || legacy.join(CONFIG_DATABASE).is_file())
-            && let Some(parent) = roots.data_dir.parent()
-            && fs::create_dir_all(parent).is_ok()
-        {
-            let _ = fs::rename(&legacy, &roots.data_dir);
-        }
-    }
-    migrate_legacy_global_layout(roots);
-}
-
-pub(crate) fn migrate_legacy_global_layout(roots: &UserStateRoots) {
-    let data = roots.data_dir();
-    let global = roots.global_dir();
-    let move_pairs = [
-        (data.join(CONFIG_DATABASE), global.join(CONFIG_DATABASE)),
-        (data.join("extensions"), roots.global_extensions_dir()),
-        (
-            data.join("extensions-overrides"),
-            roots.global_extensions_overrides_dir(),
-        ),
-        (data.join("skills"), roots.global_skills_dir()),
-        (
-            data.join("dynamic_workflows"),
-            roots.global_dynamic_workflows_dir(),
-        ),
-        (data.join("themes"), roots.global_themes_dir()),
-        (
-            data.join(LEGACY_OFFICIAL_SENTINEL),
-            roots.official_extensions_state_file(),
-        ),
-    ];
-    let has_legacy = move_pairs
-        .iter()
-        .any(|(from, to)| from.exists() && !to.exists())
-        || (data.join("cache").join("sandbox").is_dir() && !roots.sandbox_cache_dir().exists())
-        || (data.join("logs").is_dir() && !roots.logs_dir().exists())
-        || (data.join(LEGACY_OFFICIAL_LOCK).exists()
-            && !roots.official_extensions_lock_file().exists());
-    if !has_legacy {
-        return;
-    }
-    let _ = fs::create_dir_all(&global);
-    for (from, to) in move_pairs {
-        if from.exists() && !to.exists() {
-            if let Some(parent) = to.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            if from.file_name().and_then(|name| name.to_str()) == Some(CONFIG_DATABASE) {
-                for suffix in ["", "-wal", "-shm"] {
-                    let mut source_name = from.as_os_str().to_os_string();
-                    source_name.push(suffix);
-                    let mut dest_name = to.as_os_str().to_os_string();
-                    dest_name.push(suffix);
-                    let source_path = Path::new(&source_name);
-                    if source_path.exists() {
-                        let _ = fs::rename(source_path, Path::new(&dest_name));
-                    }
-                }
-            } else {
-                let _ = fs::rename(&from, &to);
-            }
-        }
-    }
-    let legacy_sandbox = data.join("cache").join("sandbox");
-    let target_sandbox = roots.sandbox_cache_dir();
-    if legacy_sandbox.is_dir() && !target_sandbox.exists() {
-        if let Some(parent) = target_sandbox.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let _ = fs::rename(&legacy_sandbox, &target_sandbox);
-    }
-    let legacy_logs = data.join("logs");
-    let target_logs = roots.logs_dir();
-    if legacy_logs.is_dir() && !target_logs.exists() {
-        if let Some(parent) = target_logs.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let _ = fs::rename(&legacy_logs, &target_logs);
-    }
-    let legacy_lock = data.join(LEGACY_OFFICIAL_LOCK);
-    let target_lock = roots.official_extensions_lock_file();
-    if legacy_lock.exists() && !target_lock.exists() {
-        if let Some(parent) = target_lock.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let _ = fs::rename(&legacy_lock, &target_lock);
-    }
+pub(crate) fn relocated_data_dir(roots: &UserStateRoots, home: &Path) -> Option<PathBuf> {
+    let old = home.join(".local").join("share").join(APP_DIR);
+    let is_default = roots.data_dir == platform_data_dir(home, &|key| std::env::var_os(key));
+    (cfg!(any(target_os = "macos", target_os = "windows")) && is_default && old != roots.data_dir)
+        .then_some(old)
 }
 
 pub(super) fn sanitize_slug(raw: &str) -> String {
@@ -155,7 +64,7 @@ fn non_empty(get_var: &impl Fn(&str) -> Option<OsString>, key: &str) -> Option<O
     get_var(key).filter(|value| !value.is_empty())
 }
 
-pub(crate) fn resolve_home_from_env(
+pub(super) fn resolve_home_from_env(
     get_var: impl Fn(&str) -> Option<OsString>,
     is_windows: bool,
 ) -> PathBuf {

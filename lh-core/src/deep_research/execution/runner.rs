@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     configuration::SharedConfiguration,
     entry_tree::EntryOrdinal,
+    project_state::project_state_paths,
     provider::{Provider, ProviderFactory, Usage},
     session_events::{DeepResearchRunState, EventSink, SessionEvent},
     store::TimestampMs,
@@ -60,6 +61,21 @@ pub(crate) struct DeepResearchRunRequest<'a> {
 pub(crate) async fn run(
     request: DeepResearchRunRequest<'_>,
 ) -> Result<DeepResearchOutcome, DeepResearchError> {
+    match bootstrap_run(&request).await? {
+        LaunchResolution::AlreadyCompleted(outcome) => Ok(outcome),
+        LaunchResolution::Ready(bootstrapped) => {
+            let database = bootstrapped.database.clone();
+            let outcome = Box::pin(run_bootstrapped(request, *bootstrapped)).await;
+            database.checkpoint_wal_truncate().await;
+            outcome
+        }
+    }
+}
+
+async fn run_bootstrapped(
+    request: DeepResearchRunRequest<'_>,
+    bootstrapped: BootstrappedRun,
+) -> Result<DeepResearchOutcome, DeepResearchError> {
     let BootstrappedRun {
         database,
         mut run_record,
@@ -69,11 +85,7 @@ pub(crate) async fn run(
         profile,
         search_tools,
         fetch_tools,
-    } = match bootstrap_run(&request).await? {
-        LaunchResolution::AlreadyCompleted(outcome) => return Ok(outcome),
-        LaunchResolution::Ready(bootstrapped) => *bootstrapped,
-    };
-
+    } = bootstrapped;
     let store = DeepResearchStore::new(&database);
     emit_event(&request.events, &store, &run_record, Some("plan"), true).await?;
 
@@ -198,6 +210,7 @@ async fn execute_run_stages(
         report: &report,
         verification: &verification,
         passages: &passage_map,
+        project: &project_state_paths(stage.workspace_root),
     });
 
     run_record.state = DeepResearchRunState::Completed;

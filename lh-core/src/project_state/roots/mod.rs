@@ -13,11 +13,11 @@ use crate::project_state::{
     atomic_write::write_atomic, path_normalize::canonicalize_deepest_existing_ancestor,
 };
 
+pub(super) use self::platform::relocated_data_dir;
 use self::platform::{
     current_epoch_ms, override_dir, platform_cache_dir, platform_config_dir, platform_data_dir,
-    platform_state_dir, sanitize_slug,
+    platform_state_dir, resolve_home_from_env, sanitize_slug,
 };
-pub(crate) use self::platform::{migrate_legacy_root_if_needed, resolve_home_from_env};
 
 pub(super) const APP_DIR: &str = "lh";
 const GLOBAL_DIR: &str = "global";
@@ -31,6 +31,7 @@ pub(super) const AUTH_DATABASE: &str = "auth.db";
 const WORKSPACE_METADATA_FILE: &str = "workspace.json";
 pub(super) const OFFICIAL_EXTENSIONS_STATE_FILE: &str = "official-extensions.json";
 pub(super) const OFFICIAL_EXTENSIONS_LOCK_FILE: &str = "official-extensions.lock";
+const STATE_UPGRADE_LOCK_FILE: &str = "state-upgrade.lock";
 pub(super) const LEGACY_OFFICIAL_SENTINEL: &str = ".official-extensions-seeded";
 pub(super) const LEGACY_OFFICIAL_LOCK: &str = ".official-extensions.lock";
 pub(super) const MAX_SLUG_LEN: usize = 24;
@@ -117,6 +118,10 @@ impl UserStateRoots {
 
     pub fn official_extensions_lock_file(&self) -> PathBuf {
         self.state_dir.join(OFFICIAL_EXTENSIONS_LOCK_FILE)
+    }
+
+    pub(crate) fn state_upgrade_lock_file(&self) -> PathBuf {
+        self.state_dir.join(STATE_UPGRADE_LOCK_FILE)
     }
 
     pub fn projects_dir(&self) -> PathBuf {
@@ -224,6 +229,26 @@ impl ProjectStatePaths {
 
     pub fn session_output_file(&self, id: &str, file_name: &str) -> PathBuf {
         self.session_output_directory(id).join(file_name)
+    }
+
+    pub fn resolve_recorded_path(&self, recorded_path: &str) -> PathBuf {
+        self.root.join(recorded_path).components().collect()
+    }
+
+    pub fn is_saved_output(&self, path: &Path) -> bool {
+        [
+            (self.sessions_directory(), OUTPUT_DIR),
+            (self.deep_research_directory(), PASSAGES_DIR),
+        ]
+        .into_iter()
+        .any(|(parent, folder)| {
+            path.strip_prefix(canonicalize_deepest_existing_ancestor(&parent))
+                .is_ok_and(|relative| {
+                    let mut parts = relative.components().skip(1);
+                    parts.next().is_some_and(|part| part.as_os_str() == folder)
+                        && parts.next().is_some()
+                })
+        })
     }
 
     pub fn session_output_recorded_path(id: &str, file_name: &str) -> String {

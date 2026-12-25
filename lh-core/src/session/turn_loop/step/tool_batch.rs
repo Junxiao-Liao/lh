@@ -2,6 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use crate::{
     entry_tree::{EntryKind, EntryOrdinal},
+    project_state::project_state_paths,
     provider::ToolCall,
     session::turn_loop::{engine::SessionEngine, error::TurnLoopError, hooks},
     session_debug_log::DebugEventKind,
@@ -151,7 +152,12 @@ fn emit_tool_result(
         tool_name: result.tool_name.clone(),
         outcome: tool_outcome(result),
         bounded_output: result.bounded_output.clone(),
-        output_file: result.output_file.as_ref().map(|file| file.path.clone()),
+        output_file: result.output_file.as_ref().map(|file| {
+            project_state_paths(&engine.workspace_root)
+                .resolve_recorded_path(&file.path)
+                .to_string_lossy()
+                .into_owned()
+        }),
         duration_ms,
     });
     engine.debug_log.record(

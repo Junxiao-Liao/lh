@@ -204,14 +204,14 @@ pub async fn load_active_branch(runner: &lh_core::api::session::SessionRunner) -
             .await
             .is_ok_and(|page| !page.is_empty());
     LoadedBranch {
-        blocks: entries_to_blocks(&entries),
+        blocks: entries_to_blocks(&entries, &runner.project_state()),
         rewound_to_start,
     }
 }
 
 pub async fn load_history_blocks(runner: &lh_core::api::session::SessionRunner) -> Vec<Block> {
     let entries = runner.active_branch_entries().await.unwrap_or_default();
-    entries_to_blocks(&entries)
+    entries_to_blocks(&entries, &runner.project_state())
 }
 
 async fn load_tree_entries(

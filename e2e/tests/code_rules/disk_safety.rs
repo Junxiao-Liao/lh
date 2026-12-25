@@ -5,6 +5,7 @@ use super::{collect_rust_files, relative_path, strip_strings, workspace_root};
 const APPROVED_FS_WRITE_FILES: &[&str] = &[
     "lh-core/src/project_state/atomic_write.rs",
     "lh-core/src/project_state/staging.rs",
+    "lh-core/src/project_state/upgrade_lock.rs",
     "lh-core/src/sandbox/prepare.rs",
     "lh-core/src/sandbox/session_sandbox/boot.rs",
     "lh-core/src/session/ownership.rs",

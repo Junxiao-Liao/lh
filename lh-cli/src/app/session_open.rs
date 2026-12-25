@@ -394,7 +394,10 @@ pub(super) async fn open_read_only_inner(
     });
     Ok((
         background::LoadedBranch {
-            blocks: background::entries_to_blocks(&entries),
+            blocks: background::entries_to_blocks(
+                &entries,
+                &lh_core::api::project_state::project_state_paths(workspace_root),
+            ),
             rewound_to_start,
         },
         model,

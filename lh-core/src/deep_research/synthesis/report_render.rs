@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
+use crate::project_state::ProjectStatePaths;
+
 use crate::deep_research::{
     citation_types::{CitationVerdictKind, StructuredReport, VerificationReport},
     types::{DeepResearchDepth, DeepResearchRunId, PassageRecord, StopReason},
@@ -15,6 +17,7 @@ pub(crate) struct ReportRenderContext<'a> {
     pub report: &'a StructuredReport,
     pub verification: &'a VerificationReport,
     pub passages: &'a HashMap<String, PassageRecord>,
+    pub project: &'a ProjectStatePaths,
 }
 
 pub(crate) fn render_markdown(context: &ReportRenderContext<'_>) -> String {
@@ -28,6 +31,7 @@ pub(crate) fn render_markdown(context: &ReportRenderContext<'_>) -> String {
         report,
         verification,
         passages,
+        project,
     } = context;
     let mut out = String::new();
     out.push_str(&format!("# Deep Research Report ({})\n\n", run_id.as_str()));
@@ -52,7 +56,7 @@ pub(crate) fn render_markdown(context: &ReportRenderContext<'_>) -> String {
 
     let mut cited_order: BTreeMap<String, &PassageRecord> = BTreeMap::new();
     render_sections(&mut out, report, verification, passages, &mut cited_order);
-    render_trailing_blocks(&mut out, report, verification, cited_order);
+    render_trailing_blocks(&mut out, report, verification, cited_order, project);
     out.push_str(&format!("_{}_\n", verification.attribution_note));
     out
 }
@@ -108,6 +112,7 @@ fn render_trailing_blocks(
     report: &StructuredReport,
     verification: &VerificationReport,
     cited_order: BTreeMap<String, &PassageRecord>,
+    project: &ProjectStatePaths,
 ) {
     let rejected = verification.rejected_claims();
     if !rejected.is_empty() {
@@ -136,9 +141,12 @@ fn render_trailing_blocks(
         out.push_str("## Retained Evidence\n\n");
         for (passage_id, record) in cited_order {
             let title = record.title.as_deref().unwrap_or("Untitled");
+            let passage_file = project.resolve_recorded_path(&record.file_rel_path);
             out.push_str(&format!(
                 "- [{passage_id}] {title} — {} ({}, passage: `{}`)\n",
-                record.canonical_locator, record.excerpt_span, record.file_rel_path
+                record.canonical_locator,
+                record.excerpt_span,
+                passage_file.display()
             ));
         }
         out.push('\n');

@@ -1,7 +1,4 @@
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 pub(crate) const LEGACY_AGENTS_DIR: &str = ".agents";
 
@@ -51,46 +48,4 @@ pub(crate) fn legacy_research_prefix() -> String {
 
 pub(crate) fn legacy_sessions_prefix() -> String {
     format!("{LEGACY_AGENTS_DIR}/sessions/")
-}
-
-pub(crate) fn copy_file_if_missing(source: &Path, destination: &Path) -> io::Result<()> {
-    if destination.exists() || !source.is_file() {
-        return Ok(());
-    }
-    if let Some(parent) = destination.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::copy(source, destination)?;
-    Ok(())
-}
-
-pub(crate) fn copy_directory_if_empty(source: &Path, destination: &Path) -> io::Result<()> {
-    if !source.is_dir() {
-        return Ok(());
-    }
-    if destination.is_dir()
-        && fs::read_dir(destination).is_ok_and(|mut entries| entries.next().is_some())
-    {
-        return Ok(());
-    }
-    copy_directory_recursive(source, destination)
-}
-
-fn copy_directory_recursive(source: &Path, destination: &Path) -> io::Result<()> {
-    fs::create_dir_all(destination)?;
-    for entry in fs::read_dir(source)? {
-        let entry = entry?;
-        let source_path = entry.path();
-        let meta = fs::symlink_metadata(&source_path)?;
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        let target_path = destination.join(entry.file_name());
-        if meta.is_dir() {
-            copy_directory_recursive(&source_path, &target_path)?;
-        } else if meta.is_file() && !target_path.exists() {
-            fs::copy(&source_path, &target_path)?;
-        }
-    }
-    Ok(())
 }

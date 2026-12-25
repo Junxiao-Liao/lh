@@ -257,6 +257,7 @@ pub(in crate::session::turn_loop) struct DelegationToolsRequest<'a> {
     pub catalog: &'a CatalogStore,
     pub database: &'a SessionDatabase,
     pub events: &'a Arc<dyn EventSink>,
+    pub workspace_root: &'a Path,
 }
 
 pub(in crate::session::turn_loop) fn register_delegation_tools(
@@ -270,6 +271,7 @@ pub(in crate::session::turn_loop) fn register_delegation_tools(
         catalog,
         database,
         events,
+        workspace_root,
     } = *request;
     let spawner = Arc::clone(children) as Arc<dyn crate::agents::ChildSpawner>;
     tools.register(Arc::new(crate::agents::SubagentTool::new(
@@ -277,6 +279,7 @@ pub(in crate::session::turn_loop) fn register_delegation_tools(
         configuration.clone(),
         catalog.clone(),
         factory.providers().clone(),
+        workspace_root.to_path_buf(),
     )));
     tools.register(Arc::new(
         crate::dynamic_workflows::DynamicWorkflowTool::new(
@@ -435,6 +438,7 @@ pub(in crate::session::turn_loop) fn wire_tools(
                 catalog: ctx.catalog,
                 database: ctx.database,
                 events: ctx.events,
+                workspace_root: ctx.workspace_root,
             },
         );
     }

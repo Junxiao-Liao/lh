@@ -11,6 +11,7 @@ use crate::{
             SUBAGENT_CANCELLED, SUBAGENT_NONE, SUBAGENT_STARTED,
         },
     },
+    project_state::project_state_paths,
     prompts::{prompt_text, render_template},
     provider::{ModelReference, ToolCall},
     session_events::{ChildAccess, TaskState},
@@ -394,7 +395,10 @@ impl SubagentTool {
     ) -> ToolResult {
         let mut output = result.report.clone();
         if let Some(file) = &result.output_file {
-            output.push_str(&t!(FULL_REPORT_LINE, path = file.path.as_str()));
+            let readable = file
+                .clone()
+                .resolved_in(&project_state_paths(&self.workspace_root));
+            output.push_str(&t!(FULL_REPORT_LINE, path = readable.path.as_str()));
         }
         let outcome = match result.status {
             TaskState::Completed => ExecutionOutcome::Completed,

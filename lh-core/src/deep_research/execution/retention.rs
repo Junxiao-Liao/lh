@@ -20,8 +20,8 @@ pub(in crate::deep_research) async fn read_tool_body(
     result: &ToolResult,
 ) -> String {
     if let Some(file_ref) = &result.output_file {
-        let full_path =
-            crate::project_state::project_state_directory(workspace_root).join(&file_ref.path);
+        let full_path = crate::project_state::project_state_paths(workspace_root)
+            .resolve_recorded_path(&file_ref.path);
         if let Ok(Ok(text)) =
             tokio::task::spawn_blocking(move || std::fs::read_to_string(&full_path)).await
         {

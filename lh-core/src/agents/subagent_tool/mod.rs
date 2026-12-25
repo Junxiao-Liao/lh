@@ -1,7 +1,7 @@
 mod actions;
 mod parse;
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use rust_i18n::t;
 use serde_json::{Value as Json, json};
@@ -24,6 +24,7 @@ pub(crate) struct SubagentTool {
     pub(super) configuration: SharedConfiguration,
     pub(super) catalog: CatalogStore,
     pub(super) providers: ProviderSet,
+    pub(super) workspace_root: PathBuf,
 }
 
 impl SubagentTool {
@@ -32,12 +33,14 @@ impl SubagentTool {
         configuration: SharedConfiguration,
         catalog: CatalogStore,
         providers: ProviderSet,
+        workspace_root: PathBuf,
     ) -> Self {
         Self {
             spawner,
             configuration,
             catalog,
             providers,
+            workspace_root,
         }
     }
 }

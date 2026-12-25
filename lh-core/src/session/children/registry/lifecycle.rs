@@ -6,6 +6,7 @@ use crate::{
         BUILTIN_BACKEND, ChildCancelScope, ChildEndUpdate, ChildInspection, ChildRunRecord,
         ChildRunResult, ChildSpawnError,
     },
+    project_state::project_state_paths,
     session::children::child_runner,
     session_debug_log::DebugEventKind,
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
@@ -353,7 +354,13 @@ impl ChildRegistry {
                 .map_or_default(|info| info.recent_tool_calls.clone()),
             output_spool_path: inspected
                 .as_ref()
-                .and_then(|info| info.output_spool_path.clone()),
+                .and_then(|info| info.output_spool_path.as_deref())
+                .map(|recorded| {
+                    project_state_paths(&self.inner.assembly.workspace_root)
+                        .resolve_recorded_path(recorded)
+                        .to_string_lossy()
+                        .into_owned()
+                }),
         })
     }
 

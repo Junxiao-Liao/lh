@@ -4,7 +4,7 @@ use rust_i18n::t;
 
 use crate::{
     project_state::{deep_research_directory, deep_research_run_database},
-    store::{TimestampMs, connect, ensure_schema_version},
+    store::{TimestampMs, checkpoint_wal_truncate, connect, ensure_schema_version},
 };
 
 use crate::deep_research::{
@@ -33,6 +33,11 @@ impl DeepResearchDatabase {
 
     pub(crate) fn db(&self) -> toasty::Db {
         self.db.clone()
+    }
+
+    pub(crate) async fn checkpoint_wal_truncate(&self) {
+        let mut db = self.db.clone();
+        checkpoint_wal_truncate(&mut db).await;
     }
 }
 

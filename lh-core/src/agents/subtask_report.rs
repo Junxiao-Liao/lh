@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    project_state::ProjectStatePaths,
     prompts::{prompt_text, render_template},
     provider::Usage,
     session_events::TaskState,
@@ -24,6 +25,15 @@ pub struct SubtaskReport {
     pub usage: Option<Usage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_file: Option<OutputFileReference>,
+}
+
+impl SubtaskReport {
+    pub fn with_output_file_resolved_in(self, project: &ProjectStatePaths) -> Self {
+        Self {
+            output_file: self.output_file.map(|file| file.resolved_in(project)),
+            ..self
+        }
+    }
 }
 
 pub(crate) fn subtask_report_payload(report: &SubtaskReport) -> Result<String, serde_json::Error> {

@@ -6,7 +6,9 @@ use std::{
 
 use fs4::fs_std::FileExt;
 
-use crate::project_state::{read_last_gc_ms_at, user_state_roots};
+use crate::project_state::{
+    database_sidecars, path_with_suffix, read_last_gc_ms_at, user_state_roots,
+};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct AreaUsage {
@@ -217,20 +219,13 @@ fn accumulate_usage(path: &Path, usage: &mut AreaUsage) {
     }
 }
 
-pub(super) fn db_sidecar_paths(db_path: &Path) -> [PathBuf; 6] {
-    let append = |suffix: &str| {
-        let mut name = db_path.as_os_str().to_os_string();
-        name.push(suffix);
-        PathBuf::from(name)
-    };
-    [
-        db_path.to_path_buf(),
-        append("-wal"),
-        append("-shm"),
-        append(".lock"),
-        append(".init.lock"),
-        append(".access.lock"),
-    ]
+pub(super) fn db_sidecar_paths(db_path: &Path) -> Vec<PathBuf> {
+    let lock_files =
+        [".lock", ".init.lock", ".access.lock"].map(|suffix| path_with_suffix(db_path, suffix));
+    std::iter::once(db_path.to_path_buf())
+        .chain(database_sidecars(db_path))
+        .chain(lock_files)
+        .collect()
 }
 
 pub(super) fn is_db_locked(db_path: &Path) -> bool {

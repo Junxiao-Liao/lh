@@ -9,6 +9,7 @@ use crate::{
     agents::ChildSpawner,
     entry_tree::{EntryOrdinal, MessageEntry},
     input_admission::DurableInput,
+    project_state::{ProjectStatePaths, project_state_paths},
     provider::{ModelStreamEvent, Provider},
     request_construction::ContextReport,
     session::{SessionMetadata, UsageTotals, usage_totals},
@@ -164,6 +165,10 @@ impl SessionRunner {
         self.engine
             .approval
             .set_mode_override(mode, "acp_session", now);
+    }
+
+    pub fn project_state(&self) -> ProjectStatePaths {
+        project_state_paths(&self.engine.workspace_root)
     }
 
     pub async fn active_branch_entries(&self) -> Result<Vec<MessageEntry>, TurnLoopError> {

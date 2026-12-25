@@ -161,7 +161,7 @@ pub fn move_dir_or_copy(source: &Path, destination: &Path) -> io::Result<()> {
     }
 }
 
-fn temp_sibling(destination: &Path) -> PathBuf {
+pub(super) fn temp_sibling(destination: &Path) -> PathBuf {
     let file_name = destination.file_name().map_or_else(
         || "item".to_owned(),
         |name| name.to_string_lossy().into_owned(),

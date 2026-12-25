@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use lh_core::api::agents::{payload_subtask_report, render_subtask_report};
 use lh_core::api::models::{ReasoningBlock, ToolCall};
+use lh_core::api::project_state::ProjectStatePaths;
 use lh_core::api::session::{EntryKind, MessageEntry, TaskState, payload_partial_assistant};
 use lh_core::api::tools::{ExecutionOutcome, Termination, ToolResult};
 use rust_i18n::t;
@@ -29,7 +30,10 @@ struct CompactionSummaryPayload {
     covered_end: i64,
 }
 
-pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
+pub fn build_tree(
+    entries: &[MessageEntry],
+    project: &ProjectStatePaths,
+) -> (Vec<TreeNode>, Vec<usize>) {
     let mut nodes: Vec<TreeNode> = Vec::with_capacity(entries.len());
     let mut ordinal_to_idx: HashMap<i64, usize> = HashMap::with_capacity(entries.len());
     let mut call_to_idx: HashMap<String, usize> = HashMap::new();
@@ -37,7 +41,7 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
     for entry in entries {
         let idx = nodes.len();
         ordinal_to_idx.insert(entry.ordinal.0, idx);
-        let node = build_entry_node(entry, idx, &mut nodes, &mut call_to_idx);
+        let node = build_entry_node(entry, idx, &mut nodes, &mut call_to_idx, project);
         nodes.push(node);
     }
 
@@ -62,6 +66,7 @@ fn build_entry_node(
     idx: usize,
     nodes: &mut [TreeNode],
     call_to_idx: &mut HashMap<String, usize>,
+    project: &ProjectStatePaths,
 ) -> TreeNode {
     match entry.kind {
         EntryKind::UserMessage => {
@@ -115,7 +120,7 @@ fn build_entry_node(
             children: Vec::new(),
         },
         EntryKind::CompactionSummary => build_compaction_node(entry),
-        EntryKind::SubtaskReport => build_subtask_report_node(entry),
+        EntryKind::SubtaskReport => build_subtask_report_node(entry, project),
     }
 }
 
@@ -279,7 +284,7 @@ fn build_compaction_node(entry: &MessageEntry) -> TreeNode {
     }
 }
 
-fn build_subtask_report_node(entry: &MessageEntry) -> TreeNode {
+fn build_subtask_report_node(entry: &MessageEntry, project: &ProjectStatePaths) -> TreeNode {
     let (ok, summary, preview, full_text) = match payload_subtask_report(&entry.payload) {
         Ok(report) => {
             let ok = match report.status {
@@ -294,7 +299,7 @@ fn build_subtask_report_node(entry: &MessageEntry) -> TreeNode {
                 format!("{} \"{label}\"", report.agent)
             };
             let preview = report.report.clone();
-            let full_text = render_subtask_report(&report);
+            let full_text = render_subtask_report(&report.with_output_file_resolved_in(project));
             (ok, summary, preview, full_text)
         }
         Err(_) => (

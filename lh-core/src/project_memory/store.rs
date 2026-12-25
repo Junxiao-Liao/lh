@@ -23,10 +23,7 @@ use super::{
     },
 };
 use crate::{
-    project_state::{
-        copy_directory_if_empty, legacy_project_memory_directory, project_memory_directory,
-        write_atomic,
-    },
+    project_state::{project_memory_directory, write_atomic},
     store::TimestampMs,
 };
 
@@ -41,12 +38,9 @@ pub(crate) struct ProjectMemory {
 
 impl ProjectMemory {
     pub(crate) fn new(workspace_root: &Path) -> Self {
-        let memory_root = project_memory_directory(workspace_root);
-        let _ = copy_directory_if_empty(
-            &legacy_project_memory_directory(workspace_root),
-            &memory_root,
-        );
-        Self { memory_root }
+        Self {
+            memory_root: project_memory_directory(workspace_root),
+        }
     }
 
     pub(crate) async fn index(&self) -> Result<MemoryIndex, ProjectMemoryError> {
