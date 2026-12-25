@@ -4,7 +4,6 @@ mod state;
 
 use std::{fs, path::Path, time::Duration};
 
-use fs4::fs_std::FileExt;
 use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
 
@@ -141,16 +140,16 @@ fn lock_official_state(
     lock_file: &fs::File,
     cancel: &CancellationToken,
 ) -> Result<(), CommandFailure> {
-    while !lock_file
-        .try_lock_exclusive()
-        .map_err(|error| error.to_string())?
-    {
-        if cancel.is_cancelled() {
-            return Err(official_interrupted());
+    loop {
+        match lock_file.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(fs::TryLockError::Error(error)) => return Err(error.to_string().into()),
+            Err(fs::TryLockError::WouldBlock) if cancel.is_cancelled() => {
+                return Err(official_interrupted());
+            }
+            Err(fs::TryLockError::WouldBlock) => std::thread::sleep(LOCK_RETRY_INTERVAL),
         }
-        std::thread::sleep(LOCK_RETRY_INTERVAL);
     }
-    Ok(())
 }
 
 fn reconcile_one_official(

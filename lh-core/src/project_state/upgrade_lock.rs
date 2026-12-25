@@ -4,8 +4,6 @@ use std::{
     path::Path,
 };
 
-use fs4::fs_std::FileExt;
-
 use super::{roots::UserStateRoots, state_error::StateError};
 
 pub(super) fn with_upgrade_lock<T>(
@@ -16,7 +14,7 @@ pub(super) fn with_upgrade_lock<T>(
     let lock =
         lock_exclusively(&path).map_err(|source| StateError::LockUpgrade { path, source })?;
     let result = action();
-    let _ = FileExt::unlock(&lock);
+    let _ = lock.unlock();
     result
 }
 
@@ -30,6 +28,6 @@ fn lock_exclusively(path: &Path) -> io::Result<File> {
         .create(true)
         .truncate(false)
         .open(path)?;
-    FileExt::lock_exclusive(&file)?;
+    file.lock()?;
     Ok(file)
 }

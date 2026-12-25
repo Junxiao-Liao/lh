@@ -12,7 +12,6 @@ base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 dirs = "7"
 flate2 = "1"
-fs4 = "0.13.1"
 futures-util = "0.3"
 hex = "0.4"
 lh-core = { path = "lh-core" }

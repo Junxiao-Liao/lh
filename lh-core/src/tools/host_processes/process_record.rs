@@ -5,7 +5,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use fs4::fs_std::FileExt;
 use serde::{Deserialize, Serialize};
 
 use crate::project_state::current_user_state_roots;
@@ -47,7 +46,7 @@ impl ProcessRecord {
             .create_new(true)
             .open(&path)?;
         let mut record = Self { path, file };
-        record.file.lock_exclusive()?;
+        record.file.lock()?;
         record.file.write_all(&content)?;
         Ok(record)
     }
@@ -69,15 +68,13 @@ impl ProcessRecord {
 impl Drop for ProcessRecord {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
-        let _ = FileExt::unlock(&self.file);
+        let _ = self.file.unlock();
     }
 }
 
 fn take_over(path: PathBuf) -> Option<(RecordedTree, ProcessRecord)> {
     let mut file = OpenOptions::new().read(true).write(true).open(&path).ok()?;
-    if !matches!(file.try_lock_exclusive(), Ok(true)) {
-        return None;
-    }
+    file.try_lock().ok()?;
     let mut content = String::new();
     file.read_to_string(&mut content).ok()?;
     if content.is_empty() {

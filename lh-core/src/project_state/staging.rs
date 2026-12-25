@@ -5,8 +5,6 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use fs4::fs_std::FileExt;
-
 const STAGING_LOCK_FILE: &str = ".lock";
 const ORPHAN_STAGING_MAX_AGE: Duration = Duration::from_secs(60 * 60);
 
@@ -33,7 +31,7 @@ impl StagingDirectory {
             .truncate(false)
             .open(&lock_path)
             .and_then(|file| {
-                file.try_lock_exclusive()?;
+                file.try_lock()?;
                 Ok(file)
             });
         match lock_result {
@@ -115,7 +113,7 @@ fn is_stale_staging_directory(path: &Path) -> bool {
     let Ok(file) = OpenOptions::new().read(true).write(true).open(&lock_path) else {
         return false;
     };
-    let unlocked = matches!(file.try_lock_exclusive(), Ok(true));
+    let unlocked = file.try_lock().is_ok();
     if unlocked {
         let _ = file.unlock();
     }
