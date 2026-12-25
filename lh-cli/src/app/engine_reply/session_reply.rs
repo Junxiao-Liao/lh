@@ -9,6 +9,7 @@ use crate::{
         state::{AppState, EngineMessage, Overlay, SessionState, ToastKind, TurnOutcome},
     },
     composer::{Menu, MenuKind, detect_trigger},
+    paths::short_path,
 };
 
 pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
@@ -106,10 +107,10 @@ fn export_finished(
     result: Result<std::path::PathBuf, String>,
 ) -> Vec<Effect> {
     match result {
-        Ok(path) => state.set_toast(
-            t!("app.exported", path = path.display().to_string()),
-            ToastKind::Success,
-        ),
+        Ok(path) => {
+            let shown = short_path(&path, &state.workspace_root, &state.home);
+            state.set_toast(t!("app.exported", path = shown), ToastKind::Success);
+        }
         Err(error) => state.set_toast(
             t!("app.export_failed", detail = error.as_str()),
             ToastKind::Error,

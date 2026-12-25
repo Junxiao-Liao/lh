@@ -7,6 +7,7 @@ use super::{
     view::{SkillRow, SkillsView},
 };
 use crate::{
+    paths::short_path,
     theme::Theme,
     ui::{
         HitMap, HitTarget, PickListSpec, PickRow, ScreenWithInput, draw_empty_screen,
@@ -88,14 +89,8 @@ fn about(row: &SkillRow, spec: &SkillsDrawSpec<'_>) -> String {
 }
 
 fn shown_path(path: Option<&Path>, spec: &SkillsDrawSpec<'_>) -> String {
-    let Some(path) = path else {
-        return tr(strings::BUILT_IN);
-    };
-    if let Ok(inside) = path.strip_prefix(spec.workspace_root) {
-        return inside.display().to_string();
-    }
-    match path.strip_prefix(spec.home) {
-        Ok(inside) => format!("~/{}", inside.display()),
-        Err(_) => path.display().to_string(),
-    }
+    path.map_or_else(
+        || tr(strings::BUILT_IN),
+        |path| short_path(path, spec.workspace_root, spec.home),
+    )
 }

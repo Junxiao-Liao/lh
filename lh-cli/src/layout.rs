@@ -52,7 +52,7 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
     } else {
         0
     };
-    let toast_h = toast_rows.min(height / 6);
+    let toast_h = toast_rows.min(height / 4);
     let footer_h = task_rows.min(height.saturating_sub(header_h + header_rule_h + status_h + 2));
 
     let max_composer = height
