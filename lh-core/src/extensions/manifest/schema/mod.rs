@@ -66,7 +66,6 @@ pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
         description: raw.description,
         entry: raw.entry,
         default_enabled: raw.default_enabled,
-        role_priority: raw.role_priority,
         primitives,
         kinds,
         provider,

@@ -3,7 +3,6 @@ version = "0.1.0"
 description = "Local Python ddgs CLI web search executed directly without a shell"
 entry = "main.lua"
 default_enabled = false
-role_priority = 30
 primitives = ["exec"]
 kinds = ["tool"]
 

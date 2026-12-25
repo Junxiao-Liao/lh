@@ -16,7 +16,6 @@ pub struct Manifest {
     pub description: Option<String>,
     pub entry: Option<String>,
     pub default_enabled: bool,
-    pub role_priority: Option<i32>,
     pub primitives: Vec<Primitive>,
     pub kinds: Vec<Kind>,
     pub provider: Option<ProviderDeclaration>,

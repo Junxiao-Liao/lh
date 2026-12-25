@@ -3,7 +3,6 @@ version = "0.1.0"
 description = "Self-hosted Crawl4AI REST API fetcher with JS rendering and native markdown"
 entry = "main.lua"
 default_enabled = false
-role_priority = 60
 primitives = ["fetch"]
 kinds = ["tool"]
 

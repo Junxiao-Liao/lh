@@ -3,7 +3,6 @@ version = "0.1.0"
 description = "Self-hosted Firecrawl or Crawlit-compatible API scraper with optional search"
 entry = "main.lua"
 default_enabled = false
-role_priority = 65
 primitives = ["fetch"]
 kinds = ["tool"]
 

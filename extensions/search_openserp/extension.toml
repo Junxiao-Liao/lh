@@ -3,7 +3,6 @@ version = "0.1.0"
 description = "Self-hosted OpenSERP REST API web search with optional markdown extraction"
 entry = "main.lua"
 default_enabled = false
-role_priority = 45
 primitives = ["fetch"]
 kinds = ["tool"]
 

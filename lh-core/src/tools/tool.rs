@@ -32,10 +32,6 @@ pub trait Tool: Send + Sync {
         ToolRole::General
     }
 
-    fn role_priority(&self) -> i32 {
-        0
-    }
-
     fn execution_location(&self) -> ExecutionLocation {
         ExecutionLocation::Host
     }
@@ -73,20 +69,6 @@ impl ToolRegistry {
 
     pub fn register(&mut self, tool: Arc<dyn Tool>) {
         self.tools.insert(tool.name().to_owned(), tool);
-    }
-
-    pub fn tools_with_role(&self, role: ToolRole) -> Vec<String> {
-        let mut entries: Vec<(i32, &str)> = self
-            .tools
-            .values()
-            .filter(|tool| tool.role() == role)
-            .map(|tool| (tool.role_priority(), tool.name()))
-            .collect();
-        entries.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(right.1)));
-        entries
-            .into_iter()
-            .map(|(_, name)| name.to_owned())
-            .collect()
     }
 
     pub fn definitions(&self) -> Vec<ToolDefinition> {

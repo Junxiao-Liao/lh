@@ -3,7 +3,6 @@ version = "0.1.0"
 description = "Self-hosted searxNcrawl search and JS-rendered markdown fetch, or SearCrawl search with page text"
 entry = "main.lua"
 default_enabled = false
-role_priority = 55
 primitives = ["fetch"]
 kinds = ["tool"]
 

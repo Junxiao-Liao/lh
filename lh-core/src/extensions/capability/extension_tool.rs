@@ -21,7 +21,6 @@ pub(crate) struct ExtensionTool {
     extension_name: String,
     runtime: Arc<ExtensionRuntime>,
     registration: ToolRegistration,
-    role_priority: i32,
     declared: Vec<Primitive>,
     config_keys: Vec<ConfigKeyDecl>,
     secrets: Vec<SecretDecl>,
@@ -54,7 +53,6 @@ impl ExtensionTool {
             extension_name: spec.extension_name,
             runtime: spec.runtime,
             registration: spec.registration,
-            role_priority: 0,
             declared: spec.declared,
             config_keys: spec.config_keys,
             secrets: spec.secrets,
@@ -66,11 +64,6 @@ impl ExtensionTool {
             mcp_manager: None,
             events: None,
         }
-    }
-
-    pub(crate) fn with_role_priority(mut self, role_priority: i32) -> Self {
-        self.role_priority = role_priority;
-        self
     }
 
     pub(crate) fn with_events(mut self, events: Arc<dyn EventSink>) -> Self {
@@ -103,10 +96,6 @@ impl Tool for ExtensionTool {
 
     fn role(&self) -> ToolRole {
         self.registration.role
-    }
-
-    fn role_priority(&self) -> i32 {
-        self.role_priority
     }
 
     async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {

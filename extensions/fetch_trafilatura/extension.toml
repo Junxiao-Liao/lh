@@ -3,7 +3,6 @@ version = "0.1.0"
 description = "Local Trafilatura CLI article and documentation extraction without a browser"
 entry = "main.lua"
 default_enabled = false
-role_priority = 35
 primitives = ["exec"]
 kinds = ["tool"]
 

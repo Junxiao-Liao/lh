@@ -3,7 +3,6 @@ version = "0.2.0"
 description = "Zero-key DuckDuckGo HTML web search with deduplicated ranked results"
 entry = "main.lua"
 default_enabled = true
-role_priority = 10
 primitives = ["fetch"]
 kinds = ["tool"]
 

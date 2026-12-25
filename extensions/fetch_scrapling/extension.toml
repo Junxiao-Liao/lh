@@ -3,7 +3,6 @@ version = "0.1.0"
 description = "Local Scrapling CLI fetcher with optional headless browser rendering"
 entry = "main.lua"
 default_enabled = false
-role_priority = 55
 primitives = ["exec"]
 kinds = ["tool"]
 

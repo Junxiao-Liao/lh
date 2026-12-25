@@ -208,7 +208,6 @@ pub(in crate::session::turn_loop) fn register_extension_tools(
                         configuration: Some(configuration.clone()),
                         credentials: extension_credentials.cloned(),
                     })
-                    .with_role_priority(extension.role_priority.unwrap_or(0))
                     .with_mcp_manager(mcp_manager.cloned())
                     .with_events(Arc::clone(events)),
                 ));

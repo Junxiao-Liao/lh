@@ -3,7 +3,6 @@ version = "0.1.0"
 description = "Self-hosted Searcharvester search and markdown page extraction"
 entry = "main.lua"
 default_enabled = false
-role_priority = 55
 primitives = ["fetch"]
 kinds = ["tool"]
 

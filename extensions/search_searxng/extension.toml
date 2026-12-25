@@ -3,7 +3,6 @@ version = "0.1.0"
 description = "Self-hosted SearXNG JSON API web search backend"
 entry = "main.lua"
 default_enabled = false
-role_priority = 50
 primitives = ["fetch"]
 kinds = ["tool"]
 

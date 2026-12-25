@@ -17,8 +17,6 @@ pub(super) struct RawManifest {
     #[serde(default = "default_true")]
     pub(super) default_enabled: bool,
     #[serde(default)]
-    pub(super) role_priority: Option<i32>,
-    #[serde(default)]
     pub(super) primitives: Vec<String>,
     #[serde(default)]
     pub(super) kinds: Vec<String>,
