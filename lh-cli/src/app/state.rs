@@ -25,6 +25,9 @@ pub enum ToastKind {
     Error,
 }
 
+const TOAST_MIN_MS: u64 = 4500;
+const TOAST_MS_PER_CHARACTER: u64 = 75;
+
 #[derive(Clone, Debug)]
 pub struct Toast {
     pub text: String,
@@ -456,7 +459,10 @@ impl AppState {
     }
 
     pub fn set_toast(&mut self, text: impl Into<String>, kind: ToastKind) {
-        self.toast = Some(Toast::temporary(text, kind, 4500));
+        let text = text.into();
+        let reading_time_ms =
+            TOAST_MIN_MS.max(text.chars().count() as u64 * TOAST_MS_PER_CHARACTER);
+        self.toast = Some(Toast::temporary(text, kind, reading_time_ms));
     }
 
     pub fn set_sticky_toast(&mut self, text: impl Into<String>, kind: ToastKind) {

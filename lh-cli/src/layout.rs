@@ -27,7 +27,7 @@ pub struct LayoutSpec {
     pub composer_lines: u16,
     pub task_count: usize,
     pub footer_focus_rows: u16,
-    pub has_toast: bool,
+    pub toast_rows: u16,
     pub dock_lines: u16,
     pub waiting_prompt_rows: u16,
 }
@@ -39,7 +39,7 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
         composer_lines,
         task_count,
         footer_focus_rows,
-        has_toast,
+        toast_rows,
         dock_lines,
         waiting_prompt_rows,
     } = *spec;
@@ -48,13 +48,13 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
     let header_rule_h = u16::from(height >= 9 && header_h > 0);
     let status_h = if height >= 2 { 1 } else { 0 };
     let show_rules = height >= 9;
-    let suppress_composer_top_rule = dock_lines > 0 && !has_toast;
+    let suppress_composer_top_rule = dock_lines > 0 && toast_rows == 0;
     let rules_h = if show_rules {
         if suppress_composer_top_rule { 1 } else { 2 }
     } else {
         0
     };
-    let toast_h = if has_toast && height >= 6 { 1 } else { 0 };
+    let toast_h = toast_rows.min(height / 6);
     let raw_footer = if task_count > 0 {
         (task_count as u16).min(MAX_FOOTER_LINES) + 1 + footer_focus_rows
     } else {

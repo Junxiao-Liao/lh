@@ -69,3 +69,23 @@ fn the_lines_below_are_counted_once() {
     let screen = wait_for(&mut pty, "Jump to bottom");
     assert!(!screen.contains("↑ "), "{screen}");
 }
+
+#[test]
+fn the_path_of_an_export_is_readable_in_a_narrow_terminal() {
+    let server = MockLlmServer::start_texts(vec![text("ANSWER_END")]);
+    let fixture = fixture_with("export-path", &server);
+    let mut pty = open(&fixture, 50, 24);
+    pty.write("hello\r").unwrap();
+    wait_for_end_of_turn(&mut pty, "ANSWER_END");
+    pty.write("/export\r").unwrap();
+    let screen = wait_for(&mut pty, ".md");
+    let shown = screen.split_whitespace().collect::<String>();
+    let exports = fixture.exports_dir();
+    assert!(shown.contains(&exports.display().to_string()), "{screen}");
+    let file = std::fs::read_dir(&exports)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .next()
+        .unwrap();
+    assert!(shown.contains(&file), "{screen}");
+}

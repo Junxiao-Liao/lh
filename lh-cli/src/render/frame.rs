@@ -173,7 +173,10 @@ pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) ->
         footer_focus_rows: state
             .active_session()
             .map_or(0, |session| focus_rows(state, session, area.width)),
-        has_toast: state.toast.is_some(),
+        toast_rows: state
+            .toast
+            .as_ref()
+            .map_or(0, |toast| chrome::toast_rows(&toast.text, area.width)),
         dock_lines,
         waiting_prompt_rows: state.active_session().map_or(0, waiting_prompts::row_count),
     });
@@ -252,12 +255,10 @@ fn draw_session_body(
         };
     }
     if let (Some(toast_area), Some(toast)) = (regions.toast, &state.toast) {
-        let toast_width =
-            chrome::draw_toast(frame, &toast.text, toast.kind, toast_area, &state.theme);
-        metrics.hit_map.push_target(
-            Rect::new(toast_area.x, toast_area.y, toast_width, 1),
-            HitTarget::ToastDismiss,
-        );
+        let covered = chrome::draw_toast(frame, toast, toast_area, &state.theme);
+        metrics
+            .hit_map
+            .push_target(covered, HitTarget::ToastDismiss);
     }
     draw_composer(frame, state, session, regions, metrics);
     draw_status_bar(frame, state, session, regions.status, metrics);
