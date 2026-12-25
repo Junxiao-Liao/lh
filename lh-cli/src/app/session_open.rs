@@ -107,6 +107,7 @@ pub(super) async fn finish_session_open(
     match result {
         Ok(bridge) => {
             handles.bridges.insert(id.clone(), bridge);
+            handles.start_storage_cleanup();
             let follow_up = match after {
                 PendingSessionAction::Submit { text } => Effect::Submit { session: id, text },
                 PendingSessionAction::OpenHistory => Effect::OpenSession { id },

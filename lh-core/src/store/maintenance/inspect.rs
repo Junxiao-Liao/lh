@@ -6,7 +6,10 @@ use std::{
 
 use fs4::fs_std::FileExt;
 
-use crate::project_state::{read_last_gc_ms_at, user_state_roots};
+use crate::{
+    project_state::{read_last_gc_ms_at, user_state_roots},
+    store::{DatabaseUseLock, lease::access_lock_path},
+};
 
 use super::{
     items::{database_files, recorded_parents},
@@ -262,25 +265,22 @@ pub(super) fn db_sidecar_paths(db_path: &Path) -> [PathBuf; 6] {
 }
 
 pub(super) fn is_db_locked(db_path: &Path) -> bool {
-    for suffix in [".lock", ".access.lock"] {
-        let mut name = db_path.as_os_str().to_os_string();
-        name.push(suffix);
-        let lock_path = PathBuf::from(name);
-        if !lock_path.is_file() {
-            continue;
-        }
-        let Ok(file) = OpenOptions::new().read(true).write(true).open(&lock_path) else {
-            return true;
-        };
-        match file.try_lock_exclusive() {
-            Ok(true) => {
-                let _ = file.unlock();
-            }
-            Ok(false) => return true,
-            Err(_) => return true,
-        }
+    is_lock_file_held(&DatabaseUseLock::path_for(db_path))
+        || is_lock_file_held(&access_lock_path(db_path))
+}
+
+pub(super) fn is_lock_file_held(lock_path: &Path) -> bool {
+    if !lock_path.is_file() {
+        return false;
     }
-    false
+    let Ok(file) = OpenOptions::new().read(true).write(true).open(lock_path) else {
+        return true;
+    };
+    let acquired = matches!(file.try_lock_exclusive(), Ok(true));
+    if acquired {
+        let _ = file.unlock();
+    }
+    !acquired
 }
 
 pub(super) fn db_modified_ms(db_path: &Path) -> i64 {

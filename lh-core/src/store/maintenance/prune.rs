@@ -47,8 +47,8 @@ pub async fn maybe_run_throttled_gc(
     {
         return None;
     }
-    record_last_gc_ms_at(project_dir, now.0);
     let mut report = prune_project(project_dir, policy, false, now).await;
+    record_last_gc_ms_at(project_dir, now.0);
     report.staging_bytes_removed = report
         .staging_bytes_removed
         .saturating_add(staging_bytes_removed);
@@ -126,7 +126,7 @@ pub async fn prune_project(
     if dry_run {
         return report.merged(PruneReport::planned(&plan));
     }
-    let removed = carry_out(&plan);
+    let removed = carry_out(&plan).await;
     if removed.removed_items() > 0 {
         compact_database(&project_dir.join("config.db")).await;
     }

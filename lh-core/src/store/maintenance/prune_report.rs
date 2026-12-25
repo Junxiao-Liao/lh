@@ -17,7 +17,11 @@ impl PruneReport {
     pub(super) fn planned(plan: &RemovalPlan) -> Self {
         let conversations = plan.conversations.iter().map(Self::planned_conversation);
         let runs = plan.runs.iter().map(|run| Self::for_run(run.total_bytes));
-        let spools = plan.spools.iter().map(|file| Self::for_spool(file.bytes));
+        let spools = plan
+            .spools
+            .iter()
+            .flat_map(|trim| &trim.files)
+            .map(|file| Self::for_spool(file.bytes));
         conversations
             .chain(runs)
             .chain(spools)

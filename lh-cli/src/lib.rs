@@ -44,6 +44,7 @@ pub mod sessions;
 pub mod skills;
 pub mod startup;
 pub mod status_line;
+mod storage_cleanup;
 pub mod storage_cmd;
 pub mod strings;
 pub mod subtask;

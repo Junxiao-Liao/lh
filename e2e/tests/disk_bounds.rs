@@ -9,6 +9,8 @@
 mod retention_conversations;
 #[path = "disk_bounds/retention_gc.rs"]
 mod retention_gc;
+#[path = "disk_bounds/retention_in_use.rs"]
+mod retention_in_use;
 #[path = "disk_bounds/spool_caps.rs"]
 mod spool_caps;
 #[path = "disk_bounds/wal_checkpoint.rs"]

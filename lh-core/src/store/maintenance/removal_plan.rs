@@ -1,6 +1,7 @@
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap},
+    path::PathBuf,
 };
 
 use crate::store::TimestampMs;
@@ -14,7 +15,7 @@ const MS_PER_DAY: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Clone, Debug)]
 pub(super) struct Conversation {
-    pub(super) id: String,
+    pub(super) db_path: PathBuf,
     pub(super) parent: Option<StoredSession>,
     pub(super) children: Vec<StoredSession>,
 }
@@ -43,10 +44,16 @@ impl Conversation {
 }
 
 #[derive(Clone, Debug)]
+pub(super) struct SpoolTrim {
+    pub(super) conversation: Conversation,
+    pub(super) files: Vec<SpoolFile>,
+}
+
+#[derive(Clone, Debug)]
 pub(super) struct RemovalPlan {
     pub(super) conversations: Vec<Conversation>,
     pub(super) runs: Vec<StoredItem>,
-    pub(super) spools: Vec<SpoolFile>,
+    pub(super) spools: Vec<SpoolTrim>,
 }
 
 pub(super) fn plan_removal(
@@ -109,7 +116,7 @@ fn group_conversations(sessions: Vec<StoredSession>) -> Vec<Conversation> {
         let conversation = conversations
             .entry(id.clone())
             .or_insert_with(|| Conversation {
-                id,
+                db_path: session.item.db_path.with_file_name(format!("{id}.db")),
                 parent: None,
                 children: Vec::new(),
             });
@@ -193,10 +200,15 @@ fn plan_over_budget(
     RemovalPlan {
         conversations,
         runs,
-        spools: trimmed
+        spools: kept_newest_first
             .into_iter()
-            .take_while(|(position, _)| *position < still_kept)
-            .flat_map(|(_, files)| files)
+            .enumerate()
+            .filter_map(|(position, conversation)| {
+                Some(SpoolTrim {
+                    files: trimmed.remove(&position)?,
+                    conversation,
+                })
+            })
             .collect(),
     }
 }

@@ -1,70 +1,109 @@
 use std::{fs, path::Path};
 
 use crate::store::{
-    SQLITE_INCREMENTAL_VACUUM_PAGES, checkpoint_wal_truncate, connect_existing_raw,
-    incremental_vacuum,
+    DatabaseUseLock, SQLITE_INCREMENTAL_VACUUM_PAGES, checkpoint_wal_truncate,
+    connect_existing_raw, incremental_vacuum, lease::access_lock_path,
 };
 
 use super::{
-    inspect::{db_sidecar_paths, directory_usage},
+    inspect::{db_modified_ms, db_sidecar_paths, directory_usage, is_lock_file_held},
     items::StoredItem,
     prune_report::PruneReport,
-    removal_plan::{Conversation, RemovalPlan},
+    removal_plan::{Conversation, RemovalPlan, SpoolTrim},
+    session_record::read_session_record,
 };
 
-pub(super) fn carry_out(plan: &RemovalPlan) -> PruneReport {
-    let conversations = plan.conversations.iter().map(remove_conversation);
-    let runs = plan
-        .runs
+pub(super) async fn carry_out(plan: &RemovalPlan) -> PruneReport {
+    let mut report = PruneReport::default();
+    for conversation in &plan.conversations {
+        report = report.merged(remove_conversation(conversation).await);
+    }
+    for trim in &plan.spools {
+        report = report.merged(trim_spools(trim).await);
+    }
+    plan.runs
         .iter()
-        .filter_map(remove_item)
-        .map(PruneReport::for_run);
-    let spools = plan
-        .spools
-        .iter()
-        .filter_map(|file| remove_file(&file.path))
-        .map(PruneReport::for_spool);
-    conversations
-        .chain(runs)
-        .chain(spools)
-        .fold(PruneReport::default(), PruneReport::merged)
+        .filter_map(remove_run)
+        .map(PruneReport::for_run)
+        .fold(report, PruneReport::merged)
 }
 
-fn remove_conversation(conversation: &Conversation) -> PruneReport {
+async fn remove_conversation(conversation: &Conversation) -> PruneReport {
+    let Some(_lock) = lock_if_still_unused(conversation).await else {
+        return PruneReport::default();
+    };
     let parent = match &conversation.parent {
         Some(parent) => match remove_item(&parent.item) {
             Some(bytes) => PruneReport::for_session(bytes),
             None => return PruneReport::default(),
         },
-        None if missing_parent_is_stored(conversation) => return PruneReport::default(),
         None => PruneReport::default(),
     };
     conversation
         .children
         .iter()
-        .filter_map(|child| remove_item(&child.item))
+        .filter_map(|child| {
+            let _lock = lock_unused(&child.item.db_path)?;
+            remove_item(&child.item)
+        })
         .map(PruneReport::for_child_session)
         .fold(parent, PruneReport::merged)
 }
 
-fn missing_parent_is_stored(conversation: &Conversation) -> bool {
-    let database_name = format!("{}.db", conversation.id);
-    conversation.children.iter().any(|child| {
-        child
-            .item
-            .db_path
-            .with_file_name(&database_name)
-            .try_exists()
-            .unwrap_or(true)
-    })
+async fn trim_spools(trim: &SpoolTrim) -> PruneReport {
+    let Some(_lock) = lock_if_still_unused(&trim.conversation).await else {
+        return PruneReport::default();
+    };
+    trim.files
+        .iter()
+        .filter_map(|file| remove_file(&file.path))
+        .map(PruneReport::for_spool)
+        .fold(PruneReport::default(), PruneReport::merged)
+}
+
+fn remove_run(run: &StoredItem) -> Option<u64> {
+    let _lock = lock_unused(&run.db_path)?;
+    if db_modified_ms(&run.db_path) > run.last_used_ms {
+        return None;
+    }
+    remove_item(run)
+}
+
+async fn lock_if_still_unused(conversation: &Conversation) -> Option<DatabaseUseLock> {
+    let lock = lock_unused(&conversation.db_path)?;
+    let parent_is_unchanged = match &conversation.parent {
+        Some(parent) => is_unchanged(&parent.item).await,
+        None => matches!(conversation.db_path.try_exists(), Ok(false)),
+    };
+    if !parent_is_unchanged {
+        return None;
+    }
+    for child in &conversation.children {
+        let _child_lock = lock_unused(&child.item.db_path)?;
+        if !is_unchanged(&child.item).await {
+            return None;
+        }
+    }
+    Some(lock)
+}
+
+async fn is_unchanged(item: &StoredItem) -> bool {
+    read_session_record(&item.db_path).await.last_used_ms <= item.last_used_ms
+}
+
+fn lock_unused(db_path: &Path) -> Option<DatabaseUseLock> {
+    let lock = DatabaseUseLock::try_acquire(db_path).ok().flatten()?;
+    (!is_lock_file_held(&access_lock_path(db_path))).then_some(lock)
 }
 
 fn remove_item(item: &StoredItem) -> Option<u64> {
+    let held_lock_file = DatabaseUseLock::path_for(&item.db_path);
     let output_bytes = remove_directory(&item.item_dir);
     let database_bytes = remove_file(&item.db_path)?;
     Some(
         db_sidecar_paths(&item.db_path)
             .iter()
+            .filter(|path| **path != held_lock_file)
             .filter_map(|path| remove_file(path))
             .fold(
                 output_bytes.saturating_add(database_bytes),
