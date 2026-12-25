@@ -52,3 +52,22 @@ fn the_hint_of_a_field_stays_in_place_when_the_field_is_chosen() {
     );
     assert_eq!(text_position(&chosen, "default: 0.1.0"), before, "{chosen}");
 }
+
+#[test]
+fn only_the_chosen_value_of_a_form_is_in_brackets() {
+    let fixture = configured("screens-form-choice");
+    let mut pty = fixture.spawn_tui(60, 20);
+    wait_for(&mut pty, "Quick Start");
+    open_new_lua_extension(&mut pty);
+    let form = pty.screen_text();
+    let kind = line_containing(&form, "Kind").unwrap();
+    assert!(kind.contains("[tool]"), "{form}");
+    assert!(!kind.contains("[command]"), "{form}");
+    press(&mut pty, DOWN);
+    let chosen = wait_for_screen(&mut pty, |s| selected_row(s).contains("Kind"), "the kind");
+    assert_eq!(
+        text_position(&chosen, "command"),
+        text_position(&form, "command"),
+        "{chosen}"
+    );
+}

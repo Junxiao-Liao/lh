@@ -76,10 +76,7 @@ fn segment(option: &str, selected: bool, focused: bool, theme: &Theme) -> Span<'
             Span::styled(format!("[{option}]"), raised.bg(theme.surface_raised))
         }
         (true, false) => Span::styled(format!("[{option}]"), raised),
-        (false, true) => Span::styled(option.to_owned(), Style::default().fg(theme.text_muted)),
-        (false, false) => {
-            Span::styled(format!("[{option}]"), Style::default().fg(theme.text_muted))
-        }
+        (false, _) => Span::styled(format!(" {option} "), Style::default().fg(theme.text_muted)),
     }
 }
 
