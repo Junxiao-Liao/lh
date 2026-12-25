@@ -66,6 +66,7 @@ fn a_damaged_configuration_database_is_reported_at_once_with_its_cause() {
         errors.contains("open the database in") && errors.contains("config.db"),
         "{errors}"
     );
+    assert_eq!(errors.matches("invalid page size").count(), 1, "{errors}");
     assert!(!errors.contains("busy"), "{errors}");
     assert!(
         elapsed < Duration::from_secs(4),

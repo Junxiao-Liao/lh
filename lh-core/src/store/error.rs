@@ -1,4 +1,4 @@
-use std::{error::Error, fmt, io, path::PathBuf, sync::Arc};
+use std::{collections::HashSet, error::Error, fmt, io, path::PathBuf, sync::Arc};
 
 use rust_i18n::t;
 
@@ -73,7 +73,7 @@ impl fmt::Display for DatabaseError {
                     DATABASE,
                     path = path.display(),
                     operation = operation.as_str(),
-                    source = source
+                    source = without_repeated_causes(&source.to_string())
                 )
             ),
             Self::UnsupportedSchemaVersion {
@@ -105,6 +105,15 @@ impl Error for DatabaseError {
             _ => None,
         }
     }
+}
+
+fn without_repeated_causes(message: &str) -> String {
+    let mut seen = HashSet::new();
+    message
+        .split(": ")
+        .filter(|cause| seen.insert(*cause))
+        .collect::<Vec<_>>()
+        .join(": ")
 }
 
 pub(super) fn is_busy(error: &toasty::Error) -> bool {
