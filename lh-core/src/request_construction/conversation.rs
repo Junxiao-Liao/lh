@@ -6,7 +6,7 @@ use crate::{
     compaction::{MaskPlan, decode_summary, render_summary_message},
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text, payload_partial_assistant},
     project_state::ProjectStatePaths,
-    provider::ModelMessage,
+    provider::{ModelMessage, ReasoningBlock},
     tools::results::{OutputFiles, payload_tool_call, payload_tool_result, render_tool_result},
 };
 
@@ -15,6 +15,7 @@ pub(crate) async fn conversation_messages(
     output_files: &OutputFiles,
     project: &ProjectStatePaths,
     mask: &MaskPlan,
+    changed_at: Option<EntryOrdinal>,
 ) -> Result<Vec<ModelMessage>, RequestConstructionError> {
     let mut messages = Vec::with_capacity(entries.len());
     let mut call_ids: HashMap<String, EntryOrdinal> = HashMap::new();
@@ -28,9 +29,14 @@ pub(crate) async fn conversation_messages(
                 text: entry_text(entry)?,
             },
             EntryKind::AssistantReasoning => {
-                let blocks: Vec<crate::provider::ReasoningBlock> =
-                    serde_json::from_str(&entry.payload)
-                        .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
+                let mut blocks: Vec<ReasoningBlock> = serde_json::from_str(&entry.payload)
+                    .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
+                if changed_at.is_some_and(|changed_at| ordinal <= changed_at) {
+                    blocks.retain(|block| !block.is_bound_to_earlier_messages());
+                }
+                if blocks.is_empty() {
+                    continue;
+                }
                 ModelMessage::AssistantReasoning { blocks }
             }
             EntryKind::PartialAssistant => {

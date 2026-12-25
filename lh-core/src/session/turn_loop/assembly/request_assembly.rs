@@ -21,11 +21,18 @@ pub(in crate::session::turn_loop) async fn assemble_request_from_entries(
     entries: &[MessageEntry],
 ) -> Result<ModelRequest, TurnLoopError> {
     let system = system_sections(engine, context_start(entries)).await?;
+    let mask = plan_mask(entries);
+    let changed_at = [
+        summary_ordinal(entries),
+        mask.changed_at(),
+        engine.context_cache.reasoning_rejected_until(),
+    ];
     let messages = conversation_messages(
         entries,
         &engine.output_files,
         &project_state_paths(&engine.workspace_root),
-        &plan_mask(entries),
+        &mask,
+        changed_at.into_iter().max().flatten(),
     )
     .await
     .map_err(TurnLoopError::RequestConstruction)?;
@@ -42,6 +49,14 @@ pub(in crate::session::turn_loop) async fn assemble_request_from_entries(
         thinking: engine.thinking_value(),
         ..Default::default()
     })
+}
+
+fn summary_ordinal(entries: &[MessageEntry]) -> Option<EntryOrdinal> {
+    entries
+        .iter()
+        .rev()
+        .find(|entry| entry.kind == EntryKind::CompactionSummary)
+        .map(|entry| entry.ordinal)
 }
 
 fn context_start(entries: &[MessageEntry]) -> Option<EntryOrdinal> {
@@ -77,24 +92,15 @@ pub(in crate::session::turn_loop) async fn build_context_report(
         .await
         .map_err(TurnLoopError::Session)?
         && let (Some(usage), Some(reported_leaf)) = (row.usage, row.leaf)
-    {
-        let last_summary = entries
+        && summary_ordinal(&entries).is_none_or(|summary| reported_leaf >= summary)
+        && let Some(position) = entries
             .iter()
-            .rev()
-            .find(|entry| entry.kind == EntryKind::CompactionSummary)
-            .map(|entry| entry.ordinal);
-        if last_summary.is_none_or(|summary| reported_leaf >= summary)
-            && let Some(position) = entries
-                .iter()
-                .position(|entry| entry.ordinal == reported_leaf)
-        {
-            baseline = Some(UsageBaseline {
-                reported: usage,
-                trailing_estimate: estimate_entries(
-                    entries.get(position + 1..).unwrap_or_default(),
-                ),
-            });
-        }
+            .position(|entry| entry.ordinal == reported_leaf)
+    {
+        baseline = Some(UsageBaseline {
+            reported: usage,
+            trailing_estimate: estimate_entries(entries.get(position + 1..).unwrap_or_default()),
+        });
     }
     let (window, _) = compaction_pass::model_window(engine).await;
     Ok(assemble_context_report(&ContextReportInput {

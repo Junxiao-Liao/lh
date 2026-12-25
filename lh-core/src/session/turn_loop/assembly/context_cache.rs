@@ -12,6 +12,7 @@ struct CachedEntries {
 struct CacheInner {
     entries: Option<CachedEntries>,
     system_prefix: Option<SystemPrefix>,
+    reasoning_rejected_until: Option<EntryOrdinal>,
 }
 
 #[derive(Default)]
@@ -72,6 +73,14 @@ impl SessionContextCache {
         if let Some(prefix) = &mut self.lock().system_prefix {
             change(prefix);
         }
+    }
+
+    pub(super) fn reasoning_rejected_until(&self) -> Option<EntryOrdinal> {
+        self.lock().reasoning_rejected_until
+    }
+
+    pub(in crate::session::turn_loop) fn reject_reasoning_until(&self, leaf: EntryOrdinal) {
+        self.lock().reasoning_rejected_until = Some(leaf);
     }
 
     fn lock(&self) -> MutexGuard<'_, CacheInner> {

@@ -17,3 +17,13 @@ pub struct ReasoningBlock {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_call_ids: Vec<String>,
 }
+
+impl ReasoningBlock {
+    pub(crate) fn is_bound_to_earlier_messages(&self) -> bool {
+        self.format == "messages"
+            || self
+                .data
+                .as_deref()
+                .is_some_and(|data| data.contains("anthropic-claude"))
+    }
+}

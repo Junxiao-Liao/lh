@@ -98,6 +98,9 @@ pub(crate) fn classify_status(provider: &str, status: u16, body: &str) -> Provid
     if matches!(status, 400 | 413 | 422) && is_context_length_exceeded(body, &raw_detail) {
         return ProviderError::context_length_exceeded(provider, detail);
     }
+    if status == 400 && rejects_replayed_reasoning(body) {
+        return ProviderError::rejected_reasoning(provider, detail);
+    }
     match status {
         401 | 403 => ProviderError::authentication(provider, detail),
         429 => ProviderError::quota(provider, detail),
@@ -134,6 +137,11 @@ pub(crate) fn is_context_length_exceeded(body: &str, detail: &str) -> bool {
                 || lowered.contains("limit")
                 || lowered.contains("overflow")))
         || (lowered.contains("token limit") && lowered.contains("exceed"))
+}
+
+fn rejects_replayed_reasoning(body: &str) -> bool {
+    let lowered = body.to_ascii_lowercase();
+    lowered.contains("signature") && lowered.contains("thinking")
 }
 
 pub(crate) fn error_detail(body: &str) -> String {

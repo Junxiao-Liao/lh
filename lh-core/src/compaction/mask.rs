@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, ops::Range};
 
 use crate::prompts::{prompt_text, render_template};
 use crate::{
-    entry_tree::{EntryKind, MessageEntry},
+    entry_tree::{EntryKind, EntryOrdinal, MessageEntry},
     tools::results::{ToolResult, payload_tool_result, render_tool_result},
 };
 
@@ -15,11 +15,16 @@ const MASK_MIN_CHARS: usize = 2000;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MaskPlan {
     headers: BTreeMap<String, String>,
+    changed_at: Option<EntryOrdinal>,
 }
 
 impl MaskPlan {
     pub fn contains(&self, call_id: &str) -> bool {
         self.headers.contains_key(call_id)
+    }
+
+    pub(crate) fn changed_at(&self) -> Option<EntryOrdinal> {
+        self.changed_at
     }
 
     pub(crate) fn masked_text(&self, result: &ToolResult) -> Option<String> {
@@ -29,10 +34,18 @@ impl MaskPlan {
     }
 }
 
+struct MaskStep {
+    masked_entries: usize,
+    changed_at: EntryOrdinal,
+}
+
 pub fn plan_mask(entries: &[MessageEntry]) -> MaskPlan {
+    let Some(step) = last_worthwhile_step(entries) else {
+        return MaskPlan::default();
+    };
     let headers = entries
         .iter()
-        .take(old_entries_worth_masking(entries))
+        .take(step.masked_entries)
         .filter(|entry| may_be_masked(entry))
         .filter_map(|entry| payload_tool_result(&entry.payload).ok())
         .filter_map(|result| {
@@ -41,25 +54,36 @@ pub fn plan_mask(entries: &[MessageEntry]) -> MaskPlan {
             (rendered.chars().count() > MASK_MIN_CHARS).then_some((result.call_id, header))
         })
         .collect();
-    MaskPlan { headers }
+    MaskPlan {
+        headers,
+        changed_at: Some(step.changed_at),
+    }
 }
 
-fn old_entries_worth_masking(entries: &[MessageEntry]) -> usize {
-    let boundaries: Vec<usize> = entries
+fn last_worthwhile_step(entries: &[MessageEntry]) -> Option<MaskStep> {
+    let boundaries: Vec<(usize, EntryOrdinal)> = entries
         .iter()
         .enumerate()
         .filter(|(_, entry)| entry.kind == EntryKind::TurnBoundary)
-        .map(|(index, _)| index)
+        .map(|(index, entry)| (index, entry.ordinal))
         .collect();
     let older = boundaries.iter();
     let latest = boundaries.iter().skip(KEEP_BOUNDARIES - 1);
-    older.zip(latest).fold(0, |masked_end, (&old_end, &now)| {
-        if removes_more_than_it_repeats(entries, masked_end..old_end, now) {
-            old_end
-        } else {
-            masked_end
-        }
-    })
+    older
+        .zip(latest)
+        .fold(None, |step, (&(old_end, _), &(now, ordinal))| {
+            let masked_before = step
+                .as_ref()
+                .map_or(0, |step: &MaskStep| step.masked_entries);
+            if removes_more_than_it_repeats(entries, masked_before..old_end, now) {
+                Some(MaskStep {
+                    masked_entries: old_end,
+                    changed_at: ordinal,
+                })
+            } else {
+                step
+            }
+        })
 }
 
 fn removes_more_than_it_repeats(

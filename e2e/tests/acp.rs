@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
+#[path = "acp/claude_messages.rs"]
+mod claude_messages;
 #[path = "acp/commands.rs"]
 mod commands;
 #[path = "acp/interop.rs"]

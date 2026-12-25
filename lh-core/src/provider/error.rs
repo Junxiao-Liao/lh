@@ -17,6 +17,7 @@ pub enum ProviderErrorKind {
     Network,
     InvalidRequest,
     ContextLengthExceeded,
+    RejectedReasoning,
     RefreshFailed,
     Catalog,
     Login,
@@ -83,6 +84,10 @@ impl ProviderError {
         Self::classified(ProviderErrorKind::ContextLengthExceeded, provider, detail)
     }
 
+    pub fn rejected_reasoning(provider: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self::classified(ProviderErrorKind::RejectedReasoning, provider, detail)
+    }
+
     pub fn refresh_failed(provider: impl Into<String>, detail: impl Into<String>) -> Self {
         Self::classified(ProviderErrorKind::RefreshFailed, provider, detail)
     }
@@ -144,7 +149,7 @@ impl fmt::Display for ProviderError {
             ProviderErrorKind::Network => {
                 t!(PROVIDER_NETWORK, provider = provider, detail = detail)
             }
-            ProviderErrorKind::InvalidRequest => {
+            ProviderErrorKind::InvalidRequest | ProviderErrorKind::RejectedReasoning => {
                 t!(
                     PROVIDER_INVALID_REQUEST,
                     provider = provider,

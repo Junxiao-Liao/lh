@@ -35,6 +35,22 @@ pub(super) async fn execute_model_step(
     leaf: EntryOrdinal,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<Option<StepResponse>, TurnLoopError> {
+    match request_model_step(engine, leaf, now).await {
+        Err(TurnLoopError::Provider(error))
+            if error.kind == ProviderErrorKind::RejectedReasoning =>
+        {
+            engine.context_cache.reject_reasoning_until(leaf);
+            request_model_step(engine, leaf, now).await
+        }
+        outcome => outcome,
+    }
+}
+
+async fn request_model_step(
+    engine: &SessionEngine,
+    leaf: EntryOrdinal,
+    now: &mut (dyn FnMut() -> TimestampMs + Send),
+) -> Result<Option<StepResponse>, TurnLoopError> {
     let request = assemble_request(engine, leaf).await?;
     let request_start = now();
     let (stream_tx, relay) = spawn_stream_relay(engine);
