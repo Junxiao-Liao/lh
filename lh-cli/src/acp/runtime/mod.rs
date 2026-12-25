@@ -2,6 +2,7 @@ mod config;
 mod host;
 mod interactions;
 mod session;
+mod session_settings;
 
 use std::{
     io::{self, Write},
@@ -14,6 +15,7 @@ use super::{strings, v1 as acp_v1, v2 as acp_v2};
 
 pub(crate) use host::{AcpHost, OpenedSession};
 pub(crate) use session::{AcpSession, PromptRunOutcome, PromptSlot};
+pub(crate) use session_settings::{NATIVE_DELEGATION_META, SettingChanges};
 
 pub async fn run() -> i32 {
     let host = Arc::new(AcpHost::new());

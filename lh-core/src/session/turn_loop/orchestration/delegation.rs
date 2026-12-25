@@ -16,7 +16,7 @@ use crate::{
 };
 
 use crate::session::turn_loop::{
-    engine::SessionEngine,
+    engine::{NativeDelegation, SessionEngine},
     error::TurnLoopError,
     subtask::{self, SubtaskOutcome, SubtaskRequest},
     tool_wiring::SessionDeepResearchUsageRecorder,
@@ -117,6 +117,9 @@ pub(in crate::session::turn_loop) async fn run_deep_research(
     mut launch: DeepResearchLaunch,
     now: TimestampMs,
 ) -> Result<DeepResearchOutcome, TurnLoopError> {
+    if engine.native_delegation == NativeDelegation::Disabled {
+        return Err(TurnLoopError::DelegationUnavailable);
+    }
     let call_entry = match engine
         .entry_tree
         .active_leaf()

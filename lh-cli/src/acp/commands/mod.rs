@@ -1,7 +1,7 @@
 mod export;
 mod handlers;
 
-use lh_core::api::storage::TimestampMs;
+use lh_core::api::{session::NativeDelegation, storage::TimestampMs};
 use rust_i18n::t;
 
 use crate::{
@@ -27,6 +27,8 @@ pub(super) const ACP_COMMANDS: &[&str] = &[
     "help",
 ];
 
+const DELEGATING_COMMANDS: &[&str] = &["deep-research", "subtask"];
+
 pub(super) enum SlashDisposition {
     NotSlash,
     Handled { output: String },
@@ -36,10 +38,14 @@ pub(super) enum SlashDisposition {
 
 pub(super) fn available_commands(
     catalog: &lh_core::api::skills::SkillCatalog,
+    native_delegation: NativeDelegation,
 ) -> Vec<CommandDescriptor> {
     let mut items = Vec::new();
     let registered = registry();
-    for &name in ACP_COMMANDS {
+    let offered = ACP_COMMANDS.iter().filter(|name| {
+        native_delegation == NativeDelegation::Enabled || !DELEGATING_COMMANDS.contains(name)
+    });
+    for &name in offered {
         if name == "session" {
             items.push(CommandDescriptor {
                 name: "session".to_owned(),

@@ -9,7 +9,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use super::{
     V1ConnectionState,
     bridges::{send_update, spawn_catalog_refresh, spawn_session_bridges},
-    parse_system_prompt,
+    requested_changes,
 };
 use crate::acp::{
     capabilities::v1_available_commands,
@@ -29,8 +29,8 @@ pub(super) async fn handle_new_session(
     responder: Responder<schema::NewSessionResponse>,
     connection: ConnectionTo<Client>,
 ) -> Result<()> {
-    let system_sections = match parse_system_prompt(request.system_prompt) {
-        Ok(sections) => sections,
+    let changes = match requested_changes(request.system_prompt, request.meta.as_ref()) {
+        Ok(changes) => changes,
         Err(error) => return responder.respond_with_error(error),
     };
     let (elicitation_supported, options) = {
@@ -41,7 +41,7 @@ pub(super) async fn handle_new_session(
         host,
         &request.cwd,
         elicitation_supported,
-        system_sections,
+        changes,
     ))
     .await
     {
@@ -99,8 +99,8 @@ pub(super) async fn handle_load_session(
     responder: Responder<schema::LoadSessionResponse>,
     connection: ConnectionTo<Client>,
 ) -> Result<()> {
-    let system_sections = match parse_system_prompt(request.system_prompt) {
-        Ok(sections) => sections,
+    let changes = match requested_changes(request.system_prompt, request.meta.as_ref()) {
+        Ok(changes) => changes,
         Err(error) => return responder.respond_with_error(error),
     };
     let (elicitation_supported, options) = {
@@ -112,7 +112,7 @@ pub(super) async fn handle_load_session(
         request.session_id.0.as_ref(),
         &request.cwd,
         elicitation_supported,
-        system_sections,
+        changes,
     ))
     .await
     {
@@ -158,8 +158,8 @@ pub(super) async fn handle_resume_session(
     responder: Responder<schema::ResumeSessionResponse>,
     connection: ConnectionTo<Client>,
 ) -> Result<()> {
-    let system_sections = match parse_system_prompt(request.system_prompt) {
-        Ok(sections) => sections,
+    let changes = match requested_changes(request.system_prompt, request.meta.as_ref()) {
+        Ok(changes) => changes,
         Err(error) => return responder.respond_with_error(error),
     };
     let (elicitation_supported, options) = {
@@ -171,7 +171,7 @@ pub(super) async fn handle_resume_session(
         request.session_id.0.as_ref(),
         &request.cwd,
         elicitation_supported,
-        system_sections,
+        changes,
     ))
     .await
     {
@@ -202,8 +202,8 @@ pub(super) async fn handle_fork_session(
     responder: Responder<schema::ForkSessionResponse>,
     connection: ConnectionTo<Client>,
 ) -> Result<()> {
-    let system_sections = match parse_system_prompt(request.system_prompt) {
-        Ok(sections) => sections,
+    let changes = match requested_changes(request.system_prompt, request.meta.as_ref()) {
+        Ok(changes) => changes,
         Err(error) => return responder.respond_with_error(error),
     };
     let (elicitation_supported, options) = {
@@ -215,7 +215,7 @@ pub(super) async fn handle_fork_session(
         request.session_id.0.as_ref(),
         &request.cwd,
         elicitation_supported,
-        system_sections,
+        changes,
     ))
     .await
     {
@@ -260,7 +260,8 @@ async fn finalize_opened_session(
         session.refresh_empty_catalogs_briefly().await;
     }
     let config_options = to_v1_config_options(&session.config_options().await);
-    let available_commands = v1_available_commands(&session.skill_catalog().await);
+    let available_commands =
+        v1_available_commands(&session.skill_catalog().await, session.native_delegation);
     let session_id = session.id.clone();
     spawn_session_bridges(
         connection,

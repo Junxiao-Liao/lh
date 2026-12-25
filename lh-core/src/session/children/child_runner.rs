@@ -20,8 +20,8 @@ use crate::{
     session::{
         RequestUsages, Session, TITLE_LIMIT,
         turn_loop::{
-            ChildContext, InterruptSignal, SessionCapabilities, SessionEngine, SessionRunner,
-            TurnLoopError,
+            ChildContext, InterruptSignal, NativeDelegation, SessionCapabilities, SessionEngine,
+            SessionRunner, TurnLoopError,
         },
     },
     session_events::TaskState,
@@ -255,6 +255,7 @@ fn assemble_child_runner(
         apply_provider: None,
         apply_model: None,
         provider_factory: None,
+        native_delegation: NativeDelegation::Enabled,
     };
     let child = build_child_context(assembly, prepared.agent);
     let engine = SessionEngine::assemble_child(

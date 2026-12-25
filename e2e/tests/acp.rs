@@ -6,6 +6,8 @@ mod commands;
 mod interop;
 #[path = "acp/models.rs"]
 mod models;
+#[path = "acp/native_delegation.rs"]
+mod native_delegation;
 #[path = "acp/steering.rs"]
 mod steering;
 #[path = "acp/system_prompt.rs"]

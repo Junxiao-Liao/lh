@@ -21,7 +21,7 @@ use crate::acp::{
         AUTH_METHOD_TERMINAL_LOGIN, v2_agent_capabilities, v2_agent_info, v2_auth_methods,
         v2_supports_form_elicitation,
     },
-    runtime::AcpHost,
+    runtime::{AcpHost, SettingChanges},
     strings,
     system_prompt::{unsupported_mode_error, validate_sections},
 };
@@ -166,6 +166,16 @@ async fn handle_cancel_session(
         session.request_cancel();
     }
     Ok(())
+}
+
+fn requested_changes(
+    prompt: Option<schema::SystemPrompt>,
+    meta: Option<&schema::Meta>,
+) -> Result<SettingChanges> {
+    Ok(SettingChanges::requested(
+        parse_system_prompt(prompt)?,
+        meta,
+    ))
 }
 
 fn parse_system_prompt(prompt: Option<schema::SystemPrompt>) -> Result<Option<Vec<String>>> {
