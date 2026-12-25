@@ -66,6 +66,7 @@ pub struct SessionState {
     pub transcript: Transcript,
     pub composer: Editor,
     pub menu: Option<Menu>,
+    pub opening: bool,
     pub running_turn: bool,
     pub active_slash_runs: usize,
     pub undelivered_prompts: Vec<UndeliveredPrompt>,
@@ -91,6 +92,7 @@ impl SessionState {
             transcript: Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT),
             composer: Editor::new(),
             menu: None,
+            opening: false,
             running_turn: false,
             active_slash_runs: 0,
             undelivered_prompts: Vec::new(),
@@ -110,7 +112,8 @@ impl SessionState {
     }
 
     pub fn send_prompt(&mut self, text: String) {
-        let is_in_transcript = !self.running_turn && self.undelivered_prompts.is_empty();
+        let is_in_transcript =
+            !self.opening && !self.running_turn && self.undelivered_prompts.is_empty();
         if is_in_transcript {
             self.transcript.push_user(text.clone());
         }
@@ -418,6 +421,16 @@ impl AppState {
                 self.sessions.remove(&id);
             }
         }
+    }
+
+    pub fn show_opening_session(&mut self, id: &str, model: Option<&str>) {
+        self.collapse_view_chain("");
+        let no_model = rust_i18n::t!("app.no_model");
+        let mut session = SessionState::new(id, model.unwrap_or(&no_model));
+        session.opening = true;
+        self.sessions.insert(id.to_owned(), session);
+        id.clone_into(&mut self.active_id);
+        self.clear_overlays();
     }
 
     pub fn child_view_label(&self) -> Option<String> {

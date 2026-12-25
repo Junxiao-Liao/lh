@@ -130,6 +130,15 @@ impl Handles {
         self.runtime.providers()
     }
 
+    pub fn find_session(&self, id: &str) -> Result<SessionId, String> {
+        let session = SessionId::new(id).map_err(|error| error.to_string())?;
+        if bootstrap::session_exists(self.workspace_root(), &session) {
+            Ok(session)
+        } else {
+            Err(rust_i18n::t!("app.unknown_session", id = id).to_string())
+        }
+    }
+
     pub fn prepare_open_session(&self, id: &str) -> Result<PendingSessionOpen, String> {
         let session_id = SessionId::new(id).map_err(|error| error.to_string())?;
         let model = self

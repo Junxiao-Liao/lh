@@ -266,6 +266,9 @@ fn run_tui(
         let (engine_tx, engine_rx) = mpsc::unbounded_channel();
         let (state, handles) =
             Box::pin(startup::initialize(engine_tx, explicit_extensions)).await?;
+        if let Some(ResumeTarget::Session(id)) = &resume {
+            handles.find_session(id)?;
+        }
 
         let mut raw = terminal::RawMode::enter(alt_screen).map_err(|error| error.to_string())?;
         terminal::keep_text_attributes();

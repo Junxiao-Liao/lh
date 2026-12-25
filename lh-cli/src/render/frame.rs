@@ -233,7 +233,9 @@ fn draw_session_body(
     cache: &mut RenderCache,
     metrics: &mut RenderMetrics,
 ) {
-    if session.transcript.is_empty() {
+    if session.opening {
+        welcome::draw_opening(frame, state, regions.transcript);
+    } else if session.transcript.is_empty() {
         welcome::draw_welcome(frame, state, regions.transcript, &mut metrics.hit_map);
     } else {
         draw_transcript(frame, state, session, regions.transcript, cache, metrics);

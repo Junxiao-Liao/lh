@@ -19,6 +19,8 @@ mod masked_rows;
 mod queued_prompts;
 #[path = "tui_conversation/read_only.rs"]
 mod read_only;
+#[path = "tui_conversation/reopening.rs"]
+mod reopening;
 #[path = "tui_conversation/reports.rs"]
 mod reports;
 #[path = "tui_conversation/session_list.rs"]

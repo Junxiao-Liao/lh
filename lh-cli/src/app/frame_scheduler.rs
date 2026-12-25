@@ -53,7 +53,8 @@ impl FrameScheduler {
 
 pub(super) fn needs_animation(state: &AppState) -> bool {
     let session_busy = state.sessions.values().any(|session| {
-        session.is_working()
+        session.opening
+            || session.is_working()
             || session
                 .tasks
                 .iter()

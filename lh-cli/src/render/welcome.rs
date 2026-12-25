@@ -13,8 +13,8 @@ use crate::{
     theme::Theme,
     transcript::display_width,
     ui::{
-        Callout, CalloutTone, HitMap, HitTarget, PanelTone, box_lines, render_callout,
-        truncate_ellipsis,
+        Callout, CalloutTone, HitMap, HitTarget, PanelTone, box_lines, glyphs::spinner,
+        render_callout, truncate_ellipsis,
     },
 };
 
@@ -30,6 +30,11 @@ const QUICK_COMMANDS: &[(&str, &str)] = &[
 struct QuickRow {
     line: Line<'static>,
     hits: Vec<(usize, usize, &'static str)>,
+}
+
+pub(super) fn draw_opening(frame: &mut Frame<'_>, state: &AppState, area: Rect) {
+    let line = Line::styled(spinner(state.tick), Style::default().fg(state.theme.accent));
+    frame.render_widget(Paragraph::new(line), area);
 }
 
 pub(super) fn draw_welcome(

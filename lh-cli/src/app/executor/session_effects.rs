@@ -113,25 +113,29 @@ async fn submit(session: String, text: String, handles: &mut Handles) {
 }
 
 async fn open_session(id: String, state: &mut AppState, handles: &mut Handles) {
-    let root = state.root_session_id().to_owned();
-    if root != id {
+    let is_open = handles.bridges.contains_key(&id);
+    if !is_open && let Err(error) = handles.find_session(&id) {
+        state.set_toast(error, ToastKind::Error);
+        return;
+    }
+    if state.root_session_id() != id {
         if refuse_to_leave_running_work(state) {
             return;
         }
-        if let Some(bridge) = handles.bridges.remove(&root) {
-            tokio::spawn(async move {
-                bridge.close().await;
-            });
-        }
-        state.collapse_view_chain(&id);
+        close_session(state.root_session_id(), handles);
+        state.show_opening_session(&id, handles.default_model.as_deref());
     }
-    if !handles.bridges.contains_key(&id) {
-        if let Err(error) = spawn_session_open(&id, PendingSessionAction::OpenHistory, handles) {
-            spawn_open_read_only(handles, id, Some(error), false, 0);
-        }
-        return;
+    if is_open {
+        Box::pin(open_loaded_session(id, state, handles)).await;
+    } else if let Err(error) = spawn_session_open(&id, PendingSessionAction::OpenHistory, handles) {
+        spawn_open_read_only(handles, id, Some(error), false, 0);
     }
-    Box::pin(open_loaded_session(id, state, handles)).await;
+}
+
+fn close_session(id: &str, handles: &mut Handles) {
+    if let Some(bridge) = handles.bridges.remove(id) {
+        tokio::spawn(async move { bridge.close().await });
+    }
 }
 
 fn refuse_to_leave_running_work(state: &mut AppState) -> bool {
@@ -148,12 +152,7 @@ fn new_session(state: &mut AppState, handles: &mut Handles) {
     if refuse_to_leave_running_work(state) {
         return;
     }
-    let root = state.root_session_id().to_owned();
-    if let Some(bridge) = handles.bridges.remove(&root) {
-        tokio::spawn(async move {
-            bridge.close().await;
-        });
-    }
+    close_session(state.root_session_id(), handles);
     state.collapse_view_chain("");
     let id = format!("s-{}", now_ms().0);
     let model = handles

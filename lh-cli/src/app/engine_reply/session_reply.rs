@@ -38,6 +38,9 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         }
         EngineMessage::ReadOnlyLoaded(Ok(load)) => read_only_loaded(state, load),
         EngineMessage::ReadOnlyLoaded(Err(error)) => {
+            if let Some(session) = state.active_session_mut() {
+                session.opening = false;
+            }
             state.set_toast(error, ToastKind::Error);
             Vec::new()
         }
@@ -188,7 +191,12 @@ fn unfinished_child_note(state: &AppState, child_id: &str) -> Option<String> {
 }
 
 fn read_only_loaded(state: &mut AppState, mut load: ReadOnlySession) -> Vec<Effect> {
-    if load.as_child_view && load.generation != state.child_view_generation {
+    let left_meanwhile = if load.as_child_view {
+        load.generation != state.child_view_generation
+    } else {
+        load.session != state.root_session_id()
+    };
+    if left_meanwhile {
         return Vec::new();
     }
     if load.as_child_view && state.is_running_child(&load.session) {
@@ -210,6 +218,7 @@ fn read_only_loaded(state: &mut AppState, mut load: ReadOnlySession) -> Vec<Effe
         .entry(load.session.clone())
         .or_insert_with(|| SessionState::new(&load.session, &load.model));
     session_state.read_only = true;
+    session_state.opening = false;
     session_state.model = load.model;
     show_branch(session_state, load.branch, Vec::new());
     if let Some(note) = unfinished_note {

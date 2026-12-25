@@ -214,8 +214,14 @@ fn verify_clone_isolates_grants() {
         (0, 1)
     );
     wait_for(&mut pty, "you are now in the copy");
-    let header = pty.screen_text().lines().next().unwrap().to_owned();
-    assert!(header.contains("copy: "), "{header}");
+    wait_for_screen(
+        &mut pty,
+        |screen| {
+            let header = screen.lines().next().unwrap_or_default();
+            header.contains("copy: ")
+        },
+        "the header names the copy",
+    );
     pty.write("/resume\r").unwrap();
     let list = wait_for_screen(
         &mut pty,

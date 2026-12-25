@@ -114,6 +114,9 @@ pub(super) async fn finish_session_open(
 ) {
     let actions = handles.actions_after_open.remove(&id).unwrap_or_default();
     match result {
+        Ok(bridge) if state.root_session_id() != id => {
+            tokio::spawn(async move { bridge.close().await });
+        }
         Ok(bridge) => {
             handles.bridges.insert(id.clone(), bridge);
             handles.start_storage_cleanup();
@@ -227,6 +230,7 @@ pub(super) async fn open_loaded_session(id: String, state: &mut AppState, handle
         session_state.children = children;
     }
     session_state.read_only = false;
+    session_state.opening = false;
     show_branch(session_state, branch, plan);
     state.collapse_view_chain(&id);
     state.active_id = id;

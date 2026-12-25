@@ -52,6 +52,7 @@
 "app.session_copied" = "you are now in the copy; /resume has the original"
 "app.rewound_to_start" = "rewound to the start of the conversation; earlier turns remain in /tree"
 "app.nothing_to_copy" = "nothing to copy"
+"app.unknown_session" = "this project has no session %{id}"
 "app.no_sessions_to_resume" = "no earlier sessions"
 "app.exported" = "saved to %{path}"
 "app.export_failed" = "not saved: %{detail}"
