@@ -64,7 +64,7 @@ lh uninstall
 | `/subtask` | Delegate, resume, cancel, or inspect durable child subagents in a read-only in-window view (`Esc` returns) |
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/deep-research` | Run or resume a standalone deep research run with retained evidence |
-| `/reload` | Reload extensions, providers, skills, and extension config keys live |
+| `/reload` | Reload extensions, providers, skills, and extension config keys live; waits for a running turn, background command or subagent to finish |
 | `/skills` | Browse project, user, and built-in skills and prefill an invocation with Enter |
 | `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt (`Tab` prefills) |
 | `/help` | Show the read-only command and keybinding reference |
@@ -73,7 +73,7 @@ There is no `/setup` command: an unconfigured interactive launch opens onboardin
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
-In `/config`, project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
+In `/config`, extension changes made while work is running are saved at once and take effect when that work finishes, so nothing is interrupted. Project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
 
 ## State and storage
 

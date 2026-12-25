@@ -11,6 +11,8 @@ mod composer;
 mod config_extensions;
 #[path = "tui_core/config_overlay.rs"]
 mod config_overlay;
+#[path = "tui_core/config_reload.rs"]
+mod config_reload;
 #[path = "tui_core/config_split.rs"]
 mod config_split;
 #[path = "tui_core/fork_clone.rs"]

@@ -5,6 +5,7 @@ mod overlay_reply;
 mod session_reply;
 
 pub use auth_ext_reply::provider_choices;
+pub(super) use config_reply::show_config_write_result;
 
 use super::{
     composer_input::make_session_title,

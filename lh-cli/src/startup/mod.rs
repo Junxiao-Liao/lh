@@ -59,6 +59,8 @@ pub struct Handles {
     pub extension_config_keys: Vec<String>,
     pub loaded_extensions: Vec<crate::config::ExtensionSummary>,
     pub file_completion_job: Option<tokio_util::sync::CancellationToken>,
+    pub extension_reload_pending: bool,
+    pub submits_during_reopen: HashMap<String, Vec<String>>,
 }
 
 impl Handles {
@@ -159,7 +161,22 @@ impl Handles {
         Ok(())
     }
 
+    pub async fn refresh_saved_activation(&mut self, name: &str) {
+        let Ok(Some(saved)) = self.runtime.extension_state().resolve(name).await else {
+            return;
+        };
+        for extension in self
+            .loaded_extensions
+            .iter_mut()
+            .filter(|extension| extension.name == name)
+        {
+            extension.enabled = saved.enabled;
+            extension.enabled_scope = Some(saved.scope);
+        }
+    }
+
     pub async fn reload_extensions(&mut self) -> Result<ReloadReport, String> {
+        self.extension_reload_pending = false;
         let runtime = bootstrap::WorkspaceRuntime::open(bootstrap::WorkspaceRuntimeConfig {
             workspace_root: self.workspace_root().to_path_buf(),
             home: self.home().to_path_buf(),
@@ -354,6 +371,8 @@ pub async fn initialize(
         extension_config_keys,
         loaded_extensions,
         file_completion_job: None,
+        extension_reload_pending: false,
+        submits_during_reopen: HashMap::new(),
     };
     Ok((state, handles))
 }
