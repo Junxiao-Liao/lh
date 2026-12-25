@@ -19,6 +19,7 @@ fs4.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 ignore = "0.4"
+jiff = "1"
 lh-core.workspace = true
 nucleo-matcher.workspace = true
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache", "underline-color"] }

@@ -1,4 +1,4 @@
-use lh_core::api::session::EntryOrdinal;
+use lh_core::api::session::{EntryOrdinal, ToolOutcome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TreeFilterMode {
@@ -56,6 +56,7 @@ pub enum TreeRowKind {
     Thinking,
     ToolResult,
     SubtaskReport,
+    Notice,
     Compaction,
     TurnBoundary,
 }
@@ -79,7 +80,7 @@ pub struct TreeNode {
     pub preview: String,
     pub full_text: String,
     pub timestamp_ms: i64,
-    pub tool_ok: Option<bool>,
+    pub outcome: Option<ToolOutcome>,
     pub rewind: RewindAction,
     pub children: Vec<usize>,
 }

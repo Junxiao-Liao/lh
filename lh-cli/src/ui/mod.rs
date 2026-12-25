@@ -3,6 +3,7 @@ mod form;
 pub mod glyphs;
 mod hit_map;
 mod i18n;
+mod local_time;
 mod panel;
 mod screen;
 mod selected;
@@ -22,6 +23,7 @@ pub use form::{
 };
 pub use hit_map::{HitMap, HitTarget, OverlayInputMetrics, ScrollZone, ScrollbarZone};
 pub use i18n::{tr, tr_replace};
+pub use local_time::local_time;
 pub use panel::{
     PanelSpec, PanelTone, box_lines, register_box_line_regions, render_panel, render_section_box,
 };

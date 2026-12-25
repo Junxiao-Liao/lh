@@ -8,13 +8,12 @@ use crate::tree::{
         TAG_ASSISTANT, TAG_COMPACTION, TAG_RESULT, TAG_SUBTASK, TAG_THINKING, TAG_TOOL, TAG_TURN,
         TAG_USER,
     },
-    types::{FlatTreeRow, RewindAction, TreeFilterMode, TreeNode, TreeRowKind},
+    types::{FlatTreeRow, TreeFilterMode, TreeNode, TreeRowKind},
 };
 
 struct EmitContext<'a> {
     nodes: &'a [TreeNode],
     vis_children: &'a [Vec<usize>],
-    active_leaf: Option<EntryOrdinal>,
     active_path: &'a BTreeSet<i64>,
     folded: &'a BTreeSet<EntryOrdinal>,
 }
@@ -62,7 +61,6 @@ pub fn flatten_visible(
     let ctx = EmitContext {
         nodes,
         vis_children: &vis_children,
-        active_leaf,
         active_path: &active_path,
         folded,
     };
@@ -93,8 +91,13 @@ fn emit_siblings(
         let foldable = !children.is_empty();
         let is_folded = foldable && ctx.folded.contains(&node.ordinal);
         let on_active_path = ctx.active_path.contains(&node.ordinal.0);
-        let is_active_leaf = Some(node.ordinal) == ctx.active_leaf
-            || matches!(node.rewind, RewindAction::RewindTo(ordinal) if Some(ordinal) == ctx.active_leaf);
+        let continues_below = !is_folded
+            && children.iter().any(|&child| {
+                ctx.nodes
+                    .get(child)
+                    .is_some_and(|child| ctx.active_path.contains(&child.ordinal.0))
+            });
+        let is_active_leaf = on_active_path && !continues_below;
 
         out.push(FlatTreeRow {
             node_index,
@@ -182,6 +185,7 @@ fn is_node_visible(node: &TreeNode, filter_mode: TreeFilterMode, query_lower: &s
                 | TreeRowKind::Assistant
                 | TreeRowKind::Tool
                 | TreeRowKind::SubtaskReport
+                | TreeRowKind::Notice
                 | TreeRowKind::Compaction
         ),
         TreeFilterMode::Messages => matches!(
@@ -209,7 +213,7 @@ fn kind_search_tag(kind: TreeRowKind) -> String {
         TreeRowKind::Tool => t!(TAG_TOOL).to_string(),
         TreeRowKind::Thinking => t!(TAG_THINKING).to_string(),
         TreeRowKind::ToolResult => t!(TAG_RESULT).to_string(),
-        TreeRowKind::SubtaskReport => t!(TAG_SUBTASK).to_string(),
+        TreeRowKind::SubtaskReport | TreeRowKind::Notice => t!(TAG_SUBTASK).to_string(),
         TreeRowKind::Compaction => t!(TAG_COMPACTION).to_string(),
         TreeRowKind::TurnBoundary => t!(TAG_TURN).to_string(),
     }

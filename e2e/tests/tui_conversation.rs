@@ -13,6 +13,8 @@ mod cut_answers;
 mod queued_prompts;
 #[path = "tui_conversation/tool_rows.rs"]
 mod tool_rows;
+#[path = "tui_conversation/tree_rows.rs"]
+mod tree_rows;
 #[path = "tui_conversation/unfinished_turns.rs"]
 mod unfinished_turns;
 

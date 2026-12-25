@@ -8,6 +8,7 @@ use ratatui::{
     text::{Line, Span},
 };
 
+pub use self::outcome::finished_outcome_glyph;
 pub(super) use self::outcome::{line_count_label, outcome_label};
 use self::{
     extract::extract_tool_arguments,

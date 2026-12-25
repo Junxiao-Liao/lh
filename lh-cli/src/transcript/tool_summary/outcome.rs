@@ -33,6 +33,20 @@ pub(in crate::transcript) fn outcome_label(outcome: Option<ToolOutcome>) -> Stri
     .to_string()
 }
 
+pub fn finished_outcome_glyph(
+    outcome: ToolOutcome,
+    theme: &Theme,
+) -> (&'static str, ratatui::style::Color) {
+    match outcome {
+        ToolOutcome::Running => (glyphs::BACKGROUND, theme.text_muted),
+        finished if finished.succeeded() => (glyphs::OK, theme.success),
+        ToolOutcome::Rejected => (glyphs::FAIL, theme.warning),
+        ToolOutcome::Interrupted => (glyphs::INTERRUPTED, theme.warning),
+        ToolOutcome::Unknown => (glyphs::INFO, theme.text_muted),
+        _ => (glyphs::FAIL, theme.error),
+    }
+}
+
 pub(super) fn outcome_glyph(
     outcome: Option<ToolOutcome>,
     theme: &Theme,
@@ -46,12 +60,7 @@ pub(super) fn outcome_glyph(
                 .unwrap_or("⠋"),
             theme.accent,
         ),
-        Some(ToolOutcome::Running) => (glyphs::BACKGROUND, theme.text_muted),
-        Some(finished) if finished.succeeded() => (glyphs::OK, theme.success),
-        Some(ToolOutcome::Rejected) => (glyphs::FAIL, theme.warning),
-        Some(ToolOutcome::Interrupted) => (glyphs::INTERRUPTED, theme.warning),
-        Some(ToolOutcome::Unknown) => (glyphs::INFO, theme.text_muted),
-        Some(_) => (glyphs::FAIL, theme.error),
+        Some(outcome) => finished_outcome_glyph(outcome, theme),
     }
 }
 

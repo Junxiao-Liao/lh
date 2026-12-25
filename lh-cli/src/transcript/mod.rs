@@ -27,4 +27,4 @@ pub use render::{
     RenderCache, RenderedLineIndex, RenderedViewport, ViewportSpec, render_viewport, total_lines,
 };
 pub use rendered_line::RenderedLine;
-pub use tool_summary::{backgroundable_tool, summarize_tool};
+pub use tool_summary::{backgroundable_tool, finished_outcome_glyph, summarize_tool};
