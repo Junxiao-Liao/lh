@@ -72,11 +72,11 @@ Usage:
   lh uninstall [-y|--yes] [--purge|--remove-data]
 
 Options:
-  -y, --yes               Do not ask; keeps your data unless --purge is given
+  -y, --yes               Do not ask
   --purge, --remove-data  Also remove sessions, sign-ins, settings and logs (LH_DATA_DIR, LH_CONFIG_DIR, LH_STATE_DIR)
   -h, --help              Show this help
 
-Removes the lh program and its cache (LH_CACHE_DIR). Without --yes, asks before it removes anything and asks separately about your data. Files in your projects, .agents/ included, are never touched.
+Removes the lh program and its cache (LH_CACHE_DIR). Asks first, and separately about your data. With --yes or without a terminal it does not ask and keeps your data. Files in your projects, .agents/ included, are never touched.
 
 Ctrl+C stops with exit code 130 and names the directories that still hold files."""
 "update.check_up_to_date" = "lh %{current} (%{variant}) is up to date"

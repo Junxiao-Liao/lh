@@ -41,7 +41,15 @@ const HELP_CASES: &[(&[&str], &[&str])] = &[
         &["update", "--help"],
         &["lh update", "--version", "--check", "SHA256SUMS.txt"],
     ),
-    (&["uninstall", "-h"], &["lh uninstall", "--yes", "--purge"]),
+    (
+        &["uninstall", "-h"],
+        &[
+            "lh uninstall",
+            "--yes",
+            "--purge",
+            "without a terminal it does not ask",
+        ],
+    ),
     (
         &["install", "--help"],
         &["lh install", "--local", "official", "Examples:"],
