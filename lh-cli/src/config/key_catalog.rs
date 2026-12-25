@@ -44,7 +44,6 @@ pub fn build_config_keys(
             name: (*name).to_owned(),
             value: configuration.resolved_text(name).unwrap_or("").to_owned(),
             source: configuration.source(name),
-            shadowed_global: configuration.shadowed_global(name).map(str::to_owned),
             options: key_options(name, workspace_root),
         })
         .collect();
@@ -57,7 +56,6 @@ pub fn build_config_keys(
             name: name.clone(),
             value: configuration.resolved_text(name).unwrap_or("").to_owned(),
             source: configuration.source(name),
-            shadowed_global: configuration.shadowed_global(name).map(str::to_owned),
             options: None,
         });
     }
@@ -69,7 +67,6 @@ pub fn build_config_keys(
             name: name.to_owned(),
             value: value.to_owned(),
             source,
-            shadowed_global: configuration.shadowed_global(name).map(str::to_owned),
             options: None,
         });
     }

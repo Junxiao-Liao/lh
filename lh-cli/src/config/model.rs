@@ -13,7 +13,6 @@ pub struct KeyRow {
     pub name: String,
     pub value: String,
     pub source: Option<WriteScope>,
-    pub shadowed_global: Option<String>,
     pub options: Option<Vec<String>>,
 }
 
