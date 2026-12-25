@@ -12,6 +12,7 @@ pub struct OutputCapture {
     spool: Option<OutputSpool>,
     spool_failed: bool,
     closed_pipes: u8,
+    finished: bool,
     last_write: Instant,
     last_emit: Instant,
 }
@@ -33,6 +34,7 @@ impl OutputCapture {
             spool: None,
             spool_failed: false,
             closed_pipes: 0,
+            finished: false,
             last_write: Instant::now(),
             last_emit: Instant::now(),
         }
@@ -46,6 +48,9 @@ impl OutputCapture {
     }
 
     pub fn append(&mut self, chunk: &[u8], spool_path: &Path) {
+        if self.finished {
+            return;
+        }
         self.tail.append(chunk);
         if let Some(spool) = self.spool.as_mut() {
             if spool.write(chunk).is_err() {
@@ -76,7 +81,7 @@ impl OutputCapture {
     }
 
     pub fn progress_window(&mut self) -> Option<String> {
-        if self.last_emit.elapsed() < PROGRESS_INTERVAL {
+        if self.finished || self.last_emit.elapsed() < PROGRESS_INTERVAL {
             return None;
         }
         self.last_emit = Instant::now();
@@ -107,6 +112,7 @@ impl OutputCapture {
     }
 
     pub fn finish(&mut self, limits: OutputLimits) -> (OutputTail, Option<OutputSpool>, bool) {
+        self.finished = true;
         (
             std::mem::replace(&mut self.tail, OutputTail::new(limits)),
             self.spool.take(),

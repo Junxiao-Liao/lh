@@ -26,6 +26,7 @@ use super::{
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const OUTPUT_IDLE_GRACE: Duration = Duration::from_millis(100);
+const OUTPUT_DRAIN_LIMIT: Duration = Duration::from_secs(1);
 const READ_CHUNK: usize = 8 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -405,12 +406,14 @@ fn drain_readers(capture: &Mutex<OutputCapture>, pipes: u8) {
     if pipes == 0 {
         return;
     }
+    let exited_at = Instant::now();
     loop {
         let (closed, last_write) = match capture.lock() {
             Ok(capture) => (capture.closed_pipes(), capture.last_write()),
             Err(_) => break,
         };
-        if closed >= pipes || last_write.elapsed() >= OUTPUT_IDLE_GRACE {
+        let idle = last_write.max(exited_at).elapsed() >= OUTPUT_IDLE_GRACE;
+        if closed >= pipes || idle || exited_at.elapsed() >= OUTPUT_DRAIN_LIMIT {
             break;
         }
         thread::sleep(Duration::from_millis(5));

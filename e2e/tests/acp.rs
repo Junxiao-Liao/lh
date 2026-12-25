@@ -12,6 +12,9 @@ mod masked_output;
 mod models;
 #[path = "acp/native_delegation.rs"]
 mod native_delegation;
+#[cfg(unix)]
+#[path = "acp/process_left_behind.rs"]
+mod process_left_behind;
 #[path = "acp/request_prefix.rs"]
 mod request_prefix;
 #[path = "acp/steering.rs"]

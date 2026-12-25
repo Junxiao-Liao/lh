@@ -1,6 +1,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use lh_e2e::fixtures::TestFixture;
@@ -351,4 +352,39 @@ async fn reloaded_acp_session_points_the_editor_at_the_full_output_file() {
         .unwrap_or_else(|| panic!("missing output location: {update}"));
     assert_readable_full_output(Path::new(location));
     let _ = client.child.kill().await;
+}
+
+#[cfg(unix)]
+#[test]
+fn a_process_left_in_the_background_neither_delays_nor_changes_the_finished_command() {
+    let fixture = TestFixture::new("full-output-leftover");
+    let server = start_mock(
+        &fixture,
+        vec![
+            tool_reply(
+                "leaves-a-writer",
+                "bash",
+                json!({ "command": "seq 1 6000; (while [ ! -e stop ]; do seq 700001 706000; sleep 0.02; done) &", "timeout": 10 }),
+            ),
+            tool_reply(
+                "later-command",
+                "bash",
+                json!({ "command": "sleep 1; touch stop" }),
+            ),
+            text_reply("done"),
+        ],
+        "ALLOW",
+    );
+    let started = Instant::now();
+    fixture.run_exec(&["--json", "--allow-mutations", "start a server"]);
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(8), "took {took:?}");
+
+    let result = tool_output(&server, "leaves-a-writer");
+    let saved = fs::read_to_string(advertised_path(&result, "Full output: ")).unwrap();
+    assert!(
+        saved.starts_with("1\n2\n3\n"),
+        "the saved output was replaced: {}",
+        saved.lines().take(3).collect::<Vec<_>>().join(" ")
+    );
 }
