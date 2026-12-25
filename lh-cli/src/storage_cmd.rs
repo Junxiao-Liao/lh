@@ -112,9 +112,15 @@ fn deep_research_commands(
     has_read_only: bool,
     all_projects: bool,
 ) -> impl Iterator<Item = String> {
-    let scope = if all_projects { " --all-projects" } else { "" };
-    let read = (has_removable || has_read_only)
-        .then(|| format!("\n{}", t!(strings::STORAGE_STATUS_READ_REPORTS)));
+    let (scope, read_text) = if all_projects {
+        (
+            " --all-projects",
+            strings::STORAGE_STATUS_READ_REPORTS_OF_PROJECT,
+        )
+    } else {
+        ("", strings::STORAGE_STATUS_READ_REPORTS)
+    };
+    let read = (has_removable || has_read_only).then(|| format!("\n{}", t!(read_text)));
     let remove = has_removable
         .then(|| t!(strings::STORAGE_STATUS_REMOVE_DEEP_RESEARCH, scope = scope).to_string());
     read.into_iter().chain(remove)

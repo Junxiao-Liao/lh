@@ -148,7 +148,8 @@ async fn old_deep_research_runs_stay_until_the_person_asks_for_their_removal() {
     );
     let status = storage(&fixture, &["status", "--all-projects"]);
     assert!(
-        status.contains("`lh storage prune --deep-research --all-projects`"),
+        status.contains("`lh storage reports` in its directory")
+            && status.contains("`lh storage prune --deep-research --all-projects`"),
         "{status}"
     );
 

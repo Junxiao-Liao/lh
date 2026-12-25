@@ -319,6 +319,7 @@ Options:
 "cli.storage.status_deep_research" = "deep research runs %{runs}, %{size}: %{path}"
 "cli.storage.status_read_only" = ".agents/, which lh only reads"
 "cli.storage.status_read_reports" = "Read deep research reports with `lh storage reports`."
+"cli.storage.status_read_reports_of_project" = "Read the deep research reports of a project with `lh storage reports` in its directory."
 "cli.storage.status_remove_deep_research" = "Remove deep research runs with `lh storage prune --deep-research%{scope}`."
 "cli.storage.sandbox" = "sandbox"
 "cli.storage.mcp_catalog" = "MCP tool lists"

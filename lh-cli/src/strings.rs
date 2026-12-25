@@ -19,6 +19,8 @@ pub const STORAGE_STATUS_PROJECT: &str = "cli.storage.status_project";
 pub const STORAGE_STATUS_DEEP_RESEARCH: &str = "cli.storage.status_deep_research";
 pub const STORAGE_STATUS_READ_ONLY: &str = "cli.storage.status_read_only";
 pub const STORAGE_STATUS_READ_REPORTS: &str = "cli.storage.status_read_reports";
+pub const STORAGE_STATUS_READ_REPORTS_OF_PROJECT: &str =
+    "cli.storage.status_read_reports_of_project";
 pub const STORAGE_STATUS_REMOVE_DEEP_RESEARCH: &str = "cli.storage.status_remove_deep_research";
 pub const STORAGE_SANDBOX: &str = "cli.storage.sandbox";
 pub const STORAGE_MCP_CATALOG: &str = "cli.storage.mcp_catalog";
