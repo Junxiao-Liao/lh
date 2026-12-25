@@ -56,8 +56,8 @@ lh uninstall
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit without touching workspace files |
 | `/fork`, `/clone` | Aliases: copy the full conversation tree (preserving the active leaf) into a new independent session without touching workspace files |
 | `/plan` | Edit the session plan checklist |
-| `/btw <question>` | Ask a side question without interrupting the turn |
-| `/compact [instructions]` | Compact conversation context at the next boundary |
+| `/btw <question>` | Ask a side question without interrupting the turn, also while a command runs |
+| `/compact [instructions]` | Summarize the older messages at the next boundary; the latest ones stay as they are |
 | `/context` | Show the next request's sections and free space |
 | `/copy` | Copy the last assistant message |
 | `/export` | Export the session transcript as a Markdown file under `<LH_DATA_DIR>/exports/` by default |
