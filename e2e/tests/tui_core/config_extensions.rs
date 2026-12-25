@@ -1,7 +1,10 @@
 use std::time::Duration;
 
+use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::TestFixture;
-use lh_e2e::pty::{compact_screen, line_containing, text_position, wait_for, wait_for_screen};
+use lh_e2e::pty::{
+    compact_screen, line_containing, mouse_click, text_position, wait_for, wait_for_screen,
+};
 
 use super::{active_x, configured_fixture, open_config};
 
@@ -219,4 +222,43 @@ fn an_invalid_value_is_not_saved_and_leaves_the_extension_on() {
     let listed = String::from_utf8(listed.stdout).unwrap();
     let web_fetch = line_containing(&listed, "web_fetch").unwrap();
     assert!(web_fetch.contains("[on]"), "{listed}");
+}
+
+#[test]
+fn clicking_a_scope_decides_where_the_open_extension_settings_are_saved() {
+    let fixture = configured_fixture("config-scope-click");
+    assert!(
+        fixture
+            .run_lh(&["install", "official:web_fetch"])
+            .status
+            .success()
+    );
+    let mut pty = fixture.spawn_tui(80, 34);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    pty.write("\t\t\t\t").unwrap();
+    wait_for(&mut pty, "Add your own extension");
+    pty.write("\x1b[F\r").unwrap();
+    let settings = wait_for(&mut pty, "Timeout (s)");
+
+    let (x, y) = text_position(&settings, "[global]").unwrap();
+    mouse_click(&mut pty, x + 1, y);
+    pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
+    pty.write("\x7f\x7f45\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |s| line_containing(s, "Timeout (s)").is_some_and(|line| line.contains("45")),
+        "the new timeout",
+    );
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "applied web_fetch (global)");
+    assert_eq!(
+        fixture.scoped_config_value("ext.web_fetch.timeout_secs", WriteScope::Project),
+        None
+    );
+    assert_eq!(
+        fixture.scoped_config_value("ext.web_fetch.timeout_secs", WriteScope::Global),
+        Some("45".to_owned())
+    );
 }

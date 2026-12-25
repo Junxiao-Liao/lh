@@ -114,34 +114,23 @@ impl TestFixture {
     }
 
     pub fn project_config_value(&self, key: &str) -> Option<String> {
-        block_on_fixture(async {
-            if self.project_config_db().is_file() {
-                let rows = query_strings(
-                    &self.project_config_db(),
-                    &format!(
-                        "SELECT value FROM configuration WHERE key = '{}'",
-                        escape_sql(key)
-                    ),
-                )
-                .await;
-                if let Some(value) = rows.into_iter().next() {
-                    return Some(value);
-                }
-            }
-            if self.global_config_db().is_file() {
-                return query_strings(
-                    &self.global_config_db(),
-                    &format!(
-                        "SELECT value FROM configuration WHERE key = '{}'",
-                        escape_sql(key)
-                    ),
-                )
-                .await
-                .into_iter()
-                .next();
-            }
-            None
-        })
+        self.scoped_config_value(key, WriteScope::Project)
+            .or_else(|| self.scoped_config_value(key, WriteScope::Global))
+    }
+
+    pub fn scoped_config_value(&self, key: &str, scope: WriteScope) -> Option<String> {
+        let db_path = match scope {
+            WriteScope::Project => self.project_config_db(),
+            WriteScope::Global => self.global_config_db(),
+        };
+        if !db_path.is_file() {
+            return None;
+        }
+        let statement = format!(
+            "SELECT value FROM configuration WHERE key = '{}'",
+            escape_sql(key)
+        );
+        block_on_fixture(async { query_strings(&db_path, &statement).await.into_iter().next() })
     }
 
     pub fn seed_model_protocol(&self, model_ref: &str, protocol: &str) {

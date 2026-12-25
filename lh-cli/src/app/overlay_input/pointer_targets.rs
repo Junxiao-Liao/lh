@@ -148,14 +148,11 @@ pub(super) fn handle_config_click(
         }
         HitTarget::ConfigScope(index) => {
             if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
-                surface.target_scope = if index == 0 {
+                surface.set_scope(if index == 0 {
                     WriteScope::Project
                 } else {
                     WriteScope::Global
-                };
-                if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
-                    picker.scope = surface.target_scope;
-                }
+                });
             }
             return Vec::new();
         }
