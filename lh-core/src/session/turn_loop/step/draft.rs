@@ -3,19 +3,24 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use crate::{
-    entry_tree::{EntryKind, EntryOrdinal, PartialAssistantPayload, partial_assistant_payload},
+    entry_tree::{
+        EntryKind, EntryOrdinal, EntryTree, PartialAssistantPayload, partial_assistant_payload,
+    },
     store::TimestampMs,
+    tools::tasks::current_timestamp,
 };
 
-pub(super) const PARTIAL_FLUSH_INTERVAL: Duration = Duration::from_secs(1);
-pub(super) const PARTIAL_FLUSH_BYTES: usize = 4 * 1024;
+pub(super) const SHORTEST_SAVE_INTERVAL: Duration = Duration::from_secs(1);
+const SMALLEST_EARLY_SAVE_BYTES: usize = 4 * 1024;
+const EARLY_SAVE_GROWTH_DIVISOR: usize = 4;
+const SAVED_BYTES_PER_SECOND: f64 = 16.0 * 1024.0;
 
 pub(super) struct DraftState {
     pub(super) ordinal: Option<EntryOrdinal>,
     pub(super) text: String,
     pub(super) thinking: String,
-    pub(super) last_flushed_len: usize,
-    pub(super) last_flush: Instant,
+    saved_len: usize,
+    saved_at: Instant,
 }
 
 impl DraftState {
@@ -24,29 +29,40 @@ impl DraftState {
             ordinal: None,
             text: String::new(),
             thinking: String::new(),
-            last_flushed_len: 0,
-            last_flush: Instant::now(),
+            saved_len: 0,
+            saved_at: Instant::now(),
         }
     }
 
-    pub(super) fn total_len(&self) -> usize {
+    fn total_len(&self) -> usize {
         self.text.len().saturating_add(self.thinking.len())
     }
 
-    pub(super) fn has_content(&self) -> bool {
+    fn unsaved_len(&self) -> usize {
+        self.total_len().saturating_sub(self.saved_len)
+    }
+
+    fn has_content(&self) -> bool {
         !self.text.trim().is_empty() || !self.thinking.trim().is_empty()
     }
 
-    pub(super) fn is_dirty(&self) -> bool {
-        self.total_len() > self.last_flushed_len
+    fn is_save_due(&self) -> bool {
+        let early_save_len =
+            SMALLEST_EARLY_SAVE_BYTES.max(self.saved_len / EARLY_SAVE_GROWTH_DIVISOR);
+        let save_interval = SHORTEST_SAVE_INTERVAL.max(Duration::from_secs_f64(
+            self.total_len() as f64 / SAVED_BYTES_PER_SECOND,
+        ));
+        self.unsaved_len() >= early_save_len || self.saved_at.elapsed() >= save_interval
     }
 
-    pub(super) async fn flush(
-        &mut self,
-        entry_tree: &crate::entry_tree::EntryTree,
-        now: TimestampMs,
-    ) {
-        if !self.has_content() || !self.is_dirty() {
+    pub(super) async fn save_when_due(&mut self, entry_tree: &EntryTree) {
+        if self.is_save_due() {
+            self.save(entry_tree, current_timestamp()).await;
+        }
+    }
+
+    pub(super) async fn save(&mut self, entry_tree: &EntryTree, now: TimestampMs) {
+        if !self.has_content() || self.unsaved_len() == 0 {
             return;
         }
         let payload = PartialAssistantPayload {
@@ -73,8 +89,8 @@ impl DraftState {
             },
         };
         if saved {
-            self.last_flushed_len = self.total_len();
-            self.last_flush = Instant::now();
+            self.saved_len = self.total_len();
+            self.saved_at = Instant::now();
         }
     }
 }

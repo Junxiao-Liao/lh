@@ -13,7 +13,7 @@ use crate::{
     store::TimestampMs,
 };
 
-use super::draft::{DraftState, PARTIAL_FLUSH_BYTES, PARTIAL_FLUSH_INTERVAL};
+use super::draft::{DraftState, SHORTEST_SAVE_INTERVAL};
 
 const STREAM_CANCEL_GRACE: Duration = Duration::from_millis(500);
 
@@ -80,15 +80,15 @@ async fn request_model_step(
             response
         }
         StreamOutcome::Cancelled => {
-            flush_interrupted_draft(engine, &mut draft, now()).await;
+            save_interrupted_draft(engine, &mut draft, now()).await;
             return Ok(None);
         }
         StreamOutcome::Completed(Err(error)) if error.kind == ProviderErrorKind::Cancelled => {
-            flush_interrupted_draft(engine, &mut draft, now()).await;
+            save_interrupted_draft(engine, &mut draft, now()).await;
             return Ok(None);
         }
         StreamOutcome::Completed(Err(error)) => {
-            flush_interrupted_draft(engine, &mut draft, now()).await;
+            save_interrupted_draft(engine, &mut draft, now()).await;
             log_provider_failed(engine, &request.model, &error, duration_ms, now());
             return Err(TurnLoopError::Provider(error));
         }
@@ -113,7 +113,7 @@ fn spawn_stream_relay(
     let checkpoint_tree = engine.entry_tree.clone();
     let relay = tokio::spawn(async move {
         let mut draft = DraftState::new();
-        let mut ticker = tokio::time::interval(PARTIAL_FLUSH_INTERVAL);
+        let mut ticker = tokio::time::interval(SHORTEST_SAVE_INTERVAL);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         ticker.tick().await;
         loop {
@@ -123,12 +123,12 @@ fn spawn_stream_relay(
                     Some(ModelStreamEvent::TextDelta(delta)) => {
                         draft.text.push_str(&delta);
                         sink.emit(SessionEvent::AssistantTextDelta { delta });
-                        maybe_flush_draft(&mut draft, &checkpoint_tree).await;
+                        draft.save_when_due(&checkpoint_tree).await;
                     }
                     Some(ModelStreamEvent::ThinkingDelta(delta)) => {
                         draft.thinking.push_str(&delta);
                         sink.emit(SessionEvent::AssistantThinkingDelta { delta });
-                        maybe_flush_draft(&mut draft, &checkpoint_tree).await;
+                        draft.save_when_due(&checkpoint_tree).await;
                     }
                     Some(ModelStreamEvent::ToolCallDelta {
                         index,
@@ -147,7 +147,7 @@ fn spawn_stream_relay(
                     None => break,
                 },
                 _ = ticker.tick() => {
-                    draft.flush(&checkpoint_tree, crate::tools::tasks::current_timestamp()).await;
+                    draft.save_when_due(&checkpoint_tree).await;
                 }
             }
         }
@@ -156,18 +156,8 @@ fn spawn_stream_relay(
     (stream_tx, relay)
 }
 
-async fn maybe_flush_draft(draft: &mut DraftState, tree: &crate::entry_tree::EntryTree) {
-    if draft.total_len().saturating_sub(draft.last_flushed_len) >= PARTIAL_FLUSH_BYTES
-        || draft.last_flush.elapsed() >= PARTIAL_FLUSH_INTERVAL
-    {
-        draft
-            .flush(tree, crate::tools::tasks::current_timestamp())
-            .await;
-    }
-}
-
-async fn flush_interrupted_draft(engine: &SessionEngine, draft: &mut DraftState, now: TimestampMs) {
-    draft.flush(&engine.entry_tree, now).await;
+async fn save_interrupted_draft(engine: &SessionEngine, draft: &mut DraftState, now: TimestampMs) {
+    draft.save(&engine.entry_tree, now).await;
     if draft.ordinal.is_some() {
         engine.context_cache.forget_entries();
     }
