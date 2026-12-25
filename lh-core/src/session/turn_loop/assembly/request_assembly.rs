@@ -1,8 +1,8 @@
-use std::sync::Mutex;
+use std::sync::Arc;
 
 use crate::{
     compaction::{MaskPlan, estimate_entries, plan_mask},
-    entry_tree::{EntryKind, EntryOrdinal, EntryTree, MessageEntry},
+    entry_tree::{EntryKind, EntryOrdinal, MessageEntry},
     project_memory::MemoryIndex,
     project_state::project_state_paths,
     provider::ModelRequest,
@@ -14,153 +14,9 @@ use crate::{
     skills,
 };
 
-use crate::session::turn_loop::{compaction_pass, engine::SessionEngine, error::TurnLoopError};
-
-struct CachedBranch {
-    start: EntryOrdinal,
-    leaf: EntryOrdinal,
-    entries: Vec<MessageEntry>,
-}
-
-#[derive(Default)]
-struct CacheInner {
-    branch: Option<CachedBranch>,
-    memory: Option<MemoryIndex>,
-    skills_section: Option<Option<String>>,
-}
-
-#[derive(Default)]
-pub(in crate::session::turn_loop) struct SessionContextCache {
-    inner: Mutex<CacheInner>,
-}
-
-impl SessionContextCache {
-    pub(in crate::session::turn_loop) fn new() -> Self {
-        Self::default()
-    }
-
-    pub(in crate::session::turn_loop) fn push_entry(&self, entry: MessageEntry) {
-        let mut inner = self
-            .inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(branch) = &mut inner.branch {
-            if entry.parent == Some(branch.leaf) {
-                branch.leaf = entry.ordinal;
-                branch.entries.push(entry);
-            } else {
-                inner.branch = None;
-            }
-        }
-    }
-
-    pub(in crate::session::turn_loop) fn invalidate_branch(&self) {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .branch = None;
-    }
-
-    pub(in crate::session::turn_loop) fn invalidate_memory(&self) {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .memory = None;
-    }
-
-    pub(in crate::session::turn_loop) fn invalidate_prefix(&self) {
-        let mut inner = self
-            .inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        inner.memory = None;
-        inner.skills_section = None;
-    }
-
-    fn get_branch(&self, start: EntryOrdinal, leaf: EntryOrdinal) -> Option<Vec<MessageEntry>> {
-        let inner = self
-            .inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let branch = inner.branch.as_ref()?;
-        if branch.start == start && branch.leaf == leaf {
-            Some(branch.entries.clone())
-        } else {
-            None
-        }
-    }
-
-    fn set_branch(&self, start: EntryOrdinal, leaf: EntryOrdinal, entries: Vec<MessageEntry>) {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .branch = Some(CachedBranch {
-            start,
-            leaf,
-            entries,
-        });
-    }
-
-    fn get_memory(&self) -> Option<MemoryIndex> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .memory
-            .clone()
-    }
-
-    fn set_memory(&self, memory: MemoryIndex) {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .memory = Some(memory);
-    }
-
-    fn get_skills_section(&self) -> Option<Option<String>> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .skills_section
-            .clone()
-    }
-
-    fn set_skills_section(&self, section: Option<String>) {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .skills_section = Some(section);
-    }
-}
-
-pub(in crate::session::turn_loop) async fn chain_entries(
-    engine: &SessionEngine,
-    leaf: EntryOrdinal,
-    start: EntryOrdinal,
-) -> Result<Vec<MessageEntry>, TurnLoopError> {
-    if let Some(entries) = engine.context_cache.get_branch(start, leaf) {
-        return Ok(entries);
-    }
-    let entries = engine
-        .entry_tree
-        .branch_entries(leaf, Some(start))
-        .await
-        .map_err(TurnLoopError::EntryTree)?;
-    engine
-        .context_cache
-        .set_branch(start, leaf, entries.clone());
-    Ok(entries)
-}
-
-pub(in crate::session::turn_loop) async fn chain_root(
-    entry_tree: &EntryTree,
-    leaf: EntryOrdinal,
-) -> Result<EntryOrdinal, TurnLoopError> {
-    let entries = entry_tree
-        .branch_entries(leaf, None)
-        .await
-        .map_err(TurnLoopError::EntryTree)?;
-    Ok(entries.first().map_or(leaf, |entry| entry.ordinal))
-}
+use crate::session::turn_loop::{
+    compaction_pass, context_entries::context_entries, engine::SessionEngine, error::TurnLoopError,
+};
 
 async fn cached_memory(engine: &SessionEngine) -> MemoryIndex {
     if let Some(memory) = engine.context_cache.get_memory() {
@@ -244,10 +100,9 @@ pub(in crate::session::turn_loop) async fn assemble_request_from_entries(
 pub(in crate::session::turn_loop) async fn assemble_request(
     engine: &SessionEngine,
     leaf: EntryOrdinal,
-    start: EntryOrdinal,
     plan: &[PlanEntry],
 ) -> Result<ModelRequest, TurnLoopError> {
-    let entries = chain_entries(engine, leaf, start).await?;
+    let entries = context_entries(engine, leaf).await?;
     assemble_request_from_entries(engine, &entries, plan).await
 }
 
@@ -268,15 +123,9 @@ pub(in crate::session::turn_loop) async fn build_context_report(
     let skills_section = cached_skills_section(engine).await;
     let skills_present = skills_section.is_some();
     let mcp_present = cached_mcp_section(engine).await.is_some();
-    let start = engine
-        .live_contexts
-        .open_live_context()
-        .await
-        .map_err(TurnLoopError::LiveContext)?
-        .map_or(EntryOrdinal(0), |open| open.start_entry);
     let entries = match leaf {
-        Some(leaf) => chain_entries(engine, leaf, start).await?,
-        None => Vec::new(),
+        Some(leaf) => context_entries(engine, leaf).await?,
+        None => Arc::default(),
     };
     let request = assemble_request_from_entries(engine, &entries, &plan).await?;
     let mut baseline = None;

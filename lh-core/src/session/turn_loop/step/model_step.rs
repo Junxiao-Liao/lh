@@ -33,7 +33,6 @@ enum StreamOutcome {
 pub(super) async fn execute_model_step(
     engine: &SessionEngine,
     leaf: EntryOrdinal,
-    start: EntryOrdinal,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<Option<StepResponse>, TurnLoopError> {
     let plan = engine
@@ -41,7 +40,7 @@ pub(super) async fn execute_model_step(
         .entries()
         .await
         .map_err(TurnLoopError::SessionPlan)?;
-    let request = assemble_request(engine, leaf, start, &plan).await?;
+    let request = assemble_request(engine, leaf, &plan).await?;
     let request_start = now();
     let (stream_tx, relay) = spawn_stream_relay(engine);
     let cancel = engine.interrupt_signal.token();
@@ -159,7 +158,7 @@ async fn maybe_flush_draft(draft: &mut DraftState, tree: &crate::entry_tree::Ent
 async fn flush_interrupted_draft(engine: &SessionEngine, draft: &mut DraftState, now: TimestampMs) {
     draft.flush(&engine.entry_tree, now).await;
     if draft.ordinal.is_some() {
-        engine.context_cache.invalidate_branch();
+        engine.context_cache.forget_entries();
     }
 }
 

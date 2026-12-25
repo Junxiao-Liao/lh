@@ -109,7 +109,7 @@ impl SessionRunner {
         leaf: Option<EntryOrdinal>,
         now: TimestampMs,
     ) -> Result<(), TurnLoopError> {
-        self.engine.context_cache.invalidate_branch();
+        self.engine.context_cache.forget_entries();
         self.engine
             .entry_tree
             .set_active_leaf(leaf, now)
@@ -216,7 +216,6 @@ impl SessionRunner {
         self.engine.turn_active.store(true, Ordering::Relaxed);
         let _active = TurnActiveGuard(Arc::clone(&self.engine.turn_active));
         reconcile_lost_results(&self.engine.entry_tree, now).await?;
-        self.engine.context_cache.invalidate_branch();
         turn_step::rebuild_memory(&self.engine).await;
         hooks::session_start(&self.engine).await;
         let mut completed = Vec::new();
@@ -406,20 +405,6 @@ impl SessionRunner {
         else {
             return Ok(CompactionOutcome::NothingToCompact);
         };
-        let start = self
-            .engine
-            .live_contexts
-            .open_live_context()
-            .await
-            .map_err(TurnLoopError::LiveContext)?
-            .map_or(EntryOrdinal(0), |open| open.start_entry);
-        compaction_pass::run_pass(
-            &self.engine,
-            leaf,
-            start,
-            Trigger::Manual(instructions),
-            now,
-        )
-        .await
+        compaction_pass::run_pass(&self.engine, leaf, Trigger::Manual(instructions), now).await
     }
 }

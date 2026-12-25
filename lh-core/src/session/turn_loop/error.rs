@@ -2,19 +2,16 @@ use std::{error::Error, fmt, path::PathBuf};
 
 use rust_i18n::t;
 
-use super::{
-    context::LiveContextError,
-    strings::{
-        BUSY, EMPTY_INPUT, INTERRUPTED, PAYLOAD_ENCODE, SESSION_LOCK_IO,
-        SESSION_LOCKED_BY_ANOTHER_PROCESS,
-    },
+use super::strings::{
+    BUSY, EMPTY_INPUT, INTERRUPTED, PAYLOAD_ENCODE, SESSION_LOCK_IO,
+    SESSION_LOCKED_BY_ANOTHER_PROCESS,
 };
 use crate::{
     agents::AgentsError, compaction::CompactionError, deep_research::DeepResearchError,
     dynamic_workflows::DynamicWorkflowsError, entry_tree::EntryTreeError,
     input_admission::InputAdmissionError, provider::ProviderError,
     request_construction::RequestConstructionError, session::SessionError,
-    session_plan::SessionPlanError, tools::tasks::BackgroundTaskError,
+    session_plan::SessionPlanError, store::DatabaseError, tools::tasks::BackgroundTaskError,
 };
 
 #[derive(Debug)]
@@ -22,7 +19,7 @@ pub enum TurnLoopError {
     Session(SessionError),
     EntryTree(EntryTreeError),
     InputAdmission(InputAdmissionError),
-    LiveContext(LiveContextError),
+    LiveContext(DatabaseError),
     RequestConstruction(RequestConstructionError),
     SessionPlan(SessionPlanError),
     Provider(ProviderError),

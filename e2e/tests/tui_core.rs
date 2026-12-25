@@ -5,6 +5,8 @@
     clippy::indexing_slicing
 )]
 
+#[path = "tui_core/compaction.rs"]
+mod compaction;
 #[path = "tui_core/composer.rs"]
 mod composer;
 #[path = "tui_core/config_extension_drawer.rs"]

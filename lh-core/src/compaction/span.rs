@@ -54,9 +54,8 @@ pub(crate) fn select_cut(entries: &[MessageEntry], tail_budget: u64) -> Option<C
     let mut open_calls: BTreeSet<String> = BTreeSet::new();
     for (index, entry) in entries.iter().enumerate() {
         if index >= candidate && open_calls.is_empty() && entry.kind != EntryKind::ToolResult {
-            let prev = index.checked_sub(1).and_then(|i| entries.get(i))?;
             return Some(Cut {
-                summarize_through: prev.ordinal,
+                summarize_through: entry.parent.filter(|_| index > 0)?,
                 keep_from: entry.ordinal,
             });
         }

@@ -13,10 +13,10 @@ use crate::{
 
 use crate::session::turn_loop::{
     compaction_plan::{plan_cut, reported_tokens_from_entries},
-    context::ContextReason,
+    context_entries::{context_entries, record_context_start},
     engine::SessionEngine,
     error::TurnLoopError,
-    request_assembly::{assemble_request_from_entries, chain_entries},
+    request_assembly::assemble_request_from_entries,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -75,7 +75,6 @@ async fn resolve_context_tokens(
 pub(crate) async fn run_pass(
     engine: &SessionEngine,
     leaf: EntryOrdinal,
-    start: EntryOrdinal,
     trigger: Trigger,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<CompactionOutcome, TurnLoopError> {
@@ -84,7 +83,7 @@ pub(crate) async fn run_pass(
         Trigger::Auto => None,
         Trigger::Manual(instructions) => instructions,
     };
-    let entries = chain_entries(engine, leaf, start).await?;
+    let entries = context_entries(engine, leaf).await?;
     let Some(first_entry) = entries.first() else {
         return Ok(CompactionOutcome::NothingToCompact);
     };
@@ -266,24 +265,7 @@ async fn commit_summary(
         .append(EntryKind::CompactionSummary, &payload_text, now())
         .await
         .map_err(TurnLoopError::EntryTree)?;
-    if let Some(open) = engine
-        .live_contexts
-        .open_live_context()
-        .await
-        .map_err(TurnLoopError::LiveContext)?
-    {
-        engine
-            .live_contexts
-            .complete(open.sequence, now())
-            .await
-            .map_err(TurnLoopError::LiveContext)?;
-    }
-    engine
-        .live_contexts
-        .start(summary_entry.ordinal, ContextReason::Compaction, now())
-        .await
-        .map_err(TurnLoopError::LiveContext)?;
-    engine.context_cache.invalidate_branch();
+    record_context_start(engine, summary_entry.ordinal, now()).await?;
     engine.events.emit(SessionEvent::CompactionCompleted {
         ordinal: summary_entry.ordinal,
     });

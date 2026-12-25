@@ -1,3 +1,5 @@
+pub(in crate::session::turn_loop) mod context_cache;
+pub(in crate::session::turn_loop) mod context_entries;
 pub(in crate::session::turn_loop) mod engine;
 pub(in crate::session::turn_loop) mod execution_backend;
 pub(in crate::session::turn_loop) mod plan_updates;

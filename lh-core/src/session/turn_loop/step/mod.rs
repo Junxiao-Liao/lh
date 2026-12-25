@@ -11,7 +11,8 @@ use crate::{
     session::{
         ensure_title,
         turn_loop::{
-            completed_turn::CompletedTurn, engine::SessionEngine, error::TurnLoopError, subtask,
+            completed_turn::CompletedTurn, context_entries::record_context_start,
+            engine::SessionEngine, error::TurnLoopError, subtask,
         },
     },
     session_debug_log::DebugEventKind,
@@ -20,7 +21,7 @@ use crate::{
 };
 
 use self::{
-    boundary::{compact_at_boundary, context_start},
+    boundary::compact_at_boundary,
     model_step::{StepResponse, execute_model_step},
     tool_batch::execute_tool_batch,
     usage::record_turn_usage_best_effort,
@@ -66,17 +67,17 @@ pub(in crate::session::turn_loop) async fn run_turn(
         engine.context_cache.push_entry(entry.clone());
     }
     let mut leaf = last.entry.ordinal;
-    let start = context_start(engine, leaf, now()).await?;
+    record_context_start(engine, leaf, now()).await?;
     ensure_session_title(engine, now()).await?;
     loop {
         if engine.interrupt_signal.is_requested() {
             return Ok(None);
         }
-        let Some(step) = execute_model_step(engine, leaf, start, now).await? else {
+        let Some(step) = execute_model_step(engine, leaf, now).await? else {
             return Ok(None);
         };
         if step.response.tool_calls.is_empty() {
-            return complete_final_turn(engine, user_entries, step, start, now).await;
+            return complete_final_turn(engine, user_entries, step, now).await;
         }
         let Some(next_leaf) = run_tool_step(engine, &mut user_entries, leaf, step, now).await?
         else {
@@ -90,7 +91,6 @@ async fn complete_final_turn(
     engine: &SessionEngine,
     user_entries: Vec<MessageEntry>,
     step: StepResponse,
-    start: EntryOrdinal,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<Option<CompletedTurn>, TurnLoopError> {
     let StepResponse {
@@ -125,7 +125,7 @@ async fn complete_final_turn(
     engine.events.emit(SessionEvent::TurnBoundary {
         ordinal: boundary_entry.ordinal,
     });
-    if let Err(error) = compact_at_boundary(engine, boundary_entry.ordinal, start, now).await {
+    if let Err(error) = compact_at_boundary(engine, boundary_entry.ordinal, now).await {
         let message = error.to_string();
         engine.debug_log.record(
             now(),

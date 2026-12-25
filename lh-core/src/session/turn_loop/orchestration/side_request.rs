@@ -4,7 +4,6 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    entry_tree::EntryOrdinal,
     prompts::{prompt_text, render_template},
     provider::{ModelMessage, ModelStreamEvent, Provider, ProviderErrorKind, Usage},
     session_debug_log::{CacheOutcome, DebugEventKind},
@@ -66,15 +65,7 @@ async fn prepare_side_request(
         .await
         .map_err(TurnLoopError::SessionPlan)?;
     let mut request = match leaf {
-        Some(leaf) => {
-            let start = engine
-                .live_contexts
-                .open_live_context()
-                .await
-                .map_err(TurnLoopError::LiveContext)?
-                .map_or(EntryOrdinal(0), |open| open.start_entry);
-            assemble_request(engine, leaf, start, &plan).await?
-        }
+        Some(leaf) => assemble_request(engine, leaf, &plan).await?,
         None => assemble_request_from_entries(engine, &[], &plan).await?,
     };
     request.tools = Vec::new();

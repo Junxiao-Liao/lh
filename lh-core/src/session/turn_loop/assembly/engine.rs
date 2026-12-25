@@ -26,13 +26,13 @@ use crate::{
 
 use crate::session::turn_loop::{
     context::LiveContexts,
+    context_cache::SessionContextCache,
     execution_backend::{
         ChildBuildContext, ExecutionBackendRequest, SandboxHandle, build_children,
         build_execution_backend,
     },
     interrupt::InterruptSignal,
     plan_updates::PlanUpdates,
-    request_assembly::SessionContextCache,
     tool_wiring::{ToolWiringContext, wire_tools},
 };
 
@@ -263,7 +263,7 @@ impl SessionEngine {
             session_id: parts.session_id,
             debug_log: parts.debug_log,
             session_started: AtomicBool::new(false),
-            context_cache: SessionContextCache::new(),
+            context_cache: SessionContextCache::default(),
             extra_system_sections: Vec::new(),
             sandbox: parts.sandbox,
             mcp_manager: None,

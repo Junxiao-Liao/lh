@@ -3,53 +3,38 @@ use std::collections::BTreeMap;
 use rust_i18n::t;
 
 use super::{
-    error::LiveContextError,
     orm::LiveContextRow,
     reason::ContextReason,
-    sequence::ContextSeq,
-    strings::{
-        OPERATION_COMPLETE_LIVE_CONTEXT, OPERATION_READ_OPEN_LIVE_CONTEXT,
-        OPERATION_START_LIVE_CONTEXT,
-    },
+    strings::{OPERATION_READ_OPEN_LIVE_CONTEXT, OPERATION_START_LIVE_CONTEXT},
     types::LiveContext,
 };
 use crate::{
-    entry_tree::{EntryOrdinal, EntryTree},
-    store::{SessionDatabase, TimestampMs, begin_write_tx, failure},
+    entry_tree::EntryOrdinal,
+    store::{DatabaseError, SessionDatabase, TimestampMs, begin_write_tx, failure},
 };
 
 #[derive(Clone)]
 pub(crate) struct LiveContexts {
     database: SessionDatabase,
-    entry_tree: EntryTree,
 }
 
 impl LiveContexts {
     pub(crate) fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
-            entry_tree: EntryTree::new(database),
         }
     }
 
-    pub(crate) async fn start(
+    pub(crate) async fn begin(
         &self,
         entry: EntryOrdinal,
         reason: ContextReason,
         now: TimestampMs,
-    ) -> Result<LiveContext, LiveContextError> {
-        if !self
-            .entry_tree
-            .exists(entry)
-            .await
-            .map_err(LiveContextError::EntryTree)?
-        {
-            return Err(LiveContextError::UnknownEntry { ordinal: entry });
-        }
+    ) -> Result<(), DatabaseError> {
         let mut db = self.database.db();
-        start(&mut db, entry, reason, now)
+        begin(&mut db, entry, reason, now)
             .await
-            .map_err(failure::<LiveContextError>(
+            .map_err(failure::<DatabaseError>(
                 self.database.path(),
                 t!(
                     OPERATION_START_LIVE_CONTEXT,
@@ -60,32 +45,13 @@ impl LiveContexts {
             ))
     }
 
-    pub(crate) async fn complete(
-        &self,
-        sequence: ContextSeq,
-        now: TimestampMs,
-    ) -> Result<LiveContext, LiveContextError> {
-        let mut db = self.database.db();
-        complete(&mut db, sequence, now)
-            .await
-            .map_err(failure::<LiveContextError>(
-                self.database.path(),
-                t!(
-                    OPERATION_COMPLETE_LIVE_CONTEXT,
-                    sequence = format!("{sequence:?}")
-                )
-                .to_string(),
-            ))?
-            .ok_or(LiveContextError::ContextNotOpen { sequence })
-    }
-
-    pub(crate) async fn all(&self) -> Result<Vec<LiveContext>, LiveContextError> {
+    pub(crate) async fn all(&self) -> Result<Vec<LiveContext>, DatabaseError> {
         let mut db = self.database.db();
         let rows = LiveContextRow::all()
             .order_by(LiveContextRow::fields().context_seq().asc())
             .exec(&mut db)
             .await
-            .map_err(failure::<LiveContextError>(
+            .map_err(failure::<DatabaseError>(
                 self.database.path(),
                 t!(OPERATION_READ_OPEN_LIVE_CONTEXT).to_string(),
             ))?;
@@ -96,7 +62,7 @@ impl LiveContexts {
         &self,
         contexts: &[LiveContext],
         ordinals: &BTreeMap<EntryOrdinal, EntryOrdinal>,
-    ) -> Result<(), LiveContextError> {
+    ) -> Result<(), DatabaseError> {
         let path = self.database.path().to_path_buf();
         let operation = t!(
             OPERATION_START_LIVE_CONTEXT,
@@ -107,7 +73,7 @@ impl LiveContexts {
         let mut db = self.database.db();
         let mut tx = begin_write_tx(&mut db)
             .await
-            .map_err(failure::<LiveContextError>(&path, operation.clone()))?;
+            .map_err(failure::<DatabaseError>(&path, operation.clone()))?;
         for context in contexts {
             let Some(start_entry) = ordinals.get(&context.start_entry).copied() else {
                 continue;
@@ -120,69 +86,43 @@ impl LiveContexts {
             })
             .exec(&mut tx)
             .await
-            .map_err(failure::<LiveContextError>(&path, operation.clone()))?;
+            .map_err(failure::<DatabaseError>(&path, operation.clone()))?;
         }
         tx.commit()
             .await
-            .map_err(failure::<LiveContextError>(&path, operation))?;
+            .map_err(failure::<DatabaseError>(&path, operation))?;
         Ok(())
     }
 
-    pub(crate) async fn open_live_context(&self) -> Result<Option<LiveContext>, LiveContextError> {
+    pub(crate) async fn open_live_context(&self) -> Result<Option<LiveContext>, DatabaseError> {
         let mut db = self.database.db();
-        open(&mut db).await.map_err(failure::<LiveContextError>(
+        open(&mut db).await.map_err(failure::<DatabaseError>(
             self.database.path(),
             t!(OPERATION_READ_OPEN_LIVE_CONTEXT).to_string(),
         ))
     }
 }
 
-async fn start(
+async fn begin(
     db: &mut toasty::Db,
     entry: EntryOrdinal,
     reason: ContextReason,
     now: TimestampMs,
-) -> toasty::Result<LiveContext> {
-    let row = toasty::create!(LiveContextRow {
-        start_entry: entry,
-        reason,
-        started_at_ms: now,
-    })
-    .exec(db)
-    .await?;
-    Ok(row.into())
-}
-
-async fn complete(
-    db: &mut toasty::Db,
-    sequence: ContextSeq,
-    now: TimestampMs,
-) -> toasty::Result<Option<LiveContext>> {
+) -> toasty::Result<()> {
     let mut tx = begin_write_tx(db).await?;
-    let row = LiveContextRow::filter_by_context_seq(sequence.0)
-        .exec(&mut tx)
-        .await?
-        .into_iter()
-        .next();
-    let Some(row) = row else {
-        return Ok(None);
-    };
-    if row.completed_at_ms.is_some() {
-        return Ok(None);
-    }
-    LiveContextRow::filter_by_context_seq(sequence.0)
+    LiveContextRow::filter(LiveContextRow::fields().completed_at_ms().is_none())
         .update()
         .completed_at_ms(Some(now))
         .exec(&mut tx)
         .await?;
-    tx.commit().await?;
-    Ok(Some(LiveContext {
-        sequence,
-        start_entry: row.start_entry,
-        reason: row.reason,
-        started_at: row.started_at_ms,
-        completed_at: Some(now),
-    }))
+    toasty::create!(LiveContextRow {
+        start_entry: entry,
+        reason,
+        started_at_ms: now,
+    })
+    .exec(&mut tx)
+    .await?;
+    tx.commit().await
 }
 
 async fn open(db: &mut toasty::Db) -> toasty::Result<Option<LiveContext>> {
@@ -199,7 +139,6 @@ async fn open(db: &mut toasty::Db) -> toasty::Result<Option<LiveContext>> {
 impl From<LiveContextRow> for LiveContext {
     fn from(row: LiveContextRow) -> Self {
         Self {
-            sequence: ContextSeq(row.context_seq),
             start_entry: row.start_entry,
             reason: row.reason,
             started_at: row.started_at_ms,
