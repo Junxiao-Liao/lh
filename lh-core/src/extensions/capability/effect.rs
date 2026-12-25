@@ -24,11 +24,11 @@ use crate::{
         },
     },
     provider::CredentialStore,
-    session_events::{EventSink, SessionEvent, ToolProgress},
+    session_events::{EventSink, SessionEvent, ToolProgress, ToolRole},
     store::TimestampMs,
     tools::{
         Action, Approver, DEFAULT_OUTPUT_LIMITS, Decision, ExecutionLocation, OutputRecorder,
-        PathReadAction, PathWriteAction, PathWriteKind, PathWriteLocks,
+        PathReadAction, PathWriteAction, PathWriteKind, PathWriteLocks, WebRequest,
         files::{self, FileAccess, HostFileAccess},
     },
 };
@@ -37,6 +37,7 @@ use super::{exec::execute_command, fetch::execute_fetch};
 
 pub(crate) struct EffectContext<'a> {
     pub approver: Approver<'a>,
+    pub role: ToolRole,
     pub call_entry: EntryOrdinal,
     pub workspace_root: PathBuf,
     pub session_id: String,
@@ -53,6 +54,13 @@ pub(crate) struct EffectContext<'a> {
 }
 
 impl EffectContext<'_> {
+    pub(super) fn web_request(&self, method: &str, url: String) -> Option<WebRequest> {
+        matches!(self.role, ToolRole::WebSearch | ToolRole::WebFetch).then(|| WebRequest {
+            method: method.to_owned(),
+            url,
+        })
+    }
+
     pub(super) async fn authorize(&self, action: &Action) -> Result<(), String> {
         let decision = tokio::select! {
             biased;

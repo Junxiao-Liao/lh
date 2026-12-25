@@ -26,7 +26,7 @@ pub use action::program_command_line;
 pub use action::{
     Action, CommandAction, DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EgressAction,
     ExecutionLocation, McpToolCallAction, MemoryWriteAction, MemoryWriteKind, PathReadAction,
-    PathWriteAction, PathWriteKind, SubagentSpawnAction, SubagentWriteAction,
+    PathWriteAction, PathWriteKind, SubagentSpawnAction, SubagentWriteAction, WebRequest,
 };
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
 pub(crate) use approver::Approver;

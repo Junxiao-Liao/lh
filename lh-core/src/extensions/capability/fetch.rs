@@ -17,7 +17,9 @@ use crate::{
     project_state::project_state_paths,
     provider::{CredentialStore, network_failure_reason},
     store::SpoolCap,
-    tools::{Action, Decision, EgressAction, ExecutionLocation, OutputFileId, OutputSpool},
+    tools::{
+        Action, Decision, EgressAction, ExecutionLocation, OutputFileId, OutputSpool, WebRequest,
+    },
 };
 
 use super::{
@@ -103,7 +105,8 @@ pub(crate) async fn execute_fetch(
             ),
             None => format!("{method} {redacted_url}"),
         };
-        authorize_egress(context, &host, request).await?;
+        let web_request = context.web_request(&method, redacted_url);
+        authorize_egress(context, &host, request, web_request).await?;
 
         let seq = FETCH_SPOOL_SEQ.fetch_add(1, Ordering::Relaxed);
         let spool_file_name = format!("ext-fetch-{}-{seq}.out", context.call_entry.0);
@@ -259,10 +262,12 @@ async fn authorize_egress(
     context: &EffectContext<'_>,
     host: &str,
     request: String,
+    web_request: Option<WebRequest>,
 ) -> Result<(), String> {
     let action = Action::Egress(EgressAction {
         host: host.to_owned(),
         command: Some(request),
+        web_request,
         location: ExecutionLocation::Host,
     });
     let decision = tokio::select! {

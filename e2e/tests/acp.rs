@@ -27,6 +27,8 @@ mod system_prompt;
 mod v1;
 #[path = "acp/v2.rs"]
 mod v2;
+#[path = "acp/web_tool_kinds.rs"]
+mod web_tool_kinds;
 
 use lh_e2e::acp_client::AcpClient;
 use serde_json::{Value, json};

@@ -28,7 +28,7 @@ pub use approval::{
     MemoryWriteAction, MemoryWriteKind, ModelReviewer, PathReadAction, PathWriteAction,
     PathWriteKind, ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest, Reviewer,
     ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope, SubagentSpawnAction,
-    SubagentWriteAction, ToolPolicy, UnavailableAnswerer, Verdict, VerdictKind,
+    SubagentWriteAction, ToolPolicy, UnavailableAnswerer, Verdict, VerdictKind, WebRequest,
 };
 pub use ask::{
     AskTool, QuestionAnswer, QuestionAsker, QuestionError, QuestionItem, QuestionOption,
@@ -63,6 +63,6 @@ pub(crate) use results::{
     tool_result_payload,
 };
 pub(crate) use skill::SkillTool;
-pub use tool::{Tool, ToolCallContext, ToolRegistry, ToolRole};
+pub use tool::{Tool, ToolCallContext, ToolRegistry};
 pub(crate) use tool::{interrupted_tool_result, lost_tool_result};
 pub(crate) use write::WriteTool;

@@ -13,8 +13,8 @@ use crate::{
         manifest::{ConfigKeyDecl, Primitive, SecretDecl},
     },
     provider::{CredentialStore, ToolCall},
-    session_events::EventSink,
-    tools::{ExternalOutput, PathWriteLocks, Tool, ToolCallContext, ToolResult, ToolRole},
+    session_events::{EventSink, ToolRole},
+    tools::{ExternalOutput, PathWriteLocks, Tool, ToolCallContext, ToolResult},
 };
 
 pub(crate) struct ExtensionTool {
@@ -130,6 +130,7 @@ impl Tool for ExtensionTool {
         });
         let effect_context = EffectContext {
             approver: context.approval,
+            role: self.registration.role,
             call_entry: context.call_entry,
             workspace_root: self.workspace_root.clone(),
             session_id: self.session_id.clone(),

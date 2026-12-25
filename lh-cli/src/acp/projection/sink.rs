@@ -10,6 +10,7 @@ use lh_core::api::{
         EntryPayload, EventSink, MessageEntry, PlanEntry, PlanEntryPriority, PlanEntryStatus,
         SessionEvent, ToolOutcome, decode_entry,
     },
+    tools::ToolRole,
 };
 use tokio::sync::mpsc;
 
@@ -21,6 +22,7 @@ use crate::acp::domain::{
 pub(crate) fn project_entries(
     entries: &[MessageEntry],
     project: &ProjectStatePaths,
+    tool_role: impl Fn(&str) -> ToolRole,
 ) -> Vec<DomainUpdate> {
     let mut updates = Vec::new();
     for entry in entries {
@@ -46,7 +48,7 @@ pub(crate) fn project_entries(
                 let raw_input = serde_json::from_str::<serde_json::Value>(&call.arguments).ok();
                 updates.push(DomainUpdate::ToolCall {
                     call_id: call.call_id,
-                    kind: classify_tool_kind(&call.tool_name),
+                    kind: classify_tool_kind(&call.tool_name, tool_role(&call.tool_name)),
                     tool_name: call.tool_name,
                     status: ToolStatusIr::Pending,
                     raw_input,
@@ -170,13 +172,14 @@ impl EventSink for DomainEventSink {
             SessionEvent::ToolCallStarted {
                 call_id,
                 tool_name,
+                role,
                 operation,
                 ..
             } => {
                 let terminal_command = (tool_name == "bash").then(|| operation.clone());
                 self.send(DomainUpdate::ToolCall {
                     call_id,
-                    kind: classify_tool_kind(&tool_name),
+                    kind: classify_tool_kind(&tool_name, role),
                     tool_name,
                     status: ToolStatusIr::InProgress,
                     raw_input: Some(serde_json::json!({ "operation": operation })),
@@ -248,13 +251,15 @@ impl EventSink for DomainEventSink {
     }
 }
 
-fn classify_tool_kind(name: &str) -> ToolKindIr {
-    match name {
-        "read" => ToolKindIr::Read,
-        "edit" | "write" => ToolKindIr::Edit,
-        "bash" => ToolKindIr::Execute,
-        "plan" | "ask" => ToolKindIr::Think,
-        _ => ToolKindIr::Other,
+fn classify_tool_kind(name: &str, role: ToolRole) -> ToolKindIr {
+    match (role, name) {
+        (ToolRole::WebSearch, _) => ToolKindIr::Search,
+        (ToolRole::WebFetch, _) => ToolKindIr::Fetch,
+        (ToolRole::General, "read") => ToolKindIr::Read,
+        (ToolRole::General, "edit" | "write") => ToolKindIr::Edit,
+        (ToolRole::General, "bash") => ToolKindIr::Execute,
+        (ToolRole::General, "plan" | "ask") => ToolKindIr::Think,
+        (ToolRole::General, _) => ToolKindIr::Other,
     }
 }
 

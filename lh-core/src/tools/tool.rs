@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     entry_tree::EntryOrdinal,
     provider::{ToolCall, ToolDefinition},
-    session_events::ToolProgress,
+    session_events::{ToolProgress, ToolRole},
     store::TimestampMs,
     tools::ExecutionLocation,
 };
@@ -19,33 +19,6 @@ use super::{
     results::{EffectOutcome, ExecutionOutcome, OutputRecorder, Termination, ToolResult},
     strings::{LOST_RESULT, UNKNOWN_TOOL},
 };
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum ToolRole {
-    #[default]
-    General,
-    WebSearch,
-    WebFetch,
-}
-
-impl ToolRole {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::General => "general",
-            Self::WebSearch => "web_search",
-            Self::WebFetch => "web_fetch",
-        }
-    }
-
-    pub fn parse(text: &str) -> Option<Self> {
-        match text.trim().to_ascii_lowercase().as_str() {
-            "general" => Some(Self::General),
-            "web_search" | "web-search" => Some(Self::WebSearch),
-            "web_fetch" | "web-fetch" => Some(Self::WebFetch),
-            _ => None,
-        }
-    }
-}
 
 #[async_trait::async_trait]
 pub trait Tool: Send + Sync {
@@ -127,6 +100,10 @@ impl ToolRegistry {
                 input_schema: tool.input_schema(),
             })
             .collect()
+    }
+
+    pub fn role(&self, tool_name: &str) -> ToolRole {
+        self.tools.get(tool_name).map_or_default(|tool| tool.role())
     }
 
     pub fn execution_location(&self, tool_name: &str) -> ExecutionLocation {

@@ -126,7 +126,11 @@ pub(super) async fn handle_load_session(
             return responder.respond_with_error(error);
         }
     };
-    for domain_update in project_entries(&entries, &opened.session.runner.project_state()) {
+    let runner = &opened.session.runner;
+    let updates = project_entries(&entries, &runner.project_state(), |name| {
+        runner.tool_role(name)
+    });
+    for domain_update in updates {
         for wire in encode_v1_update(domain_update, &options, true) {
             if let Err(error) = send_update(&connection, &opened.session.id, wire) {
                 let _ = Box::pin(host.close_session(&opened.session.id)).await;

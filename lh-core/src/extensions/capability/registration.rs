@@ -1,6 +1,6 @@
 use serde_json::{Map, Value as Json};
 
-use crate::tools::ToolRole;
+use crate::session_events::ToolRole;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Registration {

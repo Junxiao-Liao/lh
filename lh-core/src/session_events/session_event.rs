@@ -3,7 +3,7 @@ use crate::{entry_tree::EntryOrdinal, provider::Usage, session_plan::PlanEntry, 
 use super::{
     child::ChildSummary, deep_research::DeepResearchSummary,
     dynamic_workflow::DynamicWorkflowSummary, request_kind::RequestKind, task::TaskState,
-    task::TaskSummary, tool_outcome::ToolOutcome,
+    task::TaskSummary, tool_outcome::ToolOutcome, tool_role::ToolRole,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +44,7 @@ pub enum SessionEvent {
         ordinal: EntryOrdinal,
         call_id: String,
         tool_name: String,
+        role: ToolRole,
         operation: String,
     },
     ToolProgress {

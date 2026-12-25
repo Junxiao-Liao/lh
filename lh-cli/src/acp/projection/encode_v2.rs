@@ -200,8 +200,10 @@ pub(crate) fn v2_tool_kind(kind: ToolKindIr) -> v2::schema::ToolKind {
     match kind {
         ToolKindIr::Read => v2::schema::ToolKind::Read,
         ToolKindIr::Edit => v2::schema::ToolKind::Edit,
+        ToolKindIr::Search => v2::schema::ToolKind::Search,
         ToolKindIr::Execute => v2::schema::ToolKind::Execute,
         ToolKindIr::Think => v2::schema::ToolKind::Think,
+        ToolKindIr::Fetch => v2::schema::ToolKind::Fetch,
         ToolKindIr::Other => v2::schema::ToolKind::Other,
     }
 }

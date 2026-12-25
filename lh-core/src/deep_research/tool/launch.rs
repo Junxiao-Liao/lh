@@ -4,9 +4,8 @@ use std::sync::Arc;
 use crate::{
     configuration::{Configuration, ConfigurationKey},
     provider::{Provider, ThinkingKey, ThinkingValue},
-    session_events::DeepResearchRunState,
+    session_events::{DeepResearchRunState, ToolRole},
     store::LockFile,
-    tools::ToolRole,
 };
 
 use crate::deep_research::{

@@ -203,6 +203,7 @@ pub mod api {
     }
 
     pub mod tools {
+        pub use crate::session_events::ToolRole;
         pub use crate::tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord};
         pub use crate::tools::{
             Action, Answer, AnswerError, Answerer, ApplyEffortKey, ApplyModelKey, ApprovalError,
@@ -217,8 +218,9 @@ pub mod api {
             QuestionOption, QuestionPrompt, ReviewError, ReviewRequest, Reviewer,
             ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,
             SubagentSpawnAction, SubagentWriteAction, TaskReport, Termination, Tool,
-            ToolCallContext, ToolPolicy, ToolRegistry, ToolResult, ToolRole, UnavailableAnswerer,
-            UnavailableAsker, Verdict, VerdictKind, program_command_line, verify_platform_shell,
+            ToolCallContext, ToolPolicy, ToolRegistry, ToolResult, UnavailableAnswerer,
+            UnavailableAsker, Verdict, VerdictKind, WebRequest, program_command_line,
+            verify_platform_shell,
         };
     }
 }

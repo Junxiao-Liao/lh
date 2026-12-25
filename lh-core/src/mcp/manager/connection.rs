@@ -231,6 +231,7 @@ async fn require_egress_approval(
     let action = Action::Egress(EgressAction {
         host: host.clone(),
         command: Some(format!("MCP HTTP {url}")),
+        web_request: None,
         location: ExecutionLocation::Host,
     });
     match context.authorize(&action).await? {

@@ -46,7 +46,14 @@ pub enum PathWriteKind {
 pub struct EgressAction {
     pub host: String,
     pub command: Option<String>,
+    pub web_request: Option<WebRequest>,
     pub location: ExecutionLocation,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebRequest {
+    pub method: String,
+    pub url: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

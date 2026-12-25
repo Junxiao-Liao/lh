@@ -20,7 +20,7 @@ use crate::{
         },
     },
     lua::{LuaError, from_lua},
-    tools::ToolRole,
+    session_events::ToolRole,
 };
 
 #[derive(Default)]

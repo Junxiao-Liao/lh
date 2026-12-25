@@ -62,6 +62,17 @@ fn raw_input(prompt: &ApprovalPrompt<'_>) -> serde_json::Value {
         Action::McpToolCall(call) => Some(("arguments", call.arguments.clone())),
         Action::PathRead(_) | Action::DynamicWorkflowFanout(_) => None,
     };
+    let web_request = match prompt.action {
+        Action::Egress(egress) => egress.web_request.as_ref(),
+        _ => None,
+    }
+    .into_iter()
+    .flat_map(|request| {
+        [
+            ("method", json!(request.method)),
+            ("url", json!(request.url)),
+        ]
+    });
     let common = [
         ("kind", json!(prompt.action.kind())),
         ("resource", json!(prompt.action.resource())),
@@ -76,6 +87,7 @@ fn raw_input(prompt: &ApprovalPrompt<'_>) -> serde_json::Value {
     common
         .into_iter()
         .chain(details)
+        .chain(web_request)
         .map(|(name, value)| (name.to_owned(), value))
         .collect::<serde_json::Map<_, _>>()
         .into()
@@ -214,6 +226,9 @@ impl Answerer for AcpAnswerer {
         let (kind, locations) = match prompt.action {
             Action::PathWrite(action) => (ToolKindIr::Edit, vec![action.path.clone()]),
             Action::PathRead(action) => (ToolKindIr::Read, vec![action.path.clone()]),
+            Action::Egress(action) if action.web_request.is_some() => {
+                (ToolKindIr::Fetch, Vec::new())
+            }
             Action::Command(_) | Action::Egress(_) => (ToolKindIr::Execute, Vec::new()),
             _ => (ToolKindIr::Other, Vec::new()),
         };

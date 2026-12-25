@@ -41,6 +41,7 @@ pub(super) async fn execute_tool_batch(
             ordinal: entry.ordinal,
             call_id: call.call_id.clone(),
             tool_name: call.tool_name.clone(),
+            role: engine.tools.role(&call.tool_name),
             operation: call.arguments.clone(),
         });
         let tool_start = now();

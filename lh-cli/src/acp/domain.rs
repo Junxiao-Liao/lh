@@ -4,8 +4,10 @@ use lh_core::api::session::TaskState;
 pub(super) enum ToolKindIr {
     Read,
     Edit,
+    Search,
     Execute,
     Think,
+    Fetch,
     Other,
 }
 

@@ -162,7 +162,11 @@ async fn replay_session_history(
             return Err(error);
         }
     };
-    for domain_update in project_entries(&entries, &session.runner.project_state()) {
+    let runner = &session.runner;
+    let updates = project_entries(&entries, &runner.project_state(), |name| {
+        runner.tool_role(name)
+    });
+    for domain_update in updates {
         for wire in encode_v2_update(domain_update) {
             if let Err(error) = send_update(connection, &session.id, wire) {
                 let _ = Box::pin(host.close_session(&session.id)).await;

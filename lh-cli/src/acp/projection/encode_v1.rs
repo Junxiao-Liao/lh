@@ -153,8 +153,10 @@ pub(crate) fn v1_tool_kind(kind: ToolKindIr) -> v1::schema::ToolKind {
     match kind {
         ToolKindIr::Read => v1::schema::ToolKind::Read,
         ToolKindIr::Edit => v1::schema::ToolKind::Edit,
+        ToolKindIr::Search => v1::schema::ToolKind::Search,
         ToolKindIr::Execute => v1::schema::ToolKind::Execute,
         ToolKindIr::Think => v1::schema::ToolKind::Think,
+        ToolKindIr::Fetch => v1::schema::ToolKind::Fetch,
         ToolKindIr::Other => v1::schema::ToolKind::Other,
     }
 }

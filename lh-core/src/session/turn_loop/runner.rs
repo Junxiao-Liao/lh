@@ -15,6 +15,7 @@ use crate::{
     request_construction::{ContextReport, ContextUsage},
     session::{SessionMetadata, UsageTotals, usage_totals},
     session_debug_log::DebugEventKind,
+    session_events::ToolRole,
     session_plan::PlanEntry,
     store::TimestampMs,
     tools::SessionGrants,
@@ -169,6 +170,10 @@ impl SessionRunner {
         self.engine
             .approval
             .set_mode_override(mode, "acp_session", now);
+    }
+
+    pub fn tool_role(&self, tool_name: &str) -> ToolRole {
+        self.engine.tools.role(tool_name)
     }
 
     pub fn project_state(&self) -> ProjectStatePaths {

@@ -145,7 +145,7 @@ input_image = false
 
 ## Deep Research web-tool JSON contracts
 
-Tools tagged with role `"web_search"` or `"web_fetch"` are auto-discovered by `deep_research` when `deep_research.search_tools` / `deep_research.fetch_tools` are unset.
+Tools tagged with role `"web_search"` or `"web_fetch"` are auto-discovered by `deep_research` when `deep_research.search_tools` / `deep_research.fetch_tools` are unset. Editors show their calls as searches and page visits, and see the method and address of each `fetch` request they are asked to allow.
 
 ### `"web_search"` contract
 - Input schema properties: `query` (string, required), `limit` (integer, optional), `scope` (string, optional).
