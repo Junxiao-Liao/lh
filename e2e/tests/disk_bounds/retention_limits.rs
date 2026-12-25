@@ -46,7 +46,7 @@ async fn pruning_all_projects_uses_the_limits_that_each_project_is_configured_wi
     .await;
 
     let kept = prune(&fixture, &["--all-projects"]);
-    assert!(kept.contains("pruned 2 project(s): 0 sessions"), "{kept}");
+    assert_eq!(kept.trim(), "nothing to remove");
     assert!(fixture.session_db("s-long-kept").is_file());
     assert!(second.session_db.is_file(), "{}", second.root.display());
 
@@ -57,7 +57,7 @@ async fn pruning_all_projects_uses_the_limits_that_each_project_is_configured_wi
     .await;
     let pruned = prune(&fixture, &["--all-projects"]);
     assert!(
-        pruned.contains("pruned 2 project(s): 1 sessions"),
+        pruned.starts_with("freed ") && pruned.contains(": sessions 1"),
         "{pruned}"
     );
     assert!(fixture.session_db("s-long-kept").is_file());
@@ -84,10 +84,7 @@ async fn a_project_whose_settings_cannot_be_read_is_not_pruned_with_default_limi
 
     let pruned = prune(&fixture, &["--all-projects"]);
     let key = fixture.project_paths().workspace_key().to_owned();
-    assert!(
-        pruned.contains("pruned 1 project(s): 1 sessions"),
-        "{pruned}"
-    );
+    assert!(pruned.contains(": sessions 1"), "{pruned}");
     assert!(
         pruned.contains(&format!("project {key} skipped")),
         "{pruned}"

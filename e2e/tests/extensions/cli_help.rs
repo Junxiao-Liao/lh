@@ -35,7 +35,7 @@ const HELP_CASES: &[(&[&str], &[&str])] = &[
     (&["help", "resume"], &["lh resume", "--last", "--extension"]),
     (
         &["resume", "--help"],
-        &["lh resume", "--last", "session picker"],
+        &["lh resume", "--last", "choose from a list"],
     ),
     (
         &["update", "--help"],
@@ -210,4 +210,38 @@ fn ext_check_is_absent_and_resume_rejects_conflicting_selectors() {
     let conflict = fixture.run_lh(&["resume", "--last", "s-123"]);
     assert!(!conflict.status.success());
     assert_eq!(conflict.status.code(), Some(2));
+}
+
+#[test]
+fn a_wrong_call_shows_the_usage_of_its_command_and_not_the_whole_help() {
+    let fixture = TestFixture::new("usage-error");
+    for (args, error, usage) in [
+        (
+            &["ext", "copy"][..],
+            "lh: missing <name>\n",
+            "  lh ext copy <name>",
+        ),
+        (
+            &["exec", "--modell", "x", "hi"][..],
+            "lh: unknown option --modell\n",
+            "  lh exec [options]",
+        ),
+        (
+            &["storage", "clean"][..],
+            "lh: unknown command clean\n",
+            "  lh storage prune",
+        ),
+    ] {
+        let out = fixture.run_lh(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let message = String::from_utf8_lossy(&out.stderr);
+        assert!(message.starts_with(error), "{message}");
+        assert!(message.contains(usage), "{message}");
+        assert!(
+            message
+                .trim_end()
+                .ends_with("Add --help to see every option.")
+        );
+        assert!(message.lines().count() < 12, "{message}");
+    }
 }

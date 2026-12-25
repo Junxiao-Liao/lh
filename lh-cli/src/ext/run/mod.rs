@@ -4,7 +4,7 @@ mod resolve;
 
 use std::{io::IsTerminal, path::Path};
 
-use lh_core::{api::extensions::InstallError, bootstrap};
+use lh_core::bootstrap;
 use rust_i18n::t;
 
 use self::{
@@ -22,10 +22,8 @@ use crate::{
             format_removed, format_reverted, format_synced, format_verified,
         },
         strings::{
-            NOT_INSTALLED, PROGRESS_INSTALL_FAILED, PROGRESS_INSTALLED, PROGRESS_INSTALLING,
-            PROGRESS_OFFICIAL_ITEM, PROGRESS_REMOVE_FAILED, PROGRESS_REMOVED, PROGRESS_REMOVING,
-            PROGRESS_SYNC_FAILED, PROGRESS_SYNCED, PROGRESS_SYNCED_OFFICIAL, PROGRESS_SYNCING_ALL,
-            PROGRESS_SYNCING_OFFICIAL, PROGRESS_SYNCING_ONE,
+            NOT_INSTALLED, PROGRESS_INSTALLING, PROGRESS_OFFICIAL_ITEM, PROGRESS_REMOVING,
+            PROGRESS_SYNCING_ALL, PROGRESS_SYNCING_OFFICIAL, PROGRESS_SYNCING_ONE,
         },
     },
     interrupt::cancel_on_interrupt,
@@ -87,18 +85,7 @@ pub fn try_run_sync_cli_command(
                     status.set_item_progress(current as u64, total_count as u64, &detail);
                 },
             );
-            let report = match result {
-                Ok(report) => {
-                    status.finish_ok(1, 1, t!(PROGRESS_SYNCED_OFFICIAL).as_ref());
-                    report
-                }
-                Err(failure) => {
-                    if !failure.is_interrupted() {
-                        status.finish_err(1, 1, t!(PROGRESS_SYNCING_OFFICIAL).as_ref());
-                    }
-                    return Err(failure);
-                }
-            };
+            let report = result?;
             let styled = crate::cli_ui::colors_enabled(std::io::stdout().is_terminal());
             Ok(
                 crate::ext::official::format_official_sync_summary(&report, styled, true)
@@ -200,7 +187,7 @@ async fn run_install(
     let active_label = t!(PROGRESS_INSTALLING, source = source).to_string();
     let cancel = cancel_on_interrupt();
     status.start_spinner(1, 1, &active_label);
-    let record = match bootstrap::install_extension(bootstrap::InstallExtensionRequest {
+    let record = bootstrap::install_extension(bootstrap::InstallExtensionRequest {
         workspace_root: &workspace_root,
         home,
         cwd,
@@ -211,21 +198,7 @@ async fn run_install(
         now: now_ms(),
         cancel: &cancel,
     })
-    .await
-    {
-        Ok(record) => {
-            let done_label =
-                t!(PROGRESS_INSTALLED, name = record.extension_name.as_str()).to_string();
-            status.finish_ok(1, 1, &done_label);
-            record
-        }
-        Err(InstallError::Interrupted) => return Err(InstallError::Interrupted.into()),
-        Err(error) => {
-            let fail_label = t!(PROGRESS_INSTALL_FAILED, source = source).to_string();
-            status.finish_err(1, 1, &fail_label);
-            return Err(error.into());
-        }
-    };
+    .await?;
     Ok(format_installed(&record))
 }
 
@@ -243,20 +216,7 @@ async fn run_remove(
     let _finish_despite_ctrl_c = cancel_on_interrupt();
     status.start_spinner(1, 1, &active_label);
     let name =
-        match bootstrap::remove_extension(&workspace_root, home, scope, target, &user, &project)
-            .await
-        {
-            Ok(name) => {
-                let done_label = t!(PROGRESS_REMOVED, name = name.as_str()).to_string();
-                status.finish_ok(1, 1, &done_label);
-                name
-            }
-            Err(error) => {
-                let fail_label = t!(PROGRESS_REMOVE_FAILED, target = target).to_string();
-                status.finish_err(1, 1, &fail_label);
-                return Err(error.into());
-            }
-        };
+        bootstrap::remove_extension(&workspace_root, home, scope, target, &user, &project).await?;
     Ok(format_removed(&name, scope))
 }
 
@@ -281,7 +241,7 @@ async fn run_sync(
     };
     let cancel = cancel_on_interrupt();
     status.start_spinner(1, 1, &active_label);
-    let entries = match bootstrap::sync_extensions(bootstrap::SyncExtensionsRequest {
+    let entries = bootstrap::sync_extensions(bootstrap::SyncExtensionsRequest {
         workspace_root: &workspace_root,
         home,
         scope,
@@ -291,24 +251,6 @@ async fn run_sync(
         now: now_ms(),
         cancel: &cancel,
     })
-    .await
-    {
-        Ok(entries) => {
-            let done_label = t!(
-                PROGRESS_SYNCED,
-                count = entries.len().to_string(),
-                scope = scope.as_str()
-            )
-            .to_string();
-            status.finish_ok(1, 1, &done_label);
-            entries
-        }
-        Err(InstallError::Interrupted) => return Err(InstallError::Interrupted.into()),
-        Err(error) => {
-            let fail_label = t!(PROGRESS_SYNC_FAILED, scope = scope.as_str()).to_string();
-            status.finish_err(1, 1, &fail_label);
-            return Err(error.into());
-        }
-    };
+    .await?;
     Ok(format_synced(&entries, scope))
 }

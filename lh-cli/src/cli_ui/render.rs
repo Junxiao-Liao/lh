@@ -21,7 +21,7 @@ pub(super) fn max_line_columns() -> usize {
 }
 
 pub(super) fn format_plain_stage(step: usize, total: usize, label: &str) -> String {
-    if total > 0 {
+    if total > 1 {
         format!("[{step}/{total}] {label}")
     } else {
         label.to_owned()
@@ -29,7 +29,7 @@ pub(super) fn format_plain_stage(step: usize, total: usize, label: &str) -> Stri
 }
 
 fn stage_prefix(step: usize, total: usize, styled: bool) -> (String, String) {
-    if total == 0 {
+    if total <= 1 {
         return (String::new(), String::new());
     }
     let plain = format!("[{step}/{total}] ");

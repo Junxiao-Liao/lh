@@ -78,7 +78,7 @@ async fn a_running_deep_research_run_survives_a_prune_of_a_project_over_its_size
     assert_eq!(running.len(), 1, "{running:?}");
 
     let report = prune(&fixture);
-    assert!(report.contains("0 deep research runs"), "{report}");
+    assert!(!report.contains("research runs"), "{report}");
     assert_eq!(research_databases(&fixture), running);
     let run_id = running[0].file_stem().unwrap().to_str().unwrap().to_owned();
     assert_eq!(
@@ -111,6 +111,6 @@ async fn a_running_deep_research_run_survives_a_prune_of_a_project_over_its_size
     let _ = client.child.kill().await;
     let _ = client.child.wait().await;
     let report = prune(&fixture);
-    assert!(report.contains("1 deep research runs"), "{report}");
+    assert!(report.contains("research runs 1"), "{report}");
     assert!(research_databases(&fixture).is_empty());
 }

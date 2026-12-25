@@ -56,7 +56,7 @@ async fn storage_status_and_prune_report_reclaim_caches_and_skip_active_locked_s
     );
     let status_out = String::from_utf8_lossy(&status.stdout);
     assert!(
-        status_out.contains("lh storage usage:") && status_out.contains("caches:"),
+        status_out.contains(" used\n") && status_out.contains("sandbox 4.0 KB"),
         "status:\n{status_out}"
     );
 
@@ -66,7 +66,7 @@ async fn storage_status_and_prune_report_reclaim_caches_and_skip_active_locked_s
         "stderr={}",
         String::from_utf8_lossy(&dry_run.stderr)
     );
-    assert!(String::from_utf8_lossy(&dry_run.stdout).contains("dry run"));
+    assert!(String::from_utf8_lossy(&dry_run.stdout).contains("would free"));
     assert!(old_db.is_file() && cache_file.is_file());
 
     let pruned = fixture.run_lh(&["storage", "prune", "--caches"]);
@@ -75,7 +75,7 @@ async fn storage_status_and_prune_report_reclaim_caches_and_skip_active_locked_s
         "stderr={}",
         String::from_utf8_lossy(&pruned.stderr)
     );
-    assert!(String::from_utf8_lossy(&pruned.stdout).contains("pruned"));
+    assert!(String::from_utf8_lossy(&pruned.stdout).contains("freed "));
     assert!(
         !cache_file.exists(),
         "expected --caches prune to clear sandbox cache"

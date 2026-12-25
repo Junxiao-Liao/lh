@@ -6,7 +6,7 @@ use crate::ext::strings::{
     VERIFY_USAGE,
 };
 
-use super::types::HelpTopic;
+use super::types::{CliParseError, HelpTopic};
 
 pub fn format_help(topic: HelpTopic) -> String {
     let key = match topic {
@@ -43,11 +43,23 @@ pub fn format_help(topic: HelpTopic) -> String {
     t!(key).to_string()
 }
 
+pub fn format_usage_error(error: &CliParseError, args: &[String]) -> String {
+    let help = format_help(error_help_topic(args));
+    let usage: String = help
+        .lines()
+        .skip_while(|line| *line != t!(crate::strings::USAGE_HEADING))
+        .take_while(|line| !line.is_empty())
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    let more = t!(crate::strings::USAGE_MORE);
+    format!("lh: {error}\n\n{usage}\n{more}")
+}
+
 fn list_help(command: &str, same_command: &str) -> String {
     t!(LIST_USAGE, command = command, same_command = same_command).to_string()
 }
 
-pub fn error_help_topic(args: &[String]) -> HelpTopic {
+pub(super) fn error_help_topic(args: &[String]) -> HelpTopic {
     for arg in args {
         match arg.as_str() {
             "help" => return HelpTopic::Help,

@@ -8,8 +8,8 @@ use crate::{
     cli_ui,
     ext::strings::{
         BADGE_INVALID_MANIFEST, BADGE_NEEDS_CONFIG, BADGE_OFF, BADGE_ON, BADGE_OVERRIDE,
-        BADGE_SHADOWED, BADGE_TRUSTED, BADGE_UNTRUSTED, LIST_EMPTY_HINT, NONE, PATH_LINE,
-        PROJECT_HEADING, SOURCE_LINE, USER_HEADING,
+        BADGE_SHADOWED, BADGE_TRUSTED, BADGE_UNTRUSTED, GLOBAL_HEADING, LIST_EMPTY_HINT, NONE,
+        PATH_LINE, PROJECT_HEADING, SOURCE_LINE,
     },
 };
 
@@ -40,7 +40,7 @@ fn format_listed_with_style(
         .collect();
     let mut lines = Vec::new();
     if !user.is_empty() {
-        push_group(&mut lines, &t!(USER_HEADING), &user, statuses, styled);
+        push_group(&mut lines, &t!(GLOBAL_HEADING), &user, statuses, styled);
     }
     if !project.is_empty() {
         if !lines.is_empty() {
@@ -106,7 +106,16 @@ fn push_entry(
         header.push_str(&badges.join(" "));
     }
     lines.push(header);
-    let meta_line = match &entry.provenance {
+    if let Some(origin) = origin_line(entry) {
+        lines.push(format!("    {}", cli_ui::format_muted(&origin, styled)));
+    }
+}
+
+fn origin_line(entry: &ListedExtension) -> Option<String> {
+    let comes_with_lh = entry.scope == InstallScope::User
+        && !entry.is_override
+        && crate::ext::is_official_extension(&entry.name);
+    match &entry.provenance {
         Some(record) => {
             let provenance = match record.source_kind {
                 InstallSourceKind::Git => match &record.git_commit {
@@ -115,11 +124,11 @@ fn push_entry(
                 },
                 InstallSourceKind::Local => record.source_spec.clone(),
             };
-            t!(SOURCE_LINE, source = provenance.as_str()).to_string()
+            Some(t!(SOURCE_LINE, source = provenance.as_str()).to_string())
         }
-        None => t!(PATH_LINE, path = entry.directory.display().to_string()).to_string(),
-    };
-    lines.push(format!("    {}", cli_ui::format_muted(&meta_line, styled)));
+        None if comes_with_lh => None,
+        None => Some(t!(PATH_LINE, path = entry.directory.display().to_string()).to_string()),
+    }
 }
 
 pub(super) fn collect_badges(

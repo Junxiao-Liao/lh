@@ -1,49 +1,54 @@
 "ext.usage" = """
-lh ext - copy/override, sync, diff, revert, verify, and inspect extensions
+lh ext - set up, write, check, copy and update extensions
 
 Usage:
-  lh ext list                                        List extensions with [on]/[off]/[needs-config] status and source
-  lh ext enable <name> [--project] [--set k=v ...]   Validate config and enable an extension
-  lh ext disable <name> [--project]                  Disable an extension
-  lh ext config <name> [--project] [--set k=v ...] [--unset k ...]  Show or update extension settings
-  lh ext mcp <list|add|remove|enable|disable|import|secret> Manage configured MCP servers
-  lh ext new   <name> [--local]
-  lh ext copy <name> [-l|--local] [--as <new-name>]  Copy an extension to edit without breaking upstream sync
-  lh ext sync [name] [-l|--local] | --official       Re-fetch git/local extensions or refresh built-in official extensions
-  lh ext diff <name> [-l|--local]                    Show unified diff between an editable override and upstream
-  lh ext revert <name> [-l|--local]                  Remove an editable override and fall back to upstream
-  lh ext verify <name|path> [-l|--local]             Validate an extension and list its registrations
-  lh ext inspect <name> [-l|--local]                 Show scope, provenance, files, and extension.toml
-  lh ext help [subcommand]                           Show detailed help for an ext subcommand
+  lh ext list                      List extensions with their state
+  lh ext enable <name> [options]   Turn an extension on, with settings if you give some
+  lh ext disable <name>            Turn an extension off
+  lh ext config <name> [options]   Show or change the settings of an extension
+  lh ext mcp <command>             Set up MCP servers and their secrets
+  lh ext new <name>                Write a small extension to start from
+  lh ext verify <name|path>        Check an extension and list what it adds
+  lh ext inspect <name>            Show the files and extension.toml of an extension
+  lh ext sync [<name>]             Update extensions from where they were installed
+  lh ext copy <name>               Make a copy that you can edit
+  lh ext diff <name>               Show what you changed in the copy
+  lh ext revert <name>             Remove the copy and use the original again
+  lh ext help [<command>]          Show the help of a command
 
-Precedence (highest wins per extension name):
-  1. Explicit paths (-e <path>)
-  2. Project overrides (<LH_DATA_DIR>/projects/<key>/extensions-overrides/<name>/)
-  3. Project installed (<LH_DATA_DIR>/projects/<key>/extensions/<name>/)
-  4. Legacy workspace read-only overrides (<workspace>/.agents/extensions-overrides/<name>/)
-  5. Legacy workspace read-only extensions (<workspace>/.agents/extensions/<name>/)
-  6. Global overrides (<LH_DATA_DIR>/global/extensions-overrides/<name>/)
-  7. Global installed (<LH_DATA_DIR>/global/extensions/<name>/)
+Every command works on the extensions for all projects (global). With -l or --local it works on those of this project; enable, disable, config and mcp also accept --project for this.
 
-Creating new extensions:
-  Ask lh in the TUI to create an extension (lh uses its built-in extension-authoring skill and self-verifies it), then run `/reload`.
+Precedence, if several extensions have the same name:
+  1. -e <path>
+  2. Project, editable copy  <LH_DATA_DIR>/projects/<key>/extensions-overrides/<name>/
+  3. Project                 <LH_DATA_DIR>/projects/<key>/extensions/<name>/
+  4. Project, only read      <project>/.agents/extensions-overrides/<name>/
+  5. Project, only read      <project>/.agents/extensions/<name>/
+  6. Global, editable copy   <LH_DATA_DIR>/global/extensions-overrides/<name>/
+  7. Global                  <LH_DATA_DIR>/global/extensions/<name>/
 
-Run `lh ext <subcommand> --help` for detailed usage and examples."""
+To get a new extension, ask lh to write it, then run `/reload`.
+
+Run `lh ext <command> --help` for options and examples."""
 "ext.install_usage" = """
-lh install - install an extension from the official pack, git, or a local directory
+lh install - install an extension
 
 Usage:
   lh install <source> [-l|--local]
 
-Arguments:
-  <source>  `official` (or `official:<name>` for openrouter/openai/anthropic/gemini/mcp/web_fetch/web_search/search_searxng/search_openserp/search_ddgs/fetch_trafilatura/fetch_scrapling/fetch_crawl4ai/fetch_firecrawl/web_searxncrawl/web_searcharvester), a git shorthand (`git:host/user/repo[@ref]`), explicit git URL (`https://`, `ssh://`, `git://`, `git@`, `file://`, optional `@ref`), or local directory path.
+Sources:
+  official                    All extensions that come with lh
+  official:<name>             One of them, for example official:web_search; `lh list` names them
+  git:<host>/<user>/<repo>    A git repository; add @<tag, branch or commit> to choose a version
+  https://, ssh://, git://, git@, file://
+                              The address of a git repository, also with @<version>
+  <path>                      A directory
 
 Options:
-  -l, --local  Install into project scope (<LH_DATA_DIR>/projects/<key>/extensions/) instead of global scope (<LH_DATA_DIR>/global/extensions/). Project extensions require one-time interactive trust and cannot declare [provider].
-  -h, --help   Show this help message
+  -l, --local  Install for this project only. lh asks once whether you trust it, and it cannot add a model provider
+  -h, --help   Show this help
 
-Behavior:
-  Copies a self-contained snapshot with `.git` stripped and symlinks refused, validates `extension.toml` as data without executing any Lua code, and records provenance so `lh ext sync` can update it later.
+The files are copied, without .git; symbolic links are refused. None of the extension's code runs during the installation. `lh ext sync` updates it from the same source later.
 
 Examples:
   lh install official
@@ -59,183 +64,167 @@ Usage:
 `%{same_command}` is the same command.
 
 Options:
-  -h, --help  Show this help message
+  -h, --help  Show this help
 
-Output:
-  Extensions are grouped by user and project scope. After name and version:
+After the name and the version:
 
   [on], [off]             Whether lh loads the extension
-  [needs-config]          A required setting or secret is missing or invalid
+  [needs-config]          A required setting or secret is missing or wrong
   official                Comes with lh
-  user                    Installed for all projects
+  global                  Installed for all projects
   project                 Installed for this project
-  project-ro              From the project's .agents/, which lh never changes
+  project-ro              From .agents/ of the project, which lh never changes
   [override]              Editable copy, used instead of the original
   [shadowed by ...]       Not used, because the named one comes first
   [trusted], [untrusted]  Whether you allowed this project extension to run
-  (invalid manifest: ...) Not usable, because extension.toml has an error
+  (invalid manifest: ...) Cannot be used, because extension.toml has an error
 
-  The next line shows the install source, or the directory if none is recorded.
+If the extension does not come with lh, the next line shows its install source or its directory.
 
-Use `lh ext enable <name>` or `lh ext disable <name>` to change [on] and [off].
-`lh ext config <name>` shows its settings and what is missing."""
+`lh ext enable <name>` and `lh ext disable <name>` change [on] and [off]. `lh ext config <name>` shows the settings and what is missing."""
 "ext.remove_usage" = """
-lh remove - remove an installed extension
+lh remove - remove an extension
 
 Usage:
   lh remove <name|source> [-l|--local]
 
 Arguments:
-  <name|source>  Installed extension name, original source spec, or git repository URL.
+  <name|source>  Name of the extension, or the source it was installed from
 
 Options:
-  -l, --local  Remove from project scope (<LH_DATA_DIR>/projects/<key>/extensions/) and revoke its project trust entry. Defaults to global scope (<LH_DATA_DIR>/global/extensions/).
-  -h, --help   Show this help message
+  -l, --local  Remove it from this project, together with your trust in it, instead of from all projects
+  -h, --help   Show this help
 
-Note:
-  To remove an editable override created with `lh ext copy`, use `lh ext revert <name>`."""
+`lh ext revert <name>` removes only the copy made with `lh ext copy`. `lh ext disable <name>` turns an extension off and keeps its files."""
 "ext.new_usage" = """
-Create a starter Lua extension.
+lh ext new - write a small extension to start from
 
 Usage:
-  lh ext new <name> [options]
+  lh ext new <name> [-l|--local]
 
 Options:
-  -l, --local   Create in the current project scope (<LH_DATA_DIR>/projects/<key>/extensions/) instead of global scope
+  -l, --local  Create it for this project instead of for all projects
+  -h, --help   Show this help
 
-The scaffold includes extension.toml and main.lua for a tool extension. Edit those files,
-then run /reload in the TUI or restart lh. Use `lh install <path>` for existing extensions.
+Creates a starter Lua extension with one tool: extension.toml and main.lua. Edit both, then run `/reload` in lh. `lh install <path>` installs an extension that exists already.
 
 Examples:
   lh ext new my_tool
-  lh ext new project_tool --local
-"""
+  lh ext new project_tool --local"""
 "ext.copy_usage" = """
-lh ext copy - copy an extension into an editable override or new-name fork
+lh ext copy - make a copy of an extension that you can edit
 
 Usage:
   lh ext copy <name> [-l|--local] [--as <new-name>]
 
-Arguments:
-  <name>  Name of an existing extension to copy.
-
 Options:
-  -l, --local        Place the copy in project scope (<LH_DATA_DIR>/projects/<key>/extensions-overrides/ or extensions/ with --as). Can copy from either project or global scope.
-  --as <new-name>    Fork into a separate extension with a new name (rewrites `name` in extension.toml) instead of creating a same-name override.
-  -h, --help         Show this help message
+  -l, --local      Create the copy for this project instead of for all projects
+  --as <new-name>  Create a separate extension with this name
+  -h, --help       Show this help
 
-Behavior:
-  By default, creates a same-name editable copy in `extensions-overrides/<name>/` that shadows the original while leaving `extensions/<name>/` untouched so `lh ext sync` keeps working cleanly.
+lh uses the copy instead of the original. It is in extensions-overrides/<name>/, so `lh ext sync` can still update the original. `lh ext diff <name>` shows your changes, and `lh ext revert <name>` removes the copy.
 
 Examples:
   lh ext copy tavily
   lh ext copy tavily -l
   lh ext copy tavily --as tavily-custom"""
 "ext.sync_usage" = """
-lh ext sync - re-sync installed extension(s) from their recorded upstream source
+lh ext sync - update extensions from where they were installed
 
 Usage:
-  lh ext sync [name] [-l|--local]
+  lh ext sync [<name>] [-l|--local]
   lh ext sync --official
 
 Arguments:
-  [name]  Optional extension name or recorded source to sync. Omit to sync all provenance-tracked extensions in the chosen scope.
+  <name>  Name or install source of one extension; without it, all are updated
 
 Options:
-  -l, --local  Sync project-scoped extensions (<LH_DATA_DIR>/projects/<key>/extensions/) instead of global extensions (<LH_DATA_DIR>/global/extensions/).
-  --official   Reconcile built-in official extensions in <LH_DATA_DIR>/global/extensions/ (preserves user removals and locally modified copies).
-  -h, --help   Show this help message
+  -l, --local  Update the extensions of this project instead of those for all projects
+  --official   Update the extensions that come with lh and add new ones. Those that you removed stay away, and those that you edited stay as they are
+  -h, --help   Show this help
 
-Behavior:
-  Re-fetches each extension from its recorded git/local source into `extensions/<name>/`, validates `extension.toml` without executing Lua, and updates recorded provenance. With `--official`, installs newly added official extensions and updates unmodified official copies while leaving removed or locally edited copies untouched. Editable overrides in `extensions-overrides/<name>/` are never overwritten; use `lh ext diff <name>` to compare."""
+Your copies in extensions-overrides/ are never changed; `lh ext diff <name>` shows how they differ from the updated original. None of the extension's code runs during the update."""
 "ext.diff_usage" = """
-lh ext diff - show unified diff between an editable override and its upstream original
+lh ext diff - show what you changed in the copy of an extension
 
 Usage:
   lh ext diff <name> [-l|--local]
 
-Arguments:
-  <name>  Name of the overridden extension.
-
 Options:
-  -l, --local  Compare the project override (<LH_DATA_DIR>/projects/<key>/extensions-overrides/<name>/) against its base extension instead of global scope.
-  -h, --help   Show this help message
+  -l, --local  Compare the copy of this project instead of the one for all projects
+  -h, --help   Show this help
+
+Prints a unified diff from the original to the copy made with `lh ext copy`.
 
 Examples:
   lh ext diff tavily
   lh ext diff tavily -l"""
 "ext.revert_usage" = """
-lh ext revert - remove an editable override and fall back to the upstream copy
+lh ext revert - remove the copy of an extension and use the original again
 
 Usage:
   lh ext revert <name> [-l|--local]
 
-Arguments:
-  <name>  Name of the overridden extension whose local override should be removed.
-
 Options:
-  -l, --local  Remove the project override (<LH_DATA_DIR>/projects/<key>/extensions-overrides/<name>/) and revoke its trust record instead of global scope.
-  -h, --help   Show this help message"""
+  -l, --local  Remove the copy of this project, together with your trust in it, instead of the one for all projects
+  -h, --help   Show this help
+
+Your changes in the copy are lost; `lh ext diff <name>` shows them."""
 "ext.verify_usage" = """
-lh ext verify - validate an extension directory and list its registrations
+lh ext verify - check an extension and list what it adds
 
 Usage:
   lh ext verify <name|path> [-l|--local]
 
 Arguments:
-  <name|path>  Installed extension name (resolved through the normal precedence layers) or a direct extension directory path.
+  <name|path>  Name of an installed extension, or a directory
 
 Options:
-  -l, --local  Resolve the name in project scope (<LH_DATA_DIR>/projects/<key>/extensions/) and validate project-scope rules (no [provider] declaration).
-  -h, --help   Show this help message
+  -l, --local  Look for the name in this project first and apply the rules for project extensions: no model provider
+  -h, --help   Show this help
 
-Behavior:
-  Validates extension.toml as data without installing, loads the entry script to enumerate declared tools, commands, hooks, catalog readers, provider, config keys, and secrets, and exits non-zero on any validation error.
+Checks extension.toml, loads the script and lists its registrations: tools, commands, hooks, catalog readers, provider, settings and secrets. Installs nothing. The exit code is 1 if something is wrong.
 
 Examples:
   lh ext verify web_search
   lh ext verify ./my-extension
   lh ext verify my_tool -l"""
 "ext.inspect_usage" = """
-lh ext inspect - show an installed extension's scope, provenance, files, and manifest
+lh ext inspect - show the files and extension.toml of an extension
 
 Usage:
   lh ext inspect <name> [-l|--local]
 
-Arguments:
-  <name>  Installed extension name.
-
 Options:
-  -l, --local  Inspect the project-scoped extension (<LH_DATA_DIR>/projects/<key>/extensions/ or override) instead of global scope.
-  -h, --help   Show this help message
+  -l, --local  Show the one of this project instead of the one for all projects
+  -h, --help   Show this help
 
-Output:
-  Shows resolved scope, override/shadowed/trust badges, directory path, recorded install source and commit, the recursive file list, and the raw extension.toml contents.
+Also shows its directory, whether it is an editable copy, trusted or not used, and the source and commit it was installed from.
 
 Examples:
   lh ext inspect web_search
   lh ext inspect my_tool -l"""
-"ext.not_installed" = "extension %{name} is not installed in %{scope} scope"
-"ext.created" = "created starter extension %{name} (%{scope}) at %{path}"
+"ext.not_installed" = "extension %{name} is not installed (%{scope})"
+"ext.created" = "created %{name} (%{scope}) in %{path}"
 "ext.installed" = "installed %{name} (%{scope}) from %{source}"
 "ext.removed" = "removed %{name} (%{scope})"
-"ext.copied_override" = "created editable override %{name} (%{scope}) at %{path}"
-"ext.copied_fork" = "forked %{source} as %{name} (%{scope}) at %{path}"
-"ext.sync_empty" = "no installed extensions with recorded provenance to sync in %{scope} scope"
-"ext.diff_empty" = "no differences between override and upstream"
-"ext.reverted" = "reverted override for %{name} (%{scope})"
+"ext.copied_override" = "created an editable copy of %{name} (%{scope}) in %{path}"
+"ext.copied_fork" = "copied %{source} as %{name} (%{scope}) to %{path}"
+"ext.sync_empty" = "nothing to update: no extension (%{scope}) was installed from git or a directory"
+"ext.diff_empty" = "the copy is the same as the original"
+"ext.reverted" = "removed the copy of %{name} (%{scope}); the original is used again"
 "ext.none" = "no extensions installed"
-"ext.user_heading" = "User extensions:"
+"ext.global_heading" = "Global extensions:"
 "ext.project_heading" = "Project extensions:"
-"ext.missing_value" = "missing value for %{item}"
+"ext.missing_value" = "missing %{item}"
 "ext.unknown_option" = "unknown option %{option}"
 "ext.unexpected_arg" = "unexpected argument %{arg}"
-"ext.unknown_subcommand" = "unknown ext subcommand %{name}"
+"ext.unknown_subcommand" = "unknown command lh ext %{name}"
 "ext.sync_status_updated" = "updated"
 "ext.sync_status_current" = "up to date"
 "ext.sync_summary" = "%{name} (%{scope}): %{status}%{commit} from %{source}"
-"ext.sync_override_kept" = "local override kept; run `lh ext diff` to inspect upstream changes"
-"ext.list_empty_hint" = "Run 'lh install official' to install official providers and web tools."
+"ext.sync_override_kept" = "your copy is used and did not change; `lh ext diff` shows how it differs"
+"ext.list_empty_hint" = "`lh install official` installs the providers and web tools that come with lh"
 "ext.source_line" = "source: %{source}"
 "ext.path_line" = "path: %{path}"
 "ext.badge_override" = "[override]"
@@ -260,105 +249,118 @@ Examples:
 "ext.official_up_to_date" = "official extensions are up to date"
 "ext.official_installed_many" = "installed official extensions: %{names}"
 "ext.official_updated_many" = "updated official extensions: %{names}"
-"ext.official_skipped_modified" = "skipped locally modified official extensions: %{names} (move custom edits to extensions-overrides/ or run 'lh install official:<name>')"
-"ext.official_unknown" = "unknown official extension '%{name}' (available: %{available})"
+"ext.official_skipped_modified" = "not updated, because you edited them: %{names} (`lh install official:<name>` replaces your changes, `lh ext copy <name>` keeps them apart)"
+"ext.official_unknown" = "there is no official extension %{name}; there are: %{available}"
 "ext.official_interrupted" = "cancelled; the remaining official extensions are set up on the next start"
 "ext.official_install_interrupted" = "cancelled before every official extension was installed; run the command again to finish"
-"ext.official_installed_one" = "installed official extension %{name} -> %{path}"
+"ext.official_installed_one" = "installed %{name} in %{path}"
 "ext.error_not_directory" = "extension path is not a regular directory: %{path}"
 "ext.error_symlink" = "symlink not allowed in extension directory: %{path}"
 "ext.enable_usage" = """
-lh ext enable - validate required config and enable an extension
+lh ext enable - turn an extension on
 
 Usage:
-  lh ext enable <name> [--project|-l|--local] [--set key=value ...]
+  lh ext enable <name> [--project|-l|--local] [--set key=value]...
 
 Options:
-  -l, --local, --project  Store activation and settings in project scope instead of global scope
-  --global                Store activation and settings in global scope (default)
-  --set key=value         Set a manifest config key before validating and enabling (repeatable)
-  -h, --help              Show this help message"""
+  -l, --local, --project  For this project only
+  --global                For all projects (default)
+  --set key=value         Set a setting first (repeatable)
+  -h, --help              Show this help
+
+Fails and says what is missing if a required setting or secret is not there."""
 "ext.disable_usage" = """
-lh ext disable - disable an extension without removing its files
+lh ext disable - turn an extension off and keep its files
 
 Usage:
   lh ext disable <name> [--project|-l|--local]
 
 Options:
-  -l, --local, --project  Store disabled override in project scope instead of global scope
-  --global                Store disabled state in global scope (default)
-  -h, --help              Show this help message"""
+  -l, --local, --project  For this project only
+  --global                For all projects (default)
+  -h, --help              Show this help"""
 "ext.config_usage" = """
-lh ext config - inspect or update an extension's declared configuration
+lh ext config - show or change the settings of an extension
 
 Usage:
-  lh ext config <name> [--project|-l|--local] [--set key=value ...] [--unset key ...]
+  lh ext config <name> [--project|-l|--local] [--set key=value]... [--unset key]...
 
 Options:
-  -l, --local, --project  Read/write project-scope overrides instead of global scope
-  --global                Read/write global scope (default)
-  --set key=value         Validate and set a declared config key (repeatable)
-  --unset key             Reset a declared config key at the chosen scope (repeatable)
-  -h, --help              Show this help message"""
+  -l, --local, --project  For this project only
+  --global                For all projects (default)
+  --set key=value         Change a setting (repeatable)
+  --unset key             Use the default value again (repeatable)
+  -h, --help              Show this help
+
+Without --set or --unset, shows every setting with its value, default and allowed values, and which secrets are there."""
 "ext.enabled" = "enabled %{name} (%{scope})"
 "ext.disabled" = "disabled %{name} (%{scope})"
-"ext.config_updated" = "updated config for %{name} (%{scope})"
-"ext.config_unknown_key" = "extension %{name} does not declare config key %{key}"
+"ext.config_updated" = "changed the settings of %{name} (%{scope})"
+"ext.config_unknown_key" = "extension %{name} has no setting %{key}"
 "ext.config_invalid_for_enable" = "cannot enable %{name}: %{issues}"
-"ext.config_warning_issues" = "warning: %{name} has incomplete configuration: %{issues}"
+"ext.config_warning_issues" = "%{name} cannot work yet: %{issues}"
 "ext.config_heading" = "%{name} %{status} (source: %{source})"
-"ext.config_fields_heading" = "config:"
+"ext.config_fields_heading" = "settings:"
 "ext.config_secrets_heading" = "secrets:"
-"ext.config_no_fields" = "  (no declared config keys or secrets)"
+"ext.config_no_fields" = "  no settings"
 "ext.config_secret_line" = "  %{name} (%{env}): %{state}%{required}"
 "ext.config_field_line" = "  %{name} (%{value_type}%{required}) = %{value}%{meta}"
 "ext.badge_on" = "[on]"
 "ext.badge_off" = "[off]"
 "ext.badge_needs_config" = "[needs-config]"
 "ext.badge_source_official" = "official"
-"ext.badge_source_user" = "user"
+"ext.badge_source_global" = "global"
 "ext.badge_source_project" = "project"
 "ext.badge_source_project_ro" = "project-ro"
-"ext.secret_state_configured" = "configured"
+"ext.secret_state_configured" = "set"
 "ext.secret_state_missing" = "missing"
 "ext.field_required_tag" = ", required"
-"ext.field_unset" = "(unset)"
+"ext.field_unset" = "(not set)"
 "ext.field_default_tag" = "default: %{value}"
 "ext.field_options_tag" = "options: %{options}"
 "ext.field_range_tag" = "range: %{min}..%{max}"
 "ext.error_unsupported_file_type" = "unsupported file type in extension directory: %{path}"
 "ext.mcp_usage" = """
-lh ext mcp - manage configured stdio and Streamable HTTP MCP servers
+lh ext mcp - set up MCP servers
 
 Usage:
   lh ext mcp list
-  lh ext mcp add <name> [--project|-l|--local] [--transport stdio|http] [--url <url>] [--header K=V ...] [--env K=V ...] [--cwd <dir>] [--idle-timeout <secs>] [--description <text>] [--disabled] [-- <cmd> [args...]]
-  lh ext mcp remove <name> [--project|-l|--local]
-  lh ext mcp enable <name> [--project|-l|--local]
-  lh ext mcp disable <name> [--project|-l|--local]
-  lh ext mcp import <path-to-mcp.json> [--project|-l|--local]
+  lh ext mcp add <name> [options] -- <command> [<argument>...]
+  lh ext mcp add <name> [options] --url <url>
+  lh ext mcp remove <name>
+  lh ext mcp enable <name>
+  lh ext mcp disable <name>
+  lh ext mcp import <path of an mcp.json>
   lh ext mcp secret <name> <secret> [--remove]
 
 Options:
-  -l, --local, --project  Store server definition in project scope instead of global scope
-  --global                Store server definition in global scope (default)
-  --idle-timeout <secs>   Close this server after 10-3600 idle seconds (default: idle_timeout_secs of the mcp extension)
-  -h, --help              Show this help message
+  -l, --local, --project  For this project only
+  --global                For all projects (default)
+  -h, --help              Show this help
 
-Notes:
-  Header values can use {{secret:<secret>}} and ${ENV_VAR}, so that a token is not stored in plain text with the server.
-  `secret` asks for the value without showing it, or reads one line from standard input, and stores it in auth.db; without a stored value, LH_SECRET_MCP_<NAME>_<SECRET> is used.
-  Project-scoped stdio servers require content-hash trust before execution."""
+Options of add:
+  --transport stdio|http  Default: http with --url, otherwise stdio
+  --url <url>             Address of a Streamable HTTP server
+  --header K=V            Send this HTTP header (repeatable)
+  --env K=V               Set this environment variable for the command (repeatable)
+  --cwd <directory>       Start the command in this directory
+  --idle-timeout <secs>   Stop the server after 10-3600 seconds without use; default: idle_timeout_secs of the mcp extension
+  --description <text>    Tell the model what the server is for
+  --disabled              Add it turned off
+
+A header can contain {{secret:<secret>}} or ${ENV_VAR}, so that a token is not stored in plain text with the server. `lh ext mcp secret` asks for the value without showing it, or reads one line from standard input, and stores it in auth.db. Without a stored value, LH_SECRET_MCP_<NAME>_<SECRET> is used.
+
+lh asks before it starts a command that was added for a project, and again when that command changes."""
 "ext.mcp_empty" = "no MCP servers configured"
 "ext.mcp_server_line" = "%{name} [%{state}] (%{transport}, %{scope}): %{target}"
-"ext.mcp_added" = "configured MCP server %{name} (%{transport}, %{scope})"
+"ext.mcp_added" = "added MCP server %{name} (%{transport}, %{scope})"
 "ext.mcp_removed" = "removed MCP server %{name} (%{scope})"
 "ext.mcp_enabled" = "enabled MCP server %{name} (%{scope})"
 "ext.mcp_disabled" = "disabled MCP server %{name} (%{scope})"
-"ext.mcp_not_found" = "MCP server %{name} was not found in %{scope} scope"
-"ext.mcp_import_empty" = "no MCP servers found in import file"
-"ext.mcp_imported" = "imported %{count} MCP server(s) into %{scope}: %{names}"
-"ext.mcp_not_configured" = "MCP server %{name} is not configured; run `lh ext mcp list` to see the configured servers"
+"ext.mcp_not_found" = "there is no MCP server %{name} (%{scope})"
+"ext.mcp_import_empty" = "the file has no MCP servers"
+"ext.mcp_imported" = "added MCP servers (%{scope}): %{names}"
+"ext.mcp_not_configured" = "there is no MCP server %{name}; `lh ext mcp list` shows all"
 "ext.mcp_secret_prompt" = "Value of secret %{secret} for MCP server %{server} (hidden): "
 "ext.mcp_secret_cancelled" = "cancelled; no secret was stored"
 "ext.mcp_secret_empty" = "the secret value is empty; nothing was stored"
@@ -368,20 +370,11 @@ Notes:
 "ext.mcp_secret_missing" = "no secret %{secret} is stored for MCP server %{server}"
 "ext.mcp_secrets_removed" = "removed its stored secrets: %{names}"
 "ext.mcp_secrets_kept" = "kept its stored secrets (%{names}) because a server named %{server} in another project may use them; delete one with `lh ext mcp secret %{server} <secret> --remove`"
-"ext.progress_installing_official" = "Installing official extensions"
-"ext.progress_installed_official" = "Installed %{count} official extension(s)"
+"ext.progress_installing_official" = "Installing the official extensions"
 "ext.progress_installing_official_one" = "Installing official extension %{name}"
-"ext.progress_installed_official_one" = "Installed official extension %{name}"
-"ext.progress_syncing_official" = "Syncing official extensions"
-"ext.progress_synced_official" = "Synced official extensions"
+"ext.progress_syncing_official" = "Updating the official extensions"
 "ext.progress_official_item" = "(%{current} / %{total} %{name})"
 "ext.progress_installing" = "Installing extension from %{source}"
-"ext.progress_installed" = "Installed extension %{name}"
-"ext.progress_install_failed" = "Failed to install extension from %{source}"
 "ext.progress_removing" = "Removing extension %{target}"
-"ext.progress_removed" = "Removed extension %{name}"
-"ext.progress_remove_failed" = "Failed to remove extension %{target}"
-"ext.progress_syncing_one" = "Syncing extension %{name} (%{scope})"
-"ext.progress_syncing_all" = "Syncing extensions (%{scope})"
-"ext.progress_synced" = "Synced %{count} extension(s) (%{scope})"
-"ext.progress_sync_failed" = "Failed to sync extensions (%{scope})"
+"ext.progress_syncing_one" = "Updating extension %{name} (%{scope})"
+"ext.progress_syncing_all" = "Updating extensions (%{scope})"

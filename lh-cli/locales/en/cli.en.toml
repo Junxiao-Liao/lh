@@ -1,84 +1,88 @@
+"cli.usage_heading" = "Usage:"
+"cli.usage_more" = "Add --help to see every option."
 "cli.usage" = """
 lh - a lightweight agent harness
 
 Usage:
-  lh [-e <path>]... [--no-alt-screen] [<prompt>]   Start the interactive TUI (optionally send an initial prompt)
-  lh resume [--last | <id>] [-e <path>]...         Resume a previous session in the TUI (picker by default)
-  lh login [<provider>]                            Sign in to a model provider in the terminal
-  lh exec [options] [<prompt>]                     Run one prompt headlessly without the TUI
-  lh acp [--login [<provider>]]                    Run the Agent Client Protocol server over stdio (or terminal login)
-  lh sandbox setup [--image <ref>]                 Install the microVM sandbox runtime and cache the guest image (bundled)
-  lh storage <status|prune> [options]              Inspect disk usage or prune expired sessions, spools, and caches
-  lh update [--version <tag>] [--check]            Update lh to the latest (or specified) release for this variant
-  lh uninstall [-y|--yes] [--remove-data]          Remove the lh binary (prompts whether to also remove user-space files)
-  lh install <source|official[:name]> [-l|--local] Install an extension from official pack, git, or a local directory
-  lh list                                          List installed and overridden user/project extensions
-  lh remove <name|source> [-l|--local]             Remove an installed extension
-  lh ext <subcommand> [options]                    Copy/override, sync, diff, or revert extensions
-  lh help [command]                                Show detailed help for any command
+  lh [<prompt>] [-e <path>]... [--no-alt-screen]  Start the terminal interface, with a first prompt if you give one
+  lh resume [--last | <id>] [-e <path>]...        Continue an earlier session; without an id, choose one from a list
+  lh login [<provider>]                           Sign in to a model provider
+  lh exec [options] [<prompt>]                    Run one prompt without the terminal interface
+  lh acp [--login [<provider>]]                   Serve an editor over the Agent Client Protocol
+  lh install <source> [-l]                        Install an extension: an official one, from git or from a directory
+  lh list                                         List extensions
+  lh remove <name|source> [-l]                    Remove an extension
+  lh ext <command> [options]                      Set up, write, check, copy and update extensions and MCP servers
+  lh sandbox setup [--image <ref>]                Download the command sandbox (bundled variant, Linux)
+  lh storage <status|prune> [options]             Show disk use, or remove old sessions and files
+  lh update [--version <tag>] [--check]           Update lh
+  lh uninstall [-y] [--purge]                     Remove lh, and with --purge its data
+  lh help [<command>]                             Show the help of a command
 
 Options:
-  -e, --ext, --extension <path>  Load an explicit development extension for this run (repeatable, not persisted)
-  --no-alt-screen                Render the TUI inline without entering the alternate screen
-  -V, --version                  Print the lh version and release variant
-  -h, --help                     Show this help message
+  -e, --ext, --extension <path>  Also load the extension in this directory, for this run only (repeatable)
+  --no-alt-screen                Draw below the shell prompt instead of on a screen of its own
+  -V, --version                  Show the version and the release variant
+  -h, --help                     Show this help
 
-Extension authoring:
-  Official provider and web extensions auto-install on first run (`lh install official`). Ask lh inside the TUI to create or customize extensions and run `/reload` to activate changes live.
+The official providers and web tools are installed on the first start. To get an extension of your own, ask lh to write it, then run `/reload`.
 
-Run `lh <command> --help` for detailed usage, options and examples."""
+Run `lh <command> --help` for all options of a command."""
 "cli.sandbox_usage" = """
-lh sandbox - manage the Linux microVM sandbox runtime and cached guest image
+lh sandbox - the microVM in which the bundled variant runs commands on Linux
 
 Usage:
-  lh sandbox setup [--image <ref>]   Install the microsandbox runtime and cache the guest image
+  lh sandbox setup [--image <ref>]  Download the sandbox runtime and its image
 
 Options:
-  -h, --help  Show this help message
+  -h, --help  Show this help
 
 Run `lh sandbox setup --help` for details."""
 "cli.sandbox_setup_usage" = """
-lh sandbox setup - install the microVM sandbox runtime and cache the guest image
+lh sandbox setup - download the sandbox runtime and its image
 
 Usage:
   lh sandbox setup [--image <ref>]
 
 Options:
-  --image <ref>  Guest OCI image reference to pull and cache (defaults to the built-in sandbox image)
-  -h, --help     Show this help message
+  --image <ref>  OCI image to download instead of the default one
+  -h, --help     Show this help
 
-Behavior:
-  On bundled Linux builds, installs the microsandbox runtime into the cache directory ($LH_CACHE_DIR, $XDG_CACHE_HOME/lh, or OS cache default) (retrying transient download errors) and pulls the guest image with live progress so the first sandboxed shell command does not stall on downloads. On slim builds, reports that the binary runs directly on the host."""
+Without this command, both are downloaded when the first command needs the sandbox. They are stored in the cache directory ($LH_CACHE_DIR, $XDG_CACHE_HOME/lh or the cache directory of the system). Interrupted downloads are tried again, and Ctrl+C stops with exit code 130.
+
+The slim variant has no sandbox: commands run directly on your computer."""
 "cli.update_usage" = """
-lh update - update lh in place for the installed release variant
+lh update - update lh
 
 Usage:
   lh update [--version <tag>] [--check]
 
 Options:
-  --version <tag>  Install a specific release tag (for example 0.0.1-rc1) instead of latest
-  --check          Check whether a newer release is available without downloading or replacing lh
-  -h, --help       Show this help message
+  --version <tag>  Install this release, for example 0.0.1-rc1, instead of the latest
+  --check          Only say whether there is a newer release
+  -h, --help       Show this help
 
-Behavior:
-  Downloads the release archive matching this binary's compiled variant (bundled or slim) and platform, verifies its SHA256 digest against SHA256SUMS.txt, replaces the executable atomically, refreshes unmodified official extensions, and on bundled Linux builds ensures the microVM sandbox runtime and default image are installed (even when already up to date, unless --check is passed). Sessions, credentials, configuration, custom or locally edited extensions and the sandbox cache are preserved; a failed download or checksum mismatch leaves the current binary untouched without switching variants. Ctrl+C before the binary is replaced cancels the update, removes the downloaded files and exits with code 130."""
+The new version has the same variant (bundled or slim) as the installed one. Its archive is checked against SHA256SUMS.txt before it replaces lh; when a download or this check fails, the installed lh stays as it is. Ctrl+C before that point cancels the update with exit code 130.
+
+Official extensions that you did not edit are updated as well, and the bundled variant on Linux downloads a missing sandbox. Both happen even if lh itself is up to date. Sessions, sign-ins, settings and your own extensions stay."""
 "cli.uninstall_usage" = """
-lh uninstall - remove the installed lh binary (and optionally user-space files)
+lh uninstall - remove lh
 
 Usage:
   lh uninstall [-y|--yes] [--purge|--remove-data]
 
 Options:
-  -y, --yes                Skip interactive confirmation prompts (preserves data, config and state dirs unless --purge is also passed)
-  --purge, --remove-data   Also remove user data, config, cache and state directories (LH_DATA_DIR, LH_CONFIG_DIR, LH_CACHE_DIR, LH_STATE_DIR)
-  -h, --help               Show this help message
+  -y, --yes               Do not ask; keeps your data unless --purge is given
+  --purge, --remove-data  Also remove sessions, sign-ins, settings and logs (LH_DATA_DIR, LH_CONFIG_DIR, LH_STATE_DIR)
+  -h, --help              Show this help
 
-Behavior:
-  Removes the current lh executable and evictable cache directory (LH_CACHE_DIR). Interactively asks whether to also delete persistent data, config and state directories (preserving them by default); workspaces and any user-authored .agents/ files are always left untouched. Ctrl+C stops the deletion, lists the directories that still hold files and exits with code 130."""
+Removes the lh program and its cache (LH_CACHE_DIR). Without --yes, asks before it removes anything and asks separately about your data. Files in your projects, .agents/ included, are never touched.
+
+Ctrl+C stops with exit code 130 and names the directories that still hold files."""
 "update.check_up_to_date" = "lh %{current} (%{variant}) is up to date"
-"update.check_available" = "update available for %{variant}: %{current} -> %{target}"
-"update.up_to_date" = "lh %{current} (%{variant}) is already up to date"
-"update.updated" = "updated lh (%{variant}) %{current} -> %{target}\nbinary: %{path}\npreserved user state: %{state}"
+"update.check_available" = "lh %{current} (%{variant}) can be updated to %{target}"
+"update.up_to_date" = "lh %{current} (%{variant}) is up to date"
+"update.updated" = "updated lh (%{variant}) %{current} -> %{target}\n%{path}"
 "update.uninstalled" = "removed binary: %{binary}\nremoved cache: %{cache}\npreserved user data: %{state} (config: %{config}, state: %{logs})"
 "update.uninstalled_purged" = "removed binary: %{binary}\nremoved user data: %{state}\nremoved config: %{config}\nremoved cache: %{cache}\nremoved state: %{logs}"
 "update.error.unsupported_platform" = "self-update is not supported on platform %{detail}"
@@ -93,85 +97,85 @@ Behavior:
 "update.error.update_interrupted" = "update cancelled; the installed lh was not changed"
 "update.error.uninstall_interrupted" = "uninstall cancelled after the binary was removed; files remain in %{paths}"
 "cli.help_usage" = """
-lh help - show detailed command help
+lh help - show the help of a command
 
 Usage:
-  lh help [command]
-  lh help ext [copy|sync|diff|revert]
+  lh help [<command>]
+  lh help ext [<command>]
+  lh help storage [<command>]
 
 Options:
-  -h, --help  Show this help message
+  -h, --help  Show this help
 
-Behavior:
-  With no command, shows the top-level usage. With a command, shows the same detailed documentation as `lh <command> --help`."""
+`lh help <command>` and `lh <command> --help` show the same text."""
 "cli.resume_usage" = """
-lh resume - resume a previous session in the interactive TUI
+lh resume - continue an earlier session
 
 Usage:
   lh resume [--last | <id>] [-e <path>]... [--no-alt-screen]
 
-Options:
-  --last                         Resume the most recently updated session in this workspace
-  -e, --ext, --extension <path>  Load an explicit development extension for this TUI run (repeatable, not persisted)
-  --no-alt-screen                Render the TUI inline without entering the alternate screen
-  -h, --help                     Show this help message
+Without --last or an id, choose from a list of the sessions of this project.
 
-Behavior:
-  With no session argument, opens the TUI session picker. With <id>, opens that session directly; with --last, opens the most recently updated parent session in this workspace."""
+Options:
+  --last                         Continue the most recent session of this project
+  -e, --ext, --extension <path>  Also load the extension in this directory, for this run only (repeatable)
+  --no-alt-screen                Draw below the shell prompt instead of on a screen of its own
+  -h, --help                     Show this help"""
 "cli.exec_usage" = """
-lh exec - run one prompt headlessly without the interactive TUI
+lh exec - run one prompt without the terminal interface
 
 Usage:
-  lh exec [--json | --jsonl] [--session <id>] [--model <provider/model>] [-e <path>]... [--allow-mutations] [-q|--quiet] [<prompt>]
+  lh exec [options] [<prompt>]
+  <command> | lh exec [options] [<prompt>]
 
-Input:
-  Provide the prompt as a positional argument, on piped stdin, or both (piped stdin is appended as a <stdin> block).
+Piped text is the prompt; with both, it is added to the prompt as a <stdin> block.
 
 Options:
-  --json                         Print one final JSON summary object to stdout
-  --jsonl                        Stream newline-delimited JSON events followed by the final result
-  --session <id>                 Resume an existing parent session (rejects child session IDs)
-  --model <provider/model>       Override the configured model for this run
-  -e, --ext, --extension <path>  Load an explicit extension for this run (repeatable)
-  --allow-mutations              Permit workspace mutations for this run without persisting grants
-  -q, --quiet                    Suppress tool progress diagnostics on stderr
-  -h, --help                     Show this help message
+  --json                         Print one JSON object with the result
+  --jsonl                        Print every event as a line of JSON, the result last
+  --session <id>                 Continue this session (not that of a subagent)
+  --model <provider/model>       Use this model for this run
+  -e, --ext, --extension <path>  Also load the extension in this directory, for this run only (repeatable)
+  --allow-mutations              Let this run change files and run commands in the project, and call MCP tools
+  -q, --quiet                    Do not report tool calls on stderr
+  -h, --help                     Show this help
 
-lh exec does not ask questions or pause for approval.
+lh exec never asks. An action that needs your approval is denied.
 
 Exit codes:
-  0  Completed successfully
-  1  Provider, runtime or tool failure
-  2  Invalid invocation or configuration
-  3  Approval required (the action was denied)
-  4  Interrupted or canceled"""
+  0  Done
+  1  A provider, a tool or lh failed
+  2  Wrong options or settings, or no usable model
+  3  An action was denied because it needs approval
+  4  Interrupted"""
 "cli.acp_usage" = """
-lh acp - serve the Agent Client Protocol (v1 and v2) over stdio
+lh acp - serve an editor over the Agent Client Protocol (v1 and v2)
 
 Usage:
   lh acp [--login [<provider>]]
 
-Clients that advertise form elicitation can answer question batches in one form.
+The editor starts this command and talks to it over standard input and output. If it supports forms, several questions are asked in one form.
 
 Options:
-  --login [<provider>]  Run interactive terminal authentication for ACP clients
-  -h, --help            Show this help message"""
+  --login [<provider>]  Sign in to a model provider in the terminal, then exit
+  -h, --help            Show this help"""
 "cli.login_usage" = """
-lh login - sign in to a model provider in the terminal
+lh login - sign in to a model provider
 
 Usage:
   lh login [<provider>]
 
+Without a provider, choose one from a list. Depending on the provider, enter an API key or sign in with the browser.
+
 Options:
-  -h, --help  Show this help message"""
-"cli.unknown_subcommand" = "unknown subcommand %{name}"
-"cli.exec.prompt_both" = "provide the prompt as an argument or on standard input, never both"
-"cli.exec.prompt_missing" = "a prompt argument or piped standard input is required"
-"cli.exec.missing_model" = "no model configured; configure a model before running lh exec"
+  -h, --help  Show this help"""
+"cli.unknown_subcommand" = "unknown command %{name}"
+"cli.exec.prompt_missing" = "give a prompt, as an argument or piped"
+"cli.exec.missing_model" = "choose a model first: --model provider/model, or /model in lh"
 "cli.exec.invalid_model" = "configured model reference is invalid"
 "cli.exec.missing_credential" = "no credential is configured for provider %{provider}"
 "cli.exec.session_not_found" = "session %{id} does not exist"
-"cli.exec.child_session_rejected" = "child session %{id} cannot be targeted directly; specify a parent session"
+"cli.exec.child_session_rejected" = "session %{id} belongs to a subagent; use the session that started it"
 "cli.acp.system_prompt_text" = "systemPrompt requires text blocks"
 "cli.acp.system_prompt_mode" = "only systemPrompt mode append is supported"
 "cli.error_no_parent" = "cannot determine parent directory for %{path}"
@@ -184,8 +188,7 @@ Options:
 "cli.exec.tool_execution_failed" = "tool execution failed"
 "update.checking_tag" = "Checking release %{tag}"
 "update.checking_latest" = "Checking latest release"
-"update.extension_refresh_skipped" = "official extension refresh skipped: %{error}"
-"update.downloading_with_size" = "Downloading lh %{tag} (%{variant}, %{size})"
+"update.extension_refresh_skipped" = "the official extensions were not updated: %{error}"
 "update.downloading" = "Downloading lh %{tag} (%{variant})"
 "update.stage_verify" = "Verifying SHA-256 checksum"
 "update.stage_replace" = "Replacing binary"
@@ -203,62 +206,49 @@ Options:
 "update.error.remove_data_failed" = "failed to remove user data directory %{path}: %{error}"
 "update.data_not_present" = "%{path} (not present)"
 "update.uninstall_remove_binary" = "remove binary   %{path}"
-"update.uninstall_data_kept" = "User data (%{status}), config and state directories are kept; cache directory will be removed."
-"update.uninstall_remove_data_hint" = "Pass --purge to also delete data, config and state directories."
-"update.uninstall_path_hint" = "If you added %{path} to PATH in your shell profile, you can remove the \"# >>> lh path >>>\" block."
+"update.uninstall_data_kept" = "keep            %{status}"
+"update.uninstall_remove_data_hint" = "--purge removes your data, settings and logs as well"
+"update.uninstall_path_hint" = "%{path} may still be in PATH: remove the block \"# >>> lh path >>>\" from your shell profile"
 "cli.login.error" = "lh login: %{error}"
-"cli.login.no_providers" = "no authenticating providers are installed"
+"cli.login.no_providers" = "no provider with a sign-in is installed"
 "cli.login.unknown_provider_available" = "unknown provider `%{name}` (available: %{available})"
-"cli.login.available_heading" = "Available providers:"
-"cli.login.select_prompt" = "Select provider (number or id): "
+"cli.login.available_heading" = "Providers:"
+"cli.login.select_prompt" = "Provider (number or name): "
 "cli.login.cancelled" = "login cancelled"
 "cli.login.unknown_provider" = "unknown provider `%{name}`"
-"cli.login.api_key_prompt" = "Enter API key for %{provider}: "
-"cli.login.api_key_empty" = "API key must not be empty"
-"cli.login.saved" = "Saved credentials for %{provider}."
-"cli.login.open_url" = "Open the following URL in your browser to sign in:"
-"cli.login.signed_in" = "Signed in to %{provider}."
+"cli.login.api_key_prompt" = "API key for %{provider}: "
+"cli.login.api_key_empty" = "the API key is empty"
+"cli.login.saved" = "saved the API key for %{provider}"
+"cli.login.open_url" = "Open this address in your browser to sign in:"
+"cli.login.signed_in" = "signed in to %{provider}"
 "cli.login.no_stdin" = "no input received on stdin"
-"cli.tui_requires_terminal" = "lh: interactive TUI requires a terminal (use `lh exec` for non-interactive runs)"
+"cli.tui_requires_terminal" = "lh: this needs a terminal; use `lh exec` without one"
 "cli.conflict_json_modes" = "--json and --jsonl cannot be used together"
 "cli.conflict_official_scope" = "--official cannot be combined with --local or an extension name"
-"cli.usage_ext_enable" = "ext enable <name>"
-"cli.usage_ext_disable" = "ext disable <name>"
-"cli.usage_ext_config" = "ext config <name>"
-"cli.usage_ext_mcp" = "ext mcp <list|add|remove|enable|disable|import|secret>"
-"cli.usage_ext_mcp_secret" = "ext mcp secret <name> <secret>"
-"cli.usage_ext_new" = "ext new <name>"
-"cli.usage_ext_copy" = "ext copy <name>"
-"cli.usage_ext_diff" = "ext diff <name>"
-"cli.usage_ext_revert" = "ext revert <name>"
-"cli.usage_ext_verify" = "ext verify <name|path>"
-"cli.usage_ext_inspect" = "ext inspect <name>"
 "cli.crash_panicked" = "lh crashed: %{message} at %{location}"
 "cli.crash_unknown_location" = "unknown location"
 "cli.crash_unknown_panic" = "unknown panic"
 "cli.crash_log_write_failed" = "lh: unable to write crash log"
 "cli.crash_log_written" = "lh: crash log written to %{paths}"
 "cli.sandbox_invalid_image" = "invalid sandbox image %{image}: expected a non-empty image reference without whitespace"
-"cli.sandbox_kvm_inaccessible" = "/dev/kvm is not accessible; runtime and image can be prepared, but running sandboxed commands requires /dev/kvm"
-"cli.sandbox_ensuring" = "Ensuring microVM sandbox runtime and default image"
+"cli.sandbox_kvm_inaccessible" = "/dev/kvm is not accessible; you can download the sandbox now, but commands cannot run in it until it is"
+"cli.sandbox_ensuring" = "Checking the sandbox"
 "cli.sandbox_stage_ready" = "Sandbox ready"
-"cli.sandbox_stage_pulling_image" = "Downloading sandbox image"
+"cli.sandbox_stage_pulling_image" = "Downloading the sandbox image"
 "cli.sandbox_stage_runtime_ready" = "Sandbox runtime ready"
-"cli.sandbox_stage_image_ready" = "Sandbox guest image ready"
-"cli.sandbox_stage_failed" = "Sandbox setup failed"
+"cli.sandbox_stage_image_ready" = "Sandbox image ready"
+"cli.sandbox_setup_cancelled" = "cancelled; run `lh sandbox setup` again to finish"
 "cli.sandbox_installed" = "installed"
 "cli.sandbox_already_installed" = "already installed"
 "cli.sandbox_pulled" = "pulled"
 "cli.sandbox_already_cached" = "already cached"
 "cli.sandbox_ready_summary" = "sandbox ready (runtime: %{runtime}, image: %{image} [%{image_status}], cache: %{cache})"
-"cli.sandbox_slim_variant" = "this lh binary was built with the slim variant (host execution without microVM sandbox)"
-"cli.sandbox_setup_skipped" = "sandbox setup skipped (run `lh sandbox setup` to retry)"
-"update.extension_refresh_next_startup" = "official extensions will refresh on next lh startup"
+"cli.sandbox_slim_variant" = "nothing to set up: the slim variant has no sandbox, commands run directly on this computer"
+"cli.sandbox_setup_skipped" = "the sandbox is not set up; run `lh sandbox setup` to try again"
+"update.extension_refresh_next_startup" = "the official extensions are updated on the next start"
 "update.uninstall_prompt_binary" = "Remove binary %{path}? [y/N] "
-"update.uninstall_cancelled" = "uninstall canceled; binary unchanged"
+"update.uninstall_cancelled" = "uninstall cancelled; nothing was removed"
 "update.uninstall_prompt_data" = "Also remove user data in %{path} (%{size})? [y/N] "
-"cli.usage_install" = "install <source>"
-"cli.usage_remove" = "remove <name-or-source>"
 "update.download_error" = "%{target}: %{error}"
 "update.download_http_status" = "%{url}: HTTP %{status}"
 "update.checked_release" = "Checked release %{tag}"
@@ -279,44 +269,65 @@ Options:
 "update.uninstall_stage_finalize_done" = "Uninstall complete"
 "update.uninstall_item_progress" = "(%{current} / %{total} files, %{size})"
 "cli.storage_usage" = """
-lh storage - inspect disk usage and prune expired lh state
+lh storage - show and free the disk space that lh uses
 
 Usage:
   lh storage status [--all-projects]
   lh storage prune [--caches] [--all-projects] [--dry-run]
 
 Options:
-  -h, --help  Show this help message
+  -h, --help  Show this help
 
-Run `lh storage <subcommand> --help` for details."""
+Run `lh storage <command> --help` for details."""
 "cli.storage_status_usage" = """
-lh storage status - show disk usage for project state and user caches
+lh storage status - show the disk space that lh uses
 
 Usage:
   lh storage status [--all-projects]
 
 Options:
-  --all-projects  Inspect all tracked projects instead of only the current workspace
-  -h, --help      Show this help message"""
+  --all-projects  Show every project instead of only this one
+  -h, --help      Show this help"""
 "cli.storage_prune_usage" = """
-lh storage prune - reclaim disk space from expired sessions, spools, research runs, staging dirs, and caches
+lh storage prune - remove what is older or larger than your storage limits
 
 Usage:
   lh storage prune [--caches] [--all-projects] [--dry-run]
 
+Removes old sessions, saved command output, research runs and leftovers of interrupted downloads. The limits are on the Storage page of /config. lh does the same once a day.
+
 Options:
-  --caches        Also remove cached MCP tool catalogs and, unless a running lh uses them, sandbox runtimes
-  --all-projects  Prune all tracked projects instead of only the current workspace
-  --dry-run       Report what would be reclaimed without deleting any files
-  -h, --help      Show this help message"""
-"cli.storage.status_header" = "lh storage usage: %{total}"
-"cli.storage.status_dirs" = "data: %{data_dir}\ncache: %{cache_dir}"
-"cli.storage.status_caches" = "caches: sandbox %{sandbox}, mcp-catalog %{mcp_catalog}, staging %{staging}, exports %{exports}"
-"cli.storage.status_no_projects" = "projects: none"
-"cli.storage.status_project" = "project %{key}: %{total} (sessions %{sessions}, child sessions %{children}: db %{session_db}, spools %{spools}, debug logs %{logs}; deep_research %{runs}: %{research}; last_gc_ms: %{last_gc})"
-"cli.storage.status_never" = "never"
-"cli.storage.prune_done" = "pruned %{projects} project(s): %{sessions} sessions, %{children} child sessions, %{spools} spool files, %{runs} deep research runs, staging %{staging}, caches %{caches}; reclaimed %{reclaimed}"
-"cli.storage.prune_dry_run" = "dry run across %{projects} project(s): would remove %{sessions} sessions, %{children} child sessions, %{spools} spool files, %{runs} deep research runs, staging %{staging}, caches %{caches}; would reclaim %{reclaimed}"
+  --caches        Also remove cached lists of MCP tools and, unless a running lh uses it, the sandbox
+  --all-projects  Every project instead of only this one
+  --dry-run       Only show what would be removed
+  -h, --help      Show this help"""
+"cli.storage.status_total" = "%{total} used"
+"cli.storage.status_data" = "  data   %{path}"
+"cli.storage.status_cache" = "  cache  %{path}"
+"cli.storage.status_project" = "%{key}: %{total}"
+"cli.storage.sandbox" = "sandbox"
+"cli.storage.mcp_catalog" = "MCP tool lists"
+"cli.storage.staging" = "leftover downloads"
+"cli.storage.exports" = "exports"
+"cli.storage.caches" = "caches"
+"cli.storage.sessions" = "sessions"
+"cli.storage.subagent_sessions" = "subagent sessions"
+"cli.storage.research_runs" = "research runs"
+"cli.storage.databases" = "conversations"
+"cli.storage.command_output" = "command output"
+"cli.storage.command_output_files" = "command output files"
+"cli.storage.debug_logs" = "debug logs"
+"cli.storage.research" = "research"
+"cli.storage.last_cleanup" = "last cleanup %{age}"
+"cli.storage.prune_nothing" = "nothing to remove"
+"cli.storage.prune_done" = "freed %{freed}: %{removed}"
+"cli.storage.prune_dry_run" = "would free %{freed}: %{removed}"
 "cli.storage.prune_refused" = "nothing was removed because the storage limits cannot be read: %{reason}"
-"cli.storage.prune_sandbox_kept" = "sandbox cache kept because a running lh uses it; close that session and run this command again to remove the cache"
+"cli.storage.prune_sandbox_kept" = "sandbox kept because a running lh uses it; close that lh and run this command again"
 "cli.storage.prune_skipped" = "project %{key} skipped because its storage limits cannot be read: %{reason}"
+"cli.argument_name" = "<name>"
+"cli.argument_name_or_path" = "<name|path>"
+"cli.argument_name_or_source" = "<name|source>"
+"cli.argument_path" = "<path>"
+"cli.argument_secret" = "<secret>"
+"cli.argument_source" = "<source>"

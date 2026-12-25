@@ -1,6 +1,5 @@
 pub const TITLE: &str = "login.title";
 pub const LOGOUT_TITLE: &str = "login.logout_title";
-pub const SIGNED_IN: &str = "login.signed_in";
 pub const REMOVED: &str = "login.removed";
 pub const FAILED: &str = "login.failed";
 pub const KEY_TITLE: &str = "login.key_title";

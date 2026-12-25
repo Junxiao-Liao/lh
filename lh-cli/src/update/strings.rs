@@ -21,7 +21,6 @@ pub const CHECKING_TAG: &str = "update.checking_tag";
 pub const CHECKING_LATEST: &str = "update.checking_latest";
 pub const CHECKED_RELEASE: &str = "update.checked_release";
 pub const EXTENSION_REFRESH_SKIPPED: &str = "update.extension_refresh_skipped";
-pub const DOWNLOADING_WITH_SIZE: &str = "update.downloading_with_size";
 pub const DOWNLOADING: &str = "update.downloading";
 pub const DOWNLOADED: &str = "update.downloaded";
 pub const DOWNLOADED_WITH_SIZE: &str = "update.downloaded_with_size";

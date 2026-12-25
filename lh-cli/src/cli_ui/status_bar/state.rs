@@ -226,7 +226,7 @@ impl StatusBarState {
     pub(super) fn clear_live_line(&mut self) {
         if self.interactive && self.active_line {
             let mut stderr = std::io::stderr().lock();
-            let _ = write!(stderr, "\r\x1b[K\n");
+            let _ = write!(stderr, "\r\x1b[K");
             let _ = stderr.flush();
             self.active_line = false;
         }

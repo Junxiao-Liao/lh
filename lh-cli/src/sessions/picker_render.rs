@@ -101,7 +101,7 @@ fn session_row(listing: &SessionListing, open: bool, position: usize, theme: &Th
     }
 }
 
-fn relative_age(timestamp_ms: i64) -> String {
+pub(crate) fn relative_age(timestamp_ms: i64) -> String {
     let minutes = crate::engine::now_ms()
         .0
         .saturating_sub(timestamp_ms)

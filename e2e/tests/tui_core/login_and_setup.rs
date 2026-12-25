@@ -16,16 +16,16 @@ fn fixture_with_keyed_provider(tag: &str) -> TestFixture {
 fn login_in_the_terminal_never_shows_the_key() {
     let fixture = fixture_with_keyed_provider("login-hidden");
     let mut login = fixture.spawn_tui_with_args(&["login", "keyed"], &[], 80, 10);
-    wait_for(&mut login, "Enter API key for keyed:");
+    wait_for(&mut login, "API key for keyed:");
     login.write("made-up-key").unwrap();
     let while_typing = login.read_for(Duration::from_millis(300));
     assert!(!while_typing.contains("made-up-key"), "{while_typing}");
     login.write("\r").unwrap();
-    let saved = wait_for(&mut login, "Saved credentials for keyed.");
+    let saved = wait_for(&mut login, "saved the API key for keyed");
     assert!(!saved.contains("made-up"), "{saved}");
 
     let mut cancelled = fixture.spawn_tui_with_args(&["login", "keyed"], &[], 80, 10);
-    wait_for(&mut cancelled, "Enter API key for keyed:");
+    wait_for(&mut cancelled, "API key for keyed:");
     cancelled.write("half\x1b").unwrap();
     let text = wait_for(&mut cancelled, "login cancelled");
     assert!(!text.contains("half"), "{text}");

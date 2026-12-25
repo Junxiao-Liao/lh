@@ -181,7 +181,7 @@ impl Cli {
             }
             RootSubcommand::Install(args) => {
                 reject_tui_flags()?;
-                let (source, scope) = args.into_parts(t!("cli.usage_install").as_ref())?;
+                let (source, scope) = args.into_parts(t!("cli.argument_source").as_ref())?;
                 Ok(CliCommand::Install { source, scope })
             }
             RootSubcommand::List => {
@@ -190,7 +190,8 @@ impl Cli {
             }
             RootSubcommand::Remove(args) => {
                 reject_tui_flags()?;
-                let (target, scope) = args.into_parts(t!("cli.usage_remove").as_ref())?;
+                let (target, scope) =
+                    args.into_parts(t!("cli.argument_name_or_source").as_ref())?;
                 Ok(CliCommand::Remove { target, scope })
             }
             RootSubcommand::Ext(args) => {

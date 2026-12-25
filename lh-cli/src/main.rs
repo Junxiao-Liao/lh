@@ -5,7 +5,7 @@ use std::{
 
 use lh_cli::{
     acp, app,
-    cli::{CliCommand, HelpTopic, ResumeTarget, error_help_topic, format_help, parse_args},
+    cli::{CliCommand, ResumeTarget, format_help, format_usage_error, parse_args},
     command_failure::CommandFailure,
     exec,
     ext::{run_cli_command, try_run_sync_cli_command},
@@ -43,9 +43,7 @@ fn main() {
     let command = match parse_args(&args) {
         Ok(command) => command,
         Err(error) => {
-            write_stderr(&format!("lh: {error}"));
-            let topic = error_help_topic(&args);
-            write_stderr(&format!("\n{}", format_help(topic)));
+            write_stderr(&format_usage_error(&error, &args));
             std::process::exit(2);
         }
     };
@@ -143,13 +141,7 @@ fn launch_tui(
     initial_prompt: Option<String>,
 ) -> i32 {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        let topic = if resume.is_some() {
-            HelpTopic::Resume
-        } else {
-            HelpTopic::Main
-        };
         write_stderr(&lh_cli::ui::tr("cli.tui_requires_terminal"));
-        write_stderr(&format_help(topic));
         return 2;
     }
     match run_tui(explicit_extensions, resume, alt_screen, initial_prompt) {

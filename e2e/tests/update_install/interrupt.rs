@@ -201,6 +201,28 @@ fn ctrl_c_stops_an_extension_install_that_waits_for_its_git_server() {
     assert!(directory_entries(&staging).is_empty(), "{screen}");
 }
 
+#[cfg(all(feature = "bundled", target_os = "linux"))]
+#[test]
+fn ctrl_c_during_the_sandbox_setup_says_that_it_was_cancelled() {
+    let fixture = UpdateFixture::new("sandbox-interrupt");
+    let silent_proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", silent_proxy.local_addr().unwrap());
+    let mut pty = fixture.spawn_in_terminal(
+        80,
+        &["sandbox", "setup"],
+        &[
+            ("HTTPS_PROXY", &address),
+            ("https_proxy", &address),
+            ("NO_PROXY", ""),
+            ("no_proxy", ""),
+        ],
+    );
+    let (_connection, _) = silent_proxy.accept().unwrap();
+
+    let screen = press_ctrl_c_and_expect_a_clean_exit(&mut pty, "lh: cancelled");
+    assert!(!screen.contains("failed"), "{screen}");
+}
+
 #[test]
 fn ctrl_c_stops_an_official_sync_that_waits_for_another_lh() {
     let fixture = UpdateFixture::new("sync-interrupt");
