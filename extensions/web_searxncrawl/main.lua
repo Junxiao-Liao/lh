@@ -170,6 +170,15 @@ local function search_searxncrawl(query, limit)
     end
 end
 
+local function reports_no_results(response)
+    local is_json, reply = pcall(json.decode, tostring(response.body))
+    return response.status == 404
+        and is_json
+        and type(reply) == "table"
+        and type(reply.detail) == "string"
+        and reply.detail ~= "Not Found"
+end
+
 local function search_searcrawl(query, limit)
     local base_url, timeout_secs = base_and_timeout()
     local response = post_json(
@@ -177,7 +186,7 @@ local function search_searcrawl(query, limit)
         json.encode({ query = query, limit = math.min(limit, searcrawl_max_limit) }),
         timeout_secs
     )
-    if response.status == 404 then
+    if reports_no_results(response) then
         return {}
     end
     if not is_success(response) then

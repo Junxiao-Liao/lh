@@ -206,7 +206,7 @@ fn searcrawl(request: &WebRequest) -> WebReply {
         return WebReply::raw_json(422, r#"{"detail":"limit"}"#);
     }
     if body["query"] == "nothing" {
-        return WebReply::raw_json(404, r#"{"detail":"no results"}"#);
+        return WebReply::raw_json(404, r#"{"detail":"未找到搜索结果"}"#);
     }
     let page = format!("# Page\n\n{}", "é".repeat(400));
     WebReply::json(
@@ -273,5 +273,31 @@ fn searcrawl_searches_through_its_rest_api_and_offers_no_fetch_tool() {
     assert!(
         !tools.contains(&"searxncrawl_fetch".to_owned()),
         "{tools:?}"
+    );
+}
+
+#[test]
+fn searcrawl_search_fails_when_the_base_url_leads_to_another_service() {
+    let fixture = TestFixture::new("searcrawl-wrong-address");
+    fixture.suppress_official_extensions();
+    let server = MockWebBackendServer::start(searcrawl);
+    enable_backend(
+        &fixture,
+        "web_searxncrawl",
+        &[
+            "server=searcrawl",
+            &format!("base_url={}/elsewhere", server.base_url()),
+        ],
+    );
+
+    let outputs = call_tools(
+        &fixture,
+        &[("searxncrawl_search", json!({ "query": "crawled pages" }))],
+    );
+
+    assert!(
+        outputs[0].contains("SearCrawl search failed (HTTP 404)"),
+        "{}",
+        outputs[0]
     );
 }
