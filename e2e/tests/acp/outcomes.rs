@@ -86,7 +86,7 @@ async fn a_subtask_that_failed_is_not_called_completed() {
         .await;
     let shown = json!(client.notifications).to_string();
     assert!(
-        shown.contains("subtask general failed: ") && shown.contains("the model refused the task"),
+        shown.contains("subagent general failed: ") && shown.contains("the model refused the task"),
         "{response} {shown}"
     );
 

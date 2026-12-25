@@ -38,7 +38,7 @@
 "config.label_max_sessions" = "Sessions"
 "config.label_max_research_runs" = "Deep research runs"
 "config.label_editing_mode" = "Editing mode"
-"config.label_permission_mode" = "Permission mode"
+"config.label_permission_mode" = "Approval mode"
 "config.label_color_theme" = "Color theme"
 "config.label_default_depth" = "Default depth"
 "config.label_parallel_gathering" = "Parallel scouts"

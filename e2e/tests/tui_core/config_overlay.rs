@@ -40,7 +40,7 @@ fn config_opens_through_completion_and_routes_to_deep_research() {
     }
 
     pty.write("\t").unwrap();
-    assert!(wait_for(&mut pty, "Permission mode").contains("Approvals"));
+    assert!(wait_for(&mut pty, "Approval mode").contains("Approvals"));
     pty.write("\x1b").unwrap();
     let hub = wait_for(&mut pty, "Appearance");
     assert!(line_containing(&hub, "Approvals").is_some_and(|l| l.contains('▶')));

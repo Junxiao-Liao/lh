@@ -11,7 +11,7 @@ fn config_opens_on_rail_previews_sections_and_handles_boundaries() {
     let initial = open_config(&mut pty);
     assert!(focused_x(&initial) < 20);
     pty.write("\x1b[B").unwrap();
-    assert!(focused_x(&wait_for(&mut pty, "Permission mode")) < 20);
+    assert!(focused_x(&wait_for(&mut pty, "Approval mode")) < 20);
     pty.write("\x1b[F").unwrap();
     let diagnostics = wait_for(&mut pty, "Debug log of each session");
     assert!(
@@ -53,7 +53,7 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
     assert!(focused_x(&initial) < 20);
 
     pty.write("\t").unwrap();
-    assert!(focused_x(&wait_for(&mut pty, "Permission mode")) < 20);
+    assert!(focused_x(&wait_for(&mut pty, "Approval mode")) < 20);
     pty.write("\x1b[Z").unwrap();
     assert!(focused_x(&wait_for(&mut pty, "API format")) < 20);
     pty.write("\x1b[C").unwrap();
@@ -64,7 +64,7 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
     );
     assert!(body.contains("enter change"));
     pty.write("\t").unwrap();
-    assert!(focused_x(&wait_for(&mut pty, "Permission mode")) > 20);
+    assert!(focused_x(&wait_for(&mut pty, "Approval mode")) > 20);
     pty.write("\x1b[Z").unwrap();
     wait_for(&mut pty, "API format");
     for _ in 0..4 {
@@ -86,9 +86,9 @@ fn config_split_rail_focus_preview_and_home_end_navigation() {
     let mut pty = fixture.spawn_tui(120, 35);
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
-    assert!(!wait_for(&mut pty, "API format").contains("Permission mode"));
+    assert!(!wait_for(&mut pty, "API format").contains("Approval mode"));
     pty.write("\x1b[B").unwrap();
-    let preview = wait_for(&mut pty, "Permission mode");
+    let preview = wait_for(&mut pty, "Approval mode");
     assert!(!preview.contains("asks before every change"), "{preview}");
     pty.write("\x1b[C").unwrap();
     wait_for(&mut pty, "asks before every change and command");
