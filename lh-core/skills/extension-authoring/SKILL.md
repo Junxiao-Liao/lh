@@ -143,12 +143,15 @@ Tools tagged with role `"web_search"` or `"web_fetch"` are auto-discovered by `d
 ### `"web_search"` contract
 - Input schema properties: `query` (string, required), `limit` (integer, optional), `scope` (string, optional).
 - Return JSON string (or Lua table) with:
-  `{ scope = "...", exhaustive = false, results = { { url = "https://...", title = "...", snippet = "..." } } }`
+  `{ results = { { url = "https://...", title = "...", snippet = "...", content = "...", published_at = "..." } }, scope = "web", exhaustive = false }`
+- Only `results` is required, and each hit needs `url`, `title` and `snippet`. `scope` defaults to `"web"` and `exhaustive` to `false`.
+- Put full page text, when the backend returns it with the hits, in `content`: Deep Research keeps it as evidence without fetching the page again. No other key is read.
 
 ### `"web_fetch"` contract
 - Input schema properties: `url` (string, required), `max_bytes` (integer, optional).
 - Return JSON string (or Lua table) with:
-  `{ final_url = "https://...", status = 200, content_type = "text/markdown", complete = true, title = "...", text = "..." }`
+  `{ final_url = "https://...", text = "...", title = "...", status = 200, content_type = "text/markdown", complete = true }`
+- Only `final_url` and `text` are required. `status` defaults to `200`, `content_type` to `"text/markdown"` and `complete` to `true`; report the real page status when the backend knows it, because Deep Research tries the next fetch tool when the status is not 2xx or `text` is empty.
 
 ## Mandatory verification and activation checklist
 

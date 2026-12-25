@@ -66,23 +66,15 @@ register_tool(
         end
         local decoded = json.decode(tostring(response.body or "{}"))
         local data = type(decoded) == "table" and type(decoded.data) == "table" and decoded.data or decoded
-        local text = ""
-        local title = nil
-        if type(data) == "table" then
-            text = tostring(data.markdown or data.content or data.html or "")
-            if type(data.metadata) == "table" and type(data.metadata.title) == "string" then
-                title = data.metadata.title
-            end
-        end
-        local result = {
+        local page = type(data) == "table" and data or {}
+        local metadata = type(page.metadata) == "table" and page.metadata or {}
+        return {
             final_url = url,
             backend = "firecrawl",
-            text = text,
+            status = math.tointeger(metadata.statusCode),
+            title = type(metadata.title) == "string" and metadata.title or nil,
+            text = tostring(page.markdown or page.content or page.html or ""),
         }
-        if title then
-            result.title = title
-        end
-        return result
     end,
     "web_fetch"
 )
