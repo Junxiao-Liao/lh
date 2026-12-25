@@ -11,6 +11,19 @@ fn text(reply: &str) -> MockTurnReply {
     }
 }
 
+fn stream_with_usage(delta: &Value, finish_reason: &str, prompt_tokens: u64) -> MockTurnReply {
+    MockTurnReply::Raw {
+        content_type: "text/event-stream",
+        payload: format!(
+            "data: {}\n\ndata: [DONE]\n\n",
+            json!({
+                "choices": [{ "delta": delta, "finish_reason": finish_reason }],
+                "usage": { "prompt_tokens": prompt_tokens, "completion_tokens": 7 }
+            })
+        ),
+    }
+}
+
 fn delegate_and_answer() -> Vec<MockTurnReply> {
     vec![
         MockTurnReply::ToolCall {
@@ -28,19 +41,7 @@ fn delegate_and_answer() -> Vec<MockTurnReply> {
             name: "read".to_owned(),
             args: json!({ "path": "child-notes.txt" }),
         },
-        MockTurnReply::Raw {
-            content_type: "text/event-stream",
-            payload: format!(
-                "data: {}\n\ndata: [DONE]\n\n",
-                json!({
-                    "choices": [{
-                        "delta": { "content": "CHILD_REPORT" },
-                        "finish_reason": "stop"
-                    }],
-                    "usage": { "prompt_tokens": 9000, "completion_tokens": 7 }
-                })
-            ),
-        },
+        stream_with_usage(&json!({ "content": "CHILD_REPORT" }), "stop", 9_000),
         text("PARENT_ANSWER"),
     ]
 }
@@ -91,4 +92,39 @@ fn exec_events_tell_the_steps_of_a_subagent_from_the_steps_of_the_run() {
     assert_eq!(requests, ["turn", "child", "child", "turn"], "{events:?}");
     let result = events.last().unwrap();
     assert_eq!(result["usage"]["uncached_input"], 14 + 14 + 9000 + 12);
+}
+
+#[test]
+fn the_summary_that_a_subagent_needs_is_counted_as_well() {
+    let long_answer = "many words of an answer ".repeat(1_400);
+    let server = MockLlmServer::start_texts(vec![
+        delegate_and_answer().remove(0),
+        stream_with_usage(
+            &json!({
+                "content": long_answer,
+                "tool_calls": [{
+                    "index": 0,
+                    "id": "child-read",
+                    "function": {
+                        "name": "read",
+                        "arguments": "{\"path\":\"child-notes.txt\"}"
+                    }
+                }]
+            }),
+            "tool_calls",
+            12_000,
+        ),
+        stream_with_usage(&json!({ "content": "CHILD_REPORT" }), "stop", 30_000),
+        text("SHORT_SUMMARY"),
+        text("PARENT_ANSWER"),
+    ]);
+    let fixture = delegating_fixture("subagent-summary-tokens", &server);
+    let run = fixture.run_exec(&["--json", "--allow-mutations", "delegate"]);
+    let result: Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(server.request_count(), 5, "{result}");
+    assert_eq!(
+        result["usage"]["uncached_input"],
+        14 + 12_000 + 30_000 + 12 + 12,
+        "{result}"
+    );
 }

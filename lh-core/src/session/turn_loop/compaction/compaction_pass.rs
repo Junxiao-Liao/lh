@@ -116,8 +116,7 @@ pub(crate) async fn run_pass(
     };
     crate::session::turn_loop::turn_step::record_usage_best_effort(
         engine,
-        crate::session::turn_loop::turn_step::UsageRecordInput {
-            usage_store: &engine.usage,
+        crate::session::UsageRecord {
             kind: RequestKind::Summary,
             model: &model,
             leaf: None,

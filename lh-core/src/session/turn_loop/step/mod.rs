@@ -32,7 +32,7 @@ use self::{
     usage::record_turn_usage_best_effort,
 };
 
-pub(in crate::session::turn_loop) use usage::{UsageRecordInput, record_usage_best_effort};
+pub(in crate::session::turn_loop) use usage::record_usage_best_effort;
 
 pub(in crate::session::turn_loop) async fn rebuild_memory(engine: &SessionEngine) {
     match engine.memory.rebuild().await {
