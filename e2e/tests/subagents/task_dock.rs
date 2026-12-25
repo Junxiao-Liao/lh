@@ -61,10 +61,10 @@ fn clicking_the_dock_actions_does_what_their_labels_say() {
     wait_for(&mut pty, "parent saw the failure");
 
     click_text(&mut pty, "↓ tasks");
-    click_text(&mut pty, "esc return");
+    click_text(&mut pty, "esc back");
     wait_for_screen(
         &mut pty,
-        |screen| !screen.contains("esc return"),
+        |screen| !screen.contains("esc back"),
         "dock loses focus after clicking return",
     );
 
@@ -132,7 +132,7 @@ fn cancelling_a_background_child_in_the_dock_stops_it_and_tells_the_parent() {
     pty.write("\x1b").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| !screen.contains("esc return"),
+        |screen| !screen.contains("esc back"),
         "dock closed",
     );
     pty.write("continue without it\r").unwrap();
@@ -179,7 +179,7 @@ fn long_failure_reason_wraps_in_the_dock_and_is_complete_in_the_child_view() {
         second.contains("MIDDLE_WORDS") && second.ends_with('…'),
         "{dock}"
     );
-    assert!(rows[first + 2].contains("esc return"), "{dock}");
+    assert!(rows[first + 2].contains("esc back"), "{dock}");
 
     pty.write("\r").unwrap();
     let child = wait_for(&mut pty, "LAST_WORDS");

@@ -62,7 +62,7 @@
 "tasks.hint_expand" = "expand"
 "tasks.hint_inspect" = "inspect"
 "tasks.hint_resume" = "resume"
-"tasks.hint_return" = "return"
+"tasks.hint_back" = "back"
 "tasks.resumable_badge" = "resumable"
 "tasks.cue" = " ↓ tasks"
 "tasks.exit_code" = "exit %{code}"

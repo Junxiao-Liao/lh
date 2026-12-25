@@ -7,7 +7,7 @@ use ratatui::{
 use crate::ui::{HitMap, HitTarget, glyphs::EMPTY_GUTTER, text::truncate_ellipsis};
 use crate::{terminal::Key, theme::Theme, transcript::display_width};
 
-const SEPARATOR: &str = "   ";
+const SEPARATOR: &str = " · ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyHint<'a> {
@@ -54,7 +54,7 @@ pub fn render_action_bar_with_hits(
         let pair_width =
             display_width(sep) + display_width(hint.key) + 1 + display_width(hint.label);
         if !sep.is_empty() {
-            spans.push(Span::raw(sep.to_owned()));
+            spans.push(Span::styled(sep, Style::default().fg(theme.text_faint)));
         }
         if left_width + pair_width > right_limit {
             let start = left_width + display_width(sep);

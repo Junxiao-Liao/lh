@@ -6,5 +6,5 @@ pub(super) const HINT_CANCEL: &str = "tasks.hint_cancel";
 pub(super) const HINT_EXPAND: &str = "tasks.hint_expand";
 pub(super) const HINT_INSPECT: &str = "tasks.hint_inspect";
 pub(super) const HINT_RESUME: &str = "tasks.hint_resume";
-pub(super) const HINT_RETURN: &str = "tasks.hint_return";
+pub(super) const HINT_BACK: &str = "tasks.hint_back";
 pub(super) const RESUMABLE_BADGE: &str = "tasks.resumable_badge";

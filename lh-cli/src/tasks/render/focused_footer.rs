@@ -9,7 +9,7 @@ use super::footer::FooterRenderSpec;
 use crate::{
     tasks::{
         child_actions::{can_cancel, can_resume},
-        strings::{HINT_CANCEL, HINT_EXPAND, HINT_INSPECT, HINT_RESUME, HINT_RETURN},
+        strings::{HINT_BACK, HINT_CANCEL, HINT_EXPAND, HINT_INSPECT, HINT_RESUME},
     },
     terminal::Key,
     theme::Theme,
@@ -143,7 +143,7 @@ fn footer_actions(child: Option<&ChildSummary>) -> Vec<FooterAction> {
         .chain(std::iter::once(action(
             Key::Esc,
             "esc",
-            t!(HINT_RETURN).to_string(),
+            t!(HINT_BACK).to_string(),
         )))
         .collect()
 }
