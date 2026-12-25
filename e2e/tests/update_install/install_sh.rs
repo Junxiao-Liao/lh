@@ -15,18 +15,33 @@ const MINIMAL_PATH: &str = "/usr/bin:/bin";
 #[cfg(unix)]
 struct InstallerRunner {
     script: PathBuf,
+    search_path: String,
     api_url: String,
     dl_url: String,
 }
 
 #[cfg(unix)]
 impl InstallerRunner {
+    fn new(server: &lh_e2e::mock_llm::StaticReleaseServer) -> Self {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("scripts/install/install.sh");
+        assert!(script.is_file());
+        Self {
+            script,
+            search_path: MINIMAL_PATH.to_owned(),
+            api_url: format!("{}/api", server.base_url()),
+            dl_url: format!("{}/dl", server.base_url()),
+        }
+    }
+
     fn run(&self, home: &Path, args: &[&str], api_override: Option<&str>) -> Output {
         Command::new("sh")
             .arg(&self.script)
             .args(args)
             .env_clear()
-            .env("PATH", MINIMAL_PATH)
+            .env("PATH", &self.search_path)
             .env("HOME", home)
             .env("SHELL", "/bin/sh")
             .env("LH_NON_INTERACTIVE", "1")
@@ -161,12 +176,6 @@ fn verify_installer_path_modifications(
 fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
     let fixture = UpdateFixture::new("install-sh");
     let state_files = fixture.seed_user_state();
-    let install_script = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .join("scripts/install/install.sh");
-    assert!(install_script.is_file());
-
     let asset = if cfg!(target_os = "linux") {
         "lh-slim-x86_64-unknown-linux-gnu.tar.gz"
     } else {
@@ -176,11 +185,7 @@ fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
     let v2_payload = b"#!/bin/sh\necho lh-v2\n";
     let routes = build_installer_routes(&fixture.base, asset, v1_payload, v2_payload);
     let server = lh_e2e::mock_llm::StaticReleaseServer::start(routes);
-    let runner = InstallerRunner {
-        script: install_script,
-        api_url: format!("{}/api", server.base_url()),
-        dl_url: format!("{}/dl", server.base_url()),
-    };
+    let runner = InstallerRunner::new(&server);
     let dir_str = fixture.bin_dir.to_str().unwrap();
 
     let first = runner.run(
@@ -236,4 +241,76 @@ fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
 
     verify_installer_rejections(&runner, &fixture, dir_str);
     verify_installer_path_modifications(&runner, &fixture, dir_str);
+}
+
+#[cfg(unix)]
+fn pretend_platform(directory: &Path, system: &str, machine: &str) -> String {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fs::create_dir_all(directory).unwrap();
+    let uname = directory.join("uname");
+    fs::write(
+        &uname,
+        format!("#!/bin/sh\ncase \"$1\" in -m) echo {machine} ;; *) echo {system} ;; esac\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&uname, fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:{MINIMAL_PATH}", directory.display())
+}
+
+#[cfg(unix)]
+#[test]
+fn shell_installer_names_the_state_directory_of_the_platform_it_runs_on() {
+    for (system, machine, asset, state_directory) in [
+        (
+            "Linux",
+            "x86_64",
+            "lh-slim-x86_64-unknown-linux-gnu.tar.gz",
+            ".local/share/lh",
+        ),
+        (
+            "Darwin",
+            "arm64",
+            "lh-slim-aarch64-apple-darwin.tar.gz",
+            "Library/Application Support/lh",
+        ),
+    ] {
+        let fixture = UpdateFixture::new("install-state-path");
+        let payload = b"#!/bin/sh\necho lh\n";
+        let server = lh_e2e::mock_llm::StaticReleaseServer::start(build_installer_routes(
+            &fixture.base,
+            asset,
+            payload,
+            payload,
+        ));
+        let mut runner = InstallerRunner::new(&server);
+        runner.search_path = pretend_platform(&fixture.base.join("platform"), system, machine);
+        let output = runner.run(
+            &fixture.home,
+            &[
+                "--variant",
+                "slim",
+                "--version",
+                "0.0.1-rc1",
+                "--dir",
+                fixture.bin_dir.to_str().unwrap(),
+                "--no-modify-path",
+            ],
+            None,
+        );
+        assert!(
+            output.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let expected = format!(
+            "Preserved user state: {}\n",
+            fixture.home.join(state_directory).display()
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains(&expected),
+            "expected {expected:?} on {system}: {stdout}"
+        );
+    }
 }
