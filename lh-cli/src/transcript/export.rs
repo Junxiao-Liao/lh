@@ -1,13 +1,12 @@
 use rust_i18n::t;
 
 use super::{
-    Block, SystemVisibility,
+    Block,
     strings::{
         EXPORT_ASSISTANT_HEADING, EXPORT_ASSISTANT_PROGRESS_HEADING, EXPORT_DURATION_LINE,
         EXPORT_FULL_OUTPUT_LINE, EXPORT_INPUT_HEADING, EXPORT_MASKED_NOTE, EXPORT_MODEL_LINE,
-        EXPORT_OUTPUT_HEADING, EXPORT_PLAN_HEADING, EXPORT_SESSION_LINE, EXPORT_SYSTEM_HEADING,
-        EXPORT_THINKING_SUMMARY, EXPORT_TITLE, EXPORT_TOOL_HEADING, EXPORT_USER_HEADING,
-        EXPORT_VISIBILITY_COMPACTION, EXPORT_VISIBILITY_LOCAL, EXPORT_VISIBILITY_SENT,
+        EXPORT_OUTPUT_HEADING, EXPORT_PLAN_HEADING, EXPORT_SESSION_LINE, EXPORT_THINKING_SUMMARY,
+        EXPORT_TITLE, EXPORT_TOOL_HEADING, EXPORT_USER_HEADING,
     },
     tool_summary::outcome_label,
 };
@@ -92,21 +91,12 @@ fn render_block(block: &Block, output: &mut String) {
             }
             output.push('\n');
         }
-        Block::System { text, visibility } => {
-            if *visibility == SystemVisibility::CompactionDivider {
-                output.push_str("---\n\n");
-                return;
-            }
-            output.push_str(
-                t!(
-                    EXPORT_SYSTEM_HEADING,
-                    visibility = visibility_label(*visibility)
-                )
-                .as_ref(),
-            );
-            output.push_str("\n\n");
-            push_text(text, output);
+        Block::Notice(notice) => {
+            output.push_str(&format!("## {}\n\n", notice.title));
+            push_text(&notice.body, output);
         }
+        Block::Message { text, .. } => push_text(text, output),
+        Block::CompactionDivider => output.push_str("---\n\n"),
         Block::Plan { entries } => {
             output.push_str(t!(EXPORT_PLAN_HEADING).as_ref());
             output.push_str("\n\n");
@@ -170,12 +160,4 @@ fn push_code_block(text: &str, language: &str, output: &mut String) {
     }
     output.push_str(&fence);
     output.push('\n');
-}
-
-fn visibility_label(visibility: SystemVisibility) -> String {
-    match visibility {
-        SystemVisibility::LocalNotSent => t!(EXPORT_VISIBILITY_LOCAL).to_string(),
-        SystemVisibility::SentToModel => t!(EXPORT_VISIBILITY_SENT).to_string(),
-        SystemVisibility::CompactionDivider => t!(EXPORT_VISIBILITY_COMPACTION).to_string(),
-    }
 }

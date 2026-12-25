@@ -18,7 +18,7 @@ use tokio::sync::{oneshot, watch};
 
 use super::responses::{
     chat_text_reply, gated_stream_reply, json_response, responses_text_reply, sse_chat_delta,
-    text_response, tool_reply,
+    sse_chat_finish, text_response, tool_reply,
 };
 
 #[derive(Clone)]
@@ -316,7 +316,7 @@ async fn render_turn_reply(
             text_response(StatusCode::OK, "text/event-stream", "")
         }
         MockTurnReply::GatedPartialText { prefix } => {
-            gated_stream_reply(sse_chat_delta(&prefix), String::new(), hold_release)
+            gated_stream_reply(sse_chat_delta(&prefix), sse_chat_finish(), hold_release)
         }
         MockTurnReply::Text { text, delay_ms } => {
             if delay_ms > 0 {

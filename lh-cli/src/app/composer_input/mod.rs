@@ -378,8 +378,7 @@ pub(crate) fn queue_user_prompt_for_session(
         return Vec::new();
     };
     let is_first_prompt = !session_state.transcript.has_user_message();
-    session_state.queued += usize::from(session_state.running_turn);
-    session_state.transcript.push_user(text.clone());
+    session_state.send_prompt(text.clone());
     if is_first_prompt {
         session_state.title = make_session_title(title_text);
     }

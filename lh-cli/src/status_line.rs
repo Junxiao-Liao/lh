@@ -23,7 +23,6 @@ pub struct StatusInfo {
     pub backgroundable_running: bool,
     pub elapsed_ms: u64,
     pub waiting_for_user: bool,
-    pub queued: usize,
     pub sandbox: Option<String>,
     pub scroll_offset: usize,
     pub brief_mode: bool,
@@ -222,13 +221,6 @@ fn build_left_segments(
         segments.push(Segment::single(
             t!("status.esc_stop").to_string(),
             Style::default().fg(theme.text_muted),
-        ));
-    }
-
-    if info.queued > 0 {
-        segments.push(Segment::single(
-            format!("{} queued", info.queued),
-            Style::default().fg(theme.warning),
         ));
     }
 

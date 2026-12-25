@@ -56,7 +56,7 @@ fn session_work_is_running(state: &AppState, handles: &Handles) -> bool {
             .overlay_stack
             .iter()
             .any(|overlay| matches!(overlay, Overlay::Btw(question) if question.pending))
-        || !handles.submits_during_reopen.is_empty()
+        || !handles.actions_after_open.is_empty()
         || handles.bridges.values().any(SessionBridge::is_turn_running)
 }
 
@@ -182,12 +182,11 @@ async fn reload_extensions(
     state.extensions = handles.loaded_extensions.clone();
     if let Some(session) = state.sessions.get_mut(&root_id) {
         for error in &report.errors {
-            session.transcript.push_local_system(error.clone());
+            session.transcript.push_error(error.clone());
         }
     }
     if reopens_session {
         spawn_session_open(&root_id, PendingSessionAction::Reloaded, handles)?;
-        handles.submits_during_reopen.insert(root_id, Vec::new());
     }
     Ok(report)
 }

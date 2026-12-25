@@ -24,8 +24,7 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             error,
         } => {
             if let Some(session_state) = state.sessions.get_mut(&session) {
-                session_state.queued = session_state.queued.saturating_sub(1);
-                session_state.transcript.pop_last_user_if(&text);
+                session_state.take_back_prompt(&text);
             }
             state.set_toast(error, ToastKind::Error);
             Vec::new()
@@ -214,7 +213,7 @@ fn read_only_loaded(state: &mut AppState, load: ReadOnlyLoad) -> Vec<Effect> {
         Vec::new(),
     );
     if let Some(note) = unfinished_note {
-        session_state.transcript.push_local_system(note);
+        session_state.transcript.push_error(note);
     }
     state.active_id = load.session;
     if !refreshing {
@@ -305,15 +304,14 @@ fn turn_finished(
     if let Some(session_state) = state.sessions.get_mut(session) {
         session_state.running_turn = false;
         session_state.turn_started_ms = None;
-        session_state.queued = 0;
         session_state.sandbox_summary = sandbox_summary;
         session_state.transcript.clear_streaming();
         match outcome {
-            TurnOutcome::Failed(error) => session_state.transcript.push_local_system(error.clone()),
+            TurnOutcome::Failed(error) => session_state.transcript.push_error(error.clone()),
             TurnOutcome::Interrupted => {
                 session_state
                     .transcript
-                    .push_local_system(t!("app.interrupted").to_string());
+                    .push_message(t!("app.interrupted").to_string());
                 if state.active_id == session {
                     state
                         .footer

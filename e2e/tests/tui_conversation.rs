@@ -7,6 +7,8 @@
 
 #[path = "tui_conversation/cut_answers.rs"]
 mod cut_answers;
+#[path = "tui_conversation/queued_prompts.rs"]
+mod queued_prompts;
 #[path = "tui_conversation/tool_rows.rs"]
 mod tool_rows;
 

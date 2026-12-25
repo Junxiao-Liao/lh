@@ -217,7 +217,6 @@ pub enum BtwReply {
 pub struct SessionOpened {
     pub id: String,
     pub result: Result<crate::engine::SessionBridge, String>,
-    pub after: PendingSessionAction,
 }
 
 pub enum PendingSessionAction {

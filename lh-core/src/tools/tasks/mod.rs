@@ -15,7 +15,7 @@ mod watchdog;
 pub use error::BackgroundTaskError;
 pub(crate) use foreground::ForegroundStart;
 pub(crate) use keys::config_keys;
-pub use notification::is_task_notification;
+pub(crate) use notification::task_notice;
 pub use query::TaskQuery;
 pub(crate) use registry::TaskRegistry;
 pub(crate) use registry::current_timestamp;

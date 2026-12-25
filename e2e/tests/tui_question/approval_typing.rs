@@ -50,7 +50,7 @@ fn typing_never_answers_an_approval() {
         |text| text.contains(QUESTION) && text.contains("enter confirm"),
         "the sent draft gives the keys to the approval",
     );
-    assert!(armed.contains("1 queued"), "{armed}");
+    assert!(armed.contains("· queued"), "{armed}");
     assert!(!fixture.root.join("made.txt").exists());
 
     pty.write("2").unwrap();
@@ -102,7 +102,7 @@ fn an_approval_waits_visibly_below_a_full_screen_page() {
     pty.write("wait a moment\r").unwrap();
     wait_for(&mut pty, "esc stop");
     pty.write("make a file\r").unwrap();
-    wait_for(&mut pty, "1 queued");
+    wait_for(&mut pty, "· queued");
     pty.write("/config\r").unwrap();
     wait_for(&mut pty, "Approvals");
 
@@ -224,7 +224,7 @@ fn typing_when_a_text_question_opens_does_not_answer_it() {
     pty.write("\r").unwrap();
     let ready = wait_for_screen(
         &mut pty,
-        |text| text.contains("1 queued") && text.contains("enter submit"),
+        |text| text.contains("· queued") && text.contains("enter submit"),
         "the question can be answered once the typing stopped",
     );
     assert!(ready.contains("● active"), "{ready}");

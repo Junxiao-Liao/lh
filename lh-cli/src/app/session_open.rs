@@ -24,7 +24,7 @@ pub(super) fn populate_transcript(
 ) {
     *transcript = Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
     if blocks.is_empty() && rewound_to_start {
-        transcript.push_local_system(rust_i18n::t!("app.rewound_to_start").to_string());
+        transcript.push_message(rust_i18n::t!("app.rewound_to_start").to_string());
     } else {
         for block in blocks {
             transcript.push(block);
@@ -74,10 +74,15 @@ pub(super) async fn apply_startup_resume(
 pub(super) fn spawn_session_open(
     id: &str,
     after: PendingSessionAction,
-    handles: &Handles,
+    handles: &mut Handles,
 ) -> Result<(), String> {
+    if let Some(actions) = handles.actions_after_open.get_mut(id) {
+        actions.push(after);
+        return Ok(());
+    }
     let pending = handles.prepare_open_session(id)?;
-    let open_id = id.to_owned();
+    let id = id.to_owned();
+    handles.actions_after_open.insert(id.clone(), vec![after]);
     tokio::spawn(async move {
         let result = crate::engine::SessionBridge::open(
             &pending.workspace_root,
@@ -90,9 +95,8 @@ pub(super) fn spawn_session_open(
         let _ = pending
             .engine_tx
             .send(EngineMessage::SessionOpened(Box::new(SessionOpened {
-                id: open_id,
+                id,
                 result,
-                after,
             })));
     });
     Ok(())
@@ -101,96 +105,92 @@ pub(super) fn spawn_session_open(
 pub(super) async fn finish_session_open(
     id: String,
     result: Result<crate::engine::SessionBridge, String>,
-    after: PendingSessionAction,
     state: &mut AppState,
     handles: &mut Handles,
 ) {
+    let actions = handles.actions_after_open.remove(&id).unwrap_or_default();
     match result {
         Ok(bridge) => {
             handles.bridges.insert(id.clone(), bridge);
             handles.start_storage_cleanup();
-            let follow_up = match after {
-                PendingSessionAction::Submit { text } => Effect::Submit { session: id, text },
-                PendingSessionAction::OpenHistory => Effect::OpenSession { id },
-                PendingSessionAction::SideRequest { question, cancel } => Effect::SideRequest {
-                    session: id,
-                    question,
-                    cancel,
-                },
-                PendingSessionAction::RunSubtask { agent, task } => Effect::RunSubtask {
-                    session: id,
-                    agent,
-                    task,
-                },
-                PendingSessionAction::RunDynamicWorkflow {
-                    name,
-                    path,
-                    origin,
-                    arguments,
-                } => Effect::RunDynamicWorkflow {
-                    session: id,
-                    name,
-                    path,
-                    origin,
-                    arguments,
-                },
-                PendingSessionAction::RunDeepResearch { launch } => Effect::RunDeepResearch {
-                    session: id,
-                    launch,
-                },
-                PendingSessionAction::Reloaded => {
-                    return submit_texts_sent_during_reopen(id, state, handles).await;
-                }
-            };
-            Box::pin(execute_one(follow_up, state, handles)).await;
+            for effect in actions
+                .into_iter()
+                .filter_map(|action| effect_after_open(&id, action))
+            {
+                Box::pin(execute_one(effect, state, handles)).await;
+            }
         }
-        Err(error) => match after {
-            PendingSessionAction::OpenHistory => {
-                spawn_open_read_only(handles, id, Some(error), false, 0);
+        Err(error) => {
+            for action in actions {
+                report_failed_open(&id, action, error.clone(), state, handles);
             }
-            PendingSessionAction::SideRequest { .. } => {
-                let _ = handles.engine_tx.send(EngineMessage::BtwReplied {
-                    session: id,
-                    reply: BtwReply::Finished(Err(error)),
-                });
-            }
-            PendingSessionAction::Submit { text } => {
-                let _ = handles.engine_tx.send(EngineMessage::SubmitFailed {
-                    session: id,
-                    text,
-                    error,
-                });
-            }
-            PendingSessionAction::RunSubtask { .. }
-            | PendingSessionAction::RunDynamicWorkflow { .. }
-            | PendingSessionAction::RunDeepResearch { .. } => {
-                state.set_toast(error, ToastKind::Error);
-            }
-            PendingSessionAction::Reloaded => {
-                state.set_toast(error, ToastKind::Error);
-                submit_texts_sent_during_reopen(id, state, handles).await;
-            }
-        },
+        }
     }
 }
 
-async fn submit_texts_sent_during_reopen(
-    session: String,
+fn effect_after_open(id: &str, action: PendingSessionAction) -> Option<Effect> {
+    let session = id.to_owned();
+    match action {
+        PendingSessionAction::Submit { text } => Some(Effect::Submit { session, text }),
+        PendingSessionAction::OpenHistory => Some(Effect::OpenSession { id: session }),
+        PendingSessionAction::SideRequest { question, cancel } => Some(Effect::SideRequest {
+            session,
+            question,
+            cancel,
+        }),
+        PendingSessionAction::RunSubtask { agent, task } => Some(Effect::RunSubtask {
+            session,
+            agent,
+            task,
+        }),
+        PendingSessionAction::RunDynamicWorkflow {
+            name,
+            path,
+            origin,
+            arguments,
+        } => Some(Effect::RunDynamicWorkflow {
+            session,
+            name,
+            path,
+            origin,
+            arguments,
+        }),
+        PendingSessionAction::RunDeepResearch { launch } => {
+            Some(Effect::RunDeepResearch { session, launch })
+        }
+        PendingSessionAction::Reloaded => None,
+    }
+}
+
+fn report_failed_open(
+    id: &str,
+    action: PendingSessionAction,
+    error: String,
     state: &mut AppState,
-    handles: &mut Handles,
+    handles: &Handles,
 ) {
-    let texts = handles
-        .submits_during_reopen
-        .remove(&session)
-        .unwrap_or_default();
-    for text in texts {
-        let session = session.clone();
-        Box::pin(execute_one(
-            Effect::Submit { session, text },
-            state,
-            handles,
-        ))
-        .await;
+    let session = id.to_owned();
+    match action {
+        PendingSessionAction::OpenHistory => {
+            spawn_open_read_only(handles, session, Some(error), false, 0);
+        }
+        PendingSessionAction::SideRequest { .. } => {
+            let _ = handles.engine_tx.send(EngineMessage::BtwReplied {
+                session,
+                reply: BtwReply::Finished(Err(error)),
+            });
+        }
+        PendingSessionAction::Submit { text } => {
+            let _ = handles.engine_tx.send(EngineMessage::SubmitFailed {
+                session,
+                text,
+                error,
+            });
+        }
+        PendingSessionAction::RunSubtask { .. }
+        | PendingSessionAction::RunDynamicWorkflow { .. }
+        | PendingSessionAction::RunDeepResearch { .. }
+        | PendingSessionAction::Reloaded => state.set_toast(error, ToastKind::Error),
     }
 }
 

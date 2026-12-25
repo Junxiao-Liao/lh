@@ -5,15 +5,40 @@ use super::strings::{
     STALL_HINT, STATUS_COMPLETED_EXIT, STATUS_FAILED_EXIT, STATUS_SIGNALED, STATUS_STOPPED,
     STATUS_TIMED_OUT, STATUS_UNKNOWN, TAIL_EMPTY,
 };
-use crate::{session_events::TaskDisposition, tools::RawExit};
+use crate::{
+    session_events::{SessionNotice, TaskDisposition},
+    tools::RawExit,
+};
 
 const BACKGROUND_MARKER: &str = "Background task ";
 const MONITOR_MARKER: &str = "Monitor ";
+const EXCERPT_LINES: usize = 3;
 const TAIL_LINES: usize = 20;
 const TAIL_BYTES: usize = 2048;
 
-pub fn is_task_notification(text: &str) -> bool {
-    text.starts_with(BACKGROUND_MARKER) || text.starts_with(MONITOR_MARKER)
+pub(crate) fn task_notice(text: &str) -> Option<SessionNotice> {
+    let (header, body) = text.split_once('\n')?;
+    let title = [BACKGROUND_MARKER, MONITOR_MARKER]
+        .into_iter()
+        .find_map(|marker| {
+            let (_task_id, status) = header.strip_prefix(marker)?.split_once(' ')?;
+            Some(format!("{marker}{status}"))
+        })?;
+    let output = body.strip_prefix(t!(LAST_OUTPUT).as_ref())?.trim_start();
+    let full_output = t!(FULL_OUTPUT, path = "").to_string();
+    let lines = output
+        .lines()
+        .take_while(|line| !line.starts_with(&full_output))
+        .collect::<Vec<_>>();
+    let excerpt = lines
+        .get(lines.len().saturating_sub(EXCERPT_LINES)..)
+        .unwrap_or_default()
+        .join("\n");
+    Some(SessionNotice {
+        title,
+        excerpt,
+        body: output.to_owned(),
+    })
 }
 
 pub(super) fn bounded_tail(window: &[u8]) -> String {

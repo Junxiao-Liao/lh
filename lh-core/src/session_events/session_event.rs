@@ -9,6 +9,9 @@ use super::{
 #[derive(Clone, Debug, PartialEq)]
 pub enum SessionEvent {
     TurnStarted,
+    InputsDelivered {
+        texts: Vec<String>,
+    },
     RequestCompleted {
         kind: RequestKind,
         usage: Option<Usage>,

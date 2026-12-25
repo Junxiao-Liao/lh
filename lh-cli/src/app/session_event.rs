@@ -5,6 +5,7 @@ use super::{
     effect::Effect,
     state::{AppState, SessionState, ToastKind},
 };
+use crate::transcript::{Block, subtask_report_block};
 
 pub(super) fn apply_session_event(
     state: &mut AppState,
@@ -21,6 +22,11 @@ pub(super) fn apply_session_event(
         SessionEvent::TurnStarted => {
             session_state.running_turn = true;
         }
+        SessionEvent::InputsDelivered { texts } => {
+            for text in texts {
+                session_state.prompt_delivered(text);
+            }
+        }
         SessionEvent::RequestCompleted {
             kind,
             usage,
@@ -31,14 +37,12 @@ pub(super) fn apply_session_event(
             }
         }
         SessionEvent::CompactionCompleted { .. } => {
-            session_state
-                .transcript
-                .push_compaction_divider(t!("app.compacted").to_string());
+            session_state.transcript.push(Block::CompactionDivider);
         }
         SessionEvent::CompactionFailed { message } => {
-            session_state.transcript.push_local_system(
-                t!("app.compaction_failed", message = message.as_str()).to_string(),
-            );
+            session_state
+                .transcript
+                .push_error(t!("app.compaction_failed", message = message.as_str()).to_string());
         }
         SessionEvent::AssistantAnswerRestarted => session_state.transcript.clear_streaming(),
         SessionEvent::AssistantTextDelta { delta } => {
@@ -61,7 +65,7 @@ pub(super) fn apply_session_event(
             session_state.transcript.plan_updated(entries);
         }
         SessionEvent::MemoryRebuildFailed { message } => {
-            session_state.transcript.push_local_system(
+            session_state.transcript.push_error(
                 t!("app.memory_rebuild_failed", message = message.as_str()).to_string(),
             );
         }
@@ -72,10 +76,10 @@ pub(super) fn apply_session_event(
             apply_background_event(state, session, event, &mut effects);
         }
         SessionEvent::SystemNotice { message } => {
-            session_state.transcript.push_local_system(message);
+            session_state.transcript.push_message(message);
         }
         SessionEvent::Diagnostic { source, message } => {
-            session_state.transcript.push_local_system(
+            session_state.transcript.push_message(
                 t!(
                     "app.diagnostic",
                     source = source.as_str(),
@@ -162,20 +166,16 @@ fn apply_background_event(
             upsert_task(&mut session_state.tasks, task);
             state.footer.clamp(footer_count(session_state));
         }
-        SessionEvent::BackgroundTaskCompleted { task, notification } => {
+        SessionEvent::BackgroundTaskCompleted { task, .. } => {
             session_state
                 .tasks
                 .retain(|existing| existing.task_id != task.task_id);
             state.footer.clamp(footer_count(session_state));
-            if !notification.is_empty() {
-                session_state.transcript.push_model_system(notification);
-            }
             effects.push(Effect::EnsureTurn {
                 session: session.to_owned(),
             });
         }
-        SessionEvent::BackgroundTaskStalled { notification, .. } => {
-            session_state.transcript.push_model_system(notification);
+        SessionEvent::BackgroundTaskStalled { .. } => {
             effects.push(Effect::EnsureTurn {
                 session: session.to_owned(),
             });
@@ -224,7 +224,6 @@ fn apply_async_work_event(
                 effects.push(Effect::OpenChildSession { id: active_id });
             }
             if !notification.is_empty() {
-                session_state.transcript.push_model_system(notification);
                 effects.push(Effect::EnsureTurn {
                     session: session.to_owned(),
                 });
@@ -236,15 +235,9 @@ fn apply_async_work_event(
             report,
             ..
         } => {
-            session_state.transcript.push_model_system(
-                t!(
-                    "app.subtask_report",
-                    agent = agent.as_str(),
-                    status = status.as_str(),
-                    report = report.as_str()
-                )
-                .to_string(),
-            );
+            session_state
+                .transcript
+                .push(subtask_report_block(&agent, status, report));
         }
         SessionEvent::DynamicWorkflowStarted { dynamic_workflow }
         | SessionEvent::DynamicWorkflowUpdated { dynamic_workflow } => {
@@ -260,7 +253,7 @@ fn apply_async_work_event(
         SessionEvent::DynamicWorkflowCompleted { notification, .. } => {
             state.toast = None;
             if !notification.is_empty() {
-                session_state.transcript.push_model_system(notification);
+                session_state.transcript.push_message(notification);
                 effects.push(Effect::EnsureTurn {
                     session: session.to_owned(),
                 });
@@ -283,7 +276,7 @@ fn apply_async_work_event(
         SessionEvent::DeepResearchCompleted { notification, .. } => {
             state.toast = None;
             if !notification.is_empty() {
-                session_state.transcript.push_model_system(notification);
+                session_state.transcript.push_message(notification);
             }
         }
         _ => {}

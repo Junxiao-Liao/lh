@@ -3,6 +3,7 @@ mod frame;
 mod hover;
 mod overlay;
 mod tasks_footer;
+mod waiting_prompts;
 mod welcome;
 
 pub use crate::ui::{

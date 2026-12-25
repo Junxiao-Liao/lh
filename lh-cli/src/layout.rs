@@ -11,6 +11,7 @@ pub struct Layout {
     pub header: Rect,
     pub header_rule: Option<Rect>,
     pub transcript: Rect,
+    pub waiting_prompts: Option<Rect>,
     pub dock: Option<Rect>,
     pub toast: Option<Rect>,
     pub composer_top_rule: Option<Rect>,
@@ -28,6 +29,7 @@ pub struct LayoutSpec {
     pub footer_focus_rows: u16,
     pub has_toast: bool,
     pub dock_lines: u16,
+    pub waiting_prompt_rows: u16,
 }
 
 pub fn compute(spec: &LayoutSpec) -> Layout {
@@ -39,6 +41,7 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
         footer_focus_rows,
         has_toast,
         dock_lines,
+        waiting_prompt_rows,
     } = *spec;
     let dock_first = dock_lines > 0 && height < DOCK_FIRST_BELOW_HEIGHT;
     let header_h = u16::from(height >= 3 && !dock_first);
@@ -83,7 +86,9 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
 
     let used =
         header_h + header_rule_h + dock_h + toast_h + rules_h + composer_h + status_h + footer_h;
-    let transcript_h = height.saturating_sub(used);
+    let free_h = height.saturating_sub(used);
+    let waiting_h = waiting_prompt_rows.min(free_h.saturating_sub(min_transcript));
+    let transcript_h = free_h - waiting_h;
 
     let mut y = 0u16;
     let mut take = |h: u16| {
@@ -94,6 +99,7 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
     let header = take(header_h);
     let header_rule = (header_rule_h > 0).then(|| take(header_rule_h));
     let transcript = take(transcript_h);
+    let waiting_prompts = (waiting_h > 0).then(|| take(waiting_h));
     let dock = (dock_h > 0).then(|| take(dock_h));
     let toast = (toast_h > 0).then(|| take(toast_h));
     let composer_top_rule = (show_rules && !suppress_composer_top_rule).then(|| take(1));
@@ -107,6 +113,7 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
         header,
         header_rule,
         transcript,
+        waiting_prompts,
         dock,
         toast,
         composer_top_rule,

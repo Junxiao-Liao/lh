@@ -12,7 +12,7 @@ use crate::{
     sessions::SessionPicker,
     terminal::ScreenSelection,
     theme::Theme,
-    transcript::{DragSelection, Transcript},
+    transcript::{DragSelection, Transcript, delivered_input_block},
     tree::TreeState,
     user_requests::{RequestFocus, UserRequest, UserRequests},
 };
@@ -51,6 +51,11 @@ impl Toast {
     }
 }
 
+pub struct UndeliveredPrompt {
+    pub text: String,
+    pub is_in_transcript: bool,
+}
+
 pub struct SessionState {
     pub id: String,
     pub title: String,
@@ -60,7 +65,7 @@ pub struct SessionState {
     pub running_turn: bool,
     pub active_slash_runs: usize,
     pub running_compactions: usize,
-    pub queued: usize,
+    pub undelivered_prompts: Vec<UndeliveredPrompt>,
     pub turn_started_ms: Option<i64>,
     pub model: String,
     pub read_only: bool,
@@ -85,7 +90,7 @@ impl SessionState {
             running_turn: false,
             active_slash_runs: 0,
             running_compactions: 0,
-            queued: 0,
+            undelivered_prompts: Vec::new(),
             turn_started_ms: None,
             model: model.to_owned(),
             read_only: false,
@@ -98,6 +103,54 @@ impl SessionState {
             children: Vec::new(),
             sandbox_summary: None,
         }
+    }
+
+    pub fn send_prompt(&mut self, text: String) {
+        let is_in_transcript = !self.running_turn && self.undelivered_prompts.is_empty();
+        if is_in_transcript {
+            self.transcript.push_user(text.clone());
+        }
+        self.transcript.scroll_to_bottom();
+        self.undelivered_prompts.push(UndeliveredPrompt {
+            text,
+            is_in_transcript,
+        });
+    }
+
+    pub fn prompt_delivered(&mut self, text: String) {
+        let is_in_transcript = self
+            .take_undelivered(&text)
+            .is_some_and(|prompt| prompt.is_in_transcript);
+        if !is_in_transcript {
+            self.transcript.push(delivered_input_block(text));
+        }
+    }
+
+    pub fn take_back_prompt(&mut self, text: &str) {
+        if self
+            .take_undelivered(text)
+            .is_some_and(|prompt| prompt.is_in_transcript)
+        {
+            self.transcript.pop_last_user_if(text);
+        }
+        if self.composer.is_empty() {
+            self.composer.set_text(text);
+        }
+    }
+
+    pub fn waiting_prompts(&self) -> impl Iterator<Item = &str> {
+        self.undelivered_prompts
+            .iter()
+            .filter(|prompt| !prompt.is_in_transcript)
+            .map(|prompt| prompt.text.as_str())
+    }
+
+    fn take_undelivered(&mut self, text: &str) -> Option<UndeliveredPrompt> {
+        let index = self
+            .undelivered_prompts
+            .iter()
+            .position(|prompt| prompt.text == text)?;
+        Some(self.undelivered_prompts.remove(index))
     }
 
     pub fn record_request_usage(

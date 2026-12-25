@@ -56,10 +56,6 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
 }
 
 async fn submit(session: String, text: String, state: &mut AppState, handles: &mut Handles) {
-    if let Some(waiting) = handles.submits_during_reopen.get_mut(&session) {
-        waiting.push(text);
-        return;
-    }
     if !handles.bridges.contains_key(&session) {
         if let Err(error) = spawn_session_open(
             &session,

@@ -1,14 +1,7 @@
-use lh_core::api::session::{PlanEntry, ToolOutcome};
+use lh_core::api::session::{PlanEntry, SessionNotice, ToolOutcome};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BlockId(pub u64);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SystemVisibility {
-    LocalNotSent,
-    SentToModel,
-    CompactionDivider,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
@@ -34,10 +27,12 @@ pub enum Block {
         live_tail: Option<String>,
         masked: bool,
     },
-    System {
+    Notice(SessionNotice),
+    Message {
         text: String,
-        visibility: SystemVisibility,
+        is_error: bool,
     },
+    CompactionDivider,
     Plan {
         entries: Vec<PlanEntry>,
     },

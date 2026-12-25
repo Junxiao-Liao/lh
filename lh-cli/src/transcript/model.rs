@@ -5,7 +5,7 @@ use std::{
 
 use lh_core::api::session::{PlanEntry, ToolOutcome};
 
-use super::block::{Block, BlockId, SystemVisibility};
+use super::block::{Block, BlockId};
 
 pub const DEFAULT_BLOCK_LIMIT: usize = 2000;
 
@@ -104,24 +104,17 @@ impl Transcript {
         self.scroll_to_bottom();
     }
 
-    pub fn push_local_system(&mut self, text: String) {
-        self.push(Block::System {
+    pub fn push_message(&mut self, text: String) {
+        self.push(Block::Message {
             text,
-            visibility: SystemVisibility::LocalNotSent,
+            is_error: false,
         });
     }
 
-    pub fn push_model_system(&mut self, text: String) {
-        self.push(Block::System {
+    pub fn push_error(&mut self, text: String) {
+        self.push(Block::Message {
             text,
-            visibility: SystemVisibility::SentToModel,
-        });
-    }
-
-    pub fn push_compaction_divider(&mut self, text: String) {
-        self.push(Block::System {
-            text,
-            visibility: SystemVisibility::CompactionDivider,
+            is_error: true,
         });
     }
 

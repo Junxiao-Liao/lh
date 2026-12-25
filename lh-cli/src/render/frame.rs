@@ -26,7 +26,7 @@ use super::{
     chrome, hover,
     overlay::{self, OverlayRenderResult},
     tasks_footer::{draw_tasks_footer, focus_rows},
-    welcome,
+    waiting_prompts, welcome,
 };
 
 #[derive(Default)]
@@ -175,6 +175,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) ->
             .map_or(0, |session| focus_rows(state, session, area.width)),
         has_toast: state.toast.is_some(),
         dock_lines,
+        waiting_prompt_rows: state.active_session().map_or(0, waiting_prompts::row_count),
     });
     metrics.transcript_area = regions.transcript;
     metrics.composer_area = regions.composer;
@@ -203,6 +204,9 @@ fn register_layout_selection_regions(hit_map: &mut HitMap, regions: &layout::Lay
         hit_map.push_selection_region(rule);
     }
     hit_map.push_selection_region(regions.transcript);
+    if let Some(waiting) = regions.waiting_prompts {
+        hit_map.push_selection_region(waiting);
+    }
     if let Some(dock) = regions.dock {
         hit_map.push_selection_region(dock);
     }
@@ -234,6 +238,9 @@ fn draw_session_body(
         welcome::draw_welcome(frame, state, regions.transcript, &mut metrics.hit_map);
     } else {
         draw_transcript(frame, state, session, regions.transcript, cache, metrics);
+    }
+    if let Some(area) = regions.waiting_prompts {
+        waiting_prompts::draw(frame, session, area, &state.theme);
     }
     if let Some(dock_area) = regions.dock {
         let hit_map = &mut metrics.hit_map;
@@ -415,7 +422,6 @@ fn draw_status_bar(
             crate::engine::now_ms().0.saturating_sub(start) as u64
         }),
         waiting_for_user: !state.user_requests.is_empty(),
-        queued: session.queued,
         sandbox: sandbox_status_label(session),
         scroll_offset: metrics.clamped_scroll_offset,
         brief_mode: state.brief_mode,

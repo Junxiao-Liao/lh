@@ -1,8 +1,11 @@
 use lh_core::api::models::ReasoningBlock;
 use lh_core::api::project_state::ProjectStatePaths;
-use lh_core::api::session::{EntryPayload, MessageEntry, ToolOutcome, decode_entry};
+use lh_core::api::session::{
+    EntryPayload, MessageEntry, SessionNotice, TaskState, ToolOutcome, decode_entry, session_notice,
+};
+use rust_i18n::t;
 
-use super::block::{Block, SystemVisibility};
+use super::{block::Block, strings::SUBTASK_REPORT};
 
 pub fn entries_to_blocks(entries: &[MessageEntry], project: &ProjectStatePaths) -> Vec<Block> {
     let mask = lh_core::api::session::plan_mask(entries);
@@ -18,6 +21,18 @@ pub fn entries_to_blocks(entries: &[MessageEntry], project: &ProjectStatePaths) 
     }
     flush_pending_thinking(&mut pending_thinking, &mut blocks);
     blocks
+}
+
+pub fn delivered_input_block(text: String) -> Block {
+    session_notice(&text).map_or(Block::User { text }, Block::Notice)
+}
+
+pub fn subtask_report_block(agent: &str, status: TaskState, report: String) -> Block {
+    Block::Notice(SessionNotice {
+        title: t!(SUBTASK_REPORT, agent = agent, status = status.as_str()).to_string(),
+        excerpt: report.clone(),
+        body: report,
+    })
 }
 
 fn apply_entry(
@@ -63,14 +78,7 @@ fn apply_entry(
         }
         EntryPayload::UserMessage(text) => {
             flush_pending_thinking(pending_thinking, blocks);
-            if lh_core::api::tools::is_task_notification(&text) {
-                blocks.push(Block::System {
-                    text,
-                    visibility: SystemVisibility::SentToModel,
-                });
-            } else {
-                blocks.push(Block::User { text });
-            }
+            blocks.push(delivered_input_block(text));
         }
         EntryPayload::ToolCall(call) => {
             flush_pending_thinking(pending_thinking, blocks);
@@ -108,17 +116,15 @@ fn apply_entry(
         }
         EntryPayload::SubtaskReport(report) => {
             flush_pending_thinking(pending_thinking, blocks);
-            blocks.push(Block::System {
-                text: lh_core::api::agents::render_subtask_report(&report),
-                visibility: SystemVisibility::SentToModel,
-            });
+            blocks.push(subtask_report_block(
+                &report.agent,
+                report.status,
+                report.report,
+            ));
         }
         EntryPayload::CompactionSummary(_) => {
             flush_pending_thinking(pending_thinking, blocks);
-            blocks.push(Block::System {
-                text: String::new(),
-                visibility: SystemVisibility::CompactionDivider,
-            });
+            blocks.push(Block::CompactionDivider);
         }
         EntryPayload::TurnBoundary | EntryPayload::Malformed { .. } => {
             flush_pending_thinking(pending_thinking, blocks);

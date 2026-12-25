@@ -211,8 +211,8 @@ async fn process_event(
     }
     let mut outcome = EventOutcome::default();
     if let Event::Engine(EngineMessage::SessionOpened(opened)) = event {
-        let SessionOpened { id, result, after } = *opened;
-        finish_session_open(id, result, after, state, handles).await;
+        let SessionOpened { id, result } = *opened;
+        finish_session_open(id, result, state, handles).await;
         Box::pin(run_pending_extension_reload(state, handles)).await;
         outcome.needs_redraw = true;
         outcome.layout_dirty = true;

@@ -182,7 +182,7 @@ fn dynamic_workflow_finished(
         session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
         match result {
             Ok(outcome) => {
-                session_state.transcript.push_local_system(
+                session_state.transcript.push_message(
                     t!(
                         "app.dynamic_workflow_result",
                         name = outcome.run_id.as_str(),
@@ -194,7 +194,7 @@ fn dynamic_workflow_finished(
                 state.toast = None;
             }
             Err(error) => {
-                session_state.transcript.push_local_system(error);
+                session_state.transcript.push_error(error);
                 state.toast = None;
             }
         }
@@ -212,7 +212,7 @@ fn deep_research_finished(
         match result {
             Ok(outcome) => {
                 let outcome = *outcome;
-                session_state.transcript.push_local_system(
+                session_state.transcript.push_message(
                     t!(
                         "app.deep_research_result",
                         run_id = outcome.run_id.as_str(),
@@ -225,7 +225,7 @@ fn deep_research_finished(
                 state.toast = None;
             }
             Err(error) => {
-                session_state.transcript.push_local_system(error);
+                session_state.transcript.push_error(error);
                 state.toast = None;
             }
         }

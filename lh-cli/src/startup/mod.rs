@@ -24,7 +24,7 @@ pub use self::initial_state::{lookup_cached_window, summarize_extensions};
 use crate::{
     app::{
         background::resolve_provider_choices,
-        state::{AppState, EngineMessage},
+        state::{AppState, EngineMessage, PendingSessionAction},
     },
     approval::InteractiveAnswerer,
     engine::{ChannelEventSink, SessionBridge, now_ms},
@@ -62,7 +62,7 @@ pub struct Handles {
     pub file_completion_job: Option<tokio_util::sync::CancellationToken>,
     pub storage_cleanup_started: bool,
     pub extension_reload_pending: bool,
-    pub submits_during_reopen: HashMap<String, Vec<String>>,
+    pub actions_after_open: HashMap<String, Vec<PendingSessionAction>>,
 }
 
 impl Handles {
@@ -378,7 +378,7 @@ pub async fn initialize(
         file_completion_job: None,
         storage_cleanup_started: false,
         extension_reload_pending: false,
-        submits_during_reopen: HashMap::new(),
+        actions_after_open: HashMap::new(),
     };
     Ok((state, handles))
 }

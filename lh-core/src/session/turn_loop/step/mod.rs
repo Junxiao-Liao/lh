@@ -7,7 +7,7 @@ mod usage;
 use rust_i18n::t;
 
 use crate::{
-    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, text_payload},
+    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text, text_payload},
     input_admission::ClaimedInput,
     provider::{FinishReason, ModelResponse},
     session::{
@@ -66,6 +66,7 @@ pub(in crate::session::turn_loop) async fn run_turn(
     if engine.child_prompt.is_none() {
         engine.events.emit(SessionEvent::TurnStarted);
     }
+    announce_delivery(engine, &claimed);
     let mut user_entries: Vec<MessageEntry> =
         claimed.iter().map(|input| input.entry.clone()).collect();
     for entry in &user_entries {
@@ -158,6 +159,17 @@ async fn complete_final_turn(
     }))
 }
 
+fn announce_delivery(engine: &SessionEngine, claimed: &[ClaimedInput]) {
+    if claimed.is_empty() {
+        return;
+    }
+    let texts = claimed
+        .iter()
+        .filter_map(|input| entry_text(&input.entry).ok())
+        .collect();
+    engine.events.emit(SessionEvent::InputsDelivered { texts });
+}
+
 fn early_end_message(reason: &FinishReason) -> Option<String> {
     match reason {
         FinishReason::Length => Some(t!(ANSWER_HIT_OUTPUT_LIMIT).to_string()),
@@ -223,6 +235,7 @@ async fn run_tool_step(
         .claim_pending_inputs(now())
         .await
         .map_err(TurnLoopError::InputAdmission)?;
+    announce_delivery(engine, &claimed_at_step);
     for input in claimed_at_step {
         engine.context_cache.push_entry(input.entry.clone());
         leaf = input.entry.ordinal;

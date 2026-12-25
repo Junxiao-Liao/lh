@@ -1,9 +1,11 @@
 pub const FOCUS: &str = "▶";
 pub const FOCUS_GUTTER: &str = "▶ ";
 pub const EMPTY_GUTTER: &str = "  ";
+pub const WAITING_GUTTER: &str = "▷ ";
 pub const CRUMB_SEP: &str = " › ";
 
 pub const CALLOUT_BAR: &str = "│ ";
+pub const ERROR_GUTTER: &str = "✗ ";
 pub const CONTENT_GUTTER: &str = "╎ ";
 pub const INHERIT: &str = "↳ ";
 
