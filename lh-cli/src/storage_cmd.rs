@@ -31,7 +31,7 @@ pub async fn run_storage_status(
     } else {
         Some(resolve_workspace_root(cwd).map_err(|error| error.to_string())?)
     };
-    let status = storage_status(home, workspace_root.as_deref()).await;
+    let status = Box::pin(storage_status(home, workspace_root.as_deref())).await;
     let styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
     let mut lines = Vec::new();
     lines.push(cli_ui::format_heading(

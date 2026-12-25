@@ -3,9 +3,7 @@ use std::path::Path;
 use lh_e2e::fixtures::{MockOutputCommand, TestFixture};
 use serde_json::json;
 
-use super::backend_support::{
-    call_tools, call_tools_with_environment, enable_backend, parse_output,
-};
+use super::backend_support::{call_tools, enable_backend, parse_output};
 
 const DDGS_RESULTS: &str = r#"[
   {"title": "Rust 🚀", "href": "https://example.invalid/rust", "body": "A systems language"},
@@ -133,7 +131,7 @@ fn scrapling_default_command_installs_the_extra_that_provides_extract() {
         programs.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let outputs = call_tools_with_environment(
+    let outputs = super::backend_support::call_tools_with_environment(
         &fixture,
         &[(
             "scrapling_fetch",
