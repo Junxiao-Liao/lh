@@ -8,7 +8,7 @@ mod strings;
 mod summarize;
 mod summary;
 
-pub(crate) use budget::{reported_context_tokens, should_compact, tail_budget};
+pub(crate) use budget::{should_compact, tail_budget};
 pub(crate) use checkpoint::validate_checkpoint;
 pub(crate) use error::CompactionError;
 pub use mask::{MaskPlan, plan_mask};

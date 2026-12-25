@@ -1,5 +1,3 @@
-use crate::provider::Usage;
-
 pub(super) const DEFAULT_OUTPUT_RESERVE: u64 = 8192;
 pub(super) const TOOL_RESULT_HEADROOM: u64 = 4096;
 pub(super) const TAIL_PERCENT: u64 = 20;
@@ -21,8 +19,4 @@ pub(crate) fn should_compact(
 
 pub(crate) fn tail_budget(window: u64) -> u64 {
     window * TAIL_PERCENT / 100
-}
-
-pub(crate) fn reported_context_tokens(usage: Usage) -> u64 {
-    usage.total_input() + usage.output
 }

@@ -12,7 +12,7 @@ use crate::{
 };
 
 use crate::session::turn_loop::{
-    compaction_plan::{plan_cut, reported_tokens_from_entries},
+    compaction_plan::{plan_cut, usage_baseline},
     context_entries::{context_entries, record_context_start},
     engine::SessionEngine,
     error::TurnLoopError,
@@ -57,8 +57,8 @@ async fn resolve_context_tokens(
         .await
         .map_err(TurnLoopError::Session)?
         .and_then(|row| row.usage.zip(row.leaf));
-    if let Some(tokens) = reported_tokens_from_entries(entries, last_turn) {
-        return Ok(tokens);
+    if let Some(baseline) = usage_baseline(entries, last_turn) {
+        return Ok(baseline.total());
     }
     let request = assemble_request_from_entries(engine, entries).await?;
     Ok(estimate_request_tokens(&request))

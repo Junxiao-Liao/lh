@@ -149,6 +149,25 @@ fn a_model_with_a_declared_window_is_compacted_before_the_window_is_full() {
 }
 
 #[test]
+fn the_latest_answer_is_counted_once_before_a_compaction() {
+    let fixture = TestFixture::new("compaction-latest-answer");
+    let server = MockLlmServer::start_texts(vec![
+        reply(&"early context ".repeat(3_000), 12_000),
+        reply("RECENT_REPLY", 13_000),
+    ]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_tui(120, 40);
+    wait_for(&mut pty, "Quick Start");
+    submit_prompt(&mut pty, "EARLY_PROMPT", "early context");
+    submit_prompt(&mut pty, "RECENT_PROMPT", "RECENT_REPLY");
+    let requests = server.recorded_json_requests();
+    assert!(
+        conversation(&requests[1]).contains("EARLY_PROMPT"),
+        "a conversation that fills a third of the window was compacted"
+    );
+}
+
+#[test]
 fn the_context_share_is_shown_in_new_and_resumed_sessions() {
     let fixture = TestFixture::new("context-share");
     let server = MockLlmServer::start_texts(vec![

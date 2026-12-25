@@ -13,8 +13,8 @@ pub(crate) struct Cut {
     pub keep_from: EntryOrdinal,
 }
 
-pub(crate) fn estimate_entries(entries: &[MessageEntry]) -> u64 {
-    entries.iter().map(entry_tokens).sum()
+pub(crate) fn estimate_entries<'a>(entries: impl IntoIterator<Item = &'a MessageEntry>) -> u64 {
+    entries.into_iter().map(entry_tokens).sum()
 }
 
 fn entry_tokens(entry: &MessageEntry) -> u64 {
