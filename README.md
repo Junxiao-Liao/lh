@@ -106,7 +106,7 @@ At most once a day `lh` removes old data from the current project: by default se
 | `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant, refresh unmodified official extensions, and ensure sandbox setup on `bundled` |
 | `lh uninstall [-y\|--yes] [--purge]` | Remove the `lh` binary (asks whether to also remove user-space files; `--purge`, alias `--remove-data`, removes them) |
 | `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |
-| `lh list` | List installed and overridden user/project extensions |
+| `lh list` | List installed extensions with their state and source (same as `lh ext list`) |
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
 | `lh ext <list\|enable\|disable\|config\|mcp\|new\|copy\|sync\|diff\|revert\|verify\|inspect>` | Manage extension enablement, validated config, MCP servers (`add`/`remove`/`enable`/`disable`/`import`/`list`), starter scaffolds, overrides, sync (`--official`), diff, revert, verify, or inspect |
 | `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |

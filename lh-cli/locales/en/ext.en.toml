@@ -51,16 +51,34 @@ Examples:
   lh install git:github.com/acme/tavily-ext@v1.0.0
   lh install ./my-local-extension -l"""
 "ext.list_usage" = """
-lh list - list installed and overridden user and project extensions
+%{command} - list installed extensions and their state
 
 Usage:
-  lh list
+  %{command}
+
+`%{same_command}` is the same command.
 
 Options:
   -h, --help  Show this help message
 
 Output:
-  Groups extensions by user and project scope, showing version, `[override]` / `[shadowed by ...]` precedence tags, project `[trusted]` / `[untrusted]` state, recorded install source or directory path, and any manifest errors."""
+  Extensions are grouped by user and project scope. After name and version:
+
+  [on], [off]             Whether lh loads the extension
+  [needs-config]          A required setting or secret is missing or invalid
+  official                Comes with lh
+  user                    Installed for all projects
+  project                 Installed for this project
+  project-ro              From the project's .agents/, which lh never changes
+  [override]              Editable copy, used instead of the original
+  [shadowed by ...]       Not used, because the named one comes first
+  [trusted], [untrusted]  Whether you allowed this project extension to run
+  (invalid manifest: ...) Not usable, because extension.toml has an error
+
+  The next line shows the install source, or the directory if none is recorded.
+
+Use `lh ext enable <name>` or `lh ext disable <name>` to change [on] and [off].
+`lh ext config <name>` shows its settings and what is missing."""
 "ext.remove_usage" = """
 lh remove - remove an installed extension
 
