@@ -28,42 +28,38 @@ pub(super) async fn read_session_record(db_path: &Path) -> SessionRecord {
     let Some(mut db) = connect_existing_raw(db_path).await else {
         return from_file_times;
     };
-    let details_changed_ms = first_column(&mut db, "SELECT updated_at_ms FROM session_metadata")
-        .await
-        .iter()
-        .filter_map(integer)
-        .max();
-    let last_message_ms = first_column(&mut db, "SELECT updated_at_ms FROM transcript_branch")
-        .await
-        .iter()
-        .filter_map(integer)
-        .max();
+    let details_changed = first_column(&mut db, "SELECT updated_at_ms FROM session_metadata").await;
+    let last_messages = first_column(&mut db, "SELECT updated_at_ms FROM transcript_branch").await;
+    let last_used_ms = details_changed
+        .zip(last_messages)
+        .and_then(|(details, messages)| details.iter().chain(&messages).filter_map(integer).max())
+        .unwrap_or(from_file_times.last_used_ms);
     let parent_id = first_column(&mut db, "SELECT parent_session_id FROM session_metadata")
         .await
         .into_iter()
+        .flatten()
         .find_map(text);
     let child_ids = first_column(&mut db, "SELECT child_id FROM child_run")
         .await
         .into_iter()
+        .flatten()
         .filter_map(text)
         .collect();
     SessionRecord {
-        last_used_ms: details_changed_ms
-            .max(last_message_ms)
-            .unwrap_or(from_file_times.last_used_ms),
+        last_used_ms,
         parent_id,
         child_ids,
     }
 }
 
-async fn first_column(db: &mut toasty::Db, query: &str) -> Vec<Value> {
-    let Ok(rows) = toasty::sql::query(query).exec(db).await else {
-        return Vec::new();
-    };
-    rows.iter()
-        .filter_map(|row| row.as_record())
-        .filter_map(|record| record.fields.first().cloned())
-        .collect()
+async fn first_column(db: &mut toasty::Db, query: &str) -> Option<Vec<Value>> {
+    let rows = toasty::sql::query(query).exec(db).await.ok()?;
+    Some(
+        rows.iter()
+            .filter_map(|row| row.as_record())
+            .filter_map(|record| record.fields.first().cloned())
+            .collect(),
+    )
 }
 
 fn integer(value: &Value) -> Option<i64> {

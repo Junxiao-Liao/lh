@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use lh_e2e::{
-    fixtures::{TestFixture, days_ago_ms, hours_ago_ms},
+    fixtures::{TestFixture, days_ago_ms, execute_statements, hours_ago_ms},
     mock_llm::{MockLlmServer, MockTurnReply},
 };
 
@@ -147,4 +147,23 @@ async fn an_old_session_that_was_continued_today_is_kept() {
         .await;
     lh_stdout(&fixture, &["storage", "prune"]);
     assert!(fixture.session_ids().is_empty());
+}
+
+#[tokio::test]
+async fn a_session_whose_last_message_cannot_be_read_is_judged_by_its_file() {
+    let fixture = TestFixture::new("retention-damaged");
+    fixture.ensure_databases_initialized_async().await;
+    fixture.seed_session("s-damaged", days_ago_ms(100)).await;
+    execute_statements(
+        &fixture.session_db("s-damaged"),
+        &["ALTER TABLE transcript_branch RENAME TO unreadable_branch"],
+    )
+    .await;
+
+    lh_stdout(&fixture, &["storage", "prune"]);
+    assert_eq!(
+        fixture.session_ids(),
+        ids(&["s-damaged"]),
+        "a session written today must not expire by the day it was titled"
+    );
 }
