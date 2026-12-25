@@ -4,10 +4,7 @@ use crate::{
     store::{SessionDatabase, TimestampMs},
 };
 
-use super::{
-    Session,
-    turn_loop::{LiveContexts, TurnLoopError},
-};
+use super::{Session, turn_loop::TurnLoopError};
 
 pub(crate) async fn copy_open_session(
     source: &SessionDatabase,
@@ -23,27 +20,18 @@ pub(crate) async fn copy_open_session(
         .all_entries()
         .await
         .map_err(TurnLoopError::EntryTree)?;
-    let target_leaf = source_active_leaf;
     let metadata = Session::new(source)
         .metadata()
         .await
         .map_err(TurnLoopError::Session)?;
-    let contexts = LiveContexts::new(source)
-        .all()
-        .await
-        .map_err(TurnLoopError::LiveContext)?;
     let plan_entries = SessionPlan::new(source)
         .entries()
         .await
         .map_err(TurnLoopError::SessionPlan)?;
-    let imported = EntryTree::new(target)
-        .import_entries(&entries, target_leaf, now)
+    EntryTree::new(target)
+        .import_entries(&entries, source_active_leaf, now)
         .await
         .map_err(TurnLoopError::EntryTree)?;
-    LiveContexts::new(target)
-        .import_contexts(&contexts, &imported.ordinals)
-        .await
-        .map_err(TurnLoopError::LiveContext)?;
     SessionPlan::new(target)
         .replace(plan_entries, now)
         .await

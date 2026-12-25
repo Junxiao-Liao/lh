@@ -47,9 +47,8 @@ pub(in crate::session::turn_loop) async fn record_context_start(
 async fn recorded_start(engine: &SessionEngine) -> Result<Option<EntryOrdinal>, TurnLoopError> {
     engine
         .live_contexts
-        .open_live_context()
+        .open_start()
         .await
-        .map(|context| context.map(|context| context.start_entry))
         .map_err(TurnLoopError::LiveContext)
 }
 

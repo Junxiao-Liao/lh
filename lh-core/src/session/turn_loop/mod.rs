@@ -35,5 +35,5 @@ pub use subtask::{SubtaskOutcome, SubtaskRequest};
 
 pub(crate) use crate::session::ChildDatabaseOpeners;
 
-pub(crate) use context::{LiveContexts, register};
+pub(crate) use context::register;
 pub(crate) use engine::{ChildContext, SessionAssembleRequest, SessionEngine};

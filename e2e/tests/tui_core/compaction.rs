@@ -48,20 +48,25 @@ fn rewind_to(pty: &mut Pty, entry: &str) {
     );
 }
 
-#[test]
-fn a_compaction_keeps_the_latest_messages_and_can_be_rewound() {
-    let fixture = TestFixture::new("compaction-latest-messages");
+fn summary() -> MockTurnReply {
+    MockTurnReply::Text {
+        text: "SHORT_SUMMARY".to_owned(),
+        delay_ms: 0,
+    }
+}
+
+fn compact_after_two_turns(
+    fixture: &TestFixture,
+    later_replies: [&str; 2],
+) -> (MockLlmServer, Pty) {
     let early_reply = format!("EARLY_REPLY {}", "early context ".repeat(600));
-    let server = MockLlmServer::start_texts(vec![
+    let before = [
         reply(&early_reply, 100),
         reply("RECENT_REPLY", 2_200),
-        MockTurnReply::Text {
-            text: "SHORT_SUMMARY".to_owned(),
-            delay_ms: 0,
-        },
-        reply("THIRD_REPLY", 200),
-        reply("REWOUND_REPLY", 2_300),
-    ]);
+        summary(),
+    ];
+    let after = later_replies.map(|text| reply(text, 200));
+    let server = MockLlmServer::start_texts(before.into_iter().chain(after).collect());
     fixture.configured_mock_server(&server.base_url());
     let mut pty = fixture.spawn_tui(120, 40);
     wait_for(&mut pty, "Quick Start");
@@ -69,20 +74,31 @@ fn a_compaction_keeps_the_latest_messages_and_can_be_rewound() {
     submit_prompt(&mut pty, "RECENT_PROMPT", "RECENT_REPLY");
     pty.write("/compact\r\r").unwrap();
     wait_for(&mut pty, "compacted · above summarized");
-    submit_prompt(&mut pty, "THIRD_PROMPT", "THIRD_REPLY");
-    let compacted = conversation(&server.recorded_json_requests()[3]);
+    (server, pty)
+}
+
+fn assert_only_the_early_turn_is_summarized(request: &Value) {
+    let text = conversation(request);
     assert!(
         appears_in_order(
-            &compacted,
+            &text,
             &[
                 "SHORT_SUMMARY",
                 "RECENT_PROMPT",
                 "RECENT_REPLY",
-                "THIRD_PROMPT"
+                "NEXT_PROMPT"
             ]
-        ) && !compacted.contains("EARLY_"),
-        "the latest messages are not sent any more: {compacted}"
+        ) && !text.contains("EARLY_"),
+        "the latest messages are not sent any more: {text}"
     );
+}
+
+#[test]
+fn a_compaction_keeps_the_latest_messages_and_can_be_rewound() {
+    let fixture = TestFixture::new("compaction-latest-messages");
+    let (server, mut pty) = compact_after_two_turns(&fixture, ["NEXT_REPLY", "REWOUND_REPLY"]);
+    submit_prompt(&mut pty, "NEXT_PROMPT", "NEXT_REPLY");
+    assert_only_the_early_turn_is_summarized(&server.recorded_json_requests()[3]);
 
     rewind_to(&mut pty, "RECENT_REPLY");
     submit_prompt(&mut pty, "REWOUND_PROMPT", "REWOUND_REPLY");
@@ -98,7 +114,17 @@ fn a_compaction_keeps_the_latest_messages_and_can_be_rewound() {
                 "REWOUND_PROMPT"
             ]
         ) && !rewound.contains("SHORT_SUMMARY")
-            && !rewound.contains("THIRD_"),
+            && !rewound.contains("NEXT_"),
         "the messages before the compaction are missing: {rewound}"
     );
+}
+
+#[test]
+fn a_copied_session_keeps_the_latest_messages_of_a_compaction() {
+    let fixture = TestFixture::new("compaction-copied-session");
+    let (server, mut pty) = compact_after_two_turns(&fixture, ["NEXT_REPLY", "UNUSED_REPLY"]);
+    pty.write("/fork\r\r").unwrap();
+    wait_for(&mut pty, "copied session");
+    submit_prompt(&mut pty, "NEXT_PROMPT", "NEXT_REPLY");
+    assert_only_the_early_turn_is_summarized(&server.recorded_json_requests()[3]);
 }
