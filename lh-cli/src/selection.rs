@@ -73,10 +73,6 @@ impl Selection {
         self.filtered.len()
     }
 
-    pub fn total_len(&self) -> usize {
-        self.items.len()
-    }
-
     pub fn is_empty(&self) -> bool {
         self.filtered.is_empty()
     }

@@ -97,7 +97,6 @@ pub enum EngineMessage {
         result: Result<(), String>,
     },
     TreeLoaded {
-        session: String,
         entries: Vec<lh_core::api::session::MessageEntry>,
         active_leaf: Option<lh_core::api::session::EntryOrdinal>,
     },
@@ -118,7 +117,6 @@ pub enum EngineMessage {
         measured: MeasuredContext,
     },
     ContextLoaded {
-        session: String,
         report: Result<Box<lh_core::api::session::ContextReport>, String>,
         totals: Option<Box<lh_core::api::session::UsageTotals>>,
     },
@@ -237,7 +235,7 @@ pub enum PendingSessionAction {
 
 #[derive(Clone, Debug)]
 pub enum TurnOutcome {
-    Completed(usize),
+    Completed,
     Interrupted,
     Failed(String),
 }

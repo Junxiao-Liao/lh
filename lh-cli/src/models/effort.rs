@@ -54,10 +54,6 @@ pub fn parse_effort(raw: &str) -> Option<(String, String)> {
     None
 }
 
-pub fn parse_effort_arg(raw: &str) -> Option<(String, String)> {
-    parse_effort(raw)
-}
-
 fn effort_label(thinking: f64) -> &'static str {
     if thinking <= 0.001 {
         "off"

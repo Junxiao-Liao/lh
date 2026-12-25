@@ -46,7 +46,7 @@ pub use text::{
 pub use text_scroll::TextScroll;
 pub use widgets::{
     Callout, CalloutTone, KeyHint, RenderedActionBar, RenderedSegmented, ScrollbarMetrics,
-    ScrollbarState, StatusBannerTone, clamp_scroll, lay_out_segments, register_action_bar_keys,
+    ScrollbarState, StatusBannerTone, lay_out_segments, register_action_bar_keys,
     register_scope_chips, render_action_bar, render_action_bar_with_hits, render_callout,
     render_chip_group_with_hits, render_scope_chips, render_scrollbar, render_section_header,
     render_section_header_wide, render_segmented_rows, render_segmented_with_hits,

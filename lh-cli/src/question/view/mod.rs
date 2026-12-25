@@ -101,10 +101,6 @@ impl QuestionView {
         !self.hide_submit_tab() && (!self.is_editing_text() || answers_in_text_only)
     }
 
-    pub fn all_answered(&self) -> bool {
-        self.items.iter().all(QuestionEntryState::is_answered)
-    }
-
     pub fn any_answered(&self) -> bool {
         self.items.iter().any(QuestionEntryState::is_answered)
     }

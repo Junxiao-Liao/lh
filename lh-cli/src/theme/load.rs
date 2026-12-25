@@ -6,10 +6,6 @@ use std::{
 use super::{builtin, file::parse_theme, tokens::Theme};
 use crate::terminal::colors_unwanted;
 
-pub fn themes_directory(workspace_root: &Path) -> PathBuf {
-    lh_core::api::project_state::project_themes_directory(workspace_root)
-}
-
 fn theme_directories(workspace_root: &Path) -> [PathBuf; 3] {
     [
         lh_core::api::project_state::project_themes_directory(workspace_root),

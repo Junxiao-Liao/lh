@@ -16,7 +16,7 @@ pub use dock_render::{
 };
 pub use effort::{
     EFFORT_PRESETS, EffortPreset, clamp_effort, effort_name, format_effort, index_to_effort_value,
-    level_to_effort_value, model_with_effort, parse_effort, parse_effort_arg,
+    level_to_effort_value, model_with_effort, parse_effort,
 };
 pub(crate) use effort_choice::render_effort_choice;
 pub use model_effort::{

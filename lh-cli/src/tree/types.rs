@@ -29,15 +29,6 @@ impl TreeFilterMode {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Default => "default",
-            Self::Messages => "messages",
-            Self::User => "user",
-            Self::All => "all",
-        }
-    }
-
     pub fn index(self) -> usize {
         match self {
             Self::Default => 0,

@@ -118,12 +118,6 @@ impl LoginFlow {
         }
     }
 
-    pub fn open_provider(&mut self, index: usize) -> LoginOutcome {
-        self.opened_at_provider = true;
-        self.list.selection.select_position(index);
-        self.choose_selected()
-    }
-
     pub fn handle_key(&mut self, key: Key, action: Option<Action>) -> LoginOutcome {
         self.notice = None;
         match (&mut self.stage, key) {

@@ -67,10 +67,6 @@ impl SessionBridge {
         })
     }
 
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
     pub fn runner(&self) -> &Arc<SessionRunner> {
         &self.runner
     }
@@ -128,7 +124,7 @@ impl SessionBridge {
         tokio::spawn(async move {
             let mut clock = now_ms;
             let outcome = match Box::pin(runner.run_turns(&mut clock)).await {
-                Ok(turns) => TurnOutcome::Completed(turns.len()),
+                Ok(_) => TurnOutcome::Completed,
                 Err(TurnLoopError::Interrupted) => TurnOutcome::Interrupted,
                 Err(error) => TurnOutcome::Failed(describe_failure(&error)),
             };

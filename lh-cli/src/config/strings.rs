@@ -1,4 +1,3 @@
-pub(super) const SCOPE_REQUIRED: &str = "config.scope_required";
 pub(super) const BREADCRUMB_CONFIG: &str = "config.breadcrumb_config";
 pub(super) const GRANT_TRUST: &str = "config.grant_trust";
 pub(super) const GRANT_UNREADABLE: &str = "config.grant_unreadable";

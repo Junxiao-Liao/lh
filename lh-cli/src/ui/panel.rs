@@ -23,9 +23,7 @@ use super::hit_map::HitMap;
 pub enum PanelTone {
     Default,
     Accent,
-    Success,
     Warning,
-    Error,
 }
 
 pub struct PanelSpec<'a> {
@@ -370,9 +368,7 @@ fn tone_color(tone: PanelTone, theme: &Theme) -> Option<Color> {
     match tone {
         PanelTone::Default => None,
         PanelTone::Accent => Some(theme.accent),
-        PanelTone::Success => Some(theme.success),
         PanelTone::Warning => Some(theme.warning),
-        PanelTone::Error => Some(theme.error),
     }
 }
 

@@ -46,7 +46,6 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         EngineMessage::TreeLoaded {
             entries,
             active_leaf,
-            ..
         } => {
             if entries.is_empty() {
                 state.set_toast(t!("app.no_turns_to_rewind"), ToastKind::Info);
@@ -87,9 +86,7 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             }
             Vec::new()
         }
-        EngineMessage::ContextLoaded { report, totals, .. } => {
-            context_loaded(state, report, totals)
-        }
+        EngineMessage::ContextLoaded { report, totals } => context_loaded(state, report, totals),
         EngineMessage::TaskOutputLoaded { session, output } => {
             task_output_loaded(state, &session, output)
         }
@@ -335,7 +332,7 @@ fn turn_finished(
                     }
                 }
             }
-            TurnOutcome::Completed(_) => {}
+            TurnOutcome::Completed => {}
         }
     }
     if state.active_id == session {

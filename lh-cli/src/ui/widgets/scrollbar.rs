@@ -59,10 +59,6 @@ impl ScrollbarMetrics {
     }
 }
 
-pub fn clamp_scroll(scroll: usize, total: usize, viewport: usize) -> usize {
-    scroll.min(total.saturating_sub(viewport))
-}
-
 pub fn render_scrollbar(
     frame: &mut Frame<'_>,
     area: Rect,

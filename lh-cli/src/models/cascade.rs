@@ -118,13 +118,6 @@ impl ModelSlot {
             | Self::DeepResearch => String::new(),
         }
     }
-
-    pub fn from_model_key(key: &str) -> Option<ModelSlot> {
-        Self::ALL
-            .iter()
-            .copied()
-            .find(|slot| slot.model_key() == key)
-    }
 }
 
 fn is_last_visible_sibling(slot: ModelSlot, parent: ModelSlot, visible: &[ModelSlot]) -> bool {

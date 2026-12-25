@@ -13,7 +13,6 @@ mod pages_core;
 mod pages_extensions;
 mod pages_storage;
 mod render;
-mod scope;
 pub mod strings;
 mod surface;
 
@@ -32,5 +31,4 @@ pub use model::{
     KeyRow,
 };
 pub use render::draw_config_screen;
-pub use scope::{ScopeChoice, ScopePolicy, ScopeRequired};
 pub use surface::{ConfigSurface, has_two_panes};

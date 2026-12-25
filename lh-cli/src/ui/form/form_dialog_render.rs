@@ -11,8 +11,8 @@ use crate::ui::{
     PanelSpec, PanelTone, RenderedSegmented, ScrollbarState, fill_focused_row, filled_style,
     glyphs::{CHECK_DONE, CHECK_TODO, EMPTY_GUTTER, FOCUS_GUTTER},
     lay_out_segments, render_input_line, render_panel, render_scrollbar, render_segmented_rows,
-    strings::{CHARS_COUNT, FORM_DEFAULT},
-    tr_replace,
+    strings::{CANCEL, CHARS_COUNT, FORM_DEFAULT},
+    tr, tr_replace,
 };
 use crate::{composer::Editor, theme::Theme, transcript::display_width, ui::wrap_line};
 
@@ -349,7 +349,7 @@ fn push_form_buttons(ctx: &mut FormRowContext, form: &FormDialog, theme: &Theme)
         ctx.focus_line = footer_line;
     }
     let submit_text = format!("[ {} ]", form.spec().submit_label);
-    let cancel_text = format!("[ {} ]", form.spec().cancel_label);
+    let cancel_text = format!("[ {} ]", tr(CANCEL));
     let submit_start = display_width(EMPTY_GUTTER);
     let submit_end = submit_start + display_width(&submit_text);
     let cancel_start = submit_end + 8;

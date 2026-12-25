@@ -35,10 +35,6 @@ pub struct OfficialSyncReport {
 }
 
 impl OfficialSyncReport {
-    pub fn has_changes(&self) -> bool {
-        !self.installed.is_empty() || !self.updated.is_empty()
-    }
-
     pub fn is_empty(&self) -> bool {
         self.installed.is_empty() && self.updated.is_empty() && self.skipped_modified.is_empty()
     }

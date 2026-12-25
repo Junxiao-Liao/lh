@@ -35,10 +35,6 @@ pub struct ConfigSurface {
 }
 
 impl ConfigSurface {
-    pub fn new(snapshot: ConfigSnapshot, target_scope: WriteScope) -> Self {
-        Self::at_route(snapshot, target_scope, ConfigRoute::Hub)
-    }
-
     pub fn at_route(
         snapshot: ConfigSnapshot,
         target_scope: WriteScope,

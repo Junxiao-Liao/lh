@@ -4,7 +4,6 @@
 "theme.invalid_name" = "invalid theme name %{value}: expected a non-empty name"
 "theme.not_readable" = "theme %{name} is not built in and %{path} cannot be read: %{error}"
 "theme.expected_table" = "expected a table"
-"config.scope_required" = "choose project or global first"
 "config.write_failed" = "not saved: %{detail}"
 "config.revoke_failed" = "not revoked: %{detail}"
 "config.breadcrumb_config" = "config"

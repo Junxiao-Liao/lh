@@ -86,10 +86,10 @@ pub fn spawn_load_files(handles: &mut Handles, request_id: u64, session: String,
     });
 }
 
-pub fn spawn_load_tree(handles: &Handles, session: String) {
+pub fn spawn_load_tree(handles: &Handles, session: &str) {
     let runner = handles
         .bridges
-        .get(&session)
+        .get(session)
         .map(|bridge| std::sync::Arc::clone(bridge.runner()));
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
@@ -98,7 +98,6 @@ pub fn spawn_load_tree(handles: &Handles, session: String) {
             None => (Vec::new(), None),
         };
         let _ = tx.send(EngineMessage::TreeLoaded {
-            session,
             entries,
             active_leaf,
         });
@@ -156,10 +155,10 @@ pub fn spawn_measure_context(handles: &Handles, session: String, model: String) 
     });
 }
 
-pub fn spawn_load_context(handles: &Handles, session: String) {
+pub fn spawn_load_context(handles: &Handles, session: &str) {
     let runner = handles
         .bridges
-        .get(&session)
+        .get(session)
         .map(|bridge| std::sync::Arc::clone(bridge.runner()));
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
@@ -176,11 +175,7 @@ pub fn spawn_load_context(handles: &Handles, session: String) {
                 None,
             ),
         };
-        let _ = tx.send(EngineMessage::ContextLoaded {
-            session,
-            report,
-            totals,
-        });
+        let _ = tx.send(EngineMessage::ContextLoaded { report, totals });
     });
 }
 

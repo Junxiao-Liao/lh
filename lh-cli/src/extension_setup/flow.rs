@@ -25,7 +25,6 @@ pub(super) const MENU: [(&str, &str); 4] = [
 
 #[derive(Clone, Debug)]
 pub enum ExtensionSetupContinuation {
-    Close,
     ReturnToOnboarding,
     ReturnToConfig {
         route: crate::config::ConfigRoute,

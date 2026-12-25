@@ -14,10 +14,8 @@ pub struct ExtensionSummary {
     pub version: String,
     pub description: Option<String>,
     pub source_label: String,
-    pub default_enabled: bool,
     pub enabled: bool,
     pub enabled_scope: Option<WriteScope>,
-    pub role_priority: Option<i32>,
     pub is_official: bool,
     pub is_project: bool,
     pub provider_id: Option<String>,
@@ -39,10 +37,8 @@ impl ExtensionSummary {
             version: ext.version.clone(),
             description: ext.description.clone(),
             source_label: ext.source.label(),
-            default_enabled: ext.default_enabled,
             enabled: ext.enabled,
             enabled_scope: ext.enabled_scope,
-            role_priority: ext.role_priority,
             is_official,
             is_project,
             provider_id: ext.provider.as_ref().map(|p| p.id.clone()),
@@ -55,7 +51,6 @@ impl ExtensionSummary {
                 .iter()
                 .map(|tool| ExtensionToolInfo {
                     name: tool.name.clone(),
-                    description: tool.description.clone(),
                     role: tool.role,
                 })
                 .collect(),
@@ -111,7 +106,6 @@ pub struct ExtensionSecretSummary {
 #[derive(Clone, Debug)]
 pub struct ExtensionToolInfo {
     pub name: String,
-    pub description: String,
     pub role: lh_core::api::tools::ToolRole,
 }
 

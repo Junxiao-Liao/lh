@@ -58,38 +58,6 @@ impl DragSelection {
     }
 }
 
-pub fn extract_markdown(lines: &[RenderedLine], selection: &DragSelection) -> Option<String> {
-    if !selection.is_non_empty() || lines.is_empty() {
-        return None;
-    }
-    let ((start_line, start_col), (end_line, end_col)) = selection.ordered();
-    let last_valid = lines.len().saturating_sub(1);
-    let from = start_line.min(last_valid);
-    let to = end_line.min(last_valid);
-    let mut output = String::new();
-    let mut has_prev = false;
-    for (abs_line, rendered) in lines.iter().enumerate().take(to + 1).skip(from) {
-        let width = rendered.visible_width();
-        let line_start = if abs_line == from { start_col } else { 0 };
-        let line_end = if abs_line == to { end_col } else { width };
-        let slice = rendered.slice_source(line_start, line_end);
-        if has_prev {
-            if let Some(join) = rendered.join_with_previous {
-                output.push_str(join);
-            } else {
-                output.push('\n');
-            }
-        }
-        output.push_str(slice);
-        has_prev = true;
-    }
-    if output.is_empty() {
-        None
-    } else {
-        Some(output)
-    }
-}
-
 pub fn apply_highlight(
     lines: &[RenderedLine],
     viewport_start_line: usize,

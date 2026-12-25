@@ -12,7 +12,7 @@ pub use action_bar::{
 };
 pub use callout::{Callout, CalloutTone, render_callout};
 pub use scope_chips::{register_scope_chips, render_scope_chips};
-pub use scrollbar::{ScrollbarMetrics, ScrollbarState, clamp_scroll, render_scrollbar};
+pub use scrollbar::{ScrollbarMetrics, ScrollbarState, render_scrollbar};
 pub use section_header::{render_section_header, render_section_header_wide};
 pub use segmented::{
     RenderedSegmented, lay_out_segments, render_chip_group_with_hits, render_segmented_rows,

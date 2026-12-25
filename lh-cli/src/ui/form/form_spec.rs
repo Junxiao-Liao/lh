@@ -1,5 +1,4 @@
 use crate::composer::Editor;
-use crate::ui::{i18n::tr, strings::CANCEL};
 
 pub(super) type FormValidator = fn(&FormValues) -> Vec<FormFieldError>;
 
@@ -45,14 +44,6 @@ impl FormFieldSpec {
             control: FormControl::Text { masked: true },
             ..Self::text(id, label, required)
         }
-    }
-
-    pub fn choice(id: &str, label: &str, options: &[&str]) -> Self {
-        let options = options
-            .iter()
-            .map(|option| ((*option).to_owned(), (*option).to_owned()))
-            .collect::<Vec<_>>();
-        Self::choice_with_labels(id, label, &options)
     }
 
     pub fn choice_with_labels(id: &str, label: &str, options: &[(String, String)]) -> Self {
@@ -115,7 +106,6 @@ pub struct FormFieldError {
 pub struct FormSpec {
     pub title: String,
     pub submit_label: String,
-    pub cancel_label: String,
     pub fields: Vec<FormFieldSpec>,
     pub validator: FormValidator,
 }
@@ -129,15 +119,9 @@ impl FormSpec {
         Self {
             title: title.to_owned(),
             submit_label: submit_label.to_owned(),
-            cancel_label: tr(CANCEL),
             fields,
             validator: no_extra_validation,
         }
-    }
-
-    pub fn with_cancel_label(mut self, label: &str) -> Self {
-        self.cancel_label = label.to_owned();
-        self
     }
 
     pub fn with_validator(mut self, validator: FormValidator) -> Self {
@@ -183,18 +167,6 @@ impl FormValues {
         })
     }
 
-    pub fn choice_index(&self, id: &str) -> Option<usize> {
-        self.entries.iter().find_map(|(entry_id, value)| {
-            if entry_id != id {
-                return None;
-            }
-            match value {
-                FormValue::Choice { selected, .. } => Some(*selected),
-                _ => None,
-            }
-        })
-    }
-
     pub fn enabled_options(&self, id: &str) -> Vec<&str> {
         self.entries
             .iter()
@@ -210,10 +182,6 @@ impl FormValues {
                 }
             })
             .unwrap_or_default()
-    }
-
-    pub fn entries(&self) -> &[(String, FormValue)] {
-        &self.entries
     }
 }
 

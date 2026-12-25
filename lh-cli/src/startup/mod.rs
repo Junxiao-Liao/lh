@@ -156,23 +156,6 @@ impl Handles {
         }
     }
 
-    pub async fn open_session(&mut self, id: &str) -> Result<(), String> {
-        if self.bridges.contains_key(id) {
-            return Ok(());
-        }
-        let pending = self.prepare_open_session(id)?;
-        let bridge = Box::pin(SessionBridge::open(
-            &pending.workspace_root,
-            pending.project,
-            &pending.session_id,
-            pending.capabilities,
-            pending.engine_tx,
-        ))
-        .await?;
-        self.bridges.insert(id.to_owned(), bridge);
-        Ok(())
-    }
-
     pub async fn refresh_saved_activation(&mut self, name: &str) {
         let Ok(Some(saved)) = self.runtime.extension_state().resolve(name).await else {
             return;
@@ -306,7 +289,6 @@ impl Handles {
 pub async fn initialize(
     engine_tx: mpsc::UnboundedSender<EngineMessage>,
     explicit_extensions: Vec<PathBuf>,
-    alt_screen: bool,
 ) -> Result<(AppState, Handles), String> {
     let start = std::env::current_dir().map_err(|error| error.to_string())?;
     let workspace_root = lh_core::api::project_state::resolve_workspace_root(&start)
@@ -349,7 +331,6 @@ pub async fn initialize(
         InitialStateInputs {
             default_model: default_model.as_deref(),
             thinking,
-            alt_screen,
             providers_choices,
             loaded_extensions: loaded_extensions.clone(),
             official_sync,

@@ -8,7 +8,6 @@ use tokio::sync::mpsc;
 
 use crate::{
     app::state::{AppState, EngineMessage, SessionState, Toast, ToastKind},
-    config::ScopePolicy,
     engine::now_ms,
     keymap::Keymap,
     theme::{ThemeKey, active_theme},
@@ -17,7 +16,6 @@ use crate::{
 pub(super) struct InitialStateInputs<'a> {
     pub(super) default_model: Option<&'a str>,
     pub(super) thinking: f64,
-    pub(super) alt_screen: bool,
     pub(super) providers_choices: Vec<crate::login::ProviderChoice>,
     pub(super) loaded_extensions: Vec<crate::config::ExtensionSummary>,
     pub(super) official_sync: Option<crate::ext::OfficialSyncReport>,
@@ -64,7 +62,6 @@ pub(super) fn build_initial_state(
         running: true,
         toast,
         brief_mode: true,
-        alt_screen: inputs.alt_screen,
         tick: 0,
         last_empty_esc_ms: None,
         last_ctrl_c_ms: None,
@@ -72,7 +69,6 @@ pub(super) fn build_initial_state(
         screen_selection: None,
         hover_target: None,
         active_scrollbar_drag: None,
-        scope_policy: ScopePolicy::new(),
         mode,
         reviewer_model_configured,
         reviewer_model,

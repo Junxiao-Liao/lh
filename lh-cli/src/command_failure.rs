@@ -18,10 +18,6 @@ impl CommandFailure {
             Self::Interrupted(_) => INTERRUPTED_EXIT_CODE,
         }
     }
-
-    pub fn is_interrupted(&self) -> bool {
-        matches!(self, Self::Interrupted(_))
-    }
 }
 
 impl std::fmt::Display for CommandFailure {

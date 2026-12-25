@@ -188,7 +188,7 @@ fn command_effort(state: &mut AppState, args: &str) -> Vec<Effect> {
     if trimmed.is_empty() {
         return open_session_model(state, "", ModelEffortStage::ChooseEffort);
     }
-    if let Some((label, value)) = crate::models::parse_effort_arg(trimmed) {
+    if let Some((label, value)) = crate::models::parse_effort(trimmed) {
         state.set_toast(
             t!(
                 "models.effort_set",

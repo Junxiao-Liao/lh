@@ -72,10 +72,6 @@ impl FormDialog {
         self.focus = FormFocus::Submit;
     }
 
-    pub fn focus_cancel(&mut self) {
-        self.focus = FormFocus::Cancel;
-    }
-
     pub fn choose_option(&mut self, field: usize, option: usize) {
         self.focus_field(field);
         if let Some(FormFieldState::Choice { selected }) = self.states.get_mut(field) {

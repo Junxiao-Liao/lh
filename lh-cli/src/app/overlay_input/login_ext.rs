@@ -52,9 +52,7 @@ pub(super) fn login_effects(outcome: LoginOutcome) -> Vec<Effect> {
 
 fn close_extension_setup(continuation: ExtensionSetupContinuation) -> Vec<Effect> {
     match continuation {
-        ExtensionSetupContinuation::Close | ExtensionSetupContinuation::ReturnToOnboarding => {
-            Vec::new()
-        }
+        ExtensionSetupContinuation::ReturnToOnboarding => Vec::new(),
         ExtensionSetupContinuation::ReturnToConfig { route, scope } => {
             vec![Effect::LoadConfig(Some(ConfigOpenTarget {
                 route,
