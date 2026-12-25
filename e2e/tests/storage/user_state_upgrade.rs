@@ -5,9 +5,7 @@ use std::{
     process::Stdio,
 };
 
-use lh_e2e::fixtures::{
-    TestFixture, execute_statements_without_checkpoint, query_count, query_strings,
-};
+use lh_e2e::fixtures::{TestFixture, execute_statements_without_checkpoint};
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, request_tool_names};
 use serde_json::Value;
 
@@ -213,6 +211,7 @@ fn half_finished_upgrade_moves_what_is_missing_and_replaces_nothing() {
 #[cfg(unix)]
 #[test]
 fn failed_settings_move_is_reported_and_retried_without_starting_fresh() {
+    use lh_e2e::fixtures::{query_count, query_strings};
     use std::os::unix::fs::PermissionsExt as _;
 
     let fixture = TestFixture::new("upgrade-retry");
