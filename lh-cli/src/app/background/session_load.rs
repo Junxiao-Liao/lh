@@ -105,10 +105,10 @@ pub fn spawn_load_tree(handles: &Handles, session: String) {
     });
 }
 
-pub fn spawn_load_plan(handles: &Handles, session: String) {
+pub fn spawn_load_plan(handles: &Handles, session: &str) {
     let runner = handles
         .bridges
-        .get(&session)
+        .get(session)
         .map(|bridge| std::sync::Arc::clone(bridge.runner()));
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
