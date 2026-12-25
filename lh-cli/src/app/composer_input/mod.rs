@@ -177,21 +177,28 @@ fn handle_footer_key(state: &mut AppState, key: Key, count: usize) -> Option<Vec
             }
             Some(resume.into_iter().collect())
         }
-        Key::Char('x') => Some(
-            selected_child(state)
-                .filter(|child| can_cancel(child))
-                .map(|child| Effect::CancelChild {
-                    session: state.active_id.clone(),
-                    child_id: child.child_id.clone(),
-                })
-                .into_iter()
-                .collect(),
-        ),
+        Key::Char('x') => Some(cancel_selected(state).into_iter().collect()),
         _ => {
             state.footer.exit();
             None
         }
     }
+}
+
+fn cancel_selected(state: &AppState) -> Option<Effect> {
+    let session = state.active_session()?;
+    if let Some(task) = session.tasks.get(state.footer.selection) {
+        return Some(Effect::StopBackgroundCommand {
+            session: session.id.clone(),
+            task_id: task.task_id.clone(),
+        });
+    }
+    selected_child(state)
+        .filter(|child| can_cancel(child))
+        .map(|child| Effect::CancelChild {
+            session: session.id.clone(),
+            child_id: child.child_id.clone(),
+        })
 }
 
 fn selected_child(state: &AppState) -> Option<&ChildSummary> {

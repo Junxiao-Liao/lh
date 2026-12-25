@@ -218,3 +218,49 @@ fn a_running_subagent_is_shown_as_running_and_not_as_interrupted() {
         "the finished subagent",
     );
 }
+
+#[test]
+fn background_commands_are_stopped_in_the_dock_and_the_model_is_told() {
+    let start = |call_id: &str, seconds: u32| MockTurnReply::ToolCall {
+        call_id: call_id.to_owned(),
+        name: "bash".to_owned(),
+        args: json!({
+            "command": format!("echo ready; sleep {seconds}"),
+            "description": format!("wait {seconds}"),
+            "disposition": "background",
+        }),
+    };
+    let server = MockLlmServer::start_texts(vec![
+        start("first", 301),
+        start("second", 302),
+        text("BOTH_STARTED"),
+        text("FIRST_GONE"),
+        text("SECOND_GONE"),
+    ]);
+    let fixture = fixture_with("command-dock-stop", &server);
+    fixture.configure_scoped_value("bash.background.max_concurrent", "1", WriteScope::Project);
+    let mut pty = fixture.spawn_tui(120, 32);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("start both\r").unwrap();
+    wait_for(&mut pty, "BOTH_STARTED");
+
+    pty.write("\x1b[B").unwrap();
+    wait_for(&mut pty, "x cancel");
+    pty.write("\x1b[Bx").unwrap();
+    wait_for(&mut pty, "FIRST_GONE");
+    let told = server.captured_requests().pop().unwrap();
+    assert!(told.contains("was stopped by the user: wait 302"), "{told}");
+
+    click_text(&mut pty, "x cancel");
+    let ended = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("SECOND_GONE") && !screen.contains("tasks"),
+        "no command is left",
+    );
+    assert!(
+        ended.contains("Background task was stopped by the user: wait 301"),
+        "{ended}"
+    );
+    let told = server.captured_requests().pop().unwrap();
+    assert!(told.contains("was stopped by the user: wait 301"), "{told}");
+}

@@ -58,7 +58,7 @@ pub(super) fn append_focused_footer(
                 ])
             }),
     );
-    let actions = footer_actions(selected_child);
+    let actions = footer_actions(selected_task, selected_child);
     let hints: Vec<KeyHint<'_>> = actions
         .iter()
         .map(|action| KeyHint {
@@ -125,7 +125,7 @@ fn child_detail(child: &ChildSummary) -> String {
     format!("{}{attempt}  {}{reason}", child.agent, child.label)
 }
 
-fn footer_actions(child: Option<&ChildSummary>) -> Vec<FooterAction> {
+fn footer_actions(task: Option<&TaskSummary>, child: Option<&ChildSummary>) -> Vec<FooterAction> {
     let enter_label = if child.is_some() {
         t!(HINT_INSPECT)
     } else {
@@ -134,8 +134,7 @@ fn footer_actions(child: Option<&ChildSummary>) -> Vec<FooterAction> {
     let resume = child
         .is_some_and(can_resume)
         .then(|| action(Key::Char('r'), "r", t!(HINT_RESUME).to_string()));
-    let cancel = child
-        .is_some_and(can_cancel)
+    let cancel = (task.is_some() || child.is_some_and(can_cancel))
         .then(|| action(Key::Char('x'), "x", t!(HINT_CANCEL).to_string()));
     std::iter::once(action(Key::Enter, "enter", enter_label.to_string()))
         .chain(resume)

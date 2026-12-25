@@ -44,6 +44,12 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
                 runner.resume_child(&child_id, None, true, now_ms()).await
             });
         }
+        Effect::StopBackgroundCommand { session, task_id } => {
+            if let Some(bridge) = handles.bridges.get(&session) {
+                let runner = Arc::clone(bridge.runner());
+                tokio::spawn(async move { runner.stop_background_command(&task_id).await });
+            }
+        }
         Effect::CancelChild { session, child_id } => {
             act_on_child(session, state, handles, |runner| async move {
                 runner.cancel_child(&child_id, now_ms()).await

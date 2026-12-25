@@ -309,6 +309,10 @@ impl SessionRunner {
             .map_err(TurnLoopError::BackgroundTask)
     }
 
+    pub async fn stop_background_command(&self, task_id: &crate::session_events::TaskId) {
+        self.engine.tasks.stop_for_user(task_id).await;
+    }
+
     pub fn background_foreground_command(&self) -> bool {
         self.engine.tasks.background_foreground_command()
     }

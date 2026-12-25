@@ -1,9 +1,10 @@
 use rust_i18n::t;
 
+use super::registry::TaskStop;
 use super::strings::{
     FULL_OUTPUT, LAST_OUTPUT, NOTIFICATION_BACKGROUND, NOTIFICATION_MONITOR, NOTIFICATION_STALLED,
-    STALL_HINT, STATUS_COMPLETED_EXIT, STATUS_FAILED_EXIT, STATUS_SIGNALED, STATUS_STOPPED,
-    STATUS_TIMED_OUT, STATUS_UNKNOWN, TAIL_EMPTY,
+    STALL_HINT, STATUS_COMPLETED_EXIT, STATUS_FAILED_EXIT, STATUS_NOT_STARTED, STATUS_SIGNALED,
+    STATUS_STOPPED, STATUS_STOPPED_BY_USER, STATUS_TIMED_OUT, STATUS_UNKNOWN, TAIL_EMPTY,
 };
 use crate::{
     session_events::{SessionNotice, TaskDisposition},
@@ -56,14 +57,21 @@ pub(super) fn bounded_tail(window: &[u8]) -> String {
     tail
 }
 
-fn status_clause(exit: &RawExit) -> String {
+pub(super) fn end_status(exit: &RawExit, stop: Option<TaskStop>) -> String {
+    if stop == Some(TaskStop::ByUser) {
+        return t!(STATUS_STOPPED_BY_USER).to_string();
+    }
     match exit {
         RawExit::Exited { code: 0 } => t!(STATUS_COMPLETED_EXIT, exit_code = 0).to_string(),
         RawExit::Exited { code } => t!(STATUS_FAILED_EXIT, exit_code = code).to_string(),
         RawExit::TimedOut { seconds } => t!(STATUS_TIMED_OUT, seconds = seconds).to_string(),
         RawExit::Signaled { signal } => t!(STATUS_SIGNALED, signal = signal).to_string(),
         RawExit::Interrupted { .. } => t!(STATUS_STOPPED).to_string(),
-        _ => t!(STATUS_UNKNOWN).to_string(),
+        RawExit::SpawnFailed { source } => {
+            t!(STATUS_NOT_STARTED, reason = source.to_string()).to_string()
+        }
+        RawExit::Denied { reason } => t!(STATUS_NOT_STARTED, reason = reason.as_str()).to_string(),
+        RawExit::Unobserved => t!(STATUS_UNKNOWN).to_string(),
     }
 }
 
@@ -71,22 +79,21 @@ pub(super) fn completion_notification(
     task_id: &str,
     label: &str,
     disposition: TaskDisposition,
-    exit: &RawExit,
+    status: &str,
     window: &[u8],
     output_path: Option<&str>,
 ) -> String {
-    let status = status_clause(exit);
     let header = match disposition {
         TaskDisposition::Background => t!(
             NOTIFICATION_BACKGROUND,
             task_id = task_id,
-            status = status.as_str(),
+            status = status,
             label = label
         ),
         TaskDisposition::Monitor => t!(
             NOTIFICATION_MONITOR,
             task_id = task_id,
-            status = status.as_str(),
+            status = status,
             label = label
         ),
     }

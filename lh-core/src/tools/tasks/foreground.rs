@@ -67,7 +67,7 @@ impl TaskRegistry {
                             output_file_id: None,
                             output_path: None,
                             foreground: true,
-                            terminating: false,
+                            stop: None,
                             stall_notified: false,
                         },
                     );

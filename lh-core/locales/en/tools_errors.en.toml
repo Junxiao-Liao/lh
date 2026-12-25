@@ -59,6 +59,8 @@
 "tasks.status.signaled" = "was killed by signal %{signal}"
 "tasks.status.unknown" = "ended with an unknown outcome"
 "tasks.status.stopped" = "was stopped"
+"tasks.status.stopped_by_user" = "was stopped by the user"
+"tasks.status.not_started" = "could not be started (%{reason})"
 "tasks.notification.last_output" = "Last output:"
 "tasks.notification.full_output" = "Full output: %{path}"
 "tasks.notification.tail_empty" = "(no output yet)"

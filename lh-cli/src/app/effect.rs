@@ -193,6 +193,10 @@ pub enum Effect {
         session: String,
         child_id: lh_core::api::storage::SessionId,
     },
+    StopBackgroundCommand {
+        session: String,
+        task_id: lh_core::api::session::TaskId,
+    },
     CancelChild {
         session: String,
         child_id: lh_core::api::storage::SessionId,

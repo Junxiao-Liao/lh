@@ -13,7 +13,7 @@ use crate::{
 
 use super::{
     notification,
-    registry::{TaskRegistry, current_timestamp},
+    registry::{TaskRegistry, TaskStop, current_timestamp},
 };
 
 pub(super) async fn watch(
@@ -21,19 +21,25 @@ pub(super) async fn watch(
     task_id: TaskId,
     completion: oneshot::Receiver<RawRun>,
 ) {
-    let run = completion.await.unwrap_or_else(|_| RawRun {
-        tail: OutputTail::new(DEFAULT_OUTPUT_LIMITS),
-        exit: RawExit::Unobserved,
-        spool: None,
-        spool_failed: false,
-    });
+    let run = completion
+        .await
+        .unwrap_or_else(|_| run_without_output(RawExit::Unobserved));
     finish(registry, task_id, run).await;
 }
 
-async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
+pub(super) fn run_without_output(exit: RawExit) -> RawRun {
+    RawRun {
+        tail: OutputTail::new(DEFAULT_OUTPUT_LIMITS),
+        exit,
+        spool: None,
+        spool_failed: false,
+    }
+}
+
+pub(super) async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
     let now = current_timestamp();
     let entry = registry.take_live(&task_id);
-    let (label, disposition, output_path, output_file_id, terminating) = match &entry {
+    let (label, disposition, output_path, output_file_id, stop) = match &entry {
         Some(entry) => (
             entry
                 .description
@@ -42,17 +48,21 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
             entry.disposition,
             entry.output_path.clone(),
             entry.output_file_id.clone(),
-            entry.terminating,
+            entry.stop,
         ),
         None => (
             task_id.as_str().to_owned(),
             TaskDisposition::Background,
             None,
             None,
-            false,
+            None,
         ),
     };
-    let terminating = terminating || registry.is_shutting_down();
+    let stop = if registry.is_shutting_down() {
+        Some(TaskStop::WithSession)
+    } else {
+        stop
+    };
 
     if let Some(mut spool) = run.spool.take()
         && let Some(id) = &output_file_id
@@ -63,7 +73,7 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
             .await;
     }
 
-    let (state, exit_code) = end_state(&run.exit, terminating);
+    let (state, exit_code) = end_state(&run.exit, stop);
     let _ = registry
         .store_handle()
         .set_state(&task_id, state, exit_code, None, Some(now))
@@ -74,7 +84,7 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
         task_id.as_str(),
         &label,
         disposition,
-        &run.exit,
+        &notification::end_status(&run.exit, stop),
         run.tail.window(),
         readable_output_path.as_deref(),
     );
@@ -85,7 +95,12 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
         state,
         exit_code,
     };
-    if !terminating && state != TaskState::Interrupted {
+    let is_news_for_the_model = match stop {
+        Some(TaskStop::ByUser) => true,
+        Some(TaskStop::WithSession) => false,
+        None => state != TaskState::Interrupted,
+    };
+    if is_news_for_the_model {
         let _ = registry.admit_notification(&text, now).await;
     }
     registry
@@ -112,8 +127,8 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
     registry.admit_next_queued().await;
 }
 
-fn end_state(exit: &RawExit, terminating: bool) -> (TaskState, Option<i32>) {
-    if terminating {
+fn end_state(exit: &RawExit, stop: Option<TaskStop>) -> (TaskState, Option<i32>) {
+    if stop.is_some() {
         return (TaskState::Interrupted, None);
     }
     match exit {
