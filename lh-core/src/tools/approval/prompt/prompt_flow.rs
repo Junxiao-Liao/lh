@@ -12,9 +12,7 @@ use crate::tools::approval::{
     gate::ApprovalGate,
     grant_key::{GrantKey, GrantKeyError},
     prepare::{self, GrantPaths, PreparedAction},
-    strings::{
-        ANSWER_UNAVAILABLE, GRANT_STORE_UNAVAILABLE, GRANT_UNAVAILABLE, REJECTED_WITH_REASON,
-    },
+    strings::{ANSWER_UNAVAILABLE, GRANT_STORE_UNAVAILABLE, GRANT_UNAVAILABLE, REJECTED_BY_USER},
     verdict::{AllowBasis, AuditVerdict, Decision, GrantScope, StoredGrantScope, Verdict},
 };
 
@@ -22,6 +20,7 @@ pub(in crate::tools::approval) struct PromptRequest<'a> {
     pub action: &'a Action,
     pub prepared: &'a PreparedAction,
     pub verdict: &'a Verdict,
+    pub grants_apply: bool,
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
     pub cancel: &'a CancellationToken,
@@ -33,7 +32,7 @@ impl ApprovalGate {
         request: PromptRequest<'_>,
     ) -> Decision {
         let grant_key = resolve_grant_key(request.action, request.prepared);
-        let scopes = available_scopes(request.action, grant_key.is_ok());
+        let scopes = available_scopes(request.action, request.grants_apply && grant_key.is_ok());
         let prompt = ApprovalPrompt {
             action: request.action,
             verdict: request.verdict,
@@ -67,7 +66,7 @@ impl ApprovalGate {
                     request.call_entry,
                     request.action,
                     audit_verdict(request.verdict),
-                    t!(REJECTED_WITH_REASON, reason = request.verdict.reason()).to_string(),
+                    t!(REJECTED_BY_USER).to_string(),
                     request.now,
                 )
                 .await
@@ -208,8 +207,8 @@ fn resolve_grant_key(
     }
 }
 
-fn available_scopes(action: &Action, has_grant_key: bool) -> &'static [GrantScope] {
-    if !has_grant_key {
+fn available_scopes(action: &Action, can_be_remembered: bool) -> &'static [GrantScope] {
+    if !can_be_remembered {
         &[GrantScope::Once]
     } else if prepare::is_harness_state_write(action) {
         &[GrantScope::Once, GrantScope::Session]

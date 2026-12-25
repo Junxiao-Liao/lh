@@ -267,6 +267,7 @@ impl ApprovalGate {
                 action,
                 prepared: &prepared,
                 verdict: &verdict,
+                grants_apply: coverage == Coverage::ConsultGrants,
                 call_entry,
                 now,
                 cancel,
