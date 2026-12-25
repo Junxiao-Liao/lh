@@ -64,7 +64,7 @@ lh uninstall
 | `/subtask` | Delegate, resume, cancel, or inspect durable child subagents in a read-only in-window view (`Esc` returns) |
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/deep-research` | Run or resume a standalone deep research run with retained evidence |
-| `/reload` | Reload extensions, providers, skills, and extension config keys live; waits for a running turn, background command or subagent to finish |
+| `/reload` | Reload extensions, providers, skills, and extension config keys live; waits for a running turn, background command, subagent, side question or compaction to finish |
 | `/skills` | Browse project, user, and built-in skills and prefill an invocation with Enter |
 | `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt (`Tab` prefills) |
 | `/help` | Show the read-only command and keybinding reference |

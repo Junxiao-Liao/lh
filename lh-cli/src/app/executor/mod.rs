@@ -101,7 +101,12 @@ fn execute_background_or_ui(effect: Effect, state: &mut AppState, handles: &mut 
         Effect::RequestCompaction {
             session,
             instructions,
-        } => background::spawn_request_compaction(handles, session, instructions),
+        } => {
+            if let Some(session_state) = state.sessions.get_mut(&session) {
+                session_state.running_compactions += 1;
+            }
+            background::spawn_request_compaction(handles, session, instructions);
+        }
         Effect::LoadFiles {
             request_id,
             session,

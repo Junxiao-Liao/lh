@@ -151,3 +151,66 @@ fn a_background_command_survives_extension_changes_and_reload() {
     );
     wait_for(&mut pty, "reloaded");
 }
+
+#[test]
+fn a_reload_waits_for_a_side_question_that_outlives_the_turn() {
+    let fixture = TestFixture::new("config-reload-side");
+    let server = MockLlmServer::start_texts(vec![
+        MockTurnReply::Text {
+            text: "FIRST_REPLY".to_owned(),
+            delay_ms: 2_000,
+        },
+        MockTurnReply::GatedPartialText {
+            prefix: "SIDE_ANSWER".to_owned(),
+        },
+    ]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_tui(120, 34);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("FIRST_PROMPT\r").unwrap();
+    server.wait_for_requests(1, Duration::from_secs(5));
+    pty.write("/reload\r").unwrap();
+    wait_for(&mut pty, "extensions reload when the running work finishes");
+    pty.write("/btw SIDE_QUESTION\r").unwrap();
+    wait_for(&mut pty, "SIDE_ANSWER");
+    pty.read_for(Duration::from_secs(3));
+    server.release_holds();
+    wait_for(&mut pty, "Answer · done");
+    pty.write("\x1b").unwrap();
+    let transcript = wait_for(&mut pty, "FIRST_REPLY");
+    assert!(transcript.contains("reloaded"), "{transcript}");
+}
+
+#[test]
+fn an_extension_change_does_not_cancel_a_compaction() {
+    let fixture = TestFixture::new("config-reload-compaction");
+    let server = MockLlmServer::start_texts(vec![
+        MockTurnReply::Text {
+            text: "FIRST_REPLY".to_owned(),
+            delay_ms: 0,
+        },
+        MockTurnReply::Text {
+            text: "SUMMARY".to_owned(),
+            delay_ms: 4_000,
+        },
+    ]);
+    fixture.configured_mock_server(&server.base_url());
+    fixture.install_mock_web_tools();
+    let mut pty = fixture.spawn_tui(120, 34);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("FIRST_PROMPT\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |s| s.contains("FIRST_REPLY") && !turn_is_running(s),
+        "the first turn is finished",
+    );
+    pty.write("/compact keep the prompt\r").unwrap();
+    server.wait_for_requests(2, Duration::from_secs(5));
+
+    let page = turn_off_last_extension(&mut pty);
+    assert!(page.contains(WAITS_FOR_WORK), "{page}");
+    close_config(&mut pty);
+    let compacted = wait_for(&mut pty, "compacted");
+    assert!(!compacted.contains("request cancelled"), "{compacted}");
+    wait_for(&mut pty, "reloaded");
+}

@@ -47,6 +47,14 @@ pub(in crate::app) async fn run_pending_extension_reload(
 
 fn session_work_is_running(state: &AppState, handles: &Handles) -> bool {
     state.switching_busy()
+        || state
+            .sessions
+            .values()
+            .any(|session| session.running_compactions > 0)
+        || state
+            .overlay_stack
+            .iter()
+            .any(|overlay| matches!(overlay, Overlay::Btw(question) if question.pending))
         || !handles.submits_during_reopen.is_empty()
         || handles.bridges.values().any(SessionBridge::is_turn_running)
 }
