@@ -364,7 +364,6 @@
 "tree.active_filter" = "filter: %{query}"
 "tree.hint_edit_again" = "edit and send again"
 "tree.hint_continue" = "continue from here"
-"tree.hint_filter" = "filter"
 "tree.hint_search" = "search"
 "tree.hint_close" = "close"
 "tree.hint_apply" = "apply"

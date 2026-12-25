@@ -4,7 +4,7 @@ use lh_e2e::mock_llm::MockLlmServer;
 use lh_e2e::pty::{line_containing, wait_for, wait_for_screen};
 use serde_json::json;
 
-use super::{fixture_with, text, tool_call, wait_for_end_of_turn};
+use super::{fixture_with, open, text, tool_call, wait_for_end_of_turn};
 
 const HOURS_AHEAD_OF_UTC: u64 = 5;
 
@@ -64,4 +64,19 @@ fn the_tree_shows_local_time_and_how_each_step_ended() {
     let shown = shown_minutes(last).unwrap_or_else(|| panic!("{tree}"));
     let age = (local_minutes + 24 * 60 - shown) % (24 * 60);
     assert!(age <= 2, "shown {shown}, expected {local_minutes}: {tree}");
+}
+
+#[test]
+fn the_tree_says_what_enter_does_in_a_narrow_window() {
+    let server = MockLlmServer::start_texts(vec![text("ONLY_ANSWER")]);
+    let fixture = fixture_with("tree-footer", &server);
+    let mut pty = open(&fixture, 60, 20);
+    pty.write("only question\r").unwrap();
+    wait_for_end_of_turn(&mut pty, "ONLY_ANSWER");
+    pty.write("/tree\r").unwrap();
+    wait_for(&mut pty, "enter continue from here · esc close");
+    pty.write("\x1b[H").unwrap();
+    wait_for(&mut pty, "enter edit and send again · esc close");
+    pty.write("\x1b[F").unwrap();
+    wait_for(&mut pty, "enter continue from here · esc close");
 }

@@ -258,8 +258,6 @@ fn tree_hint_pairs(state: &TreeState) -> Vec<(&'static str, String)> {
         Some(RewindAction::RewindTo(_)) => hints.push(("enter", tr(strings::HINT_CONTINUE))),
         Some(RewindAction::Unavailable(_)) | None => {}
     }
-    hints.push(("tab", tr(strings::HINT_FILTER)));
-    hints.push(("/", tr(strings::HINT_SEARCH)));
     let esc_label = if state.search_editor.text().is_empty() {
         tr(strings::HINT_CLOSE)
     } else {

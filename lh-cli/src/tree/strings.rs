@@ -8,7 +8,6 @@ pub(super) const SHOWING: &str = "ui.showing_range";
 pub(super) const ACTIVE_FILTER: &str = "tree.active_filter";
 pub(super) const HINT_EDIT_AGAIN: &str = "tree.hint_edit_again";
 pub(super) const HINT_CONTINUE: &str = "tree.hint_continue";
-pub(super) const HINT_FILTER: &str = "tree.hint_filter";
 pub(super) const HINT_SEARCH: &str = "tree.hint_search";
 pub(super) const HINT_CLOSE: &str = "tree.hint_close";
 pub(super) const HINT_APPLY: &str = "tree.hint_apply";
