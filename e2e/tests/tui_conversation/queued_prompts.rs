@@ -65,6 +65,31 @@ fn prompts_sent_while_the_session_opens_are_all_delivered() {
 }
 
 #[test]
+fn prompts_that_cannot_be_sent_come_back_in_front_of_the_draft() {
+    let server = MockLlmServer::start_texts(Vec::new());
+    let fixture = fixture_with("returned-prompts", &server);
+    let mut pty = open(&fixture, 100, 30);
+    let _ = std::fs::remove_dir_all(fixture.sessions_dir());
+    std::fs::write(fixture.sessions_dir(), "no place for sessions").unwrap();
+    pty.write("first question\r").unwrap();
+    pty.write("second question\r").unwrap();
+    pty.write("a new draft").unwrap();
+    let screen = wait_for_screen(
+        &mut pty,
+        |screen| {
+            ["first question", "second question", "a new draft"]
+                .iter()
+                .all(|text| screen.contains(text))
+                && !screen.contains("running")
+        },
+        "all texts in the input line",
+    );
+    assert!(position(&screen, "first question") < position(&screen, "second question"));
+    assert!(position(&screen, "second question") < position(&screen, "a new draft"));
+    assert_eq!(server.request_count(), 0, "{screen}");
+}
+
+#[test]
 fn the_report_of_a_background_command_is_short_and_the_same_after_a_resume() {
     let rows = (1..=9)
         .map(|row| format!("echo row_{row}; "))

@@ -129,7 +129,7 @@ pub(super) async fn finish_session_open(
             }
         }
         Err(error) => {
-            for action in actions {
+            for action in actions.into_iter().rev() {
                 report_failed_open(&id, action, error.clone(), state, handles);
             }
         }

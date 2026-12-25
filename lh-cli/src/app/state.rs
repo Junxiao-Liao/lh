@@ -141,9 +141,9 @@ impl SessionState {
         if self.transcript.is_empty() {
             self.title.clear();
         }
-        if self.composer.is_empty() {
-            self.composer.set_text(&texts.join("\n\n"));
-        }
+        let draft = Some(self.composer.text()).filter(|draft| !draft.trim().is_empty());
+        let restored: Vec<String> = texts.iter().cloned().chain(draft).collect();
+        self.composer.set_text(&restored.join("\n\n"));
     }
 
     pub fn is_working(&self) -> bool {
