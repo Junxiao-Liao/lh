@@ -15,6 +15,8 @@ mod retention_gc;
 mod retention_in_use;
 #[path = "disk_bounds/retention_limits.rs"]
 mod retention_limits;
+#[path = "disk_bounds/retention_preview.rs"]
+mod retention_preview;
 #[path = "disk_bounds/spool_caps.rs"]
 mod spool_caps;
 #[path = "disk_bounds/wal_checkpoint.rs"]

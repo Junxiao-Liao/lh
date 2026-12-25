@@ -2,7 +2,8 @@ use std::path::Path;
 
 use crate::{
     project_state::{
-        read_last_gc_ms_at, record_last_gc_ms_at, sweep_stale_staging, user_state_roots,
+        read_last_gc_ms_at, record_last_gc_ms_at, stale_staging_bytes, sweep_stale_staging,
+        user_state_roots,
     },
     store::TimestampMs,
 };
@@ -54,21 +55,18 @@ pub async fn maybe_run_throttled_gc(
 
 pub async fn prune_storage(home: &Path, options: &PruneOptions) -> PruneReport {
     let roots = user_state_roots(home);
+    let staging_dir = roots.staging_dir();
+    let staging_bytes = if options.dry_run {
+        stale_staging_bytes(&staging_dir)
+    } else {
+        sweep_stale_staging(&staging_dir)
+    };
     let mut total = PruneReport {
         dry_run: options.dry_run,
+        staging_bytes_removed: staging_bytes,
+        bytes_reclaimed: staging_bytes,
         ..PruneReport::default()
     };
-    if options.dry_run {
-        if options.prune_caches {
-            let staging = directory_usage(&roots.staging_dir()).bytes;
-            total.staging_bytes_removed = staging;
-            total.bytes_reclaimed = total.bytes_reclaimed.saturating_add(staging);
-        }
-    } else {
-        let staging = sweep_stale_staging(&roots.staging_dir());
-        total.staging_bytes_removed = staging;
-        total.bytes_reclaimed = total.bytes_reclaimed.saturating_add(staging);
-    }
 
     for ProjectLimits { project, policy } in &options.projects {
         let project_report =

@@ -30,6 +30,7 @@ pub(crate) use roots::{
     ensure_project_metadata, migrate_legacy_root_if_needed, read_last_gc_ms_at,
     record_last_gc_ms_at, resolve_home_from_env,
 };
+pub(crate) use staging::stale_staging_bytes;
 pub use staging::{StagingDirectory, move_dir_or_copy, move_file_or_copy, sweep_stale_staging};
 pub use state_error::StateError;
 pub(crate) use state_paths::{

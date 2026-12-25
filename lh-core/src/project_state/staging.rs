@@ -72,46 +72,54 @@ impl Drop for StagingDirectory {
 }
 
 pub fn sweep_stale_staging(cache_staging_root: &Path) -> u64 {
-    let Ok(entries) = fs::read_dir(cache_staging_root) else {
-        return 0;
+    stale_staging_directories(cache_staging_root)
+        .iter()
+        .map(|path| (path, directory_bytes(path)))
+        .filter(|(path, _)| fs::remove_dir_all(path).is_ok())
+        .map(|(_, bytes)| bytes)
+        .fold(0, u64::saturating_add)
+}
+
+pub(crate) fn stale_staging_bytes(cache_staging_root: &Path) -> u64 {
+    stale_staging_directories(cache_staging_root)
+        .iter()
+        .map(|path| directory_bytes(path))
+        .fold(0, u64::saturating_add)
+}
+
+fn stale_staging_directories(cache_staging_root: &Path) -> Vec<PathBuf> {
+    fs::read_dir(cache_staging_root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| is_stale_staging_directory(path))
+        .collect()
+}
+
+fn is_stale_staging_directory(path: &Path) -> bool {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return false;
     };
-    let mut freed: u64 = 0;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(metadata) = fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if !metadata.is_dir() {
-            continue;
-        }
-        let lock_path = path.join(STAGING_LOCK_FILE);
-        let is_stale = if lock_path.is_file() {
-            match OpenOptions::new().read(true).write(true).open(&lock_path) {
-                Ok(file) => match file.try_lock_exclusive() {
-                    Ok(true) => {
-                        let _ = file.unlock();
-                        true
-                    }
-                    Ok(false) => false,
-                    Err(_) => false,
-                },
-                Err(_) => false,
-            }
-        } else {
-            metadata
-                .modified()
-                .ok()
-                .and_then(|modified| SystemTime::now().duration_since(modified).ok())
-                .is_some_and(|age| age >= ORPHAN_STAGING_MAX_AGE)
-        };
-        if is_stale {
-            let bytes = directory_bytes(&path);
-            if fs::remove_dir_all(&path).is_ok() {
-                freed = freed.saturating_add(bytes);
-            }
-        }
+    if !metadata.is_dir() {
+        return false;
     }
-    freed
+    let lock_path = path.join(STAGING_LOCK_FILE);
+    if !lock_path.is_file() {
+        return metadata
+            .modified()
+            .ok()
+            .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+            .is_some_and(|age| age >= ORPHAN_STAGING_MAX_AGE);
+    }
+    let Ok(file) = OpenOptions::new().read(true).write(true).open(&lock_path) else {
+        return false;
+    };
+    let unlocked = matches!(file.try_lock_exclusive(), Ok(true));
+    if unlocked {
+        let _ = file.unlock();
+    }
+    unlocked
 }
 
 pub fn move_file_or_copy(source: &Path, destination: &Path) -> io::Result<()> {
