@@ -46,8 +46,8 @@ impl ProcessRecord {
             .write(true)
             .create_new(true)
             .open(&path)?;
-        file.lock_exclusive()?;
         let mut record = Self { path, file };
+        record.file.lock_exclusive()?;
         record.file.write_all(&content)?;
         Ok(record)
     }
