@@ -329,3 +329,33 @@ fn an_approval_spells_out_characters_that_cannot_be_seen() {
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Understood.");
 }
+
+#[test]
+fn the_count_of_hidden_lines_is_the_whole_rest() {
+    let fixture = TestFixture::new("approval-huge");
+    let server = MockLlmServer::start(
+        vec![
+            tool_call(
+                "huge",
+                "write",
+                json!({ "path": "huge.txt", "content": "line\n".repeat(7000) }),
+            ),
+            final_text("Understood."),
+        ],
+        NEEDS_DECISION,
+    );
+    let mut pty = spawn_asking(&fixture, &server, "manual", (100, 30));
+    wait_for(&mut pty, "/model");
+    pty.write("write it\r").unwrap();
+    let asked = wait_for(&mut pty, "enter confirm");
+    let hidden = line_containing(&asked, "more lines").unwrap();
+    let count: usize = hidden
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap();
+    assert!((6900..7000).contains(&count), "{hidden}");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Understood.");
+}

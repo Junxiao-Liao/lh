@@ -75,9 +75,9 @@ pub fn draw_approval_dock(
     let middle_rows = (area.height as usize).saturating_sub(FRAME_ROWS);
     let fixed_rows = pinned.len() + choices.lines.len();
     let scrollable = body.len() + fixed_rows > middle_rows;
-    if scrollable && middle_rows > fixed_rows + 1 {
+    if scrollable && middle_rows > fixed_rows {
         let visible = middle_rows - fixed_rows - 1;
-        pinned.insert(0, hidden_lines(view.scroll, visible, body.len(), theme));
+        pinned.insert(0, hidden_lines(view, visible, body.len(), theme));
     } else if body.len() + fixed_rows < middle_rows {
         pinned.insert(0, Line::default());
     }
@@ -197,12 +197,12 @@ fn title_and_body(
     (title, body)
 }
 
-fn hidden_lines(scroll: usize, visible: usize, total: usize, theme: &Theme) -> Line<'static> {
+fn hidden_lines(view: &ApprovalView, visible: usize, total: usize, theme: &Theme) -> Line<'static> {
     let last = total.saturating_sub(visible);
-    let above = scroll.min(last);
+    let above = view.scroll.min(last);
     let below = last - above;
     let text = if below > 0 {
-        t!(LINES_BELOW, count = below)
+        t!(LINES_BELOW, count = below + view.lines_left_out())
     } else {
         t!(LINES_ABOVE, count = above)
     };
@@ -290,7 +290,7 @@ pub(super) fn render_details(
             .map(|segment| Line::styled(segment, Style::default().fg(theme.text_strong)))
             .collect(),
     };
-    let left_out = whole_lines(text).count().saturating_sub(MAX_DETAIL_LINES);
+    let left_out = lines_left_out(details);
     content
         .into_iter()
         .chain((left_out > 0).then(|| {
@@ -313,4 +313,10 @@ pub(super) fn render_details(
 
 fn whole_lines(text: &str) -> impl Iterator<Item = &str> {
     text.strip_suffix('\n').unwrap_or(text).split('\n')
+}
+
+pub(super) fn lines_left_out(details: &ActionDetails) -> usize {
+    details.text().map_or(0, |text| {
+        whole_lines(text).count().saturating_sub(MAX_DETAIL_LINES)
+    })
 }

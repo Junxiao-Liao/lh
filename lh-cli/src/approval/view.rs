@@ -9,7 +9,7 @@ use super::{
     answerer::ApprovalRequest,
     content::{ActionDetails, describe_action, describe_always},
     hidden_characters::visible_line,
-    render::render_details,
+    render::{lines_left_out, render_details},
     strings::{ALLOW_ONCE, ALLOW_PROJECT, ALLOW_SESSION, ALLOW_TRUST, DENY, TRUST, TRUST_NOTICE},
 };
 use crate::theme::Theme;
@@ -135,6 +135,10 @@ impl ApprovalView {
             ApprovalReply::Action(reply) => reply.is_closed(),
             ApprovalReply::Trust(reply) => reply.is_closed(),
         }
+    }
+
+    pub fn lines_left_out(&self) -> usize {
+        lines_left_out(&self.details)
     }
 
     pub fn detail_lines(&self, width: usize, theme: &Theme) -> Rc<Vec<Line<'static>>> {
