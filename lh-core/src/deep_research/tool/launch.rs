@@ -5,12 +5,13 @@ use crate::{
     configuration::{Configuration, ConfigurationKey},
     provider::{Provider, ThinkingKey, ThinkingValue},
     session_events::DeepResearchRunState,
+    store::DatabaseUseLock,
     tools::ToolRole,
 };
 
 use crate::deep_research::{
     database::{
-        DeepResearchDatabase, generate_run_id, open_deep_research_database,
+        DeepResearchDatabase, generate_run_id, lock_deep_research_run, open_deep_research_database,
         open_existing_deep_research_database,
     },
     error::DeepResearchError,
@@ -21,10 +22,11 @@ use crate::deep_research::{
     runner::DeepResearchRunRequest,
     store::DeepResearchStore,
     telemetry::build_completed_outcome,
-    types::{DeepResearchOutcome, DeepResearchRunRecord, DepthProfile},
+    types::{DeepResearchOutcome, DeepResearchRunId, DeepResearchRunRecord, DepthProfile},
 };
 
 pub(in crate::deep_research) struct BootstrappedRun {
+    pub run_lock: DatabaseUseLock,
     pub database: DeepResearchDatabase,
     pub run_record: DeepResearchRunRecord,
     pub provider: Arc<dyn Provider>,
@@ -64,14 +66,21 @@ pub(in crate::deep_research) async fn bootstrap_run(
             .into_names(|| request.tools.tools_with_role(ToolRole::WebFetch))
     });
 
-    let (database, run_record) = match &request.launch.resume {
-        Some(run_id) => match resume_existing_run(request, run_id).await? {
+    let run_id = request
+        .launch
+        .resume
+        .clone()
+        .unwrap_or_else(|| generate_run_id(request.now));
+    let run_lock = lock_deep_research_run(&request.workspace_root, &run_id)?;
+    let (database, run_record) = if request.launch.resume.is_some() {
+        match resume_existing_run(request, &run_id).await? {
             ResumeRunState::AlreadyCompleted(outcome) => {
                 return Ok(LaunchResolution::AlreadyCompleted(outcome));
             }
             ResumeRunState::Running(db, existing) => (db, existing),
-        },
-        None => create_fresh_run(request, &config).await?,
+        }
+    } else {
+        create_fresh_run(request, &config, run_id).await?
     };
 
     let profile = DepthProfile {
@@ -88,6 +97,7 @@ pub(in crate::deep_research) async fn bootstrap_run(
     };
 
     Ok(LaunchResolution::Ready(Box::new(BootstrappedRun {
+        run_lock,
         database,
         run_record,
         provider,
@@ -106,7 +116,7 @@ enum ResumeRunState {
 
 async fn resume_existing_run(
     request: &DeepResearchRunRequest<'_>,
-    run_id: &crate::deep_research::DeepResearchRunId,
+    run_id: &DeepResearchRunId,
 ) -> Result<ResumeRunState, DeepResearchError> {
     let Some(db) = open_existing_deep_research_database(&request.workspace_root, run_id).await?
     else {
@@ -137,6 +147,7 @@ async fn resume_existing_run(
 async fn create_fresh_run(
     request: &DeepResearchRunRequest<'_>,
     config: &Configuration,
+    run_id: DeepResearchRunId,
 ) -> Result<(DeepResearchDatabase, DeepResearchRunRecord), DeepResearchError> {
     let question = request
         .launch
@@ -159,7 +170,6 @@ async fn create_fresh_run(
         .parallel
         .unwrap_or_else(|| DeepResearchParallelKey::resolve(config));
     let token_budget = request.launch.token_budget.unwrap_or(profile.token_budget);
-    let run_id = generate_run_id(request.now);
     let db = open_deep_research_database(&request.workspace_root, &run_id).await?;
     let store = DeepResearchStore::new(&db);
     let record = DeepResearchRunRecord {

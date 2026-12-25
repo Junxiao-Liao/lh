@@ -50,7 +50,8 @@ pub(super) async fn take_inventory(project_dir: &Path) -> ProjectInventory {
             .into_iter()
             .map(|(id, db_path)| {
                 let last_used_ms = db_modified_ms(&db_path);
-                stored_item(id, db_path, last_used_ms, false)
+                let in_use = is_db_locked(&db_path);
+                stored_item(id, db_path, last_used_ms, in_use)
             })
             .collect(),
         total_bytes: directory_usage(project_dir).bytes,

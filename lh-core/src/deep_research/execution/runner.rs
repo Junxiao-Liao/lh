@@ -61,6 +61,7 @@ pub(crate) async fn run(
     request: DeepResearchRunRequest<'_>,
 ) -> Result<DeepResearchOutcome, DeepResearchError> {
     let BootstrappedRun {
+        run_lock: _run_lock,
         database,
         mut run_record,
         provider,

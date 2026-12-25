@@ -8,7 +8,7 @@ use super::strings::{
     CONTRACT_MISMATCH, INTERRUPTED, INVALID_DEPTH, INVALID_GAP_STATUS, INVALID_PASSAGE_ID,
     INVALID_SOURCE_KIND, INVALID_SOURCE_STATUS, INVALID_STATE, INVALID_STEP_STATE,
     INVALID_STOP_REASON, INVALID_VERDICT, IO_FAILED, MODEL_RESOLUTION_FAILED,
-    MODEL_RESPONSE_INVALID, PASSAGE_NOT_FOUND, PROVIDER_FAILED, RUN_NOT_FOUND,
+    MODEL_RESPONSE_INVALID, PASSAGE_NOT_FOUND, PROVIDER_FAILED, RUN_IN_USE, RUN_NOT_FOUND,
 };
 
 #[derive(Debug)]
@@ -31,6 +31,9 @@ pub enum DeepResearchError {
         detail: String,
     },
     RunNotFound {
+        run_id: String,
+    },
+    RunInUse {
         run_id: String,
     },
     PassageNotFound {
@@ -110,6 +113,9 @@ impl fmt::Display for DeepResearchError {
             }
             Self::RunNotFound { run_id } => {
                 write!(f, "{}", t!(RUN_NOT_FOUND, run_id = run_id))
+            }
+            Self::RunInUse { run_id } => {
+                write!(f, "{}", t!(RUN_IN_USE, run_id = run_id))
             }
             Self::PassageNotFound { run_id, passage_id } => {
                 write!(
