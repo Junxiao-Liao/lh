@@ -40,7 +40,7 @@
 "acp.tree_empty" = "empty transcript"
 "acp.tree_leaf_moved" = "active leaf moved to entry #%{ordinal}"
 "acp.subtask_parked" = "subtask parked for next boundary"
-"acp.subtask_completed" = "subtask %{agent} completed: %{report}"
+"acp.subtask_ended" = "subtask %{agent} %{state}: %{report}"
 "acp.subtask_detached" = "subtask detached: %{child}"
 "acp.no_skills" = "no skills discovered"
 "acp.use_model_selector" = "use the ACP Model selector (session/set_config_option model) to change models"

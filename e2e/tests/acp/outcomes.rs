@@ -62,3 +62,44 @@ async fn a_command_that_exits_with_an_error_is_a_failed_tool_call() {
     );
     let _ = client.child.kill().await;
 }
+
+#[tokio::test]
+async fn a_subtask_that_failed_is_not_called_completed() {
+    let server = MockLlmServer::start_texts(vec![MockTurnReply::Status {
+        status: 400,
+        content_type: "application/json",
+        body: json!({ "error": { "message": "the model refused the task" } }).to_string(),
+    }]);
+    let fixture = fixture_with("acp-subtask-failed", &server).await;
+    let mut client = fixture.spawn_acp().await;
+    client.initialize_v1().await;
+    let session_id = client.new_session(&fixture.root).await;
+    let response = client
+        .call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "/subtask general count the files" }],
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    let shown = json!(client.notifications).to_string();
+    assert!(
+        shown.contains("subtask general failed: ") && shown.contains("the model refused the task"),
+        "{response} {shown}"
+    );
+
+    let refused = client
+        .call(
+            "session/prompt",
+            json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "/subtask" }] }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(
+        refused["error"]["message"], refused["error"]["data"],
+        "{refused}"
+    );
+    let _ = client.child.kill().await;
+}

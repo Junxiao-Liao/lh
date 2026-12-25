@@ -299,8 +299,9 @@ async fn cmd_subtask(
         },
         Ok(SubtaskOutcome::Recorded(report)) => SlashDisposition::Handled {
             output: t!(
-                acp_strings::SUBTASK_COMPLETED,
+                acp_strings::SUBTASK_ENDED,
                 agent = report.agent.as_str(),
+                state = report.status.as_str(),
                 report = report.report.as_str()
             )
             .to_string(),
