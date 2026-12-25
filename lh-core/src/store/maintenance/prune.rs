@@ -1,17 +1,17 @@
-use std::path::Path;
+use std::{fs, path::Path};
 
 use crate::{
     project_state::{
-        read_last_gc_ms_at, record_last_gc_ms_at, stale_staging_bytes, sweep_stale_staging,
-        user_state_roots,
+        UserStateRoots, read_last_gc_ms_at, record_last_gc_ms_at, stale_staging_bytes,
+        sweep_stale_staging, user_state_roots,
     },
     store::TimestampMs,
 };
 
 use super::{
-    inspect::directory_usage,
+    inspect::{directory_usage, is_lock_file_held},
     items::take_inventory,
-    keys::{GC_INTERVAL_MS, StoragePolicy},
+    keys::{ACTIVE_SANDBOXES_DIRECTORY, GC_INTERVAL_MS, StoragePolicy},
     prune_report::PruneReport,
     removal::{carry_out, clear_directory_contents, compact_database},
     removal_plan::plan_removal,
@@ -83,18 +83,41 @@ pub async fn prune_storage(home: &Path, options: &PruneOptions) -> PruneReport {
     }
 
     if options.prune_caches {
-        for cache_dir in [roots.sandbox_cache_dir(), roots.mcp_catalog_cache_dir()] {
-            let freed = if options.dry_run {
-                directory_usage(&cache_dir).bytes
-            } else {
-                clear_directory_contents(&cache_dir)
-            };
-            total.cache_bytes_removed = total.cache_bytes_removed.saturating_add(freed);
-            total.bytes_reclaimed = total.bytes_reclaimed.saturating_add(freed);
-        }
+        total = total.merged(prune_caches(&roots, options.dry_run));
     }
 
     total
+}
+
+fn prune_caches(roots: &UserStateRoots, dry_run: bool) -> PruneReport {
+    let sandbox_cache = roots.sandbox_cache_dir();
+    let sandbox_cache_kept = is_sandbox_cache_in_use(&sandbox_cache);
+    let unused_sandbox_cache = (!sandbox_cache_kept).then_some(sandbox_cache);
+    let freed = unused_sandbox_cache
+        .into_iter()
+        .chain([roots.mcp_catalog_cache_dir()])
+        .map(|directory| {
+            if dry_run {
+                directory_usage(&directory).bytes
+            } else {
+                clear_directory_contents(&directory)
+            }
+        })
+        .fold(0, u64::saturating_add);
+    PruneReport {
+        cache_bytes_removed: freed,
+        bytes_reclaimed: freed,
+        sandbox_cache_kept,
+        ..PruneReport::default()
+    }
+}
+
+fn is_sandbox_cache_in_use(sandbox_cache: &Path) -> bool {
+    fs::read_dir(sandbox_cache.join(ACTIVE_SANDBOXES_DIRECTORY))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| is_lock_file_held(&entry.path()))
 }
 
 pub async fn prune_project(

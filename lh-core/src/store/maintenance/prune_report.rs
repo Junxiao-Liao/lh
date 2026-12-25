@@ -10,6 +10,7 @@ pub struct PruneReport {
     pub staging_bytes_removed: u64,
     pub cache_bytes_removed: u64,
     pub bytes_reclaimed: u64,
+    pub sandbox_cache_kept: bool,
     pub dry_run: bool,
 }
 
@@ -94,6 +95,7 @@ impl PruneReport {
                 .cache_bytes_removed
                 .saturating_add(other.cache_bytes_removed),
             bytes_reclaimed: self.bytes_reclaimed.saturating_add(other.bytes_reclaimed),
+            sandbox_cache_kept: self.sandbox_cache_kept || other.sandbox_cache_kept,
             dry_run: self.dry_run || other.dry_run,
         }
     }

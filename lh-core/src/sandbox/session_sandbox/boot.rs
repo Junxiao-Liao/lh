@@ -15,6 +15,7 @@ use crate::sandbox::{
     runtime,
     settings::{GuestConfig, SandboxSettings},
 };
+use crate::store::ACTIVE_SANDBOXES_DIRECTORY;
 
 use super::directory_masks;
 
@@ -57,7 +58,7 @@ impl Drop for SandboxInstanceLock {
 }
 
 pub(in crate::sandbox) fn active_sandboxes_dir(cache_dir: &Path) -> PathBuf {
-    cache_dir.join("active-sandboxes")
+    cache_dir.join(ACTIVE_SANDBOXES_DIRECTORY)
 }
 
 pub(in crate::sandbox) fn remove_sandbox_lock_file(cache_dir: &Path, name: &str) {
@@ -82,16 +83,16 @@ pub(super) async fn start_guest(
     cancel: &CancellationToken,
     on_progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<(Sandbox, SandboxInstanceLock), SandboxError> {
-    Box::pin(runtime::ensure_backend(cache_dir, cancel, &|progress| {
-        on_progress(&progress.message);
-    }))
-    .await?;
     let name = sandbox_name(session_id);
     let instance_lock = SandboxInstanceLock::try_acquire(cache_dir, &name).ok_or_else(|| {
         SandboxError::BootFailed {
             detail: format!("sandbox lock busy for {name}"),
         }
     })?;
+    Box::pin(runtime::ensure_backend(cache_dir, cancel, &|progress| {
+        on_progress(&progress.message);
+    }))
+    .await?;
     directory_masks::create_host_directories(&config.mounts.masks)?;
     let sandbox = Box::pin(build_sandbox(&name, config, cancel, &|progress| {
         on_progress(&progress.message);

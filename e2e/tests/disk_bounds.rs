@@ -5,6 +5,8 @@
     clippy::indexing_slicing
 )]
 
+#[path = "disk_bounds/retention_caches.rs"]
+mod retention_caches;
 #[path = "disk_bounds/retention_conversations.rs"]
 mod retention_conversations;
 #[path = "disk_bounds/retention_deep_research.rs"]

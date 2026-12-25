@@ -102,7 +102,7 @@ At most once a day, after it has opened a session, `lh` removes old data from th
 | `lh login [provider]` | Sign in to a configured provider interactively from the terminal |
 | `lh acp [--login]` | Serve the [Agent Client Protocol](https://agentclientprotocol.com/) (v1 and v2) over stdio (or run terminal login with `--login`) |
 | `lh sandbox setup [--image <ref>]` | Install the Linux microVM sandbox runtime and cache the guest image (`bundled`; invoked automatically by `install.sh` and `lh update`) |
-| `lh storage [status [--all-projects] \| prune [--caches] [--all-projects] [--dry-run]]` | Show disk usage, or remove expired sessions, research runs, output and staging files (`--caches` adds sandbox and MCP catalog caches) |
+| `lh storage [status [--all-projects] \| prune [--caches] [--all-projects] [--dry-run]]` | Show disk usage, or remove expired sessions, research runs, output and staging files (`--caches` adds the MCP catalog cache and, unless a running `lh` uses it, the sandbox cache) |
 | `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant, refresh unmodified official extensions, and ensure sandbox setup on `bundled` |
 | `lh uninstall [-y\|--yes] [--purge]` | Remove the `lh` binary (asks whether to also remove user-space files; `--purge`, alias `--remove-data`, removes them) |
 | `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |

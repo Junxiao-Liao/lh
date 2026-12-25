@@ -18,6 +18,7 @@ pub const STORAGE_STATUS_NEVER: &str = "cli.storage.status_never";
 pub const STORAGE_PRUNE_DONE: &str = "cli.storage.prune_done";
 pub const STORAGE_PRUNE_DRY_RUN: &str = "cli.storage.prune_dry_run";
 pub const STORAGE_PRUNE_REFUSED: &str = "cli.storage.prune_refused";
+pub const STORAGE_PRUNE_SANDBOX_KEPT: &str = "cli.storage.prune_sandbox_kept";
 pub const STORAGE_PRUNE_SKIPPED: &str = "cli.storage.prune_skipped";
 pub const UNKNOWN_SUBCOMMAND: &str = "cli.unknown_subcommand";
 pub const EXEC_PROMPT_BOTH: &str = "cli.exec.prompt_both";

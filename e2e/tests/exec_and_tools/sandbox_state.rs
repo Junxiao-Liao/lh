@@ -1,4 +1,4 @@
-use std::fs;
+use std::{fs, process::Stdio, time::Duration};
 
 use lh_e2e::{
     fixtures::{TestFixture, execute_statements},
@@ -8,9 +8,9 @@ use serde_json::json;
 
 const SMALL_IMAGE: &str = "debian:bookworm-slim";
 
-fn home_directory_workspace() -> TestFixture {
+fn home_directory_workspace(tag: &str) -> TestFixture {
     let short_enough_for_unix_sockets =
-        std::env::temp_dir().join(format!("lh-{}", std::process::id()));
+        std::env::temp_dir().join(format!("lh-{tag}-{}", std::process::id()));
     let home = short_enough_for_unix_sockets.join("home");
     fs::create_dir_all(&home).unwrap();
     fs::write(home.join("AGENTS.md"), "# home\n").unwrap();
@@ -21,28 +21,36 @@ fn home_directory_workspace() -> TestFixture {
     }
 }
 
-fn bash_then_done(call_id: &str, command: &str) -> MockLlmServer {
-    MockLlmServer::start(
-        vec![
-            MockTurnReply::ToolCall {
-                call_id: call_id.to_owned(),
-                name: "bash".to_owned(),
-                args: json!({ "command": command, "description": "look at lh data" }),
-            },
-            MockTurnReply::Text {
-                text: "done".to_owned(),
-                delay_ms: 0,
-            },
-        ],
-        "ALLOW",
+fn bash(call_id: &str, command: &str) -> MockTurnReply {
+    MockTurnReply::ToolCall {
+        call_id: call_id.to_owned(),
+        name: "bash".to_owned(),
+        args: json!({ "command": command, "description": "look at lh data" }),
+    }
+}
+
+fn done() -> MockTurnReply {
+    MockTurnReply::Text {
+        text: "done".to_owned(),
+        delay_ms: 0,
+    }
+}
+
+async fn use_small_image(fixture: &TestFixture) {
+    execute_statements(
+        &fixture.global_config_db(),
+        &[&format!(
+            "INSERT OR REPLACE INTO configuration (key, value, updated_at_ms) VALUES ('sandbox.image', '{SMALL_IMAGE}', 1)"
+        )],
     )
+    .await;
 }
 
 #[tokio::test]
 async fn the_sandbox_refuses_to_start_inside_the_data_of_lh() {
     let fixture = TestFixture::new("sandbox-inside-state");
     fixture.suppress_official_extensions();
-    let server = bash_then_done("inside-state", "pwd");
+    let server = MockLlmServer::start(vec![bash("inside-state", "pwd"), done()], "ALLOW");
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model("mock/m1").await;
 
@@ -66,7 +74,7 @@ async fn the_sandbox_refuses_to_start_inside_the_data_of_lh() {
 
 #[tokio::test]
 async fn commands_in_the_sandbox_cannot_see_the_data_of_lh_in_a_home_directory_workspace() {
-    let fixture = home_directory_workspace();
+    let fixture = home_directory_workspace("a");
     fixture.suppress_official_extensions();
     let roots = fixture.roots();
     let data = roots.data_dir().display().to_string();
@@ -80,16 +88,10 @@ async fn commands_in_the_sandbox_cannot_see_the_data_of_lh_in_a_home_directory_w
          umount '{data}' 2>/dev/null && echo unmounted; \
          echo finished"
     );
-    let server = bash_then_done("look", &command);
+    let server = MockLlmServer::start(vec![bash("look", &command), done()], "ALLOW");
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model("mock/m1").await;
-    execute_statements(
-        &fixture.global_config_db(),
-        &[&format!(
-            "INSERT OR REPLACE INTO configuration (key, value, updated_at_ms) VALUES ('sandbox.image', '{SMALL_IMAGE}', 1)"
-        )],
-    )
-    .await;
+    use_small_image(&fixture).await;
 
     fixture.run_exec(&["--json", "--allow-mutations", "look around"]);
 
@@ -105,4 +107,42 @@ async fn commands_in_the_sandbox_cannot_see_the_data_of_lh_in_a_home_directory_w
         "the rest of the workspace stays writable"
     );
     assert!(!roots.data_dir().join("planted").exists());
+}
+
+#[tokio::test]
+async fn pruning_caches_keeps_the_runtime_of_a_running_guest() {
+    let fixture = home_directory_workspace("b");
+    fixture.suppress_official_extensions();
+    let server = MockLlmServer::start(
+        vec![bash("first", "echo first-command"), MockTurnReply::Hold],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+    use_small_image(&fixture).await;
+
+    let mut running = fixture
+        .command(&["exec", "--json", "--allow-mutations", "keep a guest open"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let turn_review_and_next_turn = 3;
+    server
+        .wait_for_requests_async(turn_review_and_next_turn, Duration::from_secs(120))
+        .await;
+    assert!(tool_output(&server, "first").contains("first-command"));
+
+    let pruned = fixture.run_lh(&["storage", "prune", "--caches"]);
+    let report = String::from_utf8_lossy(&pruned.stdout).into_owned();
+    assert!(report.contains("sandbox cache kept"), "{report}");
+    assert!(report.contains("caches 0 B"), "{report}");
+
+    server.release_holds();
+    assert!(running.wait().unwrap().success());
+    let pruned = fixture.run_lh(&["storage", "prune", "--caches"]);
+    let report = String::from_utf8_lossy(&pruned.stdout).into_owned();
+    assert!(!report.contains("sandbox cache kept"), "{report}");
+    assert!(!report.contains("caches 0 B"), "{report}");
 }

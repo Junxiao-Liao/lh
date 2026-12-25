@@ -128,7 +128,11 @@ pub async fn run_storage_prune(
         )
         .to_string()
     });
+    let kept_line = report
+        .sandbox_cache_kept
+        .then(|| t!(strings::STORAGE_PRUNE_SANDBOX_KEPT).to_string());
     Ok(std::iter::once(prune_summary(&report))
+        .chain(kept_line)
         .chain(skipped_lines)
         .collect::<Vec<_>>()
         .join("\n"))

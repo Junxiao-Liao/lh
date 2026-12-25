@@ -25,6 +25,8 @@ pub(crate) use connect::{
 pub(crate) use database_use_lock::DatabaseUseLock;
 pub use error::DatabaseError;
 pub(crate) use lazy_database::LazyDatabase;
+#[cfg(feature = "sandbox")]
+pub(crate) use maintenance::ACTIVE_SANDBOXES_DIRECTORY;
 pub use maintenance::{
     CacheStorageStatus, DEFAULT_MAX_DEEP_RESEARCH_RUNS_PER_PROJECT, DEFAULT_MAX_PROJECT_BYTES,
     DEFAULT_MAX_SESSION_AGE_DAYS, DEFAULT_MAX_SESSIONS_PER_PROJECT, GC_INTERVAL_MS, ProjectLimits,

@@ -8,7 +8,7 @@ use super::{
     error::SandboxError,
     progress::{STRUCTURED_PROGRESS_INTERVAL, SandboxProgress, SandboxProgressStage},
     runtime::{ensure_backend, runtime_already_installed},
-    session_sandbox::create_with_cancellation,
+    session_sandbox::{SandboxInstanceLock, create_with_cancellation},
 };
 
 const IMAGE_PULL_ATTEMPTS: usize = 2;
@@ -38,6 +38,8 @@ pub async fn setup_sandbox(
     if cancel.is_cancelled() {
         return Err(SandboxError::Interrupted);
     }
+    let _cache_in_use =
+        SandboxInstanceLock::try_acquire(cache_dir, &format!("lh-setup-{}", std::process::id()));
     let kvm_available = kvm_accessible();
     let had_runtime = Box::pin(runtime_already_installed(cache_dir)).await;
     on_progress(&SandboxProgress::status(
