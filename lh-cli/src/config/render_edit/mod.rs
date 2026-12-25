@@ -1,6 +1,7 @@
 mod drawer;
 mod drawer_fields;
 mod fields;
+mod mcp_servers;
 
 use rust_i18n::t;
 

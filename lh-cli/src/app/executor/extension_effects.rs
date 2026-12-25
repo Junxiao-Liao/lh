@@ -9,7 +9,7 @@ use crate::{
         session_open::spawn_session_open,
         state::{AppState, Overlay, PendingSessionAction, ToastKind},
     },
-    config::ExtensionConfigApply,
+    config::{ExtensionConfigApply, McpServerChange},
     engine::{SessionBridge, now_ms},
     startup::{Handles, ReloadReport},
 };
@@ -54,8 +54,7 @@ async fn apply_extension_config(
 ) -> Result<String, String> {
     let name = apply.name.as_str();
     let scope = apply.scope.as_str();
-    let has_changes =
-        apply.write_enabled || !apply.config_changes.is_empty() || !apply.secret_changes.is_empty();
+    let has_changes = apply.has_changes();
     save_extension_changes(&apply, handles)
         .await
         .map_err(|detail| {
@@ -117,6 +116,16 @@ async fn save_extension_changes(
             .put(&provider_id, secret_name, &credential, now)
             .await
             .map_err(|error| error.to_string())?;
+    }
+    for change in &apply.mcp_server_changes {
+        let servers = handles.runtime.mcp_servers();
+        match change {
+            McpServerChange::Remove { scope, name } => {
+                servers.remove(*scope, name).await.map(|_| ())
+            }
+            McpServerChange::Put(config) => servers.put(config.scope, config, now).await,
+        }
+        .map_err(|error| error.to_string())?;
     }
     if apply.write_enabled {
         handles

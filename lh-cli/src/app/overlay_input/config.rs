@@ -150,6 +150,7 @@ fn handle_config_extension_drawer(
         &surface.edit,
         Some(ConfigEdit::ExtensionDrawer(drawer)) if drawer.is_editing_text()
     );
+    surface.message = None;
     if matches!(key, Key::Esc) {
         let outcome = surface.cancel();
         return finish_config(state, surface, outcome);
@@ -193,6 +194,12 @@ fn handle_config_extension_drawer(
         Key::Char(' ') => {
             if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut surface.edit {
                 drawer.toggle_space();
+            }
+        }
+        Key::Ctrl('r') => {
+            if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut surface.edit {
+                surface.message = drawer.remove_or_restore_focused_server();
+                surface.message_is_error = false;
             }
         }
         _ => {}

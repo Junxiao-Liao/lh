@@ -6,7 +6,7 @@
 
 - **State outside the workspace**: configuration, sessions, memory and caches live in the OS user directories, so `lh` never writes into a project's `.agents/` (see [State and storage](#state-and-storage))
 - **Lua extensions ([mlua](https://github.com/mlua-rs/mlua))**: model providers (Anthropic, OpenAI, Gemini, OpenRouter, or custom), MCP, web fetch, and web search are inspectable, overridable extensions with schema-validated config and secrets that toggle individually and hot-reload with `/reload`
-- **MCP client**: the `mcp` extension connects stdio and Streamable HTTP servers and does nothing until one is configured. The model sees a short catalog, looks up tool schemas with `mcp_search`, calls tools with `mcp_call`, and can combine several calls in a sandboxed Lua script with `mcp_run`; every call passes the approval gate
+- **MCP client**: the `mcp` extension connects stdio and Streamable HTTP servers, managed in `/config` (Extensions, `mcp`) or with `lh ext mcp`, and does nothing until one is configured. The model sees a short catalog, looks up tool schemas with `mcp_search`, calls tools with `mcp_call`, and can combine several calls in a sandboxed Lua script with `mcp_run`; every call passes the approval gate
 - **Web tools**: `web_fetch` and `web_search` (DuckDuckGo) are on by default. Alternative backends are off until enabled: search (`search_searxng`, `search_openserp`, `search_ddgs`), fetch (`fetch_trafilatura`, `fetch_scrapling`, `fetch_crawl4ai`, `fetch_firecrawl`), and both (`web_searxncrawl`, `web_searcharvester`)
 - **Durable subagents**: child agents can be spawned, resumed, cancelled and inspected; a resumed child continues its own stored conversation, and background children keep running when the parent turn is interrupted
 - **Optional Linux microVM sandbox**: isolate shell commands inside a [microsandbox](https://github.com/microsandbox/microsandbox) microVM (`bundled` build) with `lh` state kept outside the guest, no host credentials, and mediated egress
@@ -73,7 +73,7 @@ There is no `/setup` command: an unconfigured interactive launch opens onboardin
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
-In `/config`, extension changes made while work is running are saved at once and take effect when that work finishes, so nothing is interrupted. Project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
+In `/config`, extension changes made while work is running are saved at once and take effect when that work finishes, so nothing is interrupted. The `mcp` extension's settings also list the MCP servers, where servers can be added, edited, switched off and removed; changing a global server while the scope is `project` saves a copy for that project. Project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
 
 ## State and storage
 
@@ -115,7 +115,7 @@ At most once a day `lh` removes old data from the current project: by default se
 
 ACP clients may send `systemPrompt` in `append` mode when creating, loading, resuming, or forking a session. `lh` accepts text blocks, places them before its own dynamic context in parent requests, and never turns them into user messages or passes them to child agents. They stay in memory for the running ACP host: a later lifecycle request that omits the field keeps them, one that supplies a prompt replaces them, and an empty list clears them. A new ACP host or client should send them again.
 
-Mode, model and reasoning-effort changes over ACP apply to that session only and do not write configuration. `lh` does not accept MCP server definitions from the ACP client (protocol v1 initialization advertises `mcpCapabilities.stdio` as `false`); configure MCP servers with `lh ext mcp` instead.
+Mode, model and reasoning-effort changes over ACP apply to that session only and do not write configuration. `lh` does not accept MCP server definitions from the ACP client (protocol v1 initialization advertises `mcpCapabilities.stdio` as `false`); configure MCP servers in `/config` or with `lh ext mcp` instead.
 
 ## Development verification
 

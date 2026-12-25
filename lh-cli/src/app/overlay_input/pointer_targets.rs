@@ -117,11 +117,7 @@ pub(super) fn handle_config_click(
             let mut in_drawer = false;
             if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
                 if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut surface.edit {
-                    if !drawer.is_editing_text() {
-                        let was_selected = drawer.focused_field == index;
-                        drawer.focused_field = index.min(drawer.fields.len().saturating_sub(1));
-                        activate |= was_selected;
-                    }
+                    activate |= drawer.focus_clicked_row(index);
                     in_drawer = true;
                 } else {
                     let was_selected = surface.route != crate::config::ConfigRoute::Hub

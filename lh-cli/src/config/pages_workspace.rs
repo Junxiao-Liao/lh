@@ -114,13 +114,13 @@ pub(super) fn build_extensions_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem
         }
         items.push(section_header(&tr(section.title_key())));
         for ext in group {
-            items.push(extension_summary_row(ext));
+            items.push(extension_summary_row(ext, snapshot));
         }
     }
     items
 }
 
-fn extension_summary_row(ext: &ExtensionSummary) -> ConfigItem {
+fn extension_summary_row(ext: &ExtensionSummary, snapshot: &ConfigSnapshot) -> ConfigItem {
     let needs_config = ext.needs_config();
     let status_badge = if needs_config && !ext.enabled {
         tr(super::strings::EXT_BADGE_NEEDS_CONFIG)
@@ -142,6 +142,14 @@ fn extension_summary_row(ext: &ExtensionSummary) -> ConfigItem {
             super::strings::FORMAT_ROLE_PROVIDER,
             &[("{id}", provider_id)],
         )
+    } else if ext.manages_mcp_servers() {
+        let names: std::collections::BTreeSet<&str> = snapshot
+            .mcp_servers
+            .iter()
+            .map(|server| server.name.as_str())
+            .collect();
+        let count = names.len().to_string();
+        tr_replace(super::strings::MCP_SERVER_COUNT, &[("{count}", &count)])
     } else if ext.tools.len() == 1
         && let Some(only) = ext.tools.first()
     {

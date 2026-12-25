@@ -87,7 +87,7 @@ impl ConfigSurface {
             picker.scope = self.target_scope;
         }
         if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut self.edit {
-            drawer.scope = self.target_scope;
+            drawer.set_scope(self.target_scope);
         }
     }
 

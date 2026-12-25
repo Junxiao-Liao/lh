@@ -235,7 +235,7 @@ impl ConfigSurface {
             self.model_list_scroll = None;
         }
         if let Some(ConfigEdit::ExtensionDrawer(mut drawer)) = self.edit.take() {
-            if drawer.cancel_field_edit() {
+            if drawer.close_inner_layer() {
                 self.edit = Some(ConfigEdit::ExtensionDrawer(drawer));
                 return ConfigOutcome::None;
             }

@@ -88,6 +88,10 @@ impl ExtensionSummary {
         }
     }
 
+    pub fn manages_mcp_servers(&self) -> bool {
+        self.name == "mcp"
+    }
+
     pub fn needs_config(&self) -> bool {
         !self.validation_issues.is_empty()
     }
@@ -117,6 +121,7 @@ pub struct ConfigSnapshot {
     pub grants: Vec<super::grants::GrantEntry>,
     pub sandbox_range: Option<Vec<String>>,
     pub extensions: Vec<ExtensionSummary>,
+    pub mcp_servers: Vec<lh_core::api::mcp::McpServerConfig>,
     pub search_tools: Vec<String>,
     pub fetch_tools: Vec<String>,
     pub model_levels: std::collections::HashMap<String, Vec<String>>,

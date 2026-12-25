@@ -9,6 +9,8 @@
 mod composer;
 #[path = "tui_core/config_extensions.rs"]
 mod config_extensions;
+#[path = "tui_core/config_mcp_servers.rs"]
+mod config_mcp_servers;
 #[path = "tui_core/config_overlay.rs"]
 mod config_overlay;
 #[path = "tui_core/config_reload.rs"]
