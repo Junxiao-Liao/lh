@@ -1,7 +1,18 @@
+local max_extracted_results = 5
+
 local function url_encode(text)
     return (text:gsub("([^%w%-_%.~])", function(ch)
         return string.format("%%%02X", string.byte(ch))
     end))
+end
+
+local function extracted_text(item)
+    local extracted = type(item.extracted) == "table" and item.extracted or {}
+    local text = extracted.content
+    if type(text) == "string" and text ~= "" then
+        return text
+    end
+    return nil
 end
 
 local schema = {
@@ -21,7 +32,7 @@ local schema = {
         },
         extract_markdown = {
             type = "boolean",
-            description = "Optional override to extract markdown content from result pages",
+            description = "Whether to also return the page text of the top 5 results as markdown in content; overrides the configured default",
         },
     },
     required = { "query" },
@@ -58,19 +69,22 @@ register_tool(
             .. "&limit="
             .. tostring(limit)
             .. "&extract="
-            .. (extract and "true" or "false")
+            .. (extract and tostring(math.min(limit, max_extracted_results)) or "0")
         local response = fetch(url, {
             method = "GET",
             headers = {
                 ["User-Agent"] = "lh/0.7",
                 ["Accept"] = "application/json",
             },
-            max_bytes = 524288,
+            max_bytes = 1048576,
             timeout_seconds = timeout_secs,
         })
         local status = tonumber(response.status) or 0
         if status < 200 or status >= 300 then
             error("OpenSERP search failed (HTTP " .. tostring(status) .. ")")
+        end
+        if response.truncated then
+            error("the OpenSERP reply is larger than 1 MiB; ask for fewer results or turn extract_markdown off")
         end
         local decoded = json.decode(tostring(response.body or "[]"))
         local raw_results = type(decoded) == "table" and (decoded.results or decoded) or {}
@@ -80,15 +94,12 @@ register_tool(
                 break
             end
             if type(item) == "table" and type(item.url) == "string" and item.url ~= "" then
-                local entry = {
+                results[#results + 1] = {
                     title = tostring(item.title or item.url),
                     url = item.url,
                     snippet = tostring(item.description or item.snippet or ""),
+                    content = extracted_text(item),
                 }
-                if type(item.markdown) == "string" and item.markdown ~= "" then
-                    entry.markdown = item.markdown
-                end
-                results[#results + 1] = entry
             end
         end
         return {

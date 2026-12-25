@@ -130,3 +130,92 @@ fn searcharvester_sends_the_client_header_and_reads_every_page_of_an_article() {
         outputs[2]
     );
 }
+
+fn openserp(request: &WebRequest) -> WebReply {
+    if request.method != "GET" || request.path != "/google/search" {
+        return WebReply::raw_json(404, r#"{"error":"not found"}"#);
+    }
+    let extracted_results = request
+        .query
+        .split('&')
+        .find_map(|parameter| parameter.strip_prefix("extract="))
+        .map_or(0, |depth| match depth {
+            "true" => 1,
+            "false" => 0,
+            number => number.parse::<usize>().unwrap_or(0),
+        });
+    let results: Vec<Value> = (1..=3)
+        .map(|rank| {
+            let mut result = json!({
+                "rank": rank,
+                "type": "organic",
+                "engine": "google",
+                "title": format!("Hit {rank}"),
+                "url": format!("https://example.invalid/{rank}"),
+                "domain": "example.invalid",
+                "snippet": format!("snippet {rank}")
+            });
+            if rank <= extracted_results {
+                result["extracted"] = match rank {
+                    2 => json!({ "error": "page is gone" }),
+                    _ => json!({ "format": "markdown", "content": format!("# Page {rank}") }),
+                };
+            }
+            result
+        })
+        .collect();
+    WebReply::json(200, &json!({ "meta": {}, "results": results }))
+}
+
+#[test]
+fn openserp_returns_the_extracted_text_of_the_top_results() {
+    let fixture = TestFixture::new("openserp-extract");
+    fixture.suppress_official_extensions();
+    let server = MockWebBackendServer::start(openserp);
+    enable_backend(
+        &fixture,
+        "search_openserp",
+        &[
+            &format!("base_url={}", server.base_url()),
+            "extract_markdown=true",
+        ],
+    );
+
+    let outputs = call_tools(
+        &fixture,
+        &[
+            ("openserp_search", json!({ "query": "pages", "limit": 3 })),
+            (
+                "openserp_search",
+                json!({ "query": "pages", "limit": 1, "extract_markdown": false }),
+            ),
+        ],
+    );
+
+    assert_eq!(
+        parse_output(&outputs[0]),
+        json!({
+            "engine": "google",
+            "backend": "openserp",
+            "results": [
+                {
+                    "title": "Hit 1",
+                    "url": "https://example.invalid/1",
+                    "snippet": "snippet 1",
+                    "content": "# Page 1"
+                },
+                { "title": "Hit 2", "url": "https://example.invalid/2", "snippet": "snippet 2" },
+                {
+                    "title": "Hit 3",
+                    "url": "https://example.invalid/3",
+                    "snippet": "snippet 3",
+                    "content": "# Page 3"
+                }
+            ]
+        })
+    );
+    assert_eq!(
+        parse_output(&outputs[1])["results"],
+        json!([{ "title": "Hit 1", "url": "https://example.invalid/1", "snippet": "snippet 1" }])
+    );
+}
