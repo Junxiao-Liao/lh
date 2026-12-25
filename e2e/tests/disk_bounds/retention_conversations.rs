@@ -1,6 +1,9 @@
 use std::collections::BTreeSet;
 
-use lh_e2e::fixtures::{TestFixture, days_ago_ms, hours_ago_ms};
+use lh_e2e::{
+    fixtures::{TestFixture, days_ago_ms, hours_ago_ms},
+    mock_llm::{MockLlmServer, MockTurnReply},
+};
 
 fn lh_stdout(fixture: &TestFixture, args: &[&str]) -> String {
     let output = fixture.run_lh(args);
@@ -107,4 +110,41 @@ async fn storage_status_counts_subagent_sessions_apart_from_user_sessions() {
         status.contains("sessions 2, child sessions 3"),
         "status:\n{status}"
     );
+}
+
+#[tokio::test]
+async fn an_old_session_that_was_continued_today_is_kept() {
+    let fixture = TestFixture::new("retention-continued");
+    fixture.suppress_official_extensions();
+    let server = MockLlmServer::start(
+        ["first answer", "answer today"]
+            .map(|text| MockTurnReply::Text {
+                text: text.to_owned(),
+                delay_ms: 0,
+            })
+            .into(),
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    fixture.run_exec(&["--json", "start a long lived conversation"]);
+    let session_id = fixture.only_session_id();
+    fixture
+        .set_session_last_used(&session_id, days_ago_ms(100))
+        .await;
+    fixture.run_exec(&["--json", "--session", &session_id, "and continue it today"]);
+
+    lh_stdout(&fixture, &["storage", "prune"]);
+    assert_eq!(
+        fixture.session_ids(),
+        ids(&[&session_id]),
+        "a conversation in daily use must not expire by the day it was started"
+    );
+
+    fixture
+        .set_session_last_used(&session_id, days_ago_ms(100))
+        .await;
+    lh_stdout(&fixture, &["storage", "prune"]);
+    assert!(fixture.session_ids().is_empty());
 }

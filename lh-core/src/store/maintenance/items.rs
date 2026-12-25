@@ -61,14 +61,13 @@ async fn collect_sessions(sessions_dir: &Path) -> Vec<StoredSession> {
     let mut read = Vec::new();
     for (id, db_path) in database_files(sessions_dir) {
         let in_use = is_db_locked(&db_path);
-        let modified_ms = db_modified_ms(&db_path);
         let record = if in_use {
-            SessionRecord::default()
+            SessionRecord::from_file_times(&db_path)
         } else {
             read_session_record(&db_path).await
         };
-        let last_used_ms = record.last_used_ms.unwrap_or(modified_ms);
-        read.push((stored_item(id, db_path, last_used_ms, in_use), record));
+        let item = stored_item(id, db_path, record.last_used_ms, in_use);
+        read.push((item, record));
     }
     let parents = recorded_parents(read.iter().map(|(item, record)| (item.id.as_str(), record)));
     read.into_iter()

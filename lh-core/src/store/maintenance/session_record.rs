@@ -4,18 +4,36 @@ use toasty::stmt::Value;
 
 use crate::store::connect_existing_raw;
 
-#[derive(Clone, Debug, Default)]
+use super::inspect::db_modified_ms;
+
+#[derive(Clone, Debug)]
 pub(super) struct SessionRecord {
-    pub(super) last_used_ms: Option<i64>,
+    pub(super) last_used_ms: i64,
     pub(super) parent_id: Option<String>,
     pub(super) child_ids: Vec<String>,
 }
 
+impl SessionRecord {
+    pub(super) fn from_file_times(db_path: &Path) -> Self {
+        Self {
+            last_used_ms: db_modified_ms(db_path),
+            parent_id: None,
+            child_ids: Vec::new(),
+        }
+    }
+}
+
 pub(super) async fn read_session_record(db_path: &Path) -> SessionRecord {
+    let from_file_times = SessionRecord::from_file_times(db_path);
     let Some(mut db) = connect_existing_raw(db_path).await else {
-        return SessionRecord::default();
+        return from_file_times;
     };
-    let last_used_ms = first_column(&mut db, "SELECT updated_at_ms FROM session_metadata")
+    let details_changed_ms = first_column(&mut db, "SELECT updated_at_ms FROM session_metadata")
+        .await
+        .iter()
+        .filter_map(integer)
+        .max();
+    let last_message_ms = first_column(&mut db, "SELECT updated_at_ms FROM transcript_branch")
         .await
         .iter()
         .filter_map(integer)
@@ -30,7 +48,9 @@ pub(super) async fn read_session_record(db_path: &Path) -> SessionRecord {
         .filter_map(text)
         .collect();
     SessionRecord {
-        last_used_ms,
+        last_used_ms: details_changed_ms
+            .max(last_message_ms)
+            .unwrap_or(from_file_times.last_used_ms),
         parent_id,
         child_ids,
     }
