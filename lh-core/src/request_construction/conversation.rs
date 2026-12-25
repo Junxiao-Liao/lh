@@ -1,14 +1,15 @@
-use std::collections::HashMap;
-
 use super::{RequestConstructionError, image_parts::load_images};
 use crate::{
     agents::{payload_subtask_report, subtask_report_for_model},
     compaction::{MaskPlan, decode_summary, render_summary_message},
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text, payload_partial_assistant},
     project_state::ProjectStatePaths,
+    prompts::prompt_text,
     provider::{ModelMessage, ReasoningBlock},
     tools::results::{OutputFiles, payload_tool_call, payload_tool_result, render_tool_result},
 };
+
+const RUNNING_CALL: &str = include_str!("../../prompts/sections/running_call.md");
 
 pub(crate) async fn conversation_messages(
     entries: &[MessageEntry],
@@ -18,7 +19,7 @@ pub(crate) async fn conversation_messages(
     changed_at: Option<EntryOrdinal>,
 ) -> Result<Vec<ModelMessage>, RequestConstructionError> {
     let mut messages = Vec::with_capacity(entries.len());
-    let mut call_ids: HashMap<String, EntryOrdinal> = HashMap::new();
+    let mut running_calls: Vec<String> = Vec::new();
     for entry in entries {
         let ordinal = entry.ordinal;
         let message = match entry.kind {
@@ -52,16 +53,18 @@ pub(crate) async fn conversation_messages(
             EntryKind::ToolCall => {
                 let call = payload_tool_call(&entry.payload)
                     .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
-                call_ids.insert(call.call_id.clone(), ordinal);
+                running_calls.push(call.call_id.clone());
                 ModelMessage::AssistantToolCall { call }
             }
             EntryKind::ToolResult => {
                 let result = payload_tool_result(&entry.payload)
                     .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?
                     .with_output_file_resolved_in(project);
-                if call_ids.remove(&result.call_id).is_none() {
-                    return Err(RequestConstructionError::InvalidTranscript { ordinal });
-                }
+                let answered = running_calls
+                    .iter()
+                    .position(|call_id| *call_id == result.call_id)
+                    .ok_or(RequestConstructionError::InvalidTranscript { ordinal })?;
+                running_calls.remove(answered);
                 let text = mask
                     .masked_text(&result)
                     .unwrap_or_else(|| render_tool_result(&result));
@@ -90,8 +93,14 @@ pub(crate) async fn conversation_messages(
         };
         messages.push(message);
     }
-    if let Some((_, ordinal)) = call_ids.iter().min_by_key(|(_, ordinal)| ordinal.0) {
-        return Err(RequestConstructionError::InvalidTranscript { ordinal: *ordinal });
-    }
+    messages.extend(
+        running_calls
+            .into_iter()
+            .map(|call_id| ModelMessage::ToolResult {
+                call_id,
+                text: prompt_text(RUNNING_CALL).to_owned(),
+                images: Vec::new(),
+            }),
+    );
     Ok(messages)
 }

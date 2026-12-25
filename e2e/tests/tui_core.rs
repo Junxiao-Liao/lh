@@ -33,6 +33,8 @@ mod live_ux;
 mod models;
 #[path = "tui_core/selection.rs"]
 mod selection;
+#[path = "tui_core/side_question.rs"]
+mod side_question;
 #[path = "tui_core/smoke.rs"]
 mod smoke;
 #[path = "tui_core/streaming.rs"]
