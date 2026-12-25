@@ -11,12 +11,7 @@ use serde_json::{Value as Json, json};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    entry_tree::EntryOrdinal,
-    provider::CredentialStore,
-    store::TimestampMs,
-    tools::{Action, Approver, Decision, EgressAction, ExecutionLocation},
-};
+use crate::provider::CredentialStore;
 
 use super::{
     error::McpError,
@@ -54,43 +49,10 @@ impl HttpMcpTransport {
     pub(super) async fn connect(
         config: &McpServerConfig,
         credentials: &CredentialStore,
-        approver: Option<Approver<'_>>,
-        call_entry: EntryOrdinal,
-        now: TimestampMs,
-        cancel: &CancellationToken,
     ) -> Result<Self, McpError> {
-        let url = config
-            .url
-            .as_deref()
-            .filter(|url| !url.trim().is_empty())
-            .ok_or_else(|| McpError::InvalidUrl {
-                name: config.name.clone(),
-            })?
-            .to_owned();
-        let parsed = url::Url::parse(&url).map_err(|_| McpError::InvalidUrl {
+        let url = config.url.clone().ok_or_else(|| McpError::InvalidUrl {
             name: config.name.clone(),
         })?;
-        let host = parsed
-            .host_str()
-            .map(|h| h.to_ascii_lowercase())
-            .ok_or_else(|| McpError::InvalidUrl {
-                name: config.name.clone(),
-            })?;
-        if let Some(approver) = approver {
-            let action = Action::Egress(EgressAction {
-                host: host.clone(),
-                command: Some(format!("MCP HTTP {url}")),
-                location: ExecutionLocation::Host,
-            });
-            let decision = tokio::select! {
-                biased;
-                _ = cancel.cancelled() => return Err(McpError::Interrupted),
-                decision = approver.authorize(&action, call_entry, now, cancel) => decision,
-            };
-            if let Decision::Denied { reason } = decision {
-                return Err(McpError::EgressDenied { host, reason });
-            }
-        }
         let secrets = McpServerSecrets::new(credentials.clone());
         let mut headers = Vec::with_capacity(config.headers.len());
         let mut redacted_secrets = Vec::new();

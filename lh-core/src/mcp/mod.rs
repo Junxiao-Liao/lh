@@ -28,7 +28,8 @@ pub(crate) use tools::{configured_idle_timeout, default_trust_decider};
 pub use types::{
     DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_MAX_SUB_CALLS, INHERITED_IDLE_TIMEOUT_SECS,
     MAX_IDLE_TIMEOUT_SECS, MAX_SUB_CALLS_LIMIT, MIN_IDLE_TIMEOUT_SECS, McpServerConfig,
-    McpServerSummary, McpToolCallResult, McpToolDescriptor, McpTransportKind, validate_server_name,
+    McpServerSummary, McpToolCallResult, McpToolDescriptor, McpTransportKind, UnavailableServer,
+    validate_server_name,
 };
 
 pub(crate) fn register_project(models: &mut toasty::ModelSet) {

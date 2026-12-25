@@ -112,6 +112,16 @@ impl McpServerConfig {
         }
     }
 
+    pub(super) fn remote_host(&self) -> Result<String, McpError> {
+        self.url
+            .as_deref()
+            .and_then(|url| url::Url::parse(url).ok())
+            .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+            .ok_or_else(|| McpError::InvalidUrl {
+                name: self.name.clone(),
+            })
+    }
+
     pub fn trust_key(&self) -> String {
         format!("mcp:{}", self.name)
     }
@@ -184,6 +194,32 @@ pub struct McpServerSummary {
     pub tool_count: usize,
     pub indexed: bool,
     pub summary: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UnavailableServer {
+    pub server: String,
+    pub reason: String,
+}
+
+impl std::fmt::Display for UnavailableServer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "- {}: {}", self.server, self.reason)
+    }
+}
+
+pub(super) fn list_unavailable_servers(servers: &[UnavailableServer]) -> String {
+    servers
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(super) struct McpSearchResults {
+    pub(super) tools: Vec<McpToolDescriptor>,
+    pub(super) unavailable: Vec<UnavailableServer>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

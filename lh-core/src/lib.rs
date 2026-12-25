@@ -111,8 +111,8 @@ pub mod api {
             MCP_LUA_INSTRUCTION_BUDGET, MCP_LUA_MEMORY_LIMIT, MIN_IDLE_TIMEOUT_SECS,
             McpCallContext, McpCallTool, McpCatalogCache, McpClientManager, McpError, McpRunTool,
             McpSearchTool, McpServerConfig, McpServerSecrets, McpServerStore, McpServerSummary,
-            McpToolCallResult, McpToolDescriptor, McpTransportKind, parse_mcp_json_servers,
-            search_catalog, validate_server_name,
+            McpToolCallResult, McpToolDescriptor, McpTransportKind, UnavailableServer,
+            parse_mcp_json_servers, search_catalog, validate_server_name,
         };
     }
 

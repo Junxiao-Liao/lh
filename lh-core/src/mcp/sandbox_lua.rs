@@ -289,7 +289,11 @@ fn build_mcp_search_fn(
                 },
             )
             .await?;
-            to_lua(&lua, &value).map_err(|error| mlua::Error::RuntimeError(error.to_string()))
+            let field = |name: &str| {
+                to_lua(&lua, value.get(name).unwrap_or(&Json::Null))
+                    .map_err(|error| mlua::Error::RuntimeError(error.to_string()))
+            };
+            Ok((field("tools")?, field("unavailable")?))
         }
     })
     .map_err(|error| runtime_err(&error))

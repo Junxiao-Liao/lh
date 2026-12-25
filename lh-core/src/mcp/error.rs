@@ -6,10 +6,11 @@ use super::strings::{
     APPROVAL_DENIED, CONNECT_FAILED, EGRESS_DENIED, INTERRUPTED, INVALID_FIELD, INVALID_JSON,
     INVALID_SERVER_NAME, INVALID_TRANSPORT, INVALID_URL, JSON_PARSE_ERROR, LUA_BUDGET,
     LUA_CALL_LIMIT, LUA_CANCELLED, LUA_INVALID_ARGS, LUA_MEMORY, LUA_RUNTIME, LUA_TIMEOUT,
-    MISSING_COMMAND, MISSING_RESULT, PAGINATION_LIMIT, PROTOCOL_ERROR, RESPONSE_TOO_LARGE,
-    SCHEMA_MISMATCH, SECRET_INVALID_ENV, SECRET_NOT_CONFIGURED, SECRET_STORE, SECRET_UNCLOSED,
-    SERVER_NOT_FOUND, TIMEOUT, TOOL_NOT_FOUND, TRANSPORT_CLOSED, TRUST_REQUIRED,
+    MISSING_COMMAND, MISSING_RESULT, NO_SERVER_AVAILABLE, PAGINATION_LIMIT, PROTOCOL_ERROR,
+    RESPONSE_TOO_LARGE, SCHEMA_MISMATCH, SECRET_INVALID_ENV, SECRET_NOT_CONFIGURED, SECRET_STORE,
+    SECRET_UNCLOSED, SERVER_NOT_FOUND, TIMEOUT, TOOL_NOT_FOUND, TRANSPORT_CLOSED, TRUST_REQUIRED,
 };
+use super::types::{UnavailableServer, list_unavailable_servers};
 
 #[derive(Debug)]
 pub enum McpError {
@@ -51,6 +52,9 @@ pub enum McpError {
     ConnectFailed {
         name: String,
         detail: String,
+    },
+    NoServerAvailable {
+        servers: Vec<UnavailableServer>,
     },
     Protocol {
         name: String,
@@ -167,6 +171,11 @@ impl McpError {
                 CONNECT_FAILED,
                 name = name.as_str(),
                 detail = detail.as_str()
+            )
+            .to_string(),
+            Self::NoServerAvailable { servers } => t!(
+                NO_SERVER_AVAILABLE,
+                servers = list_unavailable_servers(servers)
             )
             .to_string(),
             Self::Protocol { name, detail } => t!(

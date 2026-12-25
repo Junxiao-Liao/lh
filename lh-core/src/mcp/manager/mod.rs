@@ -1,5 +1,6 @@
 mod connection;
 mod connection_pool;
+mod search;
 
 use std::{
     path::{Path, PathBuf},
@@ -15,7 +16,7 @@ use crate::{
     entry_tree::EntryOrdinal,
     extension_trust::{TrustDecider, TrustStore},
     mcp::{
-        catalog::{McpCatalogCache, search_catalog},
+        catalog::McpCatalogCache,
         error::McpError,
         protocol::{TOOL_CALL_TIMEOUT, call_remote_tool, validate_tool_arguments},
         strings::{UNAVAILABLE, UNKNOWN_ACTION},
@@ -129,42 +130,6 @@ impl McpClientManager {
         }
     }
 
-    pub(super) async fn search_tools(
-        &self,
-        search: &McpToolSearch<'_>,
-        context: &McpCallContext<'_>,
-    ) -> Result<Vec<McpToolDescriptor>, McpError> {
-        let enabled = self.servers.list_enabled().await?;
-        let mut all_tools = Vec::new();
-        for server in enabled {
-            if let Some(filter) = search.server_filter
-                && !server.name.eq_ignore_ascii_case(filter)
-            {
-                continue;
-            }
-            let hash = server.trust_hash();
-            let cached = if search.refresh {
-                None
-            } else {
-                self.catalog_cache.load(&server.name, &hash, context.now)
-            };
-            if let Some(cached) = cached {
-                all_tools.extend(cached.tools);
-                continue;
-            }
-            let tools = self.ensure_connected_and_tools(&server, context).await?;
-            all_tools.extend(tools);
-        }
-        Ok(search_catalog(
-            &all_tools,
-            search.query,
-            search.server_filter,
-            search.exact_tool,
-            search.exact_names,
-            search.limit,
-        ))
-    }
-
     pub async fn call_tool(
         &self,
         server_name: &str,
@@ -273,7 +238,7 @@ impl McpClientManager {
                     .and_then(Json::as_u64)
                     .map_or(super::catalog::DEFAULT_SEARCH_LIMIT, |n| n as usize);
                 let refresh = obj.get("refresh").and_then(Json::as_bool).unwrap_or(false);
-                let tools = Box::pin(self.search_tools(
+                let results = Box::pin(self.search_tools(
                     &McpToolSearch {
                         query,
                         server_filter: server,
@@ -286,7 +251,7 @@ impl McpClientManager {
                 ))
                 .await
                 .map_err(|error| error.to_string())?;
-                serde_json::to_value(tools).map_err(|error| error.to_string())
+                serde_json::to_value(results).map_err(|error| error.to_string())
             }
             "call" => {
                 let server = obj

@@ -11,6 +11,7 @@
 "mcp.approval_denied" = "MCP tool call denied: %{reason}"
 "mcp.egress_denied" = "MCP HTTP connection denied for %{host}: %{reason}"
 "mcp.connect_failed" = "failed to connect to MCP server %{name}: %{detail}"
+"mcp.no_server_available" = "no MCP server could be searched:\n%{servers}"
 "mcp.protocol_error" = "MCP protocol error from %{name}: %{detail}"
 "mcp.transport_closed" = "MCP transport closed for server %{name}"
 "mcp.timeout" = "MCP request timed out for server %{name} after %{seconds}s"
@@ -41,4 +42,5 @@
 "mcp.missing_result" = "MCP server %{name} returned neither result nor error"
 "mcp.pagination_limit" = "MCP server %{name} exceeded tool list pagination limit"
 "mcp.tool_list_empty" = "no matching MCP tools found"
+"mcp.unavailable_servers" = "These MCP servers could not be searched:\n%{servers}"
 "mcp.default_server_summary" = "configured MCP server"
