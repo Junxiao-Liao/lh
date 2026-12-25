@@ -89,4 +89,6 @@ fn exec_events_tell_the_steps_of_a_subagent_from_the_steps_of_the_run() {
         .map(|event| event["kind"].as_str().unwrap())
         .collect();
     assert_eq!(requests, ["turn", "child", "child", "turn"], "{events:?}");
+    let result = events.last().unwrap();
+    assert_eq!(result["usage"]["uncached_input"], 14 + 14 + 9000 + 12);
 }

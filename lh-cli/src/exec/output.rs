@@ -63,6 +63,7 @@ impl From<UsageTotals> for UsageSummary {
             totals.turn,
             totals.side,
             totals.summary,
+            totals.child,
             totals.deep_research,
         ];
         let reasoning = kinds
