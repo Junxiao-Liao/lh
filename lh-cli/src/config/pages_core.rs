@@ -5,7 +5,6 @@ use super::{
     extension_view::ConfigSnapshot,
     grants::scope_label,
     model::{ConfigItem, ConfigItemAction, ConfigPageId, KeyRow, ValueTone},
-    pages_automation::build_deep_research_page,
     pages_extensions::build_extensions_page,
     pages_storage::build_storage_page,
     strings,
@@ -30,7 +29,6 @@ pub(super) fn build_page_items(page: ConfigPageId, snapshot: &ConfigSnapshot) ->
         ConfigPageId::Models => build_models_page(snapshot),
         ConfigPageId::Approvals => build_approvals_page(snapshot),
         ConfigPageId::Editing => build_editing_page(snapshot),
-        ConfigPageId::DeepResearch => build_deep_research_page(snapshot),
         ConfigPageId::Extensions => build_extensions_page(snapshot),
         ConfigPageId::Appearance => {
             vec![choice_item(
@@ -56,7 +54,6 @@ fn page_summary(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
         }
         ConfigPageId::Approvals => value_of(snapshot, "approval.mode"),
         ConfigPageId::Editing => value_of(snapshot, "edit.mode"),
-        ConfigPageId::DeepResearch => value_of(snapshot, "deep_research.default_depth"),
         ConfigPageId::Extensions => tr_replace(
             strings::FORMAT_INSTALLED,
             &[("{count}", &snapshot.extensions.len().to_string())],
@@ -184,11 +181,11 @@ fn find_row<'a>(snapshot: &'a ConfigSnapshot, key: &str) -> Option<&'a KeyRow> {
     snapshot.keys.iter().find(|row| row.name == key)
 }
 
-pub(super) fn value_of(snapshot: &ConfigSnapshot, key: &str) -> String {
+fn value_of(snapshot: &ConfigSnapshot, key: &str) -> String {
     find_row(snapshot, key).map_or_default(|row| row.value.clone())
 }
 
-pub(super) fn source_of(snapshot: &ConfigSnapshot, key: &str) -> Option<WriteScope> {
+fn source_of(snapshot: &ConfigSnapshot, key: &str) -> Option<WriteScope> {
     find_row(snapshot, key).and_then(|row| row.source)
 }
 
@@ -227,32 +224,7 @@ pub(super) fn setting_item(
     }
 }
 
-pub(super) fn bool_item(
-    snapshot: &ConfigSnapshot,
-    key: &str,
-    label: &str,
-    note: &str,
-) -> ConfigItem {
-    let current = matches!(
-        value_of(snapshot, key).trim().to_ascii_lowercase().as_str(),
-        "true" | "1" | "yes" | "on"
-    );
-    let (value, tone) = on_off(current);
-    let action = ConfigItemAction::ToggleBool {
-        key: key.to_owned(),
-        current,
-    };
-    setting_item(snapshot, key, label, action)
-        .with_value(value, tone)
-        .with_note(note)
-}
-
-pub(super) fn choice_item(
-    snapshot: &ConfigSnapshot,
-    key: &str,
-    label: &str,
-    note: &str,
-) -> ConfigItem {
+fn choice_item(snapshot: &ConfigSnapshot, key: &str, label: &str, note: &str) -> ConfigItem {
     let options = find_row(snapshot, key)
         .and_then(|row| row.options.clone())
         .unwrap_or_default();

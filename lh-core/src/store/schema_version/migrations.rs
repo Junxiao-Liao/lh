@@ -56,7 +56,6 @@ async fn apply_v1_migration(
 ) -> toasty::Result<()> {
     match kind {
         DbSchemaKind::Session => migrate_session_v1(tx).await?,
-        DbSchemaKind::DeepResearch => migrate_deep_research_v1(tx).await?,
         DbSchemaKind::Project => {
             migrate_project_v1(tx).await?;
             migrate_configuration_v1(tx).await?;
@@ -75,30 +74,6 @@ async fn apply_v2_migration(
     kind: DbSchemaKind,
 ) -> toasty::Result<()> {
     match kind {
-        DbSchemaKind::DeepResearch => {
-            if table_exists(tx, "deep_research_passage").await? {
-                let deep_prefix = crate::project_state::legacy_deep_research_prefix();
-                let research_prefix = crate::project_state::legacy_research_prefix();
-                execute(
-                    tx,
-                    &format!(
-                        "UPDATE deep_research_passage SET file_rel_path = 'deep_research/' || substr(file_rel_path, {} + 1) WHERE substr(file_rel_path, 1, {}) = '{deep_prefix}'",
-                        deep_prefix.len(),
-                        deep_prefix.len(),
-                    ),
-                )
-                .await?;
-                execute(
-                    tx,
-                    &format!(
-                        "UPDATE deep_research_passage SET file_rel_path = 'deep_research/' || substr(file_rel_path, {} + 1) WHERE substr(file_rel_path, 1, {}) = '{research_prefix}'",
-                        research_prefix.len(),
-                        research_prefix.len(),
-                    ),
-                )
-                .await?;
-            }
-        }
         DbSchemaKind::Session => {
             if table_exists(tx, "output_file").await? {
                 let sessions_prefix = crate::project_state::legacy_sessions_prefix();
@@ -127,45 +102,29 @@ async fn apply_v3_migration(
     tx: &mut toasty::Transaction<'_>,
     kind: DbSchemaKind,
 ) -> toasty::Result<()> {
-    match kind {
-        DbSchemaKind::Session => {
-            if table_exists(tx, "child_run").await? {
-                if !column_exists(tx, "child_run", "attempt").await? {
-                    execute(
-                        tx,
-                        "ALTER TABLE child_run ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1",
-                    )
-                    .await?;
-                }
-                if !column_exists(tx, "child_run", "failure_reason").await? {
-                    execute(tx, "ALTER TABLE child_run ADD COLUMN failure_reason TEXT").await?;
-                }
-                if !column_exists(tx, "child_run", "resumable").await? {
-                    execute(
-                        tx,
-                        "ALTER TABLE child_run ADD COLUMN resumable INTEGER NOT NULL DEFAULT 0",
-                    )
-                    .await?;
-                    execute(
-                        tx,
-                        "UPDATE child_run SET resumable = 1 WHERE backend = 'lh' AND state IN ('completed', 'failed', 'interrupted')",
-                    )
-                    .await?;
-                }
-            }
+    if kind == DbSchemaKind::Session && table_exists(tx, "child_run").await? {
+        if !column_exists(tx, "child_run", "attempt").await? {
+            execute(
+                tx,
+                "ALTER TABLE child_run ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1",
+            )
+            .await?;
         }
-        DbSchemaKind::DeepResearch => {
-            if table_exists(tx, "deep_research_run").await?
-                && !column_exists(tx, "deep_research_run", "failure_reason").await?
-            {
-                execute(
-                    tx,
-                    "ALTER TABLE deep_research_run ADD COLUMN failure_reason TEXT",
-                )
-                .await?;
-            }
+        if !column_exists(tx, "child_run", "failure_reason").await? {
+            execute(tx, "ALTER TABLE child_run ADD COLUMN failure_reason TEXT").await?;
         }
-        DbSchemaKind::Project | DbSchemaKind::User | DbSchemaKind::Auth => {}
+        if !column_exists(tx, "child_run", "resumable").await? {
+            execute(
+                tx,
+                "ALTER TABLE child_run ADD COLUMN resumable INTEGER NOT NULL DEFAULT 0",
+            )
+            .await?;
+            execute(
+                tx,
+                "UPDATE child_run SET resumable = 1 WHERE backend = 'lh' AND state IN ('completed', 'failed', 'interrupted')",
+            )
+            .await?;
+        }
     }
     execute(tx, "PRAGMA user_version = 4").await?;
     Ok(())
@@ -220,60 +179,6 @@ async fn migrate_session_v1(tx: &mut toasty::Transaction<'_>) -> toasty::Result<
         execute(
             tx,
             "CREATE INDEX IF NOT EXISTS index_dynamic_workflow_run_by_state ON dynamic_workflow_run(state)",
-        )
-        .await?;
-    }
-    Ok(())
-}
-
-async fn migrate_deep_research_v1(tx: &mut toasty::Transaction<'_>) -> toasty::Result<()> {
-    for (legacy, current) in [
-        ("research_run", "deep_research_run"),
-        ("research_outline_section", "deep_research_outline_section"),
-        ("research_gap", "deep_research_gap"),
-        ("research_source", "deep_research_source"),
-        ("research_passage", "deep_research_passage"),
-        ("research_step", "deep_research_step"),
-        ("research_verification", "deep_research_verification"),
-        (
-            "research_verification_citation",
-            "deep_research_verification_citation",
-        ),
-    ] {
-        rename_table_if_needed(tx, legacy, current).await?;
-    }
-    if table_exists(tx, "deep_research_passage").await? {
-        let deep_prefix = crate::project_state::legacy_deep_research_prefix();
-        let research_prefix = crate::project_state::legacy_research_prefix();
-        execute(
-            tx,
-            &format!(
-                "UPDATE deep_research_passage SET file_rel_path = '{deep_prefix}' || substr(file_rel_path, {} + 1) WHERE substr(file_rel_path, 1, {}) = '{research_prefix}'",
-                research_prefix.len(),
-                research_prefix.len(),
-            ),
-        )
-        .await?;
-        execute(
-            tx,
-            "DROP INDEX IF EXISTS index_research_passage_by_canonical_locator",
-        )
-        .await?;
-        execute(
-            tx,
-            "CREATE INDEX IF NOT EXISTS index_deep_research_passage_by_canonical_locator ON deep_research_passage(canonical_locator)",
-        )
-        .await?;
-    }
-    if table_exists(tx, "deep_research_verification").await? {
-        execute(
-            tx,
-            "DROP INDEX IF EXISTS index_research_verification_by_pass_number",
-        )
-        .await?;
-        execute(
-            tx,
-            "CREATE INDEX IF NOT EXISTS index_deep_research_verification_by_pass_number ON deep_research_verification(pass_number)",
         )
         .await?;
     }

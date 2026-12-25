@@ -7,7 +7,6 @@ pub(crate) mod agents;
 pub mod bootstrap;
 pub(crate) mod compaction;
 pub(crate) mod configuration;
-pub(crate) mod deep_research;
 pub(crate) mod dynamic_workflows;
 pub(crate) mod entry_tree;
 pub(crate) mod extension_trust;
@@ -48,22 +47,6 @@ pub mod api {
         pub use crate::configuration::{
             Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, FamilyField,
             KeyEntry, KeyFamily, SharedConfiguration, WriteScope,
-        };
-    }
-
-    pub mod deep_research {
-        pub use crate::deep_research::{
-            CitationRef, CitationVerdictKind, CitedClaim, ClaimVerification,
-            DeepResearchDefaultDepthKey, DeepResearchEffortKey, DeepResearchError,
-            DeepResearchFetchToolsKey, DeepResearchLaunch, DeepResearchListing,
-            DeepResearchModelKey, DeepResearchOutcome, DeepResearchParallelKey,
-            DeepResearchRunRecord, DeepResearchSearchToolsKey, DeepResearchToolSelection,
-            DeepResearchUsageRecorder, DepthProfile, FetchResponse, GapRecord, GapStatus,
-            PassageId, PassageRecord, ReportSection, RetainedPassage, SearchHit, SearchResponse,
-            SourceKind, SourceRecord, SourceStatus, StructuredReport, VerificationReport,
-        };
-        pub use crate::session_events::{
-            DeepResearchDepth, DeepResearchRunId, DeepResearchRunState, DeepResearchSummary,
         };
     }
 
@@ -175,8 +158,8 @@ pub mod api {
         pub use crate::session_debug_log::{DebugLogMaxBytesKey, DebugLogMaxFilesKey};
         pub use crate::session_events::{
             ChildAccess, ChildDisposition, ChildSummary, EventSink, NullEventSink, RequestKind,
-            SessionEvent, SessionNotice, StopReason, TaskDisposition, TaskId, TaskState,
-            TaskSummary, ToolOutcome, ToolProgress,
+            SessionEvent, SessionNotice, TaskDisposition, TaskId, TaskState, TaskSummary,
+            ToolOutcome, ToolProgress,
         };
         pub use crate::session_plan::{
             PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError,

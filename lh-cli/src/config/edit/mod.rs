@@ -32,9 +32,7 @@ impl ConfigSurface {
         };
         let action = item.space_action.unwrap_or(item.action);
         match action {
-            ConfigItemAction::ToggleBool { .. }
-            | ConfigItemAction::ToggleToolInList { .. }
-            | ConfigItemAction::ToggleExtensionEnabled { .. }
+            ConfigItemAction::ToggleExtensionEnabled { .. }
             | ConfigItemAction::PickChoice { .. } => self.execute_action(action),
             _ => ConfigOutcome::None,
         }

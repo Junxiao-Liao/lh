@@ -24,7 +24,6 @@ pub(crate) const SLOT_SUBAGENTS: &str = "models.slot_subagents";
 pub(crate) const SLOT_EXPLORE: &str = "models.slot_explore";
 pub(crate) const SLOT_GENERAL: &str = "models.slot_general";
 pub(crate) const SLOT_DYNAMIC_WORKFLOWS: &str = "models.slot_dynamic_workflows";
-pub(crate) const SLOT_DEEP_RESEARCH: &str = "models.slot_deep_research";
 pub(crate) const SLOT_REVIEWER_DESCRIPTION: &str = "models.slot_reviewer_description";
 pub(crate) const SLOT_EDIT_APPLY_DESCRIPTION: &str = "models.slot_edit_apply_description";
 pub(crate) const SLOT_EXPLORE_DESCRIPTION: &str = "models.slot_explore_description";

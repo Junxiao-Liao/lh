@@ -212,7 +212,6 @@ pub enum Overlay {
     },
     Subtask(crate::subtask::SubtaskFlow),
     DynamicWorkflow(crate::dynamic_workflows::DynamicWorkflowFlow),
-    DeepResearch(crate::deep_research::DeepResearchFlow),
 }
 
 impl Overlay {

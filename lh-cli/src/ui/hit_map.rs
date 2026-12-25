@@ -52,7 +52,6 @@ pub enum HitTarget {
     LoginRow(usize),
     SubtaskRow(usize),
     DynamicWorkflowRow(usize),
-    DeepResearchRow(usize),
     OverlayKey(Key),
     FormField(usize),
     FormChoiceOption { field: usize, option: usize },

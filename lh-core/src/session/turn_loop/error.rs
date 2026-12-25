@@ -7,9 +7,8 @@ use super::strings::{
     SESSION_LOCKED_BY_ANOTHER_PROCESS,
 };
 use crate::{
-    agents::AgentsError, compaction::CompactionError, deep_research::DeepResearchError,
-    dynamic_workflows::DynamicWorkflowsError, entry_tree::EntryTreeError,
-    input_admission::InputAdmissionError, provider::ProviderError,
+    agents::AgentsError, compaction::CompactionError, dynamic_workflows::DynamicWorkflowsError,
+    entry_tree::EntryTreeError, input_admission::InputAdmissionError, provider::ProviderError,
     request_construction::RequestConstructionError, session::SessionError,
     session_plan::SessionPlanError, store::DatabaseError, tools::tasks::BackgroundTaskError,
 };
@@ -27,8 +26,6 @@ pub enum TurnLoopError {
     BackgroundTask(BackgroundTaskError),
     Agents(AgentsError),
     DynamicWorkflows(DynamicWorkflowsError),
-    DeepResearch(DeepResearchError),
-    DelegationUnavailable,
     Busy {
         lock_file: PathBuf,
     },
@@ -66,10 +63,6 @@ impl fmt::Display for TurnLoopError {
             Self::BackgroundTask(source) => write!(f, "{source}"),
             Self::Agents(source) => write!(f, "{source}"),
             Self::DynamicWorkflows(source) => write!(f, "{source}"),
-            Self::DeepResearch(source) => write!(f, "{source}"),
-            Self::DelegationUnavailable => {
-                write!(f, "{}", t!(crate::session::strings::DELEGATION_UNAVAILABLE))
-            }
             Self::Busy { lock_file } => {
                 write!(f, "{}", t!(BUSY, lock_file = lock_file.display()))
             }
@@ -117,7 +110,6 @@ impl Error for TurnLoopError {
             Self::BackgroundTask(source) => Some(source),
             Self::Agents(source) => Some(source),
             Self::DynamicWorkflows(source) => Some(source),
-            Self::DeepResearch(source) => Some(source),
             Self::SessionLockIo { source, .. } => Some(source),
             Self::PayloadEncode { source } => Some(source),
             _ => None,

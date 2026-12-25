@@ -258,20 +258,6 @@ impl ProjectStatePaths {
     pub fn deep_research_directory(&self) -> PathBuf {
         self.root.join(DEEP_RESEARCH_DIR)
     }
-
-    pub fn deep_research_run_database(&self, run_id: &str) -> PathBuf {
-        self.deep_research_directory().join(format!("{run_id}.db"))
-    }
-
-    pub fn deep_research_run_passages_directory(&self, run_id: &str) -> PathBuf {
-        self.deep_research_directory()
-            .join(run_id)
-            .join(PASSAGES_DIR)
-    }
-
-    pub fn deep_research_passage_recorded_path(run_id: &str, passage_id: &str) -> String {
-        format!("{DEEP_RESEARCH_DIR}/{run_id}/{PASSAGES_DIR}/{passage_id}.txt")
-    }
 }
 
 pub fn user_state_roots(home: &Path) -> UserStateRoots {

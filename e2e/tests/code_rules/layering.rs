@@ -17,7 +17,6 @@ fn lh_core_tier(module: &str) -> Option<u8> {
         | "agents"
         | "compaction"
         | "request_construction"
-        | "deep_research"
         | "dynamic_workflows" => Some(2),
         "session" => Some(3),
         "bootstrap" => Some(4),

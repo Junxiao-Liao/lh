@@ -74,8 +74,6 @@
 "app.reload_waits_for_work" = "extensions reload when the running work finishes"
 "app.reloaded" = "reloaded: extensions %{extensions}, providers %{providers}"
 "app.reload_failed" = "not reloaded: %{detail}"
-"app.deep_research_progress" = "deep research %{run_id} (%{depth}) %{phase} [%{spent}/%{budget} tok]"
-"app.deep_research_result" = "Deep Research %{run_id} %{state} (%{stop_reason}):\n%{report}"
 "app.subtask_pending" = "the subagent starts when this turn ends"
 "app.subtask_done" = "the subagent has reported"
 "app.subtask_detached" = "the subagent continues in the background"

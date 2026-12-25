@@ -1,20 +1,15 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Stdio,
-    time::Duration,
-};
+use std::{path::Path, process::Stdio};
 
 use lh_e2e::fixtures::{
     TestFixture, apply_isolated_env_tokio, execute_statements, query_count, query_strings,
     user_version,
 };
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::migration_v1_fixture::{
-    assert_migrated_deep_research, assert_migrated_project_user_and_auth, assert_migrated_session,
-    downgrade_deep_research_v1, downgrade_project_and_user_v1, downgrade_session_v1,
+    assert_migrated_project_user_and_auth, assert_migrated_session, downgrade_project_and_user_v1,
+    downgrade_session_v1,
 };
 
 async fn seed_mock_auth_credential(fixture: &TestFixture) {
@@ -35,53 +30,14 @@ async fn seed_mock_auth_credential(fixture: &TestFixture) {
     assert!(status.success(), "lh login mock failed: {status}");
 }
 
-fn find_only_db(dir: &Path, label: &str) -> PathBuf {
-    fs::read_dir(dir)
-        .unwrap_or_else(|error| panic!("failed to read {}: {error}", dir.display()))
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .find(|path| path.extension().is_some_and(|extension| extension == "db"))
-        .unwrap_or_else(|| panic!("missing {label} database in {}", dir.display()))
+fn text_reply(text: &str) -> MockTurnReply {
+    MockTurnReply::Text {
+        text: text.to_owned(),
+        delay_ms: 0,
+    }
 }
 
-fn build_v1_migration_server(legacy_run_id: &str, passage_id: &str) -> MockLlmServer {
-    MockLlmServer::start(
-        vec![
-            MockTurnReply::ToolCall {
-                call_id: "seed-deep-research".to_owned(),
-                name: "deep_research".to_owned(),
-                args: json!({
-                    "action": "run",
-                    "question": "create a migration schema fixture",
-                    "depth": "quick",
-                    "search_tools": [],
-                    "fetch_tools": []
-                }),
-            },
-            MockTurnReply::Hold,
-            MockTurnReply::ToolCall {
-                call_id: "migration-read-1".to_owned(),
-                name: "deep_research".to_owned(),
-                args: json!({ "action": "read_passage", "run_id": legacy_run_id, "passage_id": passage_id }),
-            },
-            MockTurnReply::Text {
-                text: "migration complete".to_owned(),
-                delay_ms: 0,
-            },
-            MockTurnReply::ToolCall {
-                call_id: "migration-read-2".to_owned(),
-                name: "deep_research".to_owned(),
-                args: json!({ "action": "read_passage", "run_id": legacy_run_id, "passage_id": passage_id }),
-            },
-            MockTurnReply::Text {
-                text: "migration complete".to_owned(),
-                delay_ms: 0,
-            },
-        ],
-        "ALLOW",
-    )
-}
-
-async fn seed_and_interrupt_v1_fixture(fixture: &TestFixture, server: &MockLlmServer) {
+async fn seed_v1_fixture(fixture: &TestFixture, server: &MockLlmServer) {
     let source = fixture.write_extension(
         "mockauth-api-ext",
         &format!(
@@ -92,26 +48,16 @@ async fn seed_and_interrupt_v1_fixture(fixture: &TestFixture, server: &MockLlmSe
     );
     fixture.install_extension(&source, Some("mockauth"));
     fixture.configure_model("mock/m1").await;
-
-    let mut cmd = tokio::process::Command::new(lh_e2e::lh_bin());
-    cmd.args([
-        "exec",
-        "--json",
-        "--allow-mutations",
-        "create the migration schema fixture",
-    ])
-    .current_dir(&fixture.root)
-    .env("LH_API_KEY_MOCK", "fixture-key")
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::null());
-    apply_isolated_env_tokio(&mut cmd, &fixture.home);
-    let mut seed = cmd.spawn().unwrap();
-    server
-        .wait_for_requests_async(2, Duration::from_secs(8))
-        .await;
-    seed.kill().await.unwrap();
-    let _ = seed.wait().await;
+    let seeded = fixture.run_exec_raw(
+        &["--json", "create the migration schema fixture"],
+        None,
+        &[("LH_API_KEY_MOCK", "fixture-key")],
+    );
+    assert!(
+        seeded.status.success(),
+        "{}",
+        String::from_utf8_lossy(&seeded.stderr)
+    );
 }
 
 async fn run_session_exec(
@@ -175,21 +121,18 @@ async fn assert_conflicting_migration_is_refused(
 async fn exec_v1_migration_preserves_schema_data_and_directories() {
     let fixture = TestFixture::new("v1-migration");
     fixture.suppress_official_extensions();
-    let legacy_run_id = "research-1234567890-abcdef12";
-    let passage_id = "p-deadbeef";
-    let passage_text = "MIGRATION_PASSAGE_TEXT retained evidence";
-    let server = build_v1_migration_server(legacy_run_id, passage_id);
-    seed_and_interrupt_v1_fixture(&fixture, &server).await;
+    let server = MockLlmServer::start(
+        vec![
+            text_reply("fixture created"),
+            text_reply("migration complete"),
+            text_reply("migration complete"),
+        ],
+        "ALLOW",
+    );
+    seed_v1_fixture(&fixture, &server).await;
 
-    let session_db_path = find_only_db(&fixture.sessions_dir(), "session");
-    let session_id = session_db_path
-        .file_stem()
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_owned();
-    let canonical_deep_dir = fixture.deep_research_dir();
-    let original_deep_db = find_only_db(&canonical_deep_dir, "deep_research");
+    let session_id = fixture.only_session_id();
+    let session_db_path = fixture.session_db(&session_id);
     seed_mock_auth_credential(&fixture).await;
 
     let project_db_path = fixture.project_config_db();
@@ -197,14 +140,6 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
     let auth_db_path = fixture.auth_db();
     downgrade_project_and_user_v1(&project_db_path, &user_db_path, &auth_db_path).await;
     downgrade_session_v1(&session_db_path).await;
-    downgrade_deep_research_v1(
-        &canonical_deep_dir,
-        &original_deep_db,
-        legacy_run_id,
-        passage_id,
-        passage_text,
-    )
-    .await;
 
     for _ in 0..2 {
         let output = run_session_exec(&fixture, &session_id, "verify the migrated state").await;
@@ -219,13 +154,11 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
         assert_eq!(parsed["final_text"], "migration complete");
     }
 
-    let migrated_deep_db = canonical_deep_dir.join(format!("{legacy_run_id}.db"));
     for path in [
         &project_db_path,
         &user_db_path,
         &auth_db_path,
         &session_db_path,
-        &migrated_deep_db,
     ] {
         assert_eq!(
             user_version(path).await,
@@ -235,9 +168,7 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
         );
     }
     assert_migrated_session(&session_db_path).await;
-    assert_migrated_deep_research(&migrated_deep_db, legacy_run_id, passage_id).await;
     assert_migrated_project_user_and_auth(&project_db_path, &user_db_path, &auth_db_path).await;
-    assert!(server.captured_requests().join("\n").contains(passage_text));
     assert_conflicting_migration_is_refused(&fixture, &session_db_path, &session_id).await;
 }
 

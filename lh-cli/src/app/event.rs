@@ -159,10 +159,6 @@ pub enum EngineMessage {
         session: String,
         result: Result<lh_core::api::dynamic_workflows::DynamicWorkflowOutcome, String>,
     },
-    DeepResearchFinished {
-        session: String,
-        result: Result<Box<lh_core::api::deep_research::DeepResearchOutcome>, String>,
-    },
     ReadOnlyLoaded(Result<ReadOnlySession, String>),
     TrustPrompt {
         name: String,
@@ -226,9 +222,6 @@ pub enum PendingSessionAction {
         path: std::path::PathBuf,
         origin: lh_core::api::dynamic_workflows::DynamicWorkflowOrigin,
         arguments: String,
-    },
-    RunDeepResearch {
-        launch: Box<lh_core::api::deep_research::DeepResearchLaunch>,
     },
     Reloaded,
 }

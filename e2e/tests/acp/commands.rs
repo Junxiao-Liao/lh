@@ -1,4 +1,4 @@
-use std::process::Stdio;
+use std::{process::Stdio, time::Duration};
 
 use futures_util::future::join_all;
 use lh_e2e::acp_client::AcpClient;
@@ -6,7 +6,9 @@ use lh_e2e::fixtures::{TestFixture, apply_isolated_env_tokio};
 use lh_e2e::mock_llm::MockLlmServer;
 use serde_json::json;
 
-use super::{config_options_json, find_config_option, select_values};
+use super::{
+    acp_initialize, acp_prompt_text, config_options_json, find_config_option, select_values,
+};
 
 #[tokio::test]
 async fn acp_parallel_startup_creates_distinct_sessions_without_internal_errors() {
@@ -108,4 +110,51 @@ async fn acp_without_provider_credentials_omits_default_model_choice() {
             .any(|value| value == "default")
     );
     let _ = client.child.kill().await;
+}
+
+async fn deep_research_names_the_app_that_has_it(version: u64) {
+    let fixture = TestFixture::new(&format!("acp-deep-research-moved-v{version}"));
+    fixture.suppress_official_extensions();
+    let server = MockLlmServer::start(Vec::new(), "ALLOW");
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+    let mut client = fixture.spawn_acp().await;
+    acp_initialize(&mut client, version).await;
+    let session = client.new_session(&fixture.root).await;
+
+    let answer = acp_prompt_text(&mut client, &session, "/help").await;
+    assert!(answer.get("error").is_none(), "{answer}");
+    client
+        .collect_notifications(Duration::from_millis(500))
+        .await;
+    let listed = format!("{answer}{}", json!(client.notifications));
+    assert!(
+        listed.contains("subtask") && !listed.contains("deep-research"),
+        "{listed}"
+    );
+
+    client.notifications.clear();
+    let answer = acp_prompt_text(&mut client, &session, "/deep-research why").await;
+    client
+        .collect_notifications(Duration::from_millis(500))
+        .await;
+    let shown = format!("{answer}{}", json!(client.notifications));
+    assert!(
+        shown.contains(
+            "Deep research is now part of acpc. Start acpc and use /deep-research there."
+        ),
+        "{shown}"
+    );
+    assert_eq!(server.request_count(), 0);
+    let _ = client.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_deep_research_names_the_app_that_has_it_v1() {
+    deep_research_names_the_app_that_has_it(1).await;
+}
+
+#[tokio::test]
+async fn acp_deep_research_names_the_app_that_has_it_v2() {
+    deep_research_names_the_app_that_has_it(2).await;
 }

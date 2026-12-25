@@ -8,8 +8,6 @@ mod cli_help;
 mod cli_manage;
 #[path = "extensions/command_backends.rs"]
 mod command_backends;
-#[path = "extensions/deep_research_backends.rs"]
-mod deep_research_backends;
 #[path = "extensions/enable_apply.rs"]
 mod enable_apply;
 #[path = "extensions/fetch_search.rs"]

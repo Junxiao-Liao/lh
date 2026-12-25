@@ -253,7 +253,6 @@ fn advertised_tool_schemas_use_integer_types_strict_keys_and_descriptions() {
     let builtins = [
         "ask",
         "bash",
-        "deep_research",
         "dynamic_workflow",
         "edit",
         "memory",

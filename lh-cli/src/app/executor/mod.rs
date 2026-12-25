@@ -53,9 +53,7 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         | Effect::BeginSubscription { .. } => {
             auth_ext_effects::execute(effect, handles).await;
         }
-        Effect::RunSubtask { .. }
-        | Effect::RunDynamicWorkflow { .. }
-        | Effect::RunDeepResearch { .. } => {
+        Effect::RunSubtask { .. } | Effect::RunDynamicWorkflow { .. } => {
             workflow_effects::execute(effect, state, handles);
         }
         Effect::EnsureTurn { session } => {

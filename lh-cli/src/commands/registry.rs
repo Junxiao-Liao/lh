@@ -149,12 +149,6 @@ const COMMANDS: &[Command] = &[
         args: ArgShape::ChoiceThenText,
     },
     Command {
-        name: "deep-research",
-        aliases: &[],
-        description_key: strings::DEEP_RESEARCH,
-        args: ArgShape::ChoiceThenText,
-    },
-    Command {
         name: "reload",
         aliases: &[],
         description_key: strings::RELOAD,

@@ -22,10 +22,9 @@ pub(crate) use database_files::{
 };
 pub use legacy_read_only::{is_read_only_project_path, read_only_project_themes_directory};
 pub(crate) use legacy_read_only::{
-    legacy_deep_research_directories, legacy_deep_research_prefix,
-    legacy_project_dynamic_workflows_directory, legacy_project_extensions_directory,
-    legacy_project_extensions_overrides_directory, legacy_project_skills_directory,
-    legacy_research_prefix, legacy_sessions_prefix,
+    legacy_deep_research_directories, legacy_project_dynamic_workflows_directory,
+    legacy_project_extensions_directory, legacy_project_extensions_overrides_directory,
+    legacy_project_skills_directory, legacy_sessions_prefix,
 };
 pub(crate) use path_normalize::{
     canonicalize_clean, canonicalize_deepest_existing_ancestor, normalize_lexically,
@@ -41,11 +40,9 @@ pub use staging::{StagingDirectory, move_file_or_copy};
 pub(crate) use staging::{move_dir_or_copy, stale_staging_bytes, sweep_stale_staging};
 pub use state_error::StateError;
 pub(crate) use state_paths::{
-    deep_research_directory, deep_research_passage_recorded_path, deep_research_run_database,
-    deep_research_run_passages_directory, project_config_database,
-    project_dynamic_workflows_directory, project_extensions_overrides_directory,
-    project_memory_directory, project_skills_directory, session_output_file,
-    session_output_recorded_path,
+    project_config_database, project_dynamic_workflows_directory,
+    project_extensions_overrides_directory, project_memory_directory, project_skills_directory,
+    session_output_file, session_output_recorded_path,
 };
 pub use state_paths::{
     project_extensions_directory, project_state_paths, project_themes_directory, session_directory,

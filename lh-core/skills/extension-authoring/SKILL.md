@@ -125,7 +125,7 @@ input_image = false
 - `register_tool(name, description, schema_table, function(args) ... end[, options])`
   - Optional `options`: a role string, or a table such as `{ role = "web_search", enabled_when = { enable_search = true } }`.
   - `role`: `"general"` (default), `"web_search"` or `"web_fetch"`.
-  - `enabled_when`: declared config key names with the value each must have. While any of them differs, the tool is left out of the session, the `/config` pages and Deep Research. Changing the key in `/config` applies at once; after `lh ext config` run `/reload`.
+  - `enabled_when`: declared config key names with the value each must have. While any of them differs, the tool is left out of the session and the `/config` pages. Changing the key in `/config` applies at once; after `lh ext config` run `/reload`.
   - Return string -> completed tool output; `nil` -> empty output; table/number/bool -> JSON serialized; `error("msg")` -> failed tool result (extension stays enabled).
 - `register_command(name, description, function(args) ... end)`
 - `register_hook(name, function(payload) ... end)`
@@ -143,22 +143,12 @@ input_image = false
 - Secret substitution: put `{{secret:NAME}}` in `url` or `headers` values. The host resolves it from `auth.db` (`ext:<extension_name>`) or env var ONLY when the target host matches the secret's `hosts` allowlist. Lua never sees raw secrets, and cross-host redirects strip sensitive headers.
 - Returns `{ status, final_url, content_type, headers, body, truncated, bytes_read, output_file }` (`output_file` is present when an oversized body was streamed to disk spool).
 
-## Deep Research web-tool JSON contracts
+## Web tools
 
-Tools tagged with role `"web_search"` or `"web_fetch"` are auto-discovered by `deep_research` when `deep_research.search_tools` / `deep_research.fetch_tools` are unset. Editors show their calls as searches and page visits, and see the method and address of each `fetch` request they are asked to allow.
+Give a tool that searches the web the role `"web_search"` and a tool that reads a page the role `"web_fetch"`. Editors then show its calls as searches and page visits, and see the method and address of each `fetch` request they are asked to allow.
 
-### `"web_search"` contract
-- Input schema properties: `query` (string, required), `limit` (integer, optional), `scope` (string, optional).
-- Return JSON string (or Lua table) with:
-  `{ results = { { url = "https://...", title = "...", snippet = "...", content = "...", published_at = "..." } }, scope = "web", exhaustive = false }`
-- Only `results` is required, and each hit needs `url`, `title` and `snippet`. `scope` defaults to `"web"` and `exhaustive` to `false`.
-- Put full page text, when the backend returns it with the hits, in `content`: Deep Research keeps it as evidence without fetching the page again. No other key is read.
-
-### `"web_fetch"` contract
-- Input schema properties: `url` (string, required), `max_bytes` (integer, optional).
-- Return JSON string (or Lua table) with:
-  `{ final_url = "https://...", text = "...", title = "...", status = 200, content_type = "text/markdown", complete = true }`
-- Only `final_url` and `text` are required. `status` defaults to `200`, `content_type` to `"text/markdown"` and `complete` to `true`; report the real page status when the backend knows it, because Deep Research tries the next fetch tool when the status is not 2xx or `text` is empty.
+- A search tool takes `query` and returns `url`, `title` and `snippet` of each hit, and the whole page text in `content` when the backend sends it along.
+- A fetch tool takes `url` and returns `final_url`, `title` and `text`, and the real page `status` when the backend knows it.
 
 ## Mandatory verification and activation checklist
 

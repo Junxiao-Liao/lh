@@ -37,7 +37,7 @@ pub use factory::{ProviderFactory, ResolvedProvider};
 pub(crate) use format_resolution::resolve_effective_format_name;
 pub use http::network_failure_reason;
 pub(crate) use http::{SseEvent, SseParser};
-pub(crate) use keys::{ProtocolKey, ThinkingKey};
+pub(crate) use keys::ProtocolKey;
 pub use login::{Endpoints, LoginAttempt, LoginFlow, LoginRegistry, OpenAiLogin};
 pub use protocol::{ModelProtocolOverride, ModelProtocolStore, ProtocolStoreError, WireProtocol};
 pub use resolution::ProviderSet;

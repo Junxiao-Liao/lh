@@ -4,7 +4,7 @@ use crate::{
         effect::Effect,
         state::{AppState, Overlay},
     },
-    config::{ConfigEdit, ConfigItemAction, ConfigPane, ConfigRoute, ConfigSurface},
+    config::{ConfigEdit, ConfigPane, ConfigRoute, ConfigSurface},
     terminal::Key,
     ui::HitTarget,
 };
@@ -50,17 +50,7 @@ fn click_config_row(surface: &mut ConfigSurface, index: usize, is_double: bool) 
     }
     surface.pane = ConfigPane::Body;
     surface.selection.select_position(index);
-    let toggles = surface.selected_item().is_some_and(|item| {
-        matches!(
-            item.space_action.as_ref().unwrap_or(&item.action),
-            ConfigItemAction::ToggleBool { .. } | ConfigItemAction::ToggleToolInList { .. }
-        )
-    });
-    if toggles {
-        Some(Key::Char(' '))
-    } else {
-        (was_selected || is_double).then_some(Key::Enter)
-    }
+    (was_selected || is_double).then_some(Key::Enter)
 }
 
 pub(super) fn handle_form_click(state: &mut AppState, target: &HitTarget) -> Vec<Effect> {

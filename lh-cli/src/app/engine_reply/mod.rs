@@ -40,8 +40,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         | EngineMessage::SkillsLoaded(_)
         | EngineMessage::SkillLoaded { .. }
         | EngineMessage::SubtaskFinished { .. }
-        | EngineMessage::DynamicWorkflowFinished { .. }
-        | EngineMessage::DeepResearchFinished { .. } => overlay_reply::handle(state, message),
+        | EngineMessage::DynamicWorkflowFinished { .. } => overlay_reply::handle(state, message),
         EngineMessage::ModelsLoaded(_) | EngineMessage::ModelSet { .. } => {
             model_reply::handle(state, message)
         }

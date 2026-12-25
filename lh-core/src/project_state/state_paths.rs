@@ -75,25 +75,3 @@ pub fn project_themes_directory(workspace_root: &Path) -> PathBuf {
         .project(workspace_root)
         .themes_directory()
 }
-
-pub(crate) fn deep_research_directory(workspace_root: &Path) -> PathBuf {
-    current_user_state_roots()
-        .project(workspace_root)
-        .deep_research_directory()
-}
-
-pub(crate) fn deep_research_run_database(workspace_root: &Path, run_id: &str) -> PathBuf {
-    current_user_state_roots()
-        .project(workspace_root)
-        .deep_research_run_database(run_id)
-}
-
-pub(crate) fn deep_research_run_passages_directory(workspace_root: &Path, run_id: &str) -> PathBuf {
-    current_user_state_roots()
-        .project(workspace_root)
-        .deep_research_run_passages_directory(run_id)
-}
-
-pub(crate) fn deep_research_passage_recorded_path(run_id: &str, passage_id: &str) -> String {
-    ProjectStatePaths::deep_research_passage_recorded_path(run_id, passage_id)
-}

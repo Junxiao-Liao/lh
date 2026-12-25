@@ -59,9 +59,6 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         EngineMessage::DynamicWorkflowFinished { session, result } => {
             dynamic_workflow_finished(state, &session, result)
         }
-        EngineMessage::DeepResearchFinished { session, result } => {
-            deep_research_finished(state, &session, result)
-        }
         _ => Vec::new(),
     }
 }
@@ -194,37 +191,6 @@ fn dynamic_workflow_finished(
                         name = outcome.run_id.as_str(),
                         state = outcome.state.as_str(),
                         result = outcome.result.as_deref().unwrap_or("")
-                    )
-                    .to_string(),
-                );
-                state.toast = None;
-            }
-            Err(error) => {
-                session_state.transcript.push_error(error);
-                state.toast = None;
-            }
-        }
-    }
-    Vec::new()
-}
-
-fn deep_research_finished(
-    state: &mut AppState,
-    session: &str,
-    result: Result<Box<lh_core::api::deep_research::DeepResearchOutcome>, String>,
-) -> Vec<Effect> {
-    if let Some(session_state) = state.sessions.get_mut(session) {
-        session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
-        match result {
-            Ok(outcome) => {
-                let outcome = *outcome;
-                session_state.transcript.push_message(
-                    t!(
-                        "app.deep_research_result",
-                        run_id = outcome.run_id.as_str(),
-                        state = outcome.state.as_str(),
-                        stop_reason = outcome.stop_reason.as_str(),
-                        report = outcome.report_markdown.as_str()
                     )
                     .to_string(),
                 );

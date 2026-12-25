@@ -37,7 +37,6 @@ pub(crate) fn set_overlay_list_scroll(state: &mut AppState, offset: usize) {
         Some(Overlay::Skills(view)) => view.list.scroll_offset = Some(offset),
         Some(Overlay::Subtask(flow)) => flow.list.scroll_offset = Some(offset),
         Some(Overlay::DynamicWorkflow(flow)) => flow.list.scroll_offset = Some(offset),
-        Some(Overlay::DeepResearch(flow)) => flow.set_scroll(offset),
         Some(Overlay::ModelEffort(picker)) => picker.set_list_scroll(offset),
         _ => {}
     }

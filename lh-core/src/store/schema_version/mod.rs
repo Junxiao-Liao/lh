@@ -26,7 +26,6 @@ pub(crate) enum DbSchemaKind {
     User,
     Auth,
     Session,
-    DeepResearch,
 }
 
 pub(crate) async fn read_user_version(

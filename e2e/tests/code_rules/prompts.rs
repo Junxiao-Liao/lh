@@ -22,7 +22,6 @@ fn tool_definition_files_cover_registered_tools() {
     let expected: Vec<String> = [
         "ask",
         "bash",
-        "deep_research",
         "dynamic_workflow",
         "edit",
         "mcp_call",

@@ -23,7 +23,7 @@ fn config_extensions_are_inline_and_diagnostics_only_show_orphans_when_present()
     );
     assert!(startup.contains("Quick Start"));
     assert!(focused_x(&open_config(&mut pty)) < 20);
-    for _ in 0..4 {
+    for _ in 0..3 {
         pty.write("\x1b[B").unwrap();
     }
     let extensions = wait_for(&mut pty, "Add your own extension");
@@ -123,7 +123,7 @@ fn config_extensions_single_page_with_inline_keys_and_callout() {
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
     wait_for(&mut pty, "› config");
-    for _ in 0..4 {
+    for _ in 0..3 {
         pty.write("\t").unwrap();
     }
     let page = wait_for_screen(
@@ -181,7 +181,7 @@ fn an_invalid_value_is_not_saved_and_leaves_the_extension_on() {
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
     wait_for(&mut pty, "› config");
-    pty.write("\t\t\t\t").unwrap();
+    pty.write("\t\t\t").unwrap();
     wait_for(&mut pty, "Add your own extension");
     pty.write("\x1b[F\r").unwrap();
     wait_for(&mut pty, "Max bytes");
@@ -235,7 +235,7 @@ fn clicking_a_scope_decides_where_the_open_extension_settings_are_saved() {
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
     wait_for(&mut pty, "› config");
-    pty.write("\t\t\t\t").unwrap();
+    pty.write("\t\t\t").unwrap();
     wait_for(&mut pty, "Add your own extension");
     pty.write("\x1b[F\r").unwrap();
     let settings = wait_for(&mut pty, "Timeout (s)");
@@ -274,7 +274,7 @@ fn turning_on_a_config_key_adds_the_tool_that_depends_on_it() {
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
     wait_for(&mut pty, "› config");
-    for _ in 0..4 {
+    for _ in 0..3 {
         pty.write("\t").unwrap();
     }
     wait_for(&mut pty, "switchable");

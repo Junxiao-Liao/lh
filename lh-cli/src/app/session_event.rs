@@ -93,10 +93,7 @@ pub(super) fn apply_session_event(
         | SessionEvent::SubtaskReportStored { .. }
         | SessionEvent::DynamicWorkflowStarted { .. }
         | SessionEvent::DynamicWorkflowUpdated { .. }
-        | SessionEvent::DynamicWorkflowCompleted { .. }
-        | SessionEvent::DeepResearchStarted { .. }
-        | SessionEvent::DeepResearchUpdated { .. }
-        | SessionEvent::DeepResearchCompleted { .. } => {
+        | SessionEvent::DynamicWorkflowCompleted { .. } => {
             apply_async_work_event(
                 state,
                 session,
@@ -256,26 +253,6 @@ fn apply_async_work_event(
                 effects.push(Effect::EnsureTurn {
                     session: session.to_owned(),
                 });
-            }
-        }
-        SessionEvent::DeepResearchStarted { deep_research }
-        | SessionEvent::DeepResearchUpdated { deep_research } => {
-            state.set_sticky_toast(
-                t!(
-                    "app.deep_research_progress",
-                    run_id = deep_research.run_id.as_str(),
-                    depth = deep_research.depth.as_str(),
-                    phase = deep_research.phase.as_deref().unwrap_or(""),
-                    spent = deep_research.tokens_spent,
-                    budget = deep_research.token_budget
-                ),
-                ToastKind::Info,
-            );
-        }
-        SessionEvent::DeepResearchCompleted { notification, .. } => {
-            state.toast = None;
-            if !notification.is_empty() {
-                session_state.transcript.push_message(notification);
             }
         }
         _ => {}

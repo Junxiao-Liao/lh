@@ -1,7 +1,7 @@
 use crate::{
     config::{
         extension_drawer::{ExtensionDrawerField, ExtensionDrawerState},
-        model::{ConfigEdit, ConfigItemAction, ConfigOutcome, ConfigPane, ConfigRoute},
+        model::{ConfigEdit, ConfigItemAction, ConfigPane, ConfigRoute},
         strings,
         surface::ConfigSurface,
     },
@@ -90,7 +90,7 @@ fn page_hints(surface: &ConfigSurface, is_split: bool) -> Vec<Hint> {
             .space_action
             .is_some()
             .then(|| hint("space", strings::ACTION_ON_OFF));
-        let enter = enter_action(surface, &item.action).map(|label| hint("enter", label));
+        let enter = enter_action(&item.action).map(|label| hint("enter", label));
         let reset = item
             .reset_key
             .is_some()
@@ -109,19 +109,13 @@ fn page_hints(surface: &ConfigSurface, is_split: bool) -> Vec<Hint> {
     hints
 }
 
-fn enter_action(surface: &ConfigSurface, action: &ConfigItemAction) -> Option<&'static str> {
+fn enter_action(action: &ConfigItemAction) -> Option<&'static str> {
     match action {
         ConfigItemAction::PickModelSlot(_)
         | ConfigItemAction::EditText { .. }
         | ConfigItemAction::PickChoice { .. }
         | ConfigItemAction::PickModelProtocol { .. } => Some(strings::ACTION_CHANGE),
-        ConfigItemAction::ToggleBool { .. }
-        | ConfigItemAction::ToggleToolInList { .. }
-        | ConfigItemAction::ToggleExtensionEnabled { .. } => Some(strings::ACTION_ON_OFF),
-        ConfigItemAction::UseAllInstalled { key } => {
-            let changes = !matches!(surface.use_all_installed_outcome(key), ConfigOutcome::None);
-            changes.then_some(strings::ACTION_RESET)
-        }
+        ConfigItemAction::ToggleExtensionEnabled { .. } => Some(strings::ACTION_ON_OFF),
         ConfigItemAction::RevokeGrant(_) => Some(strings::ACTION_REVOKE),
         ConfigItemAction::AddExtension | ConfigItemAction::AddModelProtocolOverride => {
             Some(strings::ACTION_ADD)

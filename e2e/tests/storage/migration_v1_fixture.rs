@@ -1,7 +1,4 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::Path;
 
 use lh_e2e::fixtures::{
     execute_statements, query_count, query_strings, recreate_table_with_legacy_variants,
@@ -103,88 +100,6 @@ pub(super) async fn downgrade_session_v1(session_db_path: &Path) {
     .await;
 }
 
-pub(super) async fn downgrade_deep_research_v1(
-    canonical_deep_dir: &Path,
-    original_deep_db: &Path,
-    legacy_run_id: &str,
-    passage_id: &str,
-    passage_text: &str,
-) {
-    let canonical_passage_dir = canonical_deep_dir.join(legacy_run_id).join("passages");
-    fs::create_dir_all(&canonical_passage_dir).unwrap();
-    fs::write(
-        canonical_passage_dir.join(format!("{passage_id}.txt")),
-        passage_text,
-    )
-    .unwrap();
-    execute_statements(
-        original_deep_db,
-        &[
-            &format!(
-                "UPDATE deep_research_run SET run_id = '{legacy_run_id}', state = 'interrupted', stop_reason = 'interrupted', ended_at_ms = 500"
-            ),
-            "ALTER TABLE deep_research_run RENAME TO research_run",
-            "ALTER TABLE deep_research_outline_section RENAME TO research_outline_section",
-            "ALTER TABLE deep_research_gap RENAME TO research_gap",
-            "ALTER TABLE deep_research_source RENAME TO research_source",
-            "ALTER TABLE deep_research_passage RENAME TO research_passage",
-            "ALTER TABLE deep_research_step RENAME TO research_step",
-            "ALTER TABLE deep_research_verification RENAME TO research_verification",
-            "ALTER TABLE deep_research_verification_citation RENAME TO research_verification_citation",
-        ],
-    )
-    .await;
-    for (table, index) in [
-        (
-            "research_passage",
-            "index_research_passage_by_canonical_locator ON research_passage(canonical_locator)",
-        ),
-        (
-            "research_verification",
-            "index_research_verification_by_pass_number ON research_verification(pass_number)",
-        ),
-    ] {
-        for existing in query_strings(
-            original_deep_db,
-            &format!(
-                "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = '{table}' AND name NOT LIKE 'sqlite_autoindex%'"
-            ),
-        )
-        .await
-        {
-            execute_statements(
-                original_deep_db,
-                &[&format!("DROP INDEX IF EXISTS \"{existing}\"")],
-            )
-            .await;
-        }
-        execute_statements(original_deep_db, &[&format!("CREATE INDEX {index}")]).await;
-    }
-    execute_statements(
-        original_deep_db,
-        &[
-            "INSERT INTO research_passage (passage_id, canonical_locator, excerpt_span, byte_len, file_rel_path, created_at_ms) VALUES ('p-deadbeef', 'https://example.test/evidence', 'lines 1-1', 42, '.agents/research/research-1234567890-abcdef12/passages/p-deadbeef.txt', 501)",
-            "INSERT INTO research_verification (pass_number, section_heading, claim_text, verdict, rationale) VALUES (1, 'Evidence', 'legacy claim', 'supported', 'legacy rationale')",
-            "PRAGMA user_version = 1",
-        ],
-    )
-    .await;
-    let renamed_deep_db = canonical_deep_dir.join(format!("{legacy_run_id}.db"));
-    if original_deep_db != renamed_deep_db {
-        fs::rename(original_deep_db, &renamed_deep_db).unwrap();
-        for suffix in ["-wal", "-shm"] {
-            let mut src = original_deep_db.as_os_str().to_os_string();
-            src.push(suffix);
-            let src = PathBuf::from(src);
-            if src.exists() {
-                let mut dst = renamed_deep_db.as_os_str().to_os_string();
-                dst.push(suffix);
-                fs::rename(src, PathBuf::from(dst)).unwrap();
-            }
-        }
-    }
-}
-
 fn assert_contains_all(rows: &[String], expected: &[&str], label: &str) {
     for needle in expected {
         assert!(
@@ -266,52 +181,6 @@ pub(super) async fn assert_migrated_session(session_db_path: &Path) {
         !session_indexes
             .iter()
             .any(|name| name == "index_workflow_run_by_state")
-    );
-}
-
-pub(super) async fn assert_migrated_deep_research(
-    migrated_deep_db: &Path,
-    legacy_run_id: &str,
-    passage_id: &str,
-) {
-    let deep_tables = query_strings(
-        migrated_deep_db,
-        "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
-    )
-    .await;
-    assert_contains_all(
-        &deep_tables,
-        &[
-            "deep_research_run",
-            "deep_research_outline_section",
-            "deep_research_gap",
-            "deep_research_source",
-            "deep_research_passage",
-            "deep_research_step",
-            "deep_research_verification",
-            "deep_research_verification_citation",
-        ],
-        "deep_research tables",
-    );
-    assert_eq!(
-        query_strings(
-            migrated_deep_db,
-            "SELECT file_rel_path FROM deep_research_passage WHERE passage_id = 'p-deadbeef'",
-        )
-        .await,
-        vec![format!(
-            "deep_research/{legacy_run_id}/passages/{passage_id}.txt"
-        )]
-    );
-    let deep_columns = query_strings(
-        migrated_deep_db,
-        "SELECT name FROM pragma_table_info('deep_research_run')",
-    )
-    .await;
-    assert_contains_all(
-        &deep_columns,
-        &["failure_reason"],
-        "v4 deep_research_run columns",
     );
 }
 

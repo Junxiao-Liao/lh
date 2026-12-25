@@ -15,8 +15,6 @@ pub(crate) const BASH_ROLLING_TAIL_BYTES: usize = 64 * 1024;
 pub(crate) const DEFAULT_EXTERNAL_SPOOL_BYTES: u64 = 8 * 1024 * 1024;
 pub(crate) const MAX_EXTERNAL_SPOOL_BYTES: u64 = 32 * 1024 * 1024;
 pub(crate) const MAX_TOOL_REPORT_SPOOL_BYTES: u64 = 4 * 1024 * 1024;
-pub(crate) const MAX_PASSAGE_BYTES: u64 = 2 * 1024 * 1024;
-pub(crate) const MAX_RUN_PASSAGES_BYTES: u64 = 64 * 1024 * 1024;
 pub(crate) const MAX_SESSION_SPOOL_BYTES: u64 = 64 * 1024 * 1024;
 
 const BUDGET_CHECK_INTERVAL_BYTES: u64 = 1024 * 1024;
@@ -57,14 +55,6 @@ impl SpoolCap {
         Self {
             file_bytes: MAX_TOOL_REPORT_SPOOL_BYTES,
             directory_bytes: MAX_SESSION_SPOOL_BYTES,
-            retain_tail_bytes: 0,
-        }
-    }
-
-    pub const fn passage() -> Self {
-        Self {
-            file_bytes: MAX_PASSAGE_BYTES,
-            directory_bytes: MAX_RUN_PASSAGES_BYTES,
             retain_tail_bytes: 0,
         }
     }

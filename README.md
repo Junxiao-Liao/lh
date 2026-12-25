@@ -11,7 +11,7 @@
 - **Durable subagents**: child agents can be spawned, resumed, cancelled and inspected; a resumed child continues its own stored conversation, background children keep running when the parent turn is interrupted, and the model learns how to resume a child that failed or was stopped, including by closing the session
 - **Optional Linux microVM sandbox**: isolate shell commands inside a [microsandbox](https://github.com/microsandbox/microsandbox) microVM (`bundled` build) with `lh` state kept outside the guest, no host credentials, and mediated egress. When the workspace contains the data, configuration, state or cache directory of `lh`, as the home directory does, those directories are empty and read-only in the guest, where `sudo` and Docker then do not work; a workspace inside one of them is refused
 - **[ACP](https://agentclientprotocol.com/) server mode**: serve Agent Client Protocol (v1 and v2) over stdio via `lh acp` so editors and multi-harness clients can drive `lh`
-- **Built in [Rust](https://www.rust-lang.org/)**: [Ratatui](https://ratatui.rs/) TUI + [Turso](https://turso.tech/) embedded SQLite ([Toasty](https://github.com/tokio-rs/toasty)) with branching history (`/tree`), Lua dynamic workflows (`/dynamic-workflow`), and deep research (`/deep-research`)
+- **Built in [Rust](https://www.rust-lang.org/)**: [Ratatui](https://ratatui.rs/) TUI + [Turso](https://turso.tech/) embedded SQLite ([Toasty](https://github.com/tokio-rs/toasty)) with branching history (`/tree`) and Lua dynamic workflows (`/dynamic-workflow`)
 
 ## Architecture conventions
 
@@ -50,7 +50,7 @@ lh uninstall
 | `/logout [text]` | Remove a saved API key or sign-in |
 | `/model [text]` | Choose the model and its effort for this project or globally (`Ctrl+S`); the text is a provider or what to search for |
 | `/effort`, `/thinking` | Choose the effort: how much the model reasons before it answers |
-| `/config` | Settings by page: models and API format, approvals, editing, deep research, extensions, theme, storage limits. `Ctrl+S` chooses whether changes apply to this project or to all of them; the settings of an extension are saved when you leave them |
+| `/config` | Settings by page: models and API format, approvals, editing, extensions, theme, storage limits. `Ctrl+S` chooses whether changes apply to this project or to all of them; the settings of an extension are saved when you leave them |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id; resumes replace the active session in place (single-session TUI, no tabs) |
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit without touching workspace files |
@@ -63,7 +63,6 @@ lh uninstall
 | `/export` | Export the session transcript as a Markdown file under `<LH_DATA_DIR>/exports/` by default |
 | `/subtask [agent] [task]` | Delegate a task to a subagent |
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
-| `/deep-research` | Run or resume a standalone deep research run with retained evidence |
 | `/reload` | Reload extensions, providers, skills, and extension config keys live; waits for a running turn, background command, subagent, side question or compaction to finish |
 | `/skills` | Search the skills of the project, your own and the built-in ones; `Enter` puts one into the input line |
 | `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt (`Tab` prefills) |
@@ -77,7 +76,7 @@ Running background commands and subagents are listed below the composer, and fin
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
-In `/config`, extension changes made while work is running are saved at once and take effect when that work finishes, so nothing is interrupted. The `mcp` extension's settings also list the MCP servers, where servers can be added, edited, switched off and removed; changing a global server while the scope is `project` saves a copy for that project. Leaving an extension's settings, also with `Ctrl+C`, saves the valid edits and reports the others; only an extension you are just turning on stays off while a required field is missing or invalid. Project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
+In `/config`, extension changes made while work is running are saved at once and take effect when that work finishes, so nothing is interrupted. The `mcp` extension's settings also list the MCP servers, where servers can be added, edited, switched off and removed; changing a global server while the scope is `project` saves a copy for that project. Leaving an extension's settings, also with `Ctrl+C`, saves the valid edits and reports the others; only an extension you are just turning on stays off while a required field is missing or invalid. Project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle.
 
 ## State and storage
 
@@ -85,14 +84,14 @@ In `/config`, extension changes made while work is running are saved at once and
 |---|---|
 | `<LH_DATA_DIR>/auth.db` | Stored credentials |
 | `<LH_DATA_DIR>/global/` | User-wide configuration, extensions, skills, dynamic workflows and themes |
-| `<LH_DATA_DIR>/projects/<slug>-<hash16>/` | One project's configuration, memory, sessions and their output, deep research runs, and project-scoped extensions, skills, workflows and themes |
+| `<LH_DATA_DIR>/projects/<slug>-<hash16>/` | One project's configuration, memory, sessions and their output, deep research runs of earlier versions, and project-scoped extensions, skills, workflows and themes |
 | `<LH_DATA_DIR>/exports/` | Exported transcripts |
 | `<LH_CACHE_DIR>` | Sandbox runtime, MCP tool catalogs, and staging files |
 | `<LH_STATE_DIR>` | Crash log, and a record of each command or MCP server process while it runs on the host |
 
 The directories default to the platform's own locations (XDG on Linux, `~/Library` on macOS, `%LOCALAPPDATA%\lh` on Windows) and the environment variables above override them.
 
-Long tool output and subagent reports are shortened in the conversation and saved in full with the session. Wherever `lh` names such a file, or a passage kept by deep research, it shows the absolute path, and the model may read these files of the current project without asking for approval; everything else in these directories still needs it.
+Long tool output and subagent reports are shortened in the conversation and saved in full with the session. Wherever `lh` names such a file, it shows the absolute path, and the model may read these files of the current project, and the pages that an old deep research run kept, without asking for approval; everything else in these directories still needs it.
 
 Up to version 0.6 all user data lived directly in `~/.local/share/lh`. The first command after an upgrade moves it to the places above: settings, login, extensions, skills, dynamic workflows, themes and the sandbox cache. Nothing that already exists at the new place is overwritten. Extensions, skills, workflows and themes that exist in both places stay behind in a folder ending in `.replaced` next to the old one. If something cannot be moved, `lh` names it, stops, and tries again on the next run. On macOS and Windows this only happens when `LH_DATA_DIR` keeps its default.
 
@@ -102,7 +101,7 @@ Commands and MCP servers that `lh` started on the host stop when it exits, inclu
 
 At most once a day, after it has opened a session, `lh` removes old data from the current project: by default sessions beyond the newest 100 or older than 90 days, and then output and the oldest sessions while the project exceeds 512 MiB. Subagent and workflow sessions do not count toward the limit: they are kept and removed together with the session that started them, whose age is that of its most recent activity. Sessions in use are skipped, also when they are opened while the cleanup runs. The limits can be changed in `/config` under Storage, for one project or globally; their keys are `storage.max_sessions_per_project`, `storage.max_session_age_days` and `storage.max_project_bytes`. `lh storage prune` runs the same cleanup on demand; with `--all-projects` it does so for every project, each with its own configured limits, and it leaves a project alone when its settings cannot be read. `lh storage status` shows what is using space, and both commands name only what is not zero.
 
-Deep research runs stay where they are: the cleanup never removes them and does not count their size. `lh storage reports` lists them and prints a report as Markdown, `lh storage status` shows their number, size and directory, and only `lh storage prune --deep-research` removes them, except those a running `lh` uses.
+Deep research is now part of `acpc`. The runs of earlier versions of `lh` stay where they are: the cleanup never removes them and does not count their size. `lh storage reports` lists them and prints a report as Markdown, `lh storage status` shows their number, size and directory, and only `lh storage prune --deep-research` removes them, except those a running `lh` uses. Their settings stay in the configuration databases, where they have no effect.
 
 ## CLI commands
 

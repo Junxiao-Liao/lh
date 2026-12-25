@@ -43,7 +43,7 @@ fn ctrl_c_in_the_settings_of_an_extension_saves_the_valid_edits() {
     fixture.install_extension(&source, None);
     let mut pty = fixture.spawn_tui(120, 34);
     wait_for(&mut pty, "Quick Start");
-    open_settings_page(&mut pty, 4);
+    open_settings_page(&mut pty, 3);
     press(&mut pty, &format!("{END}\r"));
     wait_for(&mut pty, "▶ Enabled");
     press(&mut pty, &format!("{DOWN}\r"));

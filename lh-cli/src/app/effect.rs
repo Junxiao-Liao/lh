@@ -150,10 +150,6 @@ pub enum Effect {
         origin: lh_core::api::dynamic_workflows::DynamicWorkflowOrigin,
         arguments: String,
     },
-    RunDeepResearch {
-        session: String,
-        launch: Box<lh_core::api::deep_research::DeepResearchLaunch>,
-    },
     OpenChildSession {
         id: String,
     },

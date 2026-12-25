@@ -173,17 +173,31 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
 }
 
 #[test]
-fn deep_research_warns_when_no_web_tools_are_installed() {
-    let fixture = configured_fixture("deep-research-no-web-tools");
-    let mut pty = fixture.spawn_tui(80, 24);
+fn the_deep_research_command_is_not_listed_and_names_the_app_that_has_it() {
+    let fixture = configured_fixture("deep-research-moved");
+    let mut pty = fixture.spawn_tui(120, 36);
     wait_for(&mut pty, "Quick Start");
-    pty.write("/deep-research\r").unwrap();
-    let screen = wait_for_screen(
+    pty.write("/de").unwrap();
+    let screen = wait_for_screen(&mut pty, |s| s.contains("/de"), "the typed command");
+    assert!(!screen.contains("deep-research"), "{screen}");
+    pty.write("ep-research why is the sky blue\r").unwrap();
+    wait_for(
         &mut pty,
-        |s| visible(s).contains("Noweb_searchorweb_fetchextension"),
-        "deep_research warning about missing web tools",
+        "Deep research is now part of acpc. Start acpc and use /deep-research there.",
     );
-    assert!(screen.contains("install or enable"));
+
+    let skill_dir = fixture.root.join(".agents/skills/deep-research");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: deep-research\ndescription: My own research steps\n---\n\nLook closely.\n",
+    )
+    .unwrap();
+    drop(pty);
+    let mut pty = fixture.spawn_tui(120, 36);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/deep").unwrap();
+    wait_for(&mut pty, "My own research steps");
 }
 
 #[test]

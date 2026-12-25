@@ -46,14 +46,6 @@ pub(crate) fn legacy_deep_research_directories(workspace_root: &Path) -> [PathBu
     ["deep_research", "research"].map(|name| legacy_project_root(workspace_root).join(name))
 }
 
-pub(crate) fn legacy_deep_research_prefix() -> String {
-    format!("{LEGACY_AGENTS_DIR}/deep_research/")
-}
-
-pub(crate) fn legacy_research_prefix() -> String {
-    format!("{LEGACY_AGENTS_DIR}/research/")
-}
-
 pub(crate) fn legacy_sessions_prefix() -> String {
     format!("{LEGACY_AGENTS_DIR}/sessions/")
 }

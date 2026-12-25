@@ -35,9 +35,6 @@ pub(super) fn execute(effect: Effect, state: &mut AppState, handles: &mut Handle
             state,
             handles,
         ),
-        Effect::RunDeepResearch { session, launch } => {
-            run_deep_research(session, launch, state, handles);
-        }
         _ => {}
     }
 }
@@ -204,38 +201,6 @@ async fn run_dynamic_workflow_task(
         )
         .await
         .map_err(|error| error.to_string())
-}
-
-fn run_deep_research(
-    session: String,
-    launch: Box<lh_core::api::deep_research::DeepResearchLaunch>,
-    state: &mut AppState,
-    handles: &mut Handles,
-) {
-    if !handles.bridges.contains_key(&session) {
-        if let Err(error) = spawn_session_open(
-            &session,
-            PendingSessionAction::RunDeepResearch { launch },
-            handles,
-        ) {
-            state.set_toast(error, ToastKind::Error);
-        }
-        return;
-    }
-    let Some(bridge) = handles.bridges.get(&session) else {
-        return;
-    };
-    begin_slash_run(state, &session, bridge);
-    let runner = std::sync::Arc::clone(bridge.runner());
-    let tx = handles.engine_tx.clone();
-    tokio::spawn(async move {
-        let result = runner
-            .run_deep_research(*launch, now_ms())
-            .await
-            .map(Box::new)
-            .map_err(|error| error.to_string());
-        let _ = tx.send(EngineMessage::DeepResearchFinished { session, result });
-    });
 }
 
 fn parse_dynamic_workflow_arguments(text: &str) -> (serde_json::Value, Option<u64>) {

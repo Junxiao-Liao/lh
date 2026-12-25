@@ -138,7 +138,7 @@ fn draw_managed_screen(
             );
             managed_result(rendered.input, rendered.screen)
         }
-        Overlay::Subtask(_) | Overlay::DynamicWorkflow(_) | Overlay::DeepResearch(_) => {
+        Overlay::Subtask(_) | Overlay::DynamicWorkflow(_) => {
             draw_workflow_screen(frame, state, overlay, area, hit_map)
         }
         _ => OverlayRenderResult::default(),
@@ -177,17 +177,6 @@ fn draw_workflow_screen(
                 },
                 &state.theme,
                 hit_map,
-            );
-            managed_result(rendered.input, rendered.screen)
-        }
-        Overlay::DeepResearch(flow) => {
-            let rendered = crate::deep_research::draw_deep_research_screen(
-                frame,
-                area,
-                flow,
-                &state.theme,
-                hit_map,
-                list_dragging,
             );
             managed_result(rendered.input, rendered.screen)
         }

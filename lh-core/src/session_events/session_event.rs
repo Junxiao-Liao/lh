@@ -1,9 +1,8 @@
 use crate::{entry_tree::EntryOrdinal, provider::Usage, session_plan::PlanEntry, store::SessionId};
 
 use super::{
-    child::ChildSummary, deep_research::DeepResearchSummary,
-    dynamic_workflow::DynamicWorkflowSummary, request_kind::RequestKind, task::TaskState,
-    task::TaskSummary, tool_outcome::ToolOutcome, tool_role::ToolRole,
+    child::ChildSummary, dynamic_workflow::DynamicWorkflowSummary, request_kind::RequestKind,
+    task::TaskState, task::TaskSummary, tool_outcome::ToolOutcome, tool_role::ToolRole,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -115,16 +114,6 @@ pub enum SessionEvent {
     },
     DynamicWorkflowCompleted {
         dynamic_workflow: DynamicWorkflowSummary,
-        notification: String,
-    },
-    DeepResearchStarted {
-        deep_research: DeepResearchSummary,
-    },
-    DeepResearchUpdated {
-        deep_research: DeepResearchSummary,
-    },
-    DeepResearchCompleted {
-        deep_research: DeepResearchSummary,
         notification: String,
     },
 }

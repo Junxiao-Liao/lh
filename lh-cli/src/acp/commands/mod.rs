@@ -5,29 +5,18 @@ use lh_core::api::{session::NativeDelegation, storage::TimestampMs};
 use rust_i18n::t;
 
 use crate::{
-    commands::{ArgShape, find, parse, registry, strings},
+    commands::{ArgShape, find, parse, registry, strings, unknown_command},
     skills::slash_available,
 };
 
 use super::{domain::CommandDescriptor, runtime::AcpSession};
 
 pub(super) const ACP_COMMANDS: &[&str] = &[
-    "session",
-    "plan",
-    "context",
-    "compact",
-    "btw",
-    "tree",
-    "deep-research",
-    "subtask",
-    "reload",
-    "skills",
-    "config",
-    "export",
-    "help",
+    "session", "plan", "context", "compact", "btw", "tree", "subtask", "reload", "skills",
+    "config", "export", "help",
 ];
 
-const DELEGATING_COMMANDS: &[&str] = &["deep-research", "subtask"];
+const DELEGATING_COMMAND: &str = "subtask";
 
 pub(super) enum SlashDisposition {
     NotSlash,
@@ -43,7 +32,7 @@ pub(super) fn available_commands(
     let mut items = Vec::new();
     let registered = registry();
     let offered = ACP_COMMANDS.iter().filter(|name| {
-        native_delegation == NativeDelegation::Enabled || !DELEGATING_COMMANDS.contains(name)
+        native_delegation == NativeDelegation::Enabled || **name != DELEGATING_COMMAND
     });
     for &name in offered {
         if name == "session" {
@@ -101,7 +90,7 @@ pub(super) async fn try_execute_slash(
     }
     if !slash_available(&invocation.name) {
         return SlashDisposition::Failed {
-            message: t!(strings::UNKNOWN, name = invocation.name.as_str()).to_string(),
+            message: unknown_command(&invocation.name),
         };
     }
     let root = session.workspace.root.clone();
@@ -116,7 +105,7 @@ pub(super) async fn try_execute_slash(
     .flatten();
     let Some(skill) = loaded else {
         return SlashDisposition::Failed {
-            message: t!(strings::UNKNOWN, name = invocation.name.as_str()).to_string(),
+            message: unknown_command(&invocation.name),
         };
     };
     if skill.body.trim().is_empty() {

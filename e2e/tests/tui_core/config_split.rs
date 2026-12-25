@@ -67,7 +67,7 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
     assert!(focused_x(&wait_for(&mut pty, "Approval mode")) > 20);
     pty.write("\x1b[Z").unwrap();
     wait_for(&mut pty, "API format");
-    for _ in 0..4 {
+    for _ in 0..3 {
         pty.write("\t").unwrap();
     }
     wait_for(&mut pty, "Add your own extension");

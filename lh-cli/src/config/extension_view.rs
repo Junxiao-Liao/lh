@@ -117,8 +117,6 @@ pub struct ConfigSnapshot {
     pub sandbox_range: Option<Vec<String>>,
     pub extensions: Vec<ExtensionSummary>,
     pub mcp_servers: Vec<lh_core::api::mcp::McpServerConfig>,
-    pub search_tools: Vec<String>,
-    pub fetch_tools: Vec<String>,
     pub model_levels: std::collections::HashMap<String, Vec<String>>,
 }
 

@@ -4,9 +4,9 @@ use rust_i18n::t;
 use super::{
     effort::clamp_effort,
     strings::{
-        SLOT_DEEP_RESEARCH, SLOT_DYNAMIC_WORKFLOWS, SLOT_EDIT_APPLY, SLOT_EDIT_APPLY_DESCRIPTION,
-        SLOT_EXPLORE, SLOT_EXPLORE_DESCRIPTION, SLOT_GENERAL, SLOT_GENERAL_DESCRIPTION,
-        SLOT_PRIMARY, SLOT_REVIEWER, SLOT_REVIEWER_DESCRIPTION, SLOT_SUBAGENTS,
+        SLOT_DYNAMIC_WORKFLOWS, SLOT_EDIT_APPLY, SLOT_EDIT_APPLY_DESCRIPTION, SLOT_EXPLORE,
+        SLOT_EXPLORE_DESCRIPTION, SLOT_GENERAL, SLOT_GENERAL_DESCRIPTION, SLOT_PRIMARY,
+        SLOT_REVIEWER, SLOT_REVIEWER_DESCRIPTION, SLOT_SUBAGENTS,
     },
 };
 use crate::config::KeyRow;
@@ -20,7 +20,6 @@ pub enum ModelSlot {
     SubagentsExplore,
     SubagentsGeneral,
     DynamicWorkflows,
-    DeepResearch,
 }
 
 impl ModelSlot {
@@ -32,7 +31,6 @@ impl ModelSlot {
         Self::SubagentsExplore,
         Self::SubagentsGeneral,
         Self::DynamicWorkflows,
-        Self::DeepResearch,
     ];
 
     pub fn model_key(self) -> &'static str {
@@ -44,7 +42,6 @@ impl ModelSlot {
             Self::SubagentsExplore => "subagents.models.explore",
             Self::SubagentsGeneral => "subagents.models.general",
             Self::DynamicWorkflows => "dynamic_workflows.default_model",
-            Self::DeepResearch => "deep_research.model",
         }
     }
 
@@ -57,16 +54,13 @@ impl ModelSlot {
             Self::SubagentsExplore => "subagents.efforts.explore",
             Self::SubagentsGeneral => "subagents.efforts.general",
             Self::DynamicWorkflows => "dynamic_workflows.default_effort",
-            Self::DeepResearch => "deep_research.effort",
         }
     }
 
     pub fn parent(self) -> Option<ModelSlot> {
         match self {
             Self::Primary => None,
-            Self::Reviewer | Self::EditApply | Self::SubagentsDefault | Self::DeepResearch => {
-                Some(Self::Primary)
-            }
+            Self::Reviewer | Self::EditApply | Self::SubagentsDefault => Some(Self::Primary),
             Self::SubagentsExplore | Self::SubagentsGeneral | Self::DynamicWorkflows => {
                 Some(Self::SubagentsDefault)
             }
@@ -82,7 +76,6 @@ impl ModelSlot {
             Self::SubagentsExplore => t!(SLOT_EXPLORE).to_string(),
             Self::SubagentsGeneral => t!(SLOT_GENERAL).to_string(),
             Self::DynamicWorkflows => t!(SLOT_DYNAMIC_WORKFLOWS).to_string(),
-            Self::DeepResearch => t!(SLOT_DEEP_RESEARCH).to_string(),
         }
     }
 
@@ -112,10 +105,7 @@ impl ModelSlot {
             Self::EditApply => t!(SLOT_EDIT_APPLY_DESCRIPTION).to_string(),
             Self::SubagentsExplore => t!(SLOT_EXPLORE_DESCRIPTION).to_string(),
             Self::SubagentsGeneral => t!(SLOT_GENERAL_DESCRIPTION).to_string(),
-            Self::Primary
-            | Self::SubagentsDefault
-            | Self::DynamicWorkflows
-            | Self::DeepResearch => String::new(),
+            Self::Primary | Self::SubagentsDefault | Self::DynamicWorkflows => String::new(),
         }
     }
 }

@@ -47,7 +47,6 @@ pub(super) fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effe
         Some(Overlay::Skills(view)) => view.list.paste(&single_line),
         Some(Overlay::Subtask(flow)) => flow.paste(&single_line),
         Some(Overlay::DynamicWorkflow(flow)) => flow.paste(&single_line),
-        Some(Overlay::DeepResearch(flow)) => flow.input(&single_line),
         _ => {}
     }
     Vec::new()
@@ -74,7 +73,6 @@ fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
         Overlay::Skills(view) => Some(&mut view.list.search),
         Overlay::Subtask(flow) => Some(flow.active_editor_mut()),
         Overlay::DynamicWorkflow(flow) => Some(flow.active_editor_mut()),
-        Overlay::DeepResearch(flow) => flow.active_editor_mut(),
         _ => None,
     }
 }
@@ -112,9 +110,6 @@ pub(super) fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
         Some(Overlay::DynamicWorkflow(flow)) => {
             workflow_flows::handle_dynamic_workflow(state, flow, key, action)
         }
-        Some(Overlay::DeepResearch(flow)) => {
-            workflow_flows::handle_deep_research(state, flow, key, action, is_interrupt)
-        }
         Some(Overlay::Config(surface)) => {
             if is_interrupt {
                 return config::close_config(*surface);
@@ -148,12 +143,4 @@ pub(super) fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
         }
         None => Vec::new(),
     }
-}
-
-pub(super) fn handle_inline_editor_key(
-    editor: &mut Editor,
-    key: Key,
-    action: Option<Action>,
-) -> bool {
-    crate::composer::apply_editing_key(editor, key, action)
 }

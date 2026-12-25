@@ -68,7 +68,6 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
         );
 
         let mut extensions = base_extensions;
-        let (search_tools, fetch_tools) = collect_deep_research_tools(&extensions);
         populate_extension_state(&mut extensions, &keys, &credentials).await;
 
         let mut mcp_servers = Vec::new();
@@ -89,8 +88,6 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
             sandbox_range,
             extensions,
             mcp_servers,
-            search_tools,
-            fetch_tools,
             model_levels,
         };
         let _ = tx.send(EngineMessage::ConfigLoaded {
@@ -164,27 +161,6 @@ async fn load_sandbox_range(
     _active_runner: Option<std::sync::Arc<lh_core::api::session::SessionRunner>>,
 ) -> Option<Vec<String>> {
     None
-}
-
-fn collect_deep_research_tools(
-    extensions: &[crate::config::ExtensionSummary],
-) -> (Vec<String>, Vec<String>) {
-    let mut search = BTreeSet::new();
-    let mut fetch = BTreeSet::new();
-    for ext in extensions {
-        for tool in &ext.tools {
-            match tool.role {
-                lh_core::api::tools::ToolRole::WebSearch => {
-                    search.insert(tool.name.clone());
-                }
-                lh_core::api::tools::ToolRole::WebFetch => {
-                    fetch.insert(tool.name.clone());
-                }
-                lh_core::api::tools::ToolRole::General => {}
-            }
-        }
-    }
-    (search.into_iter().collect(), fetch.into_iter().collect())
 }
 
 pub fn config_keys(handles: &Handles) -> Vec<KeyRow> {

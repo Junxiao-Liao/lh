@@ -384,26 +384,6 @@ impl SessionRunner {
         Box::pin(delegation::run_dynamic_workflow(&self.engine, request, now)).await
     }
 
-    pub async fn run_deep_research(
-        &self,
-        launch: crate::deep_research::DeepResearchLaunch,
-        now: TimestampMs,
-    ) -> Result<crate::deep_research::DeepResearchOutcome, TurnLoopError> {
-        Box::pin(delegation::run_deep_research(&self.engine, launch, now)).await
-    }
-
-    pub async fn list_deep_research_runs(&self) -> Vec<crate::deep_research::DeepResearchListing> {
-        Box::pin(delegation::list_deep_research_runs(&self.engine)).await
-    }
-
-    pub async fn read_deep_research_passage(
-        &self,
-        run_id: &crate::session_events::DeepResearchRunId,
-        passage_id: &crate::deep_research::PassageId,
-    ) -> Result<crate::deep_research::RetainedPassage, TurnLoopError> {
-        delegation::read_deep_research_passage(&self.engine, run_id, passage_id).await
-    }
-
     pub async fn request_compaction(
         &self,
         instructions: Option<String>,

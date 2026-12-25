@@ -96,7 +96,6 @@ pub enum ConfigPageId {
     Models,
     Approvals,
     Editing,
-    DeepResearch,
     Extensions,
     Appearance,
     Storage,
@@ -107,7 +106,6 @@ impl ConfigPageId {
         ConfigPageId::Models,
         ConfigPageId::Approvals,
         ConfigPageId::Editing,
-        ConfigPageId::DeepResearch,
         ConfigPageId::Extensions,
         ConfigPageId::Appearance,
         ConfigPageId::Storage,
@@ -118,7 +116,6 @@ impl ConfigPageId {
             Self::Models => tr(super::strings::PAGE_MODELS),
             Self::Approvals => tr(super::strings::PAGE_APPROVALS),
             Self::Editing => tr(super::strings::PAGE_EDITING),
-            Self::DeepResearch => tr(super::strings::PAGE_DEEP_RESEARCH),
             Self::Extensions => tr(super::strings::PAGE_EXTENSIONS),
             Self::Appearance => tr(super::strings::PAGE_APPEARANCE),
             Self::Storage => tr(super::strings::PAGE_STORAGE),
@@ -136,10 +133,6 @@ pub enum ConfigRoute {
 pub enum ConfigItemAction {
     SectionHeader,
     SelectOnly,
-    ToggleBool {
-        key: String,
-        current: bool,
-    },
     PickChoice {
         key: String,
         options: Vec<String>,
@@ -151,14 +144,6 @@ pub enum ConfigItemAction {
     },
     AddModelProtocolOverride,
     EditText {
-        key: String,
-    },
-    ToggleToolInList {
-        key: String,
-        tool_name: String,
-        enabled: bool,
-    },
-    UseAllInstalled {
         key: String,
     },
     AddExtension,

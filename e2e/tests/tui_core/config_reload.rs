@@ -20,7 +20,7 @@ fn wait_for_file_command(go: &str, finished: &str) -> String {
 fn open_extensions_page(pty: &mut Pty) {
     pty.write("/config\r").unwrap();
     wait_for(pty, "› config");
-    pty.write("\t\t\t\t").unwrap();
+    pty.write("\t\t\t").unwrap();
     wait_for(pty, "Add your own extension");
 }
 

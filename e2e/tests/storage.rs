@@ -17,6 +17,8 @@ mod no_agents_write;
 mod old_research_runs;
 #[path = "storage/project_import.rs"]
 mod project_import;
+#[path = "storage/retired_keys.rs"]
+mod retired_keys;
 #[path = "storage/ro_agents_compat.rs"]
 mod ro_agents_compat;
 #[path = "storage/user_dirs.rs"]

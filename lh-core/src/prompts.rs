@@ -144,12 +144,6 @@ pub(crate) fn subagent_tool_definition() -> &'static ToolDefinition {
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/subagent.toml")))
 }
 
-pub(crate) fn deep_research_tool_definition() -> &'static ToolDefinition {
-    static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
-    DEFINITION
-        .get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/deep_research.toml")))
-}
-
 pub(crate) fn dynamic_workflow_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| {
@@ -194,28 +188,4 @@ pub(crate) fn render_template(template: &str, values: &[(&str, &str)]) -> String
 
 pub(crate) fn prompt_text(file: &str) -> &str {
     file.strip_suffix('\n').unwrap_or(file)
-}
-
-pub(crate) fn section<'a>(file: &'a str, name: &str) -> &'a str {
-    let header = format!("# {name}");
-    let mut inside = false;
-    let mut start = 0;
-    let mut offset = 0;
-    for line in file.split_inclusive('\n') {
-        let bare = line.strip_suffix('\n').unwrap_or(line);
-        if bare.starts_with("# ") {
-            if inside {
-                return file.get(start..offset).unwrap_or("").trim_matches('\n');
-            }
-            if bare == header {
-                inside = true;
-                start = offset + line.len();
-            }
-        }
-        offset += line.len();
-    }
-    if inside {
-        return file.get(start..).unwrap_or("").trim_matches('\n');
-    }
-    ""
 }

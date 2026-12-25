@@ -8,7 +8,6 @@ mod key_catalog;
 mod mcp_servers;
 mod model;
 mod number_settings;
-mod pages_automation;
 mod pages_core;
 mod pages_extensions;
 mod pages_storage;

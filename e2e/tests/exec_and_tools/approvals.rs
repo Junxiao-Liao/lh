@@ -196,11 +196,6 @@ fn exec_delegation_tools_reject_unknown_keys() {
             },
             MockTurnReply::ToolCall {
                 call_id: "dk2".to_owned(),
-                name: "deep_research".to_owned(),
-                args: json!({ "action": "list", "bogus": 1 }),
-            },
-            MockTurnReply::ToolCall {
-                call_id: "dk3".to_owned(),
                 name: "dynamic_workflow".to_owned(),
                 args: json!({ "script": "return {}", "bogus": 1 }),
             },
@@ -222,10 +217,6 @@ fn exec_delegation_tools_reject_unknown_keys() {
     assert!(
         all_requests.contains("unknown argument(s) for subagent: bogus; valid arguments are: action, agent, background, child_id, description, model, task"),
         "subagent unknown-key rejection: {all_requests}"
-    );
-    assert!(
-        all_requests.contains("unknown argument(s) for deep_research: bogus; valid arguments are: action, context, depth, fetch_tools, parallel, passage_id, question, resume, run_id, search_tools, token_budget"),
-        "deep_research unknown-key rejection: {all_requests}"
     );
     assert!(
         all_requests.contains("unknown argument(s) for dynamic_workflow: bogus; valid arguments are: arguments, budget_tokens, name, resume, script"),

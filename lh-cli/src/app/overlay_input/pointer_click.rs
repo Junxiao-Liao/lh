@@ -78,7 +78,6 @@ pub(crate) fn handle_overlay_click(
         | HitTarget::LoginRow(_)
         | HitTarget::SubtaskRow(_)
         | HitTarget::DynamicWorkflowRow(_)
-        | HitTarget::DeepResearchRow(_)
         | HitTarget::SkillRow(_) => {
             activate |= click_selection_row(state, target);
         }
@@ -181,17 +180,6 @@ fn click_selection_row(state: &mut AppState, target: &HitTarget) -> bool {
         (HitTarget::SubtaskRow(index), Some(Overlay::Subtask(flow))) => flow.list.click(*index),
         (HitTarget::DynamicWorkflowRow(index), Some(Overlay::DynamicWorkflow(flow))) => {
             flow.list.click(*index)
-        }
-        (HitTarget::DeepResearchRow(index), Some(Overlay::DeepResearch(flow))) => {
-            if let crate::deep_research::DeepResearchStage::SelectDepth { selection, .. } =
-                &mut flow.stage
-            {
-                let was_selected = selection.selected_position() == *index;
-                selection.select_position(*index);
-                was_selected
-            } else {
-                false
-            }
         }
         (HitTarget::SkillRow(index), Some(Overlay::Skills(view))) => view.list.click(*index),
         _ => false,

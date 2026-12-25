@@ -62,37 +62,18 @@ fn stress_large_tool_output_spools_without_backpressure_deadlock() {
 }
 
 #[tokio::test]
-async fn stress_deep_research_scout_saturation_cancels_without_leaking_turn() {
-    let fixture = TestFixture::new("deep-research-scout-cancel");
+async fn stress_parallel_workflow_children_cancel_without_leaking_turn() {
+    let fixture = TestFixture::new("parallel-workflow-cancel");
     fixture.suppress_official_extensions();
-    let question =
-        "saturate parallel scouts before cancellation: literal {{depth}} and {{context_block}}";
-    let plan = json!({
-        "outline": ["scope"],
-        "gaps": [
-            { "id": "gap-one", "description": "first evidence gap", "priority": 1 },
-            { "id": "gap-two", "description": "second evidence gap", "priority": 1 },
-            { "id": "gap-three", "description": "third evidence gap", "priority": 2 }
-        ]
-    })
-    .to_string();
     let server = MockLlmServer::start(
         vec![
             MockTurnReply::ToolCall {
-                call_id: "research_saturation".to_owned(),
-                name: "deep_research".to_owned(),
+                call_id: "parallel_children".to_owned(),
+                name: "dynamic_workflow".to_owned(),
                 args: json!({
-                    "action": "run",
-                    "question": question,
-                    "depth": "quick",
-                    "parallel": true,
-                    "search_tools": [],
-                    "fetch_tools": []
+                    "name": "parallel-children",
+                    "script": "return parallel({ function() return agent{agent = 'explore', prompt = 'hold the first child'} end, function() return agent{agent = 'explore', prompt = 'hold the second child'} end })"
                 }),
-            },
-            MockTurnReply::Text {
-                text: plan,
-                delay_ms: 0,
             },
             MockTurnReply::Hold,
             MockTurnReply::Hold,
@@ -112,19 +93,17 @@ async fn stress_deep_research_scout_saturation_cancels_without_leaking_turn() {
             "session/prompt",
             json!({
                 "sessionId": session_id,
-                "prompt": [{ "type": "text", "text": "start saturated deep research" }]
+                "prompt": [{ "type": "text", "text": "start both children" }]
             }),
         )
         .await;
     server
-        .wait_for_requests_async(4, Duration::from_secs(8))
+        .wait_for_requests_async(3, Duration::from_secs(8))
         .await;
-    let requests = server.captured_requests();
-    assert!(requests.iter().any(|request| {
-        request.contains("You are a deep research planner")
-            && request.contains(&format!("Question: {question}"))
-            && request.contains("Depth: quick (")
-    }));
+    let requests = server.captured_requests().join("\n");
+    assert!(
+        requests.contains("hold the first child") && requests.contains("hold the second child")
+    );
     let started = Instant::now();
     client
         .notify("session/cancel", json!({ "sessionId": session_id }))
@@ -134,15 +113,15 @@ async fn stress_deep_research_scout_saturation_cancels_without_leaking_turn() {
         .await;
     assert_eq!(response["result"]["stopReason"], "cancelled");
     assert!(started.elapsed() < Duration::from_secs(2));
-    let databases: Vec<_> = fs::read_dir(fixture.deep_research_dir())
-        .unwrap()
-        .flatten()
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "db"))
-        .map(|entry| entry.path())
-        .collect();
-    assert_eq!(databases.len(), 1);
-    let states = query_strings(&databases[0], "SELECT state FROM deep_research_run").await;
-    assert_eq!(states, vec!["interrupted".to_owned()]);
+    let session_db = fixture.session_db(&session_id);
+    assert_eq!(
+        query_strings(&session_db, "SELECT state FROM dynamic_workflow_run").await,
+        ["interrupted"]
+    );
+    assert_eq!(
+        query_strings(&session_db, "SELECT state FROM child_run").await,
+        ["interrupted", "interrupted"]
+    );
 }
 
 #[tokio::test]

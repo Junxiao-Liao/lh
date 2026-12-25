@@ -58,7 +58,7 @@ fn open_extension_rows(fixture: &TestFixture) -> Pty {
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
     wait_for(&mut pty, "API format");
-    for _ in 0..4 {
+    for _ in 0..3 {
         pty.write("\t").unwrap();
     }
     wait_for(&mut pty, "mockconf");

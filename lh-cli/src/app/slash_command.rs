@@ -108,7 +108,6 @@ pub(super) fn execute_command_with_typed(
             vec![Effect::LoadDynamicWorkflows { direct_args }]
         }
         "reload" => vec![Effect::ReloadExtensions],
-        "deep-research" => command_deep_research(state, args),
         _ => Vec::new(),
     }
 }
@@ -231,88 +230,8 @@ fn command_copy(state: &mut AppState) -> Vec<Effect> {
     }
 }
 
-fn command_deep_research(state: &mut AppState, args: &str) -> Vec<Effect> {
-    match crate::deep_research::parse_direct_args(args) {
-        crate::deep_research::DirectDeepResearchArgs::OpenOverlay(depth) => {
-            let mut flow = crate::deep_research::DeepResearchFlow::with_depth(depth);
-            flow.web_tools_available = state.extensions.iter().any(|extension| {
-                extension.tools.iter().any(|tool| {
-                    matches!(
-                        tool.role,
-                        lh_core::api::tools::ToolRole::WebSearch
-                            | lh_core::api::tools::ToolRole::WebFetch
-                    )
-                })
-            });
-            state.push_overlay(Overlay::DeepResearch(flow));
-            Vec::new()
-        }
-        crate::deep_research::DirectDeepResearchArgs::MissingResumeId => {
-            state.set_toast(
-                t!(
-                    "command.usage",
-                    name = "deep-research",
-                    args = "resume <run-id>"
-                )
-                .to_string(),
-                ToastKind::Warning,
-            );
-            Vec::new()
-        }
-        crate::deep_research::DirectDeepResearchArgs::Resume(raw_id) => {
-            match lh_core::api::deep_research::DeepResearchRunId::new(raw_id.clone()) {
-                Ok(run_id) => {
-                    let session = state.active_id.clone();
-                    vec![Effect::RunDeepResearch {
-                        session,
-                        launch: Box::new(lh_core::api::deep_research::DeepResearchLaunch {
-                            resume: Some(run_id),
-                            question: None,
-                            depth: None,
-                            context_brief: None,
-                            parent_session_id: None,
-                            parallel: None,
-                            token_budget: None,
-                            search_tools: None,
-                            fetch_tools: None,
-                        }),
-                    }]
-                }
-                Err(_) => {
-                    state.set_toast(
-                        t!("deep_research.invalid_run_id", run_id = raw_id.as_str()),
-                        ToastKind::Warning,
-                    );
-                    Vec::new()
-                }
-            }
-        }
-        crate::deep_research::DirectDeepResearchArgs::Launch { depth, question } => {
-            let session = state.active_id.clone();
-            let context_brief = state
-                .active_session()
-                .and_then(|s| s.transcript.last_assistant_text())
-                .map(str::to_owned);
-            vec![Effect::RunDeepResearch {
-                session,
-                launch: Box::new(lh_core::api::deep_research::DeepResearchLaunch {
-                    resume: None,
-                    question: Some(question),
-                    depth,
-                    context_brief,
-                    parent_session_id: None,
-                    parallel: None,
-                    token_budget: None,
-                    search_tools: None,
-                    fetch_tools: None,
-                }),
-            }]
-        }
-    }
-}
-
 fn unknown_skill_command(state: &mut AppState, name: &str) -> Vec<Effect> {
-    state.set_toast(t!("command.unknown", name = name), ToastKind::Warning);
+    state.set_toast(commands::unknown_command(name), ToastKind::Warning);
     Vec::new()
 }
 

@@ -5,9 +5,9 @@ mod workspace_runtime;
 
 pub use extension_ops::{
     ExtensionInstaller, InstallExtensionRequest, SyncExtensionsRequest, copy_extension,
-    diff_extension, discover_skills, install_extension, list_deep_research_runs, list_extensions,
-    load_skill, locate_extension, read_deep_research_passage, remove_extension, revert_extension,
-    scaffold_starter_extension, sync_extensions, verify_extension_directory,
+    diff_extension, discover_skills, install_extension, list_extensions, load_skill,
+    locate_extension, remove_extension, revert_extension, scaffold_starter_extension,
+    sync_extensions, verify_extension_directory,
 };
 pub use session_open::{
     fork_session, list_sessions, open_headless_runner, open_read_only_existing_session,

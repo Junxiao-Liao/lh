@@ -5,19 +5,18 @@ use std::{
 
 use crate::{
     configuration::SharedConfiguration,
-    deep_research::DeepResearchUsageRecorder,
     extensions::{
         LoadedExtensions,
         capability::{ExtensionTool, ExtensionToolSpec},
     },
     project_memory::ProjectMemory,
-    provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, Usage},
-    session::{ChildRegistry, RequestUsages, UsageRecord},
+    provider::{CatalogStore, CredentialStore, Provider, ProviderFactory},
+    session::ChildRegistry,
     session_debug_log::SessionDebugLog,
     session_events::{EventSink, SessionEvent},
     session_plan::PlanWriter,
     skills::discover as discover_skills,
-    store::{SessionDatabase, TimestampMs},
+    store::SessionDatabase,
     tools::{
         AskTool, BashTool, EditSnapshots, EditTool, FileAccess, FullReads, MemoryTool,
         PathWriteLocks, PlanTool, QuestionAsker, ReadTool, SkillTool, ToolRegistry, WriteTool,
@@ -25,7 +24,7 @@ use crate::{
     },
 };
 
-use crate::session::turn_loop::engine::{ChildContext, NativeDelegation};
+use crate::session::turn_loop::engine::ChildContext;
 
 pub(in crate::session::turn_loop) struct PrimaryToolsRequest<'a> {
     pub workspace_root: &'a Path,
@@ -293,53 +292,6 @@ pub(in crate::session::turn_loop) fn register_delegation_tools(
     ));
 }
 
-pub(in crate::session::turn_loop) struct DeepResearchToolRequest<'a> {
-    pub workspace_root: &'a Path,
-    pub database: &'a SessionDatabase,
-    pub provider: &'a Arc<dyn Provider>,
-    pub model_lock: &'a Arc<RwLock<String>>,
-    pub thinking: f64,
-    pub provider_factory: Option<&'a ProviderFactory>,
-    pub configuration: &'a SharedConfiguration,
-    pub deep_research_tools: &'a Arc<ToolRegistry>,
-    pub events: &'a Arc<dyn EventSink>,
-    pub usage_store: &'a RequestUsages,
-}
-
-pub(in crate::session::turn_loop) fn register_deep_research_tool(
-    tools: &mut ToolRegistry,
-    request: &DeepResearchToolRequest<'_>,
-) {
-    let DeepResearchToolRequest {
-        workspace_root,
-        database,
-        provider,
-        model_lock,
-        thinking,
-        provider_factory,
-        configuration,
-        deep_research_tools,
-        events,
-        usage_store,
-    } = *request;
-    let usage_recorder: Arc<dyn DeepResearchUsageRecorder> =
-        Arc::new(SessionDeepResearchUsageRecorder::new(usage_store.clone()));
-    tools.register(Arc::new(crate::deep_research::DeepResearchTool::new(
-        crate::deep_research::DeepResearchToolSpec {
-            workspace_root: workspace_root.to_path_buf(),
-            parent_session_id: database.id().clone(),
-            provider: Arc::clone(provider),
-            model: Arc::clone(model_lock),
-            thinking,
-            provider_factory: provider_factory.cloned(),
-            configuration: configuration.clone(),
-            tools: Arc::clone(deep_research_tools),
-            events: Arc::clone(events),
-            usage_recorder: Some(usage_recorder),
-        },
-    )));
-}
-
 pub(in crate::session::turn_loop) struct ToolWiringContext<'a> {
     pub child: Option<&'a ChildContext>,
     pub workspace_root: &'a Path,
@@ -366,15 +318,13 @@ pub(in crate::session::turn_loop) struct ToolWiringContext<'a> {
     pub mcp_manager: Option<&'a Arc<crate::mcp::McpClientManager>>,
     pub events: &'a Arc<dyn EventSink>,
     pub children: Option<&'a Arc<ChildRegistry>>,
-    pub native_delegation: NativeDelegation,
     pub provider_factory: Option<&'a ProviderFactory>,
-    pub usage_store: &'a RequestUsages,
 }
 
 pub(in crate::session::turn_loop) fn wire_tools(
     tools: &mut ToolRegistry,
     ctx: ToolWiringContext<'_>,
-) -> Arc<ToolRegistry> {
+) {
     if ctx.child.is_some() {
         tools.register(Arc::new(MemoryTool::read_only(
             ctx.memory.clone(),
@@ -442,51 +392,5 @@ pub(in crate::session::turn_loop) fn wire_tools(
                 workspace_root: ctx.workspace_root,
             },
         );
-    }
-    let deep_research_tools = Arc::new(tools.clone());
-    if ctx.child.is_none() && ctx.native_delegation == NativeDelegation::Enabled {
-        register_deep_research_tool(
-            tools,
-            &DeepResearchToolRequest {
-                workspace_root: ctx.workspace_root,
-                database: ctx.database,
-                provider: ctx.provider,
-                model_lock: ctx.model_lock,
-                thinking: ctx.thinking,
-                provider_factory: ctx.provider_factory,
-                configuration: ctx.configuration,
-                deep_research_tools: &deep_research_tools,
-                events: ctx.events,
-                usage_store: ctx.usage_store,
-            },
-        );
-    }
-    deep_research_tools
-}
-
-pub(in crate::session::turn_loop) struct SessionDeepResearchUsageRecorder {
-    usage: RequestUsages,
-}
-
-impl SessionDeepResearchUsageRecorder {
-    pub(in crate::session::turn_loop) fn new(usage: RequestUsages) -> Self {
-        Self { usage }
-    }
-}
-
-#[async_trait::async_trait]
-impl DeepResearchUsageRecorder for SessionDeepResearchUsageRecorder {
-    async fn record(&self, model: &str, usage: Option<Usage>, duration_ms: u64, now: TimestampMs) {
-        let _ = self
-            .usage
-            .record(UsageRecord {
-                kind: crate::session_events::RequestKind::DeepResearch,
-                model,
-                leaf: None,
-                usage,
-                duration_ms,
-                now,
-            })
-            .await;
     }
 }

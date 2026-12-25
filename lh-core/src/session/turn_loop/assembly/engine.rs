@@ -95,7 +95,6 @@ pub(crate) struct SessionEngine {
     pub(in crate::session::turn_loop) model: Arc<RwLock<String>>,
     pub(in crate::session::turn_loop) thinking: AtomicU64,
     pub(in crate::session::turn_loop) tools: ToolRegistry,
-    pub(in crate::session::turn_loop) deep_research_tools: Arc<ToolRegistry>,
     pub(in crate::session::turn_loop) tasks: Arc<TaskRegistry>,
     pub(in crate::session::turn_loop) approval: Arc<ApprovalGate>,
     pub(in crate::session::turn_loop) events: Arc<dyn EventSink>,
@@ -109,7 +108,6 @@ pub(crate) struct SessionEngine {
     pub(in crate::session::turn_loop) owns_extensions: bool,
     pub(in crate::session::turn_loop) configuration: SharedConfiguration,
     pub(in crate::session::turn_loop) children: Option<Arc<ChildRegistry>>,
-    pub(in crate::session::turn_loop) native_delegation: NativeDelegation,
     pub(in crate::session::turn_loop) child_prompt: Option<String>,
     pub(in crate::session::turn_loop) parent_usage: Option<RequestUsages>,
     pub(in crate::session::turn_loop) workspace_root: PathBuf,
@@ -214,7 +212,6 @@ impl SessionEngine {
             configuration,
             catalog,
             provider_factory,
-            native_delegation,
             ..
         } = capabilities;
         let mcp_trust: Arc<dyn TrustDecider> = extension_request
@@ -242,7 +239,6 @@ impl SessionEngine {
             model: parts.model_lock,
             thinking: AtomicU64::new(thinking.to_bits()),
             tools,
-            deep_research_tools: parts.deep_research_tools,
             tasks: parts.tasks,
             events,
             interrupt_signal,
@@ -254,7 +250,6 @@ impl SessionEngine {
             owns_extensions,
             configuration,
             children: parts.children,
-            native_delegation,
             child_prompt: child.as_ref().map(|child| child.agent_prompt.clone()),
             parent_usage: child.map(|child| child.parent_usage),
             workspace_root,
@@ -285,7 +280,6 @@ struct RuntimeParts {
     usage_store: RequestUsages,
     approval: Arc<ApprovalGate>,
     children: Option<Arc<ChildRegistry>>,
-    deep_research_tools: Arc<ToolRegistry>,
     sandbox: SandboxHandle,
 }
 
@@ -345,7 +339,7 @@ fn assemble_runtime_parts(
         .with_policy(policy),
     );
     let children = assemble_children(request, child, &backend.sandbox, &debug_log);
-    let deep_research_tools = assemble_tools(
+    assemble_tools(
         request,
         &ToolAssemblyInputs {
             child,
@@ -358,7 +352,6 @@ fn assemble_runtime_parts(
             model_lock: &model_lock,
             debug_log: &debug_log,
             children: children.as_ref(),
-            usage_store: &usage_store,
         },
     );
     RuntimeParts {
@@ -373,7 +366,6 @@ fn assemble_runtime_parts(
         usage_store,
         approval,
         children,
-        deep_research_tools,
         sandbox: backend.sandbox,
     }
 }
@@ -420,13 +412,9 @@ struct ToolAssemblyInputs<'a> {
     model_lock: &'a Arc<RwLock<String>>,
     debug_log: &'a Arc<SessionDebugLog>,
     children: Option<&'a Arc<ChildRegistry>>,
-    usage_store: &'a RequestUsages,
 }
 
-fn assemble_tools(
-    request: &mut SessionAssembleRequest,
-    inputs: &ToolAssemblyInputs<'_>,
-) -> Arc<ToolRegistry> {
+fn assemble_tools(request: &mut SessionAssembleRequest, inputs: &ToolAssemblyInputs<'_>) {
     let caps = &mut request.capabilities;
     let extension_home = caps.extensions.as_ref().map(|req| req.home.clone());
     let write_locks = PathWriteLocks::new();
@@ -460,9 +448,7 @@ fn assemble_tools(
             mcp_manager: request.mcp_manager.as_ref(),
             events: &caps.events,
             children: inputs.children,
-            native_delegation: caps.native_delegation,
             provider_factory: caps.provider_factory.as_ref(),
-            usage_store: inputs.usage_store,
         },
-    )
+    );
 }

@@ -1,7 +1,6 @@
 use std::num::NonZeroU16;
 
 use lh_core::api::{
-    deep_research::{DeepResearchDepth, DeepResearchLaunch},
     session::{
         CompactionOutcome, EntryOrdinal, EntryPayload, SubtaskOutcome, SubtaskRequest, decode_entry,
     },
@@ -29,7 +28,6 @@ pub(super) async fn execute_command(
         "compact" => cmd_compact(session, trimmed).await,
         "btw" => Box::pin(cmd_btw(session, name, trimmed)).await,
         "tree" => cmd_tree(session, name, trimmed, now).await,
-        "deep-research" => Box::pin(cmd_deep_research(session, name, trimmed, now)).await,
         "subtask" => Box::pin(cmd_subtask(session, name, trimmed, now)).await,
         "reload" => match session.reload_workspace().await {
             Ok(summary) => SlashDisposition::Handled { output: summary },
@@ -227,46 +225,6 @@ async fn cmd_tree(
     {
         Ok(()) => SlashDisposition::Handled {
             output: t!(acp_strings::TREE_LEAF_MOVED, ordinal = ordinal.to_string()).to_string(),
-        },
-        Err(error) => SlashDisposition::Failed {
-            message: error.to_string(),
-        },
-    }
-}
-
-async fn cmd_deep_research(
-    session: &AcpSession,
-    name: &str,
-    trimmed: &str,
-    now: TimestampMs,
-) -> SlashDisposition {
-    if trimmed.is_empty() {
-        return usage_failure(name);
-    }
-    let (depth, rest) = match trimmed.split_once(char::is_whitespace) {
-        Some((head, tail)) => match DeepResearchDepth::parse(head.trim()) {
-            Some(depth) => (depth, tail.trim()),
-            None => (DeepResearchDepth::Standard, trimmed),
-        },
-        None => (DeepResearchDepth::Standard, trimmed),
-    };
-    if rest.is_empty() {
-        return usage_failure(name);
-    }
-    let launch = DeepResearchLaunch {
-        resume: None,
-        question: Some(rest.to_owned()),
-        depth: Some(depth),
-        context_brief: None,
-        parent_session_id: None,
-        parallel: None,
-        token_budget: None,
-        search_tools: None,
-        fetch_tools: None,
-    };
-    match Box::pin(session.runner.run_deep_research(launch, now)).await {
-        Ok(outcome) => SlashDisposition::Handled {
-            output: outcome.report_markdown,
         },
         Err(error) => SlashDisposition::Failed {
             message: error.to_string(),

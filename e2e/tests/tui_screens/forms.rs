@@ -4,7 +4,7 @@ use lh_e2e::pty::{Pty, line_containing, text_position, wait_for, wait_for_screen
 fn open_new_lua_extension(pty: &mut Pty) {
     press(pty, "/config\r");
     wait_for(pty, "installed");
-    press(pty, &format!("{}\r", DOWN.repeat(4)));
+    press(pty, &format!("{}\r", DOWN.repeat(3)));
     wait_for(pty, "+ Add your own extension");
     press(pty, "\r");
     wait_for(pty, "New Lua extension");

@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use super::{acp_initialize, acp_prompt_text};
 
-const DELEGATING_TOOLS: [&str; 3] = ["subagent", "dynamic_workflow", "deep_research"];
-const DELEGATING_COMMANDS: [&str; 2] = ["deep-research", "subtask"];
+const DELEGATING_TOOLS: [&str; 2] = ["subagent", "dynamic_workflow"];
+const DELEGATING_COMMAND: &str = "subtask";
 
 struct Opened {
     id: String,
@@ -106,32 +106,35 @@ fn assert_delegation(opened: &Opened, tools: &[String], expected: bool, step: &s
             "{step}: {tool} in {tools:?}"
         );
     }
-    for command in DELEGATING_COMMANDS {
-        assert_eq!(
-            opened.commands.iter().any(|name| name == command),
-            expected,
-            "{step}: /{command} in {:?}",
-            opened.commands
-        );
-    }
+    assert_eq!(
+        opened
+            .commands
+            .iter()
+            .any(|name| name == DELEGATING_COMMAND),
+        expected,
+        "{step}: /{DELEGATING_COMMAND} in {:?}",
+        opened.commands
+    );
     assert!(tools.iter().any(|name| name == "read"), "{step}: {tools:?}");
 }
 
-async fn assert_commands_are_refused(
+async fn assert_subtask_is_refused(
     client: &mut AcpClient,
     server: &MockLlmServer,
     version: u64,
     session: &str,
 ) {
-    for command in ["/subtask general count files", "/deep-research why"] {
-        let before = server.request_count();
-        let shown = finished_prompt(client, version, session, command).await;
-        assert!(
-            shown.contains("delegation is unavailable in this session"),
-            "{command}: {shown}"
-        );
-        assert_eq!(server.request_count(), before, "{command} reached a model");
-    }
+    let before = server.request_count();
+    let shown = finished_prompt(client, version, session, "/subtask general count files").await;
+    assert!(
+        shown.contains("delegation is unavailable in this session"),
+        "{shown}"
+    );
+    assert_eq!(
+        server.request_count(),
+        before,
+        "the command reached a model"
+    );
 }
 
 async fn assert_support_is_advertised(client: &mut AcpClient, version: u64) {
@@ -166,7 +169,7 @@ async fn client_can_switch_delegation_off(version: u64) {
     let off = open(&mut client, &fixture, "session/new", None, Some(false)).await;
     let tools = offered_tools(&mut client, &server, version, &off.id).await;
     assert_delegation(&off, &tools, false, "switched off");
-    assert_commands_are_refused(&mut client, &server, version, &off.id).await;
+    assert_subtask_is_refused(&mut client, &server, version, &off.id).await;
 
     let source = Some(off.id.as_str());
     for (method, request, expected) in [

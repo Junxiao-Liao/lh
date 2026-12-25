@@ -20,8 +20,6 @@ const EDIT_MODES: &[ChoiceValue] = &[
     ("lazy", "config.meaning_lazy"),
 ];
 
-const RESEARCH_DEPTHS: &[&str] = &["quick", "standard", "deep", "very_deep"];
-
 pub fn choice_values(key: &str) -> Option<Vec<String>> {
     let names: Vec<&str> = match key {
         "approval.mode" => APPROVAL_MODES.iter().map(|(value, _)| *value).collect(),
@@ -30,8 +28,7 @@ pub fn choice_values(key: &str) -> Option<Vec<String>> {
             .iter()
             .map(|format| format.as_str())
             .collect(),
-        "deep_research.default_depth" => RESEARCH_DEPTHS.to_vec(),
-        "subagents.general.enabled" | "deep_research.parallel" => vec!["true", "false"],
+        "subagents.general.enabled" => vec!["true", "false"],
         _ => return None,
     };
     Some(names.into_iter().map(str::to_owned).collect())

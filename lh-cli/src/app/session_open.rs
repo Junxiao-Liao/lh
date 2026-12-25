@@ -163,9 +163,6 @@ fn effect_after_open(id: &str, action: PendingSessionAction) -> Option<Effect> {
             origin,
             arguments,
         }),
-        PendingSessionAction::RunDeepResearch { launch } => {
-            Some(Effect::RunDeepResearch { session, launch })
-        }
         PendingSessionAction::Reloaded => None,
     }
 }
@@ -197,7 +194,6 @@ fn report_failed_open(
         }
         PendingSessionAction::RunSubtask { .. }
         | PendingSessionAction::RunDynamicWorkflow { .. }
-        | PendingSessionAction::RunDeepResearch { .. }
         | PendingSessionAction::Reloaded => state.set_toast(error, ToastKind::Error),
     }
 }
