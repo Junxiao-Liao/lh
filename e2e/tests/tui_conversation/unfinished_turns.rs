@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
-use lh_e2e::pty::{line_containing, wait_for};
+use lh_e2e::pty::{line_containing, wait_for, wait_for_screen};
 use serde_json::json;
 
-use super::{fixture_with, open, reopen, text, tool_call};
+use super::{fixture_with, open, reopen, text, tool_call, wait_for_end_of_turn};
 
 fn assert_marked_as_interrupted(screen: &str) {
     let rows = screen.lines().map(str::trim_end).collect::<Vec<_>>();
@@ -34,6 +34,34 @@ fn an_answer_stopped_with_esc_stays_and_looks_the_same_after_a_resume() {
     server.release_holds();
     let mut pty = reopen(&fixture, 100, 30);
     assert_marked_as_interrupted(&wait_for(&mut pty, "■ interrupted"));
+}
+
+#[test]
+fn an_answer_stays_in_one_piece_when_a_plan_appears_meanwhile() {
+    let server = MockLlmServer::start_texts(vec![MockTurnReply::GatedPartialText {
+        prefix: "PART_OF_AN_ANSWER".to_owned(),
+    }]);
+    let fixture = fixture_with("one-piece-answer", &server);
+    let mut pty = open(&fixture, 100, 30);
+    pty.write("question\r").unwrap();
+    wait_for(&mut pty, "PART_OF_AN_ANSWER");
+    pty.write("/plan\r").unwrap();
+    wait_for(&mut pty, "Session Plan");
+    pty.write("acheck the notes\r").unwrap();
+    wait_for(&mut pty, "plan - 0/1");
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("plan - 0/1") && !screen.contains("Session Plan"),
+        "the plan in the conversation",
+    );
+    server.release_holds();
+    let answered = wait_for_end_of_turn(&mut pty, "PART_OF_AN_ANSWER");
+    assert_eq!(
+        answered.matches("PART_OF_AN_ANSWER").count(),
+        1,
+        "{answered}"
+    );
 }
 
 #[test]

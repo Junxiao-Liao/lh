@@ -57,12 +57,8 @@ impl Transcript {
     }
 
     pub fn push(&mut self, block: Block) {
-        self.push_with_id(block, next_block_id());
-    }
-
-    fn push_with_id(&mut self, block: Block, id: BlockId) {
         self.blocks.push(block);
-        self.ids.push(id);
+        self.ids.push(next_block_id());
         self.versions.push(0);
         if self.blocks.len() > self.limit {
             let excess = self.blocks.len() - self.limit;
@@ -74,17 +70,17 @@ impl Transcript {
         }
     }
 
-    fn pop_last(&mut self) -> Option<Block> {
-        let (block, id) = self.pop_last_with_id()?;
+    fn remove(&mut self, index: usize) {
+        self.blocks.remove(index);
+        self.versions.remove(index);
+        let id = self.ids.remove(index);
         self.fold_overrides.remove(&id);
-        Some(block)
     }
 
-    fn pop_last_with_id(&mut self) -> Option<(Block, BlockId)> {
-        let block = self.blocks.pop()?;
-        let id = self.ids.pop()?;
-        self.versions.pop();
-        Some((block, id))
+    fn streaming_index(&self) -> Option<usize> {
+        self.blocks
+            .iter()
+            .rposition(|block| matches!(block, Block::Streaming { .. }))
     }
 
     fn bump_version(&mut self, index: usize) {
@@ -114,50 +110,44 @@ impl Transcript {
 
     pub fn pop_last_user_if(&mut self, text: &str) {
         if matches!(self.blocks.last(), Some(Block::User { text: last }) if last == text) {
-            self.pop_last();
+            self.remove(self.blocks.len() - 1);
         }
     }
 
     pub fn assistant_text_delta(&mut self, delta: &str) {
-        if delta.is_empty() {
-            return;
-        }
-        if let Some(Block::Streaming { text, .. }) = self.blocks.last_mut() {
-            text.push_str(delta);
-            let last = self.blocks.len() - 1;
-            self.bump_version(last);
-        } else {
-            self.push(Block::Streaming {
-                thinking: String::new(),
-                text: delta.to_owned(),
-            });
-        }
+        self.extend_streaming("", delta);
     }
 
     pub fn assistant_thinking_delta(&mut self, delta: &str) {
-        if delta.is_empty() {
+        self.extend_streaming(delta, "");
+    }
+
+    fn extend_streaming(&mut self, thinking_delta: &str, text_delta: &str) {
+        if thinking_delta.is_empty() && text_delta.is_empty() {
             return;
         }
-        if let Some(Block::Streaming { thinking, .. }) = self.blocks.last_mut() {
-            thinking.push_str(delta);
-            let last = self.blocks.len() - 1;
-            self.bump_version(last);
-        } else {
+        let index = self.streaming_index().unwrap_or_else(|| {
             self.push(Block::Streaming {
-                thinking: delta.to_owned(),
+                thinking: String::new(),
                 text: String::new(),
             });
+            self.blocks.len() - 1
+        });
+        if let Some(Block::Streaming { thinking, text }) = self.blocks.get_mut(index) {
+            thinking.push_str(thinking_delta);
+            text.push_str(text_delta);
         }
+        self.bump_version(index);
     }
 
     pub fn clear_streaming(&mut self) {
-        if matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
-            self.pop_last();
+        if let Some(index) = self.streaming_index() {
+            self.remove(index);
         }
     }
 
     pub fn stop_unfinished_blocks(&mut self) -> bool {
-        if self.finish_streaming(true) {
+        if self.finish_streaming(None, true) {
             return true;
         }
         let mut stopped = false;
@@ -180,60 +170,45 @@ impl Transcript {
         stopped
     }
 
-    fn finish_streaming(&mut self, interrupted: bool) -> bool {
-        if !matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
-            return false;
+    pub fn commit_assistant_message(&mut self, text: String) {
+        if self.streaming_index().is_some() {
+            self.finish_streaming(Some(text), false);
+        } else {
+            self.push(Block::Assistant {
+                thinking: None,
+                text,
+                interrupted: false,
+            });
         }
-        let Some((Block::Streaming { thinking, text }, id)) = self.pop_last_with_id() else {
+    }
+
+    fn finish_streaming(&mut self, final_text: Option<String>, interrupted: bool) -> bool {
+        let Some(index) = self.streaming_index() else {
             return false;
         };
-        let thinking = (!thinking.trim().is_empty()).then_some(thinking);
+        let Some(Block::Streaming { thinking, text }) = self.blocks.get_mut(index) else {
+            return false;
+        };
+        let thinking =
+            Some(std::mem::take(thinking)).filter(|thinking| !thinking.trim().is_empty());
+        let text = final_text.unwrap_or_else(|| std::mem::take(text));
         if thinking.is_none() && text.trim().is_empty() {
-            self.fold_overrides.remove(&id);
+            self.remove(index);
             return false;
         }
-        self.push_with_id(
-            Block::Assistant {
+        if let Some(slot) = self.blocks.get_mut(index) {
+            *slot = Block::Assistant {
                 thinking,
                 text,
                 interrupted,
-            },
-            id,
-        );
+            };
+        }
+        self.bump_version(index);
         true
     }
 
-    pub fn commit_assistant_message(&mut self, text: String) {
-        let (thinking, preserved_id) =
-            if matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
-                match self.pop_last_with_id() {
-                    Some((Block::Streaming { thinking, .. }, id))
-                        if !thinking.trim().is_empty() =>
-                    {
-                        (Some(thinking), Some(id))
-                    }
-                    Some((_, id)) => {
-                        self.fold_overrides.remove(&id);
-                        (None, None)
-                    }
-                    None => (None, None),
-                }
-            } else {
-                (None, None)
-            };
-        let id = preserved_id.unwrap_or_else(next_block_id);
-        self.push_with_id(
-            Block::Assistant {
-                thinking,
-                text,
-                interrupted: false,
-            },
-            id,
-        );
-    }
-
     pub fn tool_started(&mut self, call_id: &str, tool_name: &str, operation: &str) {
-        self.finish_streaming(false);
+        self.finish_streaming(None, false);
         self.push(Block::Tool {
             call_id: call_id.to_owned(),
             tool_name: tool_name.to_owned(),
