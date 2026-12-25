@@ -54,7 +54,7 @@ lh uninstall
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id; resumes replace the active session in place (single-session TUI, no tabs) |
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit without touching workspace files |
-| `/fork`, `/clone` | Aliases: copy the full conversation tree (preserving the active leaf) into a new independent session without touching workspace files |
+| `/fork`, `/clone` | Aliases: copy the full conversation tree (preserving the active leaf) into a new independent session, titled `copy: …`, and continue there without touching workspace files |
 | `/plan` | Edit the session plan checklist |
 | `/btw <question>` | Ask a side question without interrupting the turn |
 | `/compact [instructions]` | Compact conversation context at the next boundary |

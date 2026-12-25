@@ -22,6 +22,10 @@ use crate::{
     },
 };
 
+const COLUMN_GAP: &str = "  ";
+const AGE_WIDTH: usize = 21;
+const MIN_WIDTH_WITH_AGE: usize = 48;
+
 pub(super) struct SessionListSpec<'a> {
     pub(super) picker: &'a SessionPicker,
     pub(super) active_id: &'a str,
@@ -154,6 +158,36 @@ fn draw_empty(frame: &mut Frame<'_>, area: Rect, text: String, theme: &Theme) {
     );
 }
 
+fn shows_age(width: usize) -> bool {
+    width >= MIN_WIDTH_WITH_AGE
+}
+
+fn title_width(width: usize) -> usize {
+    let columns_width = if shows_age(width) {
+        AGE_WIDTH + display_width(&tr(strings::OPEN_BADGE)) + 2 * COLUMN_GAP.len()
+    } else {
+        0
+    };
+    width.saturating_sub(display_width(glyphs::FOCUS_GUTTER) + columns_width)
+}
+
+pub(super) fn text_the_row_cannot_show(listing: &SessionListing, width: usize) -> String {
+    let title = listing_title(listing);
+    let is_cut = display_width(&title) > title_width(width);
+    let id = listing.id.as_str().to_owned();
+    let id_and_age = if shows_age(width) {
+        id
+    } else {
+        id + COLUMN_GAP + &age_and_size(listing)
+    };
+    [id_and_age]
+        .into_iter()
+        .chain(is_cut.then_some(title))
+        .chain(listing_preview(listing))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn session_row(
     listing: &SessionListing,
     open: bool,
@@ -161,70 +195,29 @@ fn session_row(
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    let title = listing_title(listing);
-    let preview = listing_preview(listing).unwrap_or_default();
-    let id = listing.id.as_str();
-    let mut spans = Vec::new();
-    spans.push(Span::styled(
-        if focused {
-            glyphs::FOCUS_GUTTER
-        } else {
-            glyphs::EMPTY_GUTTER
-        },
-        if focused {
+    let open_badge = tr(strings::OPEN_BADGE);
+    let muted = Style::default().fg(theme.text_muted);
+    let mut spans = vec![
+        focus_mark(focused, theme),
+        Span::styled(
+            fit_column(&listing_title(listing), title_width(width)),
             Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default()
-        },
-    ));
-    let available = width.saturating_sub(2);
-    let title_budget = if width < 44 {
-        available
-    } else {
-        (available / 3).clamp(14, 28)
-    };
-    let title_text = truncate_ellipsis(&title, title_budget);
-    let title_width = display_width(&title_text);
-    spans.push(Span::styled(
-        title_text,
-        Style::default()
-            .fg(theme.text_strong)
-            .add_modifier(Modifier::BOLD),
-    ));
-    if width >= 44 && title_width < title_budget {
-        spans.push(Span::raw(" ".repeat(title_budget - title_width)));
-    }
-    let mut used = 2 + if width >= 44 {
-        title_budget
-    } else {
-        title_width
-    };
-    if width >= 34 && used + 2 < width {
-        spans.push(Span::raw("  "));
-        used += 2;
-        let id_budget = if width < 58 { 8 } else { 12 };
-        let id_text = truncate_ellipsis(id, id_budget);
-        let id_width = display_width(&id_text);
-        spans.push(Span::styled(id_text, Style::default().fg(theme.text_muted)));
-        if id_width < id_budget {
-            spans.push(Span::raw(" ".repeat(id_budget - id_width)));
-        }
-        used += id_budget;
-    }
-    if width >= 44 && used + 2 < width {
-        used = push_row_metadata(&mut spans, listing, open, width, used, theme);
-    }
-    if width >= 58 && used + 2 < width {
-        spans.push(Span::raw("  "));
-        used += 2;
-        let preview_budget = width.saturating_sub(used + 1);
-        let preview_text = truncate_ellipsis(&preview, preview_budget);
+                .fg(theme.text_strong)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ];
+    if shows_age(width) {
+        spans.push(Span::raw(COLUMN_GAP));
         spans.push(Span::styled(
-            preview_text,
-            Style::default().fg(theme.text_faint),
+            fit_column(&age_and_size(listing), AGE_WIDTH),
+            muted,
         ));
+        spans.push(Span::raw(COLUMN_GAP));
+        spans.push(if open {
+            Span::styled(open_badge, filled_style(theme))
+        } else {
+            Span::raw(" ".repeat(display_width(&open_badge)))
+        });
     }
     if focused {
         spans = fill_focused_row(spans, width, theme);
@@ -232,41 +225,36 @@ fn session_row(
     Line::from(spans)
 }
 
-fn push_row_metadata(
-    spans: &mut Vec<Span<'static>>,
-    listing: &SessionListing,
-    open: bool,
-    width: usize,
-    mut used: usize,
-    theme: &Theme,
-) -> usize {
-    spans.push(Span::raw("  "));
-    used += 2;
-    let metadata = tr_replace(
+fn focus_mark(focused: bool, theme: &Theme) -> Span<'static> {
+    if focused {
+        Span::styled(
+            glyphs::FOCUS_GUTTER,
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        )
+    } else {
+        Span::raw(glyphs::EMPTY_GUTTER)
+    }
+}
+
+fn fit_column(text: &str, width: usize) -> String {
+    let fitted = truncate_ellipsis(text, width);
+    let padding = " ".repeat(width.saturating_sub(display_width(&fitted)));
+    fitted + &padding
+}
+
+fn age_and_size(listing: &SessionListing) -> String {
+    tr_replace(
         strings::ROW_METADATA,
         &[
             ("%{age}", relative_age(listing.updated_at.0)),
             ("%{count}", listing.message_count.to_string()),
         ],
-    );
-    if open {
-        spans.push(Span::styled(tr(strings::OPEN_BADGE), filled_style(theme)));
-        spans.push(Span::raw(" "));
-    }
-    let metadata_budget = if width < 72 { 16 } else { 24 };
-    let metadata_text = truncate_ellipsis(&metadata, metadata_budget);
-    let metadata_width = display_width(&metadata_text);
-    spans.push(Span::styled(
-        metadata_text,
-        Style::default().fg(theme.text_muted),
-    ));
-    if metadata_width < metadata_budget {
-        spans.push(Span::raw(" ".repeat(metadata_budget - metadata_width)));
-    }
-    used + metadata_budget + usize::from(open) * 7
+    )
 }
 
-pub(super) fn relative_age(timestamp_ms: i64) -> String {
+fn relative_age(timestamp_ms: i64) -> String {
     let elapsed = crate::engine::now_ms()
         .0
         .saturating_sub(timestamp_ms)

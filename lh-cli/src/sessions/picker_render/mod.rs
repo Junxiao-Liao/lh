@@ -1,5 +1,6 @@
 mod rows;
 
+use lh_core::api::session::SessionListing;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -9,12 +10,9 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use self::rows::{SessionListSpec, draw_session_list, relative_age};
+use self::rows::{SessionListSpec, draw_session_list, text_the_row_cannot_show};
 use crate::{
-    sessions::{
-        picker::{SessionPicker, listing_preview, listing_title},
-        strings,
-    },
+    sessions::{picker::SessionPicker, strings},
     theme::Theme,
     transcript::{display_width, wrap_line},
     ui::{
@@ -23,6 +21,10 @@ use crate::{
         render_input_line, render_screen_with_metrics_hits, render_section_box,
     },
 };
+
+const BORDERS: u16 = 2;
+const MIN_HEIGHT_WITH_DETAILS: u16 = 8;
+const MAX_DETAIL_LINES: usize = 3;
 
 pub struct SessionPickerOverlayRender {
     pub input: Option<OverlayInputMetrics>,
@@ -100,11 +102,11 @@ pub fn draw_session_picker_screen(
     let input = draw_search(frame, search_area, picker, theme, hit_map);
     let list_y = body.y.saturating_add(search_area.height);
     let remaining_height = body.height.saturating_sub(search_area.height);
-    let detail_lines = selected_detail_lines(picker, body.width, remaining_height);
-    let detail_height = if detail_lines.is_empty() {
+    let detail_height = if remaining_height < MIN_HEIGHT_WITH_DETAILS || picker.selection.is_empty()
+    {
         0
     } else {
-        (detail_lines.len() as u16 + 2).min(remaining_height.saturating_sub(3))
+        BORDERS + most_detail_lines(picker, body.width)
     };
     let list_height = remaining_height.saturating_sub(detail_height);
     draw_session_list(
@@ -118,7 +120,7 @@ pub fn draw_session_picker_screen(
         theme,
         hit_map,
     );
-    if detail_height >= 3 {
+    if detail_height > 0 {
         let detail_area = Rect::new(
             body.x,
             list_y.saturating_add(list_height),
@@ -139,7 +141,9 @@ pub fn draw_session_picker_screen(
             theme,
         );
         hit_map.push_selection_region(inner);
-        let rendered: Vec<Line<'static>> = detail_lines
+        let rendered: Vec<Line<'static>> = picker
+            .selected()
+            .map_or_default(|listing| detail_lines(listing, body.width))
             .into_iter()
             .take(inner.height as usize)
             .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text_muted))))
@@ -152,35 +156,23 @@ pub fn draw_session_picker_screen(
     }
 }
 
-fn selected_detail_lines(
-    picker: &SessionPicker,
-    body_width: u16,
-    remaining_height: u16,
-) -> Vec<String> {
-    if remaining_height < 8 {
-        return Vec::new();
-    }
-    let Some(listing) = picker.selected() else {
-        return Vec::new();
-    };
-    let title = listing_title(listing);
-    let metadata = tr_replace(
-        strings::ROW_METADATA,
-        &[
-            ("%{age}", relative_age(listing.updated_at.0)),
-            ("%{count}", listing.message_count.to_string()),
-        ],
-    );
-    let mut text = format!("{title}  {}  {metadata}", listing.id.as_str());
-    if let Some(preview) = listing_preview(listing)
-        && !preview.trim().is_empty()
-    {
-        text.push('\n');
-        text.push_str(preview.trim());
-    }
-    wrap_line(&text, body_width.saturating_sub(4).max(1) as usize)
+fn most_detail_lines(picker: &SessionPicker, body_width: u16) -> u16 {
+    picker
+        .selection
+        .visible()
+        .iter()
+        .filter_map(|(index, _)| picker.listings.get(*index))
+        .map(|listing| detail_lines(listing, body_width).len())
+        .max()
+        .unwrap_or(0) as u16
+}
+
+fn detail_lines(listing: &SessionListing, body_width: u16) -> Vec<String> {
+    let inner_width = body_width.saturating_sub(BORDERS);
+    let text = text_the_row_cannot_show(listing, inner_width as usize);
+    wrap_line(&text, inner_width.saturating_sub(2).max(1) as usize)
         .into_iter()
-        .take(3)
+        .take(MAX_DETAIL_LINES)
         .collect()
 }
 

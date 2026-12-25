@@ -13,6 +13,8 @@ mod context_size;
 mod cut_answers;
 #[path = "tui_conversation/queued_prompts.rs"]
 mod queued_prompts;
+#[path = "tui_conversation/session_list.rs"]
+mod session_list;
 #[path = "tui_conversation/tool_rows.rs"]
 mod tool_rows;
 #[path = "tui_conversation/tree_rows.rs"]

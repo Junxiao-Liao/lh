@@ -78,7 +78,12 @@ pub(super) fn listing_title(listing: &SessionListing) -> String {
         .filter(|text| !text.trim().is_empty())
         .map_or_else(
             || rust_i18n::t!(super::strings::UNTITLED).to_string(),
-            |text| crate::skills::display_text(text).into_owned(),
+            |text| {
+                crate::skills::display_text(text)
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            },
         )
 }
 
@@ -90,5 +95,5 @@ pub(super) fn listing_preview(listing: &SessionListing) -> Option<String> {
             let display = crate::skills::display_text(text);
             display.lines().next().unwrap_or("").trim().to_owned()
         })
-        .filter(|text| !text.is_empty())
+        .filter(|text| !text.is_empty() && !listing_title(listing).contains(text))
 }
