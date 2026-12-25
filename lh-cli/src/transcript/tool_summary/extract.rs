@@ -1,4 +1,4 @@
-use super::format::{first_line_trimmed, str_field};
+use super::format::{first_line_trimmed, str_field, written_paths};
 use crate::transcript::strings::{ASK_QUESTIONS, PLAN_ITEMS};
 
 pub(super) struct ToolArguments {
@@ -24,9 +24,7 @@ pub(super) fn extract_tool_arguments(tool_name: &str, operation: &str) -> ToolAr
                 always_expandable: false,
             }
         }
-        "edit" | "write" => {
-            single_line_argument(str_field(object, &["path", "file_path"]).unwrap_or("?"))
-        }
+        "edit" | "write" => single_line_argument(&written_paths(object)),
         "web_search" => {
             let query = str_field(object, &["query", "q"]).unwrap_or("?");
             let text = format!("\"{query}\"");

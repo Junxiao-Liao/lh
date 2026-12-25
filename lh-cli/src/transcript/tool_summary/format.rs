@@ -1,4 +1,5 @@
 use crate::{
+    diff,
     theme::Theme,
     transcript::{block::ToolStatus, markdown::display_width},
     ui::glyphs,
@@ -10,6 +11,26 @@ pub(super) fn str_field<'a>(
 ) -> Option<&'a str> {
     keys.iter()
         .find_map(|key| object.get(*key).and_then(serde_json::Value::as_str))
+}
+
+pub(super) fn written_paths(object: &serde_json::Map<String, serde_json::Value>) -> String {
+    let files = object.get("files").and_then(serde_json::Value::as_array);
+    if let Some(files) = files {
+        return files
+            .iter()
+            .filter_map(|file| file.get("path").and_then(serde_json::Value::as_str))
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
+    if let Some(diff) = str_field(object, &["diff"]) {
+        return diff::parse(diff)
+            .files
+            .into_iter()
+            .map(|file| file.path)
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
+    first_line_trimmed(str_field(object, &["path", "file_path", "input"]).unwrap_or_default())
 }
 
 pub(super) fn first_line_trimmed(text: &str) -> String {

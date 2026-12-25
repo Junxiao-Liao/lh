@@ -1,4 +1,4 @@
-use super::format::{first_line_compact, str_field};
+use super::format::{first_line_compact, str_field, written_paths};
 use crate::transcript::strings::{ASK_QUESTIONS, PLAN_ITEMS};
 
 pub fn summarize_tool(tool_name: &str, operation: &str) -> String {
@@ -26,10 +26,7 @@ pub fn summarize_tool(tool_name: &str, operation: &str) -> String {
                 _ => format!("read {path}"),
             }
         }
-        "edit" | "write" => {
-            let path = str_field(object, &["path", "file_path"]).unwrap_or("?");
-            format!("{tool_name} {path}")
-        }
+        "edit" | "write" => format!("{tool_name} {}", written_paths(object)),
         "web_search" => {
             let query = str_field(object, &["query", "q"]).unwrap_or("?");
             format!("web_search \"{query}\"")
