@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use lh_e2e::fixtures::TestFixture;
-use lh_e2e::pty::{compact_screen, text_position, wait_for, wait_for_screen};
+use lh_e2e::pty::{compact_screen, line_containing, text_position, wait_for, wait_for_screen};
 
 use super::{active_x, configured_fixture, open_config};
 
@@ -163,4 +163,60 @@ fn config_extensions_single_page_with_inline_keys_and_callout() {
         );
         std::thread::sleep(Duration::from_millis(30));
     }
+}
+
+#[test]
+fn an_invalid_value_is_not_saved_and_leaves_the_extension_on() {
+    let fixture = configured_fixture("config-invalid-value");
+    assert!(
+        fixture
+            .run_lh(&["install", "official:web_fetch"])
+            .status
+            .success()
+    );
+    let mut pty = fixture.spawn_tui(80, 34);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    pty.write("\t\t\t\t").unwrap();
+    wait_for(&mut pty, "Add your own extension");
+    pty.write("\x1b[F\r").unwrap();
+    wait_for(&mut pty, "Max bytes");
+
+    pty.write("\x1b[B\x1b[B\r").unwrap();
+    pty.write(&"\x7f".repeat(8)).unwrap();
+    pty.write("99\r").unwrap();
+    wait_for(&mut pty, "value 99 is below minimum 1024");
+    pty.write("\x1b[B\r").unwrap();
+    pty.write(&"\x7f".repeat(8)).unwrap();
+    pty.write("30\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |s| line_containing(s, "Timeout (s)").is_some_and(|line| line.contains("30")),
+        "the new timeout",
+    );
+    pty.write("\x1b").unwrap();
+    let page = wait_for_screen(
+        &mut pty,
+        |s| s.contains("applied web_fetch (project)"),
+        "the settings are saved",
+    );
+    assert!(
+        compact_screen(&page).contains("Maxbytesnotsaved:value99isbelowminimum1024"),
+        "{page}"
+    );
+    let row = line_containing(&page, "▶ web_fetch").unwrap();
+    assert!(row.contains("[on]"), "{page}");
+    assert_eq!(
+        fixture.project_config_value("ext.web_fetch.timeout_secs"),
+        Some("30".to_owned())
+    );
+    assert_eq!(
+        fixture.project_config_value("ext.web_fetch.max_bytes"),
+        None
+    );
+    let listed = fixture.run_lh(&["ext", "list"]);
+    let listed = String::from_utf8(listed.stdout).unwrap();
+    let web_fetch = line_containing(&listed, "web_fetch").unwrap();
+    assert!(web_fetch.contains("[on]"), "{listed}");
 }

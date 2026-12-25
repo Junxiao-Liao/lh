@@ -52,6 +52,7 @@ pub(super) const EXT_RANGE_LABEL: &str = "config.ext_range_label";
 pub(super) const EXT_OPTIONS_LABEL: &str = "config.ext_options_label";
 pub(super) const EXT_KEPT_DISABLED_NOTE: &str = "config.ext_kept_disabled_note";
 pub(super) const EXT_VALIDATION_NOTE: &str = "config.ext_validation_note";
+pub(super) const EXT_VALUE_NOT_SAVED: &str = "config.ext_value_not_saved";
 pub(super) const EXT_ACTION_CONFIGURE: &str = "config.ext_action_configure";
 pub(super) const EXT_ACTION_DONE: &str = "config.ext_action_done";
 pub(super) const EXT_DRAWER_HINT: &str = "config.ext_drawer_hint";

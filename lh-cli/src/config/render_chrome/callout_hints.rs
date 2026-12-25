@@ -27,7 +27,7 @@ pub(super) fn build_callout(
         }
         Some(ConfigEdit::ExtensionDrawer(drawer)) => {
             if let Some(note) = &drawer.validation_note {
-                return Some((CalloutTone::Info, None, note.clone()));
+                return Some((CalloutTone::Warning, None, note.clone()));
             }
             return None;
         }

@@ -62,6 +62,7 @@
 "config.ext_options_label" = "options: %{options}"
 "config.ext_kept_disabled_note" = "%{name} kept disabled: %{issues}"
 "config.ext_validation_note" = "%{name}: %{issues}"
+"config.ext_value_not_saved" = "%{field} not saved: %{error}"
 "config.ext_applied" = "applied %{name} (%{scope})"
 "config.ext_saved_until_idle" = "saved %{name} (%{scope}), applies when the running work finishes"
 "config.ext_applied_with_warning" = "%{outcome} — %{warning}"

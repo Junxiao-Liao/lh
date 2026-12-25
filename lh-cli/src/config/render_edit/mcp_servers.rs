@@ -177,21 +177,17 @@ pub(super) fn server_form_window(
         width,
         theme,
     };
-    rows.into_window(
-        editor,
-        |content, row, ctx| {
-            let field = *fields.get(row)?;
-            let declaration = field.declaration();
-            let value = FieldValue {
-                shown: entry.draft.shown_text(field),
-                error: servers.field_error(form.entry, field),
-            };
-            if field == McpServerField::Transport {
-                push_enum_field(content, &declaration, &value, ctx);
-                return None;
-            }
-            push_text_field(content, &declaration, &value, ctx)
-        },
-        Vec::new(),
-    )
+    rows.into_window(editor, |content, row, ctx| {
+        let field = *fields.get(row)?;
+        let declaration = field.declaration();
+        let value = FieldValue {
+            shown: entry.draft.shown_text(field),
+            error: servers.field_error(form.entry, field),
+        };
+        if field == McpServerField::Transport {
+            push_enum_field(content, &declaration, &value, ctx);
+            return None;
+        }
+        push_text_field(content, &declaration, &value, ctx)
+    })
 }

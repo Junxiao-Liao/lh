@@ -17,8 +17,12 @@ use crate::{
 pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut Handles) {
     match effect {
         Effect::ApplyExtensionConfig(apply) => {
+            let has_warning = apply.validation_warning.is_some();
             let result = Box::pin(apply_extension_config(apply, state, handles)).await;
             show_config_write_result(state, result);
+            if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
+                surface.message_is_error |= has_warning;
+            }
             background::spawn_load_config(handles, state, None);
         }
         Effect::ReloadExtensions if session_work_is_running(state, handles) => {
@@ -82,6 +86,7 @@ async fn apply_extension_config(
     }
     .to_string();
     Ok(match apply.validation_warning {
+        Some(warning) if !has_changes => warning,
         Some(warning) => t!(
             "config.ext_applied_with_warning",
             outcome = outcome.as_str(),

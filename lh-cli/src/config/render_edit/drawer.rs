@@ -44,7 +44,6 @@ impl<'a> DrawerRows<'a> {
             usize,
             &DrawerFieldContext<'a>,
         ) -> Option<ViewportCursor>,
-        footer: Vec<Line<'static>>,
     ) -> LineWindow {
         let label_width = self
             .rows
@@ -90,7 +89,6 @@ impl<'a> DrawerRows<'a> {
                 target: HitTarget::ConfigBodyRow(index),
             });
         }
-        content.extend(footer);
         LineWindow {
             lines: crate::ui::box_lines(
                 Some(&self.title),
@@ -139,11 +137,6 @@ pub(super) fn extension_drawer_window(
         theme.text_faint,
     ));
     content.push(Line::default());
-    let footer = drawer.validation_note.as_ref().map_or_default(|note| {
-        std::iter::once(Line::default())
-            .chain(wrapped_lines(note, width, theme.text_muted))
-            .collect()
-    });
     let first_server_row = drawer.fields.iter().position(|field| {
         matches!(
             field,
@@ -170,14 +163,10 @@ pub(super) fn extension_drawer_window(
         width,
         theme,
     };
-    let window = rows.into_window(
-        drawer.editor.as_ref(),
-        |content, row, ctx| {
-            let field = drawer.fields.get(row)?;
-            push_drawer_field(content, drawer, field, ctx)
-        },
-        footer,
-    );
+    let window = rows.into_window(drawer.editor.as_ref(), |content, row, ctx| {
+        let field = drawer.fields.get(row)?;
+        push_drawer_field(content, drawer, field, ctx)
+    });
     (window, None)
 }
 
