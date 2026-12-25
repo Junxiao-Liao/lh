@@ -3,11 +3,12 @@ use std::sync::Arc;
 use rust_i18n::t;
 
 use crate::mcp::{
+    error::McpError,
     http::HttpMcpTransport,
     protocol::{McpTransport, initialize_session, list_all_tools},
     stdio::StdioMcpTransport,
     strings::TRUST_SUMMARY,
-    types::{McpError, McpServerConfig, McpToolDescriptor, McpTransportKind},
+    types::{McpServerConfig, McpToolDescriptor, McpTransportKind},
 };
 
 use super::{McpCallContext, McpClientManager, connection_pool::ConnectedServer};

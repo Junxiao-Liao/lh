@@ -16,10 +16,11 @@ use crate::{
     extension_trust::{TrustDecider, TrustStore},
     mcp::{
         catalog::{McpCatalogCache, search_catalog},
+        error::McpError,
         protocol::{TOOL_CALL_TIMEOUT, call_remote_tool, validate_tool_arguments},
         strings::{UNAVAILABLE, UNKNOWN_ACTION},
         types::{
-            McpError, McpServerConfig, McpServerSummary, McpToolCallResult, McpToolDescriptor,
+            McpServerConfig, McpServerSummary, McpToolCallResult, McpToolDescriptor,
             McpTransportKind,
         },
     },

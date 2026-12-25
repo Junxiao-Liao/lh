@@ -19,9 +19,10 @@ use crate::{
 };
 
 use super::{
+    error::McpError,
     protocol::{MAX_MESSAGE_BYTES, McpTransport, extract_jsonrpc_result},
     strings::{HTTP_REDIRECT_BLOCKED, HTTP_STATUS},
-    types::{McpError, McpServerConfig},
+    types::McpServerConfig,
 };
 
 static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();

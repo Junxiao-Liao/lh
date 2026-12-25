@@ -19,8 +19,9 @@ use tokio_util::sync::CancellationToken;
 use crate::tools::bash::spawn_in_process_tree;
 
 use super::{
+    error::McpError,
     protocol::{MAX_MESSAGE_BYTES, McpTransport, extract_jsonrpc_result},
-    types::{McpError, McpServerConfig},
+    types::McpServerConfig,
 };
 
 type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Json, McpError>>>>>;

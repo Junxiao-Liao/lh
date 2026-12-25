@@ -15,9 +15,9 @@ use crate::lua::{InstructionBudget, LuaError, from_lua, to_lua};
 
 use super::{
     catalog::DEFAULT_SEARCH_LIMIT,
+    error::McpError,
     manager::{McpCallContext, McpClientManager, McpToolSearch},
     strings::{LUA_OUTPUT_TRUNCATED, UNAVAILABLE},
-    types::McpError,
 };
 
 pub const MCP_LUA_MEMORY_LIMIT: usize = 4 * 1024 * 1024;

@@ -13,9 +13,10 @@ use crate::{
     configuration::SharedConfiguration,
     extension_trust::TrustDecider,
     mcp::{
+        error::McpError,
         manager::{McpCallContext, McpClientManager},
         strings::INVALID_ARGUMENTS,
-        types::{McpError, McpToolCallResult},
+        types::McpToolCallResult,
     },
     provider::ToolCall,
     store::SpoolCap,

@@ -9,11 +9,12 @@ use crate::{
 };
 
 use super::{
+    error::McpError,
     orm::McpServerRow,
     strings::{STORE_DELETE, STORE_READ, STORE_WRITE},
     types::{
-        INHERITED_IDLE_TIMEOUT_SECS, McpError, McpServerConfig, McpTransportKind,
-        bounded_idle_timeout_secs, validate_server_name,
+        INHERITED_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, bounded_idle_timeout_secs,
+        validate_server_name,
     },
 };
 
