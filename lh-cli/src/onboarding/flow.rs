@@ -134,12 +134,7 @@ impl OnboardingFlow {
             return OnboardingOutcome::Stay;
         }
         match key {
-            Key::Ctrl('s') => {
-                self.scope = match self.scope {
-                    WriteScope::Project => WriteScope::Global,
-                    WriteScope::Global => WriteScope::Project,
-                };
-            }
+            Key::Ctrl('s') => self.scope = self.scope.other(),
             Key::Esc if self.open_choice.take().is_some() => {}
             Key::Esc if values.is_ready() => return OnboardingOutcome::Leave,
             Key::Esc => self.quit_question = Some(QuitChoice::Stay),

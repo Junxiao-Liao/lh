@@ -155,7 +155,6 @@
 "extension_setup.install_submit" = "Install"
 "extension_setup.field_name" = "Name"
 "extension_setup.field_description" = "Description"
-"extension_setup.field_scope" = "Scope"
 "extension_setup.field_kind" = "Kind"
 "extension_setup.field_version" = "Version"
 "extension_setup.field_primitives" = "Primitives"

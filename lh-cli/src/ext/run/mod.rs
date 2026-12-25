@@ -7,6 +7,7 @@ use std::{io::IsTerminal, path::Path};
 use lh_core::bootstrap;
 use rust_i18n::t;
 
+pub(crate) use self::resolve::write_to_install_scope;
 use self::{
     config::{run_config, run_disable, run_enable},
     queries::run_list,

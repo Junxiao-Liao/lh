@@ -138,6 +138,7 @@ fn click_scope(state: &mut AppState, scope: WriteScope) {
     match state.active_overlay_mut() {
         Some(Overlay::ModelEffort(picker)) => picker.scope = scope,
         Some(Overlay::Onboarding(flow)) => flow.scope = scope,
+        Some(Overlay::ExtensionSetup(flow)) => flow.scope = scope,
         Some(Overlay::Config(surface)) => surface.set_scope(scope),
         _ => {}
     }

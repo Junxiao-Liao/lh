@@ -4,7 +4,6 @@ pub const INSTALL_TITLE: &str = "extension_setup.install_title";
 pub const INSTALL_SUBMIT: &str = "extension_setup.install_submit";
 pub const FIELD_NAME: &str = "extension_setup.field_name";
 pub const FIELD_DESCRIPTION: &str = "extension_setup.field_description";
-pub const FIELD_SCOPE: &str = "extension_setup.field_scope";
 pub const FIELD_KIND: &str = "extension_setup.field_kind";
 pub const FIELD_VERSION: &str = "extension_setup.field_version";
 pub const FIELD_PRIMITIVES: &str = "extension_setup.field_primitives";

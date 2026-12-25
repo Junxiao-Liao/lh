@@ -17,7 +17,7 @@ pub(super) fn activation_source_for(name: &str, scope: InstallScope) -> Extensio
     }
 }
 
-pub(super) fn write_to_install_scope(scope: WriteScope) -> InstallScope {
+pub(crate) fn write_to_install_scope(scope: WriteScope) -> InstallScope {
     match scope {
         WriteScope::Project => InstallScope::Project,
         WriteScope::Global => InstallScope::User,

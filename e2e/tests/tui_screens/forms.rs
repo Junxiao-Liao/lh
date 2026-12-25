@@ -1,4 +1,4 @@
-use crate::{DOWN, configured, press, selected_row};
+use crate::{CTRL_S, DOWN, configured, press, selected_row};
 use lh_e2e::pty::{Pty, line_containing, text_position, wait_for, wait_for_screen};
 
 fn open_new_lua_extension(pty: &mut Pty) {
@@ -70,4 +70,33 @@ fn only_the_chosen_value_of_a_form_is_in_brackets() {
         text_position(&form, "command"),
         "{chosen}"
     );
+}
+
+#[test]
+fn a_new_extension_is_made_for_the_project_when_the_title_row_says_so() {
+    let fixture = configured("screens-project-extension");
+    let mut pty = fixture.spawn_tui(80, 24);
+    wait_for(&mut pty, "Quick Start");
+    open_new_lua_extension(&mut pty);
+    let form = pty.screen_text();
+    assert!(
+        line_containing(&form, "› add an extension").is_some_and(|row| {
+            row.contains("project") && row.contains("global") && row.contains("ctrl+s")
+        }),
+        "{form}"
+    );
+    assert!(!form.contains("Scope"), "{form}");
+    press(&mut pty, "project_tool");
+    press(&mut pty, CTRL_S);
+    press(&mut pty, &format!("{}\r", DOWN.repeat(5)));
+    wait_for(&mut pty, "extension project_tool ready");
+    let made = "project_tool/extension.toml";
+    assert!(
+        fixture
+            .project_paths()
+            .extensions_directory()
+            .join(made)
+            .is_file()
+    );
+    assert!(!fixture.roots().global_extensions_dir().join(made).exists());
 }

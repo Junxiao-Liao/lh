@@ -5,7 +5,8 @@ use crate::{
     theme::Theme,
     ui::{
         FormDialog, HitMap, HitTarget, PickListSpec, PickRow, ScreenRenderMetrics,
-        StatusBannerTone, draw_empty_screen, draw_notice, draw_pick_list, render_form_dialog, tr,
+        StatusBannerTone, draw_empty_screen, draw_empty_screen_with_scope, draw_notice,
+        draw_pick_list, render_form_dialog, tr,
     },
 };
 
@@ -19,14 +20,13 @@ pub fn draw_extension_setup_screen(
     let hints = flow
         .form_dialog()
         .map_or_else(menu_hints, FormDialog::key_hints);
-    let screen = draw_empty_screen(
-        frame,
-        area,
-        &[&tr(strings::BREADCRUMB)],
-        &hints,
-        theme,
-        hit_map,
-    );
+    let crumb = tr(strings::BREADCRUMB);
+    let crumbs = [crumb.as_str()];
+    let screen = if flow.has_scope() {
+        draw_empty_screen_with_scope(frame, area, (&crumbs, flow.scope), &hints, theme, hit_map)
+    } else {
+        draw_empty_screen(frame, area, &crumbs, &hints, theme, hit_map)
+    };
     let notice = flow.status_message.as_ref().map(|(text, is_error)| {
         let tone = if *is_error {
             StatusBannerTone::Error

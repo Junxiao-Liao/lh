@@ -119,7 +119,7 @@ fn setup_extension_hub_creates_starter_lua_extension_from_form() {
     let form = wait_for(&mut pty, "[ Create ]");
     assert!(form.contains("↑↓") && !form.contains("ctrl+enter"));
     pty.write("pty_tool").unwrap();
-    for _ in 0..6 {
+    for _ in 0..5 {
         pty.write("\x1b[B").unwrap();
     }
     pty.write("\r").unwrap();

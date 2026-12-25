@@ -11,4 +11,11 @@ impl WriteScope {
             Self::Global => "global",
         }
     }
+
+    pub fn other(self) -> Self {
+        match self {
+            Self::Project => Self::Global,
+            Self::Global => Self::Project,
+        }
+    }
 }

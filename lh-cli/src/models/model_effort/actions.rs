@@ -1,4 +1,3 @@
-use lh_core::api::config::WriteScope;
 use lh_core::api::models::{ModelEntry, ThinkingValue, infer_thinking, select_level};
 
 use super::{ModelEffortCommit, ModelEffortPicker, ModelEffortStage};
@@ -182,10 +181,7 @@ impl ModelEffortPicker {
     }
 
     pub fn toggle_scope(&mut self) {
-        self.scope = match self.scope {
-            WriteScope::Project => WriteScope::Global,
-            WriteScope::Global => WriteScope::Project,
-        };
+        self.scope = self.scope.other();
     }
 
     pub fn sync_filter(&mut self) {

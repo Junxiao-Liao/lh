@@ -84,10 +84,7 @@ impl ConfigSurface {
     }
 
     pub fn toggle_scope(&mut self) {
-        self.set_scope(match self.target_scope {
-            WriteScope::Project => WriteScope::Global,
-            WriteScope::Global => WriteScope::Project,
-        });
+        self.set_scope(self.target_scope.other());
     }
 
     pub fn set_scope(&mut self, scope: WriteScope) {

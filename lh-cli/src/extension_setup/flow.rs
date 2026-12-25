@@ -2,6 +2,7 @@ use lh_core::api::config::WriteScope;
 use lh_core::api::extensions::{InstallScope, StarterExtensionSpec};
 
 use crate::{
+    ext::write_to_install_scope,
     login::{CustomProviderForm, CustomProviderSpec},
     selection::Selection,
     terminal::Key,
@@ -60,6 +61,7 @@ pub enum ExtensionSetupOutcome {
 pub struct ExtensionSetupFlow {
     pub stage: ExtensionSetupStage,
     pub selection: Selection,
+    pub scope: WriteScope,
     pub continuation: ExtensionSetupContinuation,
     pub status_message: Option<(String, bool)>,
 }
@@ -69,6 +71,7 @@ impl ExtensionSetupFlow {
         Self {
             stage: ExtensionSetupStage::Menu,
             selection: Selection::new(MENU.iter().map(|(name, _)| tr(name)).collect()),
+            scope: WriteScope::Global,
             continuation,
             status_message: None,
         }
@@ -90,6 +93,13 @@ impl ExtensionSetupFlow {
         }
     }
 
+    pub fn has_scope(&self) -> bool {
+        matches!(
+            self.stage,
+            ExtensionSetupStage::StarterLua(_) | ExtensionSetupStage::Install(_)
+        )
+    }
+
     pub fn form_dialog(&self) -> Option<&FormDialog> {
         match &self.stage {
             ExtensionSetupStage::CustomProvider(form) => Some(&form.dialog),
@@ -102,6 +112,10 @@ impl ExtensionSetupFlow {
 
     pub fn handle_key(&mut self, key: Key) -> ExtensionSetupOutcome {
         self.status_message = None;
+        if key == Key::Ctrl('s') && self.has_scope() {
+            self.scope = self.scope.other();
+            return ExtensionSetupOutcome::None;
+        }
         if let Some(movement) = RowMove::from_key(key)
             && matches!(self.stage, ExtensionSetupStage::Menu)
         {
@@ -127,7 +141,7 @@ impl ExtensionSetupFlow {
                 FormOutcome::Consumed | FormOutcome::Ignored => ExtensionSetupOutcome::None,
             },
             ExtensionSetupStage::StarterLua(dialog) => match dialog.handle_key(key) {
-                FormOutcome::Submitted(values) => starter_outcome(&values),
+                FormOutcome::Submitted(values) => starter_outcome(&values, self.scope),
                 FormOutcome::Cancelled => {
                     self.stage = ExtensionSetupStage::Menu;
                     ExtensionSetupOutcome::None
@@ -135,7 +149,10 @@ impl ExtensionSetupFlow {
                 FormOutcome::Consumed | FormOutcome::Ignored => ExtensionSetupOutcome::None,
             },
             ExtensionSetupStage::Install(dialog) => match dialog.handle_key(key) {
-                FormOutcome::Submitted(values) => install_outcome(&values),
+                FormOutcome::Submitted(values) => ExtensionSetupOutcome::Install {
+                    source: text(&values, "source"),
+                    scope: write_to_install_scope(self.scope),
+                },
                 FormOutcome::Cancelled => {
                     self.stage = ExtensionSetupStage::Menu;
                     ExtensionSetupOutcome::None
@@ -168,23 +185,11 @@ fn text(values: &FormValues, id: &str) -> String {
     values.text(id).unwrap_or_default().trim().to_owned()
 }
 
-fn scope_choice(values: &FormValues) -> InstallScope {
-    if values.choice("scope") == Some("project") {
-        InstallScope::Project
-    } else {
-        InstallScope::User
-    }
-}
-
 fn starter_dialog() -> FormDialog {
     let kind_options = [
         ("tool".to_owned(), "tool".to_owned()),
         ("command".to_owned(), "command".to_owned()),
         ("hook".to_owned(), "hook".to_owned()),
-    ];
-    let scope_options = [
-        ("project".to_owned(), "project".to_owned()),
-        ("global".to_owned(), "global".to_owned()),
     ];
     let fields = vec![
         FormFieldSpec::text("name", &rust_i18n::t!(strings::FIELD_NAME), true),
@@ -207,12 +212,6 @@ fn starter_dialog() -> FormDialog {
             &rust_i18n::t!(strings::FIELD_PRIMITIVES),
             &["exec", "fetch", "read-file", "write-file", "log", "time"],
         ),
-        FormFieldSpec::choice_with_labels(
-            "scope",
-            &rust_i18n::t!(strings::FIELD_SCOPE),
-            &scope_options,
-        )
-        .with_default("global"),
     ];
     FormDialog::new(FormSpec::new(
         &rust_i18n::t!(strings::STARTER_TITLE),
@@ -221,7 +220,7 @@ fn starter_dialog() -> FormDialog {
     ))
 }
 
-fn starter_outcome(values: &FormValues) -> ExtensionSetupOutcome {
+fn starter_outcome(values: &FormValues, scope: WriteScope) -> ExtensionSetupOutcome {
     let mut spec = StarterExtensionSpec::named(text(values, "name"));
     spec.kind = values.choice("kind").unwrap_or("tool").to_owned();
     spec.version = text(values, "version");
@@ -233,24 +232,14 @@ fn starter_outcome(values: &FormValues) -> ExtensionSetupOutcome {
         .collect();
     ExtensionSetupOutcome::CreateStarter {
         spec,
-        scope: scope_choice(values),
+        scope: write_to_install_scope(scope),
     }
 }
 
 fn install_dialog() -> FormDialog {
-    let scope_options = [
-        ("project".to_owned(), "project".to_owned()),
-        ("global".to_owned(), "global".to_owned()),
-    ];
     let fields = vec![
         FormFieldSpec::text("source", &rust_i18n::t!(strings::FIELD_SOURCE), true)
             .with_placeholder(&rust_i18n::t!(strings::PLACEHOLDER_SOURCE)),
-        FormFieldSpec::choice_with_labels(
-            "scope",
-            &rust_i18n::t!(strings::FIELD_SCOPE),
-            &scope_options,
-        )
-        .with_default("global"),
     ];
     FormDialog::new(
         FormSpec::new(
@@ -269,11 +258,4 @@ fn install_dialog() -> FormDialog {
             }
         }),
     )
-}
-
-fn install_outcome(values: &FormValues) -> ExtensionSetupOutcome {
-    ExtensionSetupOutcome::Install {
-        source: text(values, "source"),
-        scope: scope_choice(values),
-    }
 }
