@@ -24,7 +24,7 @@ async fn receive_shutdown_signal() -> io::Result<()> {
 async fn receive_terminal_hangup() -> io::Result<()> {
     use tokio::signal::unix::{SignalKind, signal};
 
-    if attached_to_terminal() {
+    if prints_to_terminal() {
         signal(SignalKind::hangup())?.recv().await;
         return Ok(());
     }
@@ -32,10 +32,10 @@ async fn receive_terminal_hangup() -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn attached_to_terminal() -> bool {
+fn prints_to_terminal() -> bool {
     use std::io::IsTerminal;
 
-    io::stdin().is_terminal() || io::stdout().is_terminal() || io::stderr().is_terminal()
+    io::stdout().is_terminal() || io::stderr().is_terminal()
 }
 
 #[cfg(windows)]

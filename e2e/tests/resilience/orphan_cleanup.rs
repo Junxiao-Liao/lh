@@ -5,23 +5,30 @@ use std::{
 };
 
 use lh_core::api::config::WriteScope;
-use lh_e2e::fixtures::TestFixture;
+use lh_e2e::fixtures::{TestFixture, isolated_env_pairs, isolated_env_removals};
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use lh_e2e::process::{ChildGuard, pid_exists, wait_for_pid_file, wait_for_pids_gone};
-use lh_e2e::pty::wait_for;
+use lh_e2e::pty::{Pty, SpawnOptions, wait_for};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
 
 const NESTED_SLEEP_COMMAND: &str = "sleep 300 & echo $! > sleeper.pid; wait";
+const WAIT_FOR_FILE_COMMAND: &str =
+    "echo $$ > waiting.pid; while [ ! -e finish ]; do sleep 0.1; done";
+const RUN_IGNORING_HANGUP: &str = r#"trap '' HUP; exec "$0" "$@" > output.json 2> errors.txt"#;
 
 fn start_server(final_text: &str) -> MockLlmServer {
+    start_server_running(NESTED_SLEEP_COMMAND, final_text)
+}
+
+fn start_server_running(command: &str, final_text: &str) -> MockLlmServer {
     MockLlmServer::start(
         vec![
             MockTurnReply::ToolCall {
                 call_id: "orphan-call".to_owned(),
                 name: "bash".to_owned(),
-                args: json!({ "command": NESTED_SLEEP_COMMAND }),
+                args: json!({ "command": command }),
             },
             MockTurnReply::Text {
                 text: final_text.to_owned(),
@@ -139,6 +146,51 @@ fn assert_tui_signal_stops_running_command(tag: &str, signal: Signal) {
 fn closing_the_terminal_or_terminating_the_tui_stops_running_commands() {
     assert_tui_signal_stops_running_command("orphan-tui-sighup", Signal::SIGHUP);
     assert_tui_signal_stops_running_command("orphan-tui-sigterm", Signal::SIGTERM);
+}
+
+#[test]
+fn run_started_with_nohup_survives_a_closed_terminal_that_is_still_its_input() {
+    let fixture = TestFixture::new("nohup-terminal-input");
+    let server = start_server_running(WAIT_FOR_FILE_COMMAND, "finished after the hangup");
+    fixture.configured_mock_server(&server.base_url());
+    let environment = isolated_env_pairs(&fixture.home);
+    let environment: Vec<(&str, &str)> = environment
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    let mut pty = Pty::spawn_with_options(
+        "sh",
+        &[
+            "-c",
+            RUN_IGNORING_HANGUP,
+            lh_e2e::lh_bin(),
+            "exec",
+            "--json",
+            "--allow-mutations",
+            "wait for the file",
+        ],
+        &environment,
+        &fixture.root,
+        SpawnOptions {
+            remove_envs: isolated_env_removals(),
+            ..SpawnOptions::default()
+        },
+    )
+    .unwrap();
+    wait_for_pid_file(&fixture.root.join("waiting.pid"), Duration::from_secs(10));
+    let lh = i32::try_from(pty.process_id().unwrap()).unwrap();
+    kill(Pid::from_raw(lh), Signal::SIGHUP).unwrap();
+    pty.read_for(Duration::from_millis(500));
+    std::fs::write(fixture.root.join("finish"), "").unwrap();
+
+    let status = pty.wait_for_exit(Duration::from_secs(10)).unwrap();
+    let errors = std::fs::read_to_string(fixture.root.join("errors.txt")).unwrap();
+    assert!(status.success(), "{status:?}: {errors}");
+    let output = std::fs::read(fixture.root.join("output.json")).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output).unwrap()["final_text"],
+        "finished after the hangup"
+    );
 }
 
 #[tokio::test]
