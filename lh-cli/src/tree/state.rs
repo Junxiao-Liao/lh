@@ -87,7 +87,10 @@ impl TreeState {
 
     pub fn page_down(&mut self, page_size: usize) {
         if !self.rows.is_empty() {
-            self.selected = (self.selected + page_size.max(1)).min(self.rows.len() - 1);
+            self.selected = self
+                .selected
+                .saturating_add(page_size.max(1))
+                .min(self.rows.len() - 1);
         }
         self.scroll_offset = None;
     }

@@ -65,7 +65,7 @@ fn the_header_keeps_the_stored_title_in_every_view_of_a_session() {
     pty.write("/tree\r").unwrap();
     wait_for(&mut pty, "Conversation Tree");
     pty.write("\x1b[H\r").unwrap();
-    let rewound = wait_for(&mut pty, "rewound");
+    let rewound = wait_for(&mut pty, "rewound to the start of the conversation");
     assert!(is_titled(&rewound, &copy_title), "{rewound}");
     pty.write("\x15another question\r").unwrap();
     let third = wait_for_end_of_turn(&mut pty, "THIRD_DONE");

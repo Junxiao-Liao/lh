@@ -221,6 +221,8 @@ pub(super) fn handle_tree(
         Key::Down => tree.move_down(),
         Key::PageUp => tree.page_up(10),
         Key::PageDown => tree.page_down(10),
+        Key::Home => tree.page_up(usize::MAX),
+        Key::End => tree.page_down(usize::MAX),
         Key::Left => tree.fold_or_parent(),
         Key::Right => tree.unfold_or_child(),
         Key::Tab => tree.cycle_filter_next(),
