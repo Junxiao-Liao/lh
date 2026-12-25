@@ -172,7 +172,7 @@ Options:
 "cli.unknown_subcommand" = "unknown command %{name}"
 "cli.exec.prompt_missing" = "give a prompt, as an argument or piped"
 "cli.exec.missing_model" = "choose a model first: --model provider/model, or /model in lh"
-"cli.exec.invalid_model" = "configured model reference is invalid"
+"cli.exec.invalid_model" = "%{model} is not a model: write <provider>/<model>"
 "cli.exec.missing_credential" = "no credential is configured for provider %{provider}"
 "cli.exec.session_not_found" = "session %{id} does not exist"
 "cli.exec.child_session_rejected" = "session %{id} belongs to a subagent; use the session that started it"

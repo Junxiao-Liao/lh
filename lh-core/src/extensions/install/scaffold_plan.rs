@@ -46,13 +46,14 @@ pub(crate) fn plan_starter_scaffold(
     let name = validate_extension_name(spec.name.trim())?;
     let kind = spec.kind.trim();
     if !matches!(kind, "tool" | "command" | "hook") {
-        return Err(InstallError::InvalidSource(
-            t!(
+        return Err(InstallError::InvalidManifest {
+            path: target_directory.join("extension.toml"),
+            detail: t!(
                 crate::extensions::strings::SCAFFOLD_INVALID_KIND,
                 kind = kind
             )
             .to_string(),
-        ));
+        });
     }
     let version = empty_default(spec.version.trim(), "0.1.0");
     let description = empty_default(spec.description.trim(), "Custom lh extension");
@@ -66,13 +67,14 @@ pub(crate) fn plan_starter_scaffold(
             value,
             "exec" | "fetch" | "read-file" | "write-file" | "log" | "time"
         ) {
-            return Err(InstallError::InvalidSource(
-                t!(
+            return Err(InstallError::InvalidManifest {
+                path: target_directory.join("extension.toml"),
+                detail: t!(
                     crate::extensions::strings::SCAFFOLD_UNKNOWN_PRIMITIVE,
                     value = value
                 )
                 .to_string(),
-            ));
+            });
         }
         if !primitives.iter().any(|existing| existing == value) {
             primitives.push(value.to_owned());
