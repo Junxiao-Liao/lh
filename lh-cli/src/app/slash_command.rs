@@ -25,6 +25,16 @@ fn is_bundled_variant() -> bool {
     false
 }
 
+const WRITING_COMMANDS: [&str; 7] = [
+    "tree",
+    "plan",
+    "btw",
+    "context",
+    "compact",
+    "subtask",
+    "dynamic-workflow",
+];
+
 pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> {
     execute_command_with_typed(state, name, args, None)
 }
@@ -38,6 +48,10 @@ pub(super) fn execute_command_with_typed(
     let Some(command) = commands::find(name) else {
         return execute_skill_command(state, name, args, typed);
     };
+    let session = state.active_id.clone();
+    if WRITING_COMMANDS.contains(&command.name) && refuse_read_only(state, &session, command.name) {
+        return Vec::new();
+    }
     match command.name {
         "help" => {
             state.push_overlay(Overlay::Help { scroll: 0 });
@@ -91,18 +105,22 @@ pub(super) fn execute_command_with_typed(
     }
 }
 
-fn execute_session_command(state: &mut AppState, command: &str, args: &str) -> Vec<Effect> {
-    let session = state.active_id.clone();
+fn refuse_read_only(state: &mut AppState, session: &str, command: &str) -> bool {
     let is_read_only = state
-        .active_session()
+        .sessions
+        .get(session)
         .is_some_and(|session| session.read_only);
-    if is_read_only && matches!(command, "plan" | "context" | "compact") {
+    if is_read_only {
         state.set_toast(
             t!("app.read_only_command", command = command),
             ToastKind::Warning,
         );
-        return Vec::new();
     }
+    is_read_only
+}
+
+fn execute_session_command(state: &mut AppState, command: &str, args: &str) -> Vec<Effect> {
+    let session = state.active_id.clone();
     match command {
         "tree" => {
             if state
@@ -336,14 +354,10 @@ fn execute_skill_command(
     if !crate::skills::slash_available(name) {
         return unknown_skill_command(state, name);
     }
-    if state
-        .active_session()
-        .is_some_and(|session| session.read_only)
-    {
-        state.set_toast(t!(crate::skills::strings::READ_ONLY), ToastKind::Warning);
+    let session = state.active_id.clone();
+    if refuse_read_only(state, &session, name) {
         return Vec::new();
     }
-    let session = state.active_id.clone();
     vec![Effect::LoadSkill {
         session,
         name: name.to_owned(),
@@ -370,11 +384,7 @@ pub(super) fn finish_skill_command(
         );
         return Vec::new();
     }
-    let Some(session_state) = state.sessions.get(session) else {
-        return Vec::new();
-    };
-    if session_state.read_only {
-        state.set_toast(t!(crate::skills::strings::READ_ONLY), ToastKind::Warning);
+    if refuse_read_only(state, session, name) {
         return Vec::new();
     }
     let compact = typed

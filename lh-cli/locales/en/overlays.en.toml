@@ -294,7 +294,6 @@
 "skills.action_refresh" = "refresh"
 "skills.action_close" = "close"
 "skills.empty_body" = "skill /%{name} has an empty body"
-"skills.read_only" = "read-only session: cannot run skills"
 "skills.badge" = "[skill %{name}]"
 "skills.args_hint" = "skill arguments"
 "deep_research.title" = "Deep Research run"

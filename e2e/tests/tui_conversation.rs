@@ -13,6 +13,8 @@ mod context_size;
 mod cut_answers;
 #[path = "tui_conversation/queued_prompts.rs"]
 mod queued_prompts;
+#[path = "tui_conversation/read_only.rs"]
+mod read_only;
 #[path = "tui_conversation/reports.rs"]
 mod reports;
 #[path = "tui_conversation/session_list.rs"]

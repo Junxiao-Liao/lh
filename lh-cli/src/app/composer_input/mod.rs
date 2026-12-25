@@ -294,7 +294,7 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
     state.last_empty_esc_ms = Some(now);
     if state
         .active_session()
-        .is_some_and(|session| !session.transcript.is_empty())
+        .is_some_and(|session| !session.transcript.is_empty() && !session.read_only)
     {
         state.set_toast(t!("app.esc_rewind_hint"), ToastKind::Info);
     }
@@ -366,7 +366,6 @@ pub fn submit_composer(state: &mut AppState) -> Vec<Effect> {
         return execute_command_with_typed(state, &invocation.name, &args, Some(&typed));
     }
     if session.read_only {
-        session.composer.clear();
         state.set_toast(t!("app.read_only_send"), ToastKind::Warning);
         return Vec::new();
     }

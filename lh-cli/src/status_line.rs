@@ -26,7 +26,6 @@ pub struct StatusInfo {
     pub waiting_for_user: bool,
     pub sandbox: Option<String>,
     pub brief_mode: bool,
-    pub read_only: bool,
     pub tick: u64,
     pub ctx_used: Option<u64>,
     pub ctx_window: Option<u64>,
@@ -159,13 +158,6 @@ fn build_left_segments(
         mode_style(&info.mode, theme),
         HitTarget::StatusMode,
     ));
-
-    if info.read_only {
-        segments.push(Segment::single(
-            "read-only",
-            Style::default().fg(theme.warning),
-        ));
-    }
 
     if let Some(sandbox) = &info.sandbox {
         segments.push(Segment::single(

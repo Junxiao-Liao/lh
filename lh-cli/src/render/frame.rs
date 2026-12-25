@@ -371,9 +371,7 @@ fn draw_composer(
             &mut metrics.hit_map,
         );
     }
-    let placeholder = if session.read_only && state.viewing_child() {
-        Some(rust_i18n::t!(crate::strings::PLACEHOLDER_SUBAGENT_READONLY).to_string())
-    } else if session.read_only {
+    let placeholder = if session.read_only {
         Some(rust_i18n::t!(crate::strings::PLACEHOLDER_READONLY).to_string())
     } else if session.transcript.is_empty() {
         Some(rust_i18n::t!(crate::strings::PLACEHOLDER_EMPTY).to_string())
@@ -426,7 +424,6 @@ fn draw_status_bar(
         waiting_for_user: !state.user_requests.is_empty(),
         sandbox: sandbox_status_label(session),
         brief_mode: state.brief_mode,
-        read_only: session.read_only,
         tick: state.tick,
         ctx_used: session.ctx_used,
         ctx_window: session.ctx_window,
