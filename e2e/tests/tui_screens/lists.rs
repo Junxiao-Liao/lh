@@ -1,4 +1,4 @@
-use crate::{ESC, RIGHT, SHIFT_TAB, configured, press, selected_row};
+use crate::{END, ESC, HOME, RIGHT, SHIFT_TAB, configured, press, selected_row};
 use lh_e2e::fixtures::{TestFixture, wait_for_project_config_value};
 use lh_e2e::mock_llm::MockChatServer;
 use lh_e2e::pty::{status_line, wait_for, wait_for_screen};
@@ -135,5 +135,48 @@ fn choosing_a_reviewer_model_turns_the_auto_mode_on() {
         &mut pty,
         |s| status_line(s).contains("auto"),
         "the auto mode",
+    );
+}
+
+#[test]
+fn the_plan_shows_its_main_keys_in_a_narrow_window_and_jumps_to_its_ends() {
+    let fixture = TestFixture::new("screens-plan");
+    let server = MockChatServer::start(vec!["ALPHA_REPLY"]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_tui(60, 20);
+    wait_for(&mut pty, "Quick Start");
+    press(&mut pty, "hello\r");
+    wait_for_screen(
+        &mut pty,
+        |s| s.contains("ALPHA_REPLY") && !status_line(s).contains("running"),
+        "a reply",
+    );
+    press(&mut pty, "/plan\r");
+    wait_for(&mut pty, "No steps yet.");
+    for (number, step) in ["STEP_ONE", "STEP_TWO", "STEP_THREE"]
+        .into_iter()
+        .enumerate()
+    {
+        press(&mut pty, &format!("a{step}\r"));
+        wait_for(&mut pty, &format!("0/{} done", number + 1));
+    }
+    let plan = wait_for_screen(
+        &mut pty,
+        |s| selected_row(s).contains("STEP_THREE"),
+        "the last step",
+    );
+    assert!(plan.contains("a add · d delete"), "{plan}");
+    assert!(plan.contains("esc close"), "{plan}");
+    press(&mut pty, HOME);
+    wait_for_screen(
+        &mut pty,
+        |s| selected_row(s).contains("STEP_ONE"),
+        "the first step",
+    );
+    press(&mut pty, END);
+    wait_for_screen(
+        &mut pty,
+        |s| selected_row(s).contains("STEP_THREE"),
+        "the last step again",
     );
 }

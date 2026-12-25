@@ -81,9 +81,9 @@ fn key_hints(editor: &PlanEditor) -> Vec<(&'static str, String)> {
     vec![
         ("enter", tr(strings::HINT_EDIT)),
         ("space", tr(strings::HINT_STATUS)),
-        ("p", tr(strings::HINT_PRIORITY)),
         ("a", tr(strings::HINT_ADD)),
         ("d", tr(strings::HINT_DELETE)),
+        ("p", tr(strings::HINT_PRIORITY)),
         ("esc", tr(strings::HINT_CLOSE)),
     ]
 }

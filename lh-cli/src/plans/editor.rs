@@ -2,7 +2,7 @@ use lh_core::api::session::{PlanEntry, PlanEntryPriority, PlanEntryStatus};
 use rust_i18n::t;
 
 use super::strings::EMPTY_CONTENT;
-use crate::composer::Editor;
+use crate::{composer::Editor, ui::RowMove};
 
 #[derive(Clone, Debug)]
 pub enum PlanOutcome {
@@ -32,38 +32,8 @@ impl PlanEditor {
         }
     }
 
-    pub fn move_up(&mut self) {
-        self.selected = self
-            .selected
-            .checked_sub(1)
-            .unwrap_or(self.entries.len().saturating_sub(1));
-        self.scroll_offset = None;
-    }
-
-    pub fn move_down(&mut self) {
-        if !self.entries.is_empty() {
-            self.selected = (self.selected + 1) % self.entries.len();
-        }
-        self.scroll_offset = None;
-    }
-
-    pub fn move_page_up(&mut self) {
-        for _ in 0..8 {
-            if self.entries.is_empty() {
-                break;
-            }
-            self.selected = self.selected.saturating_sub(1);
-        }
-        self.scroll_offset = None;
-    }
-
-    pub fn move_page_down(&mut self) {
-        for _ in 0..8 {
-            if self.entries.is_empty() {
-                break;
-            }
-            self.selected = (self.selected + 1).min(self.entries.len().saturating_sub(1));
-        }
+    pub fn move_rows(&mut self, movement: RowMove) {
+        self.selected = movement.applied(self.selected, self.entries.len());
         self.scroll_offset = None;
     }
 

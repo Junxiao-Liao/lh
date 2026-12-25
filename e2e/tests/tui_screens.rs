@@ -17,6 +17,7 @@ use lh_e2e::pty::{Pty, line_containing};
 pub(crate) const DOWN: &str = "\x1b[B";
 pub(crate) const RIGHT: &str = "\x1b[C";
 pub(crate) const LEFT: &str = "\x1b[D";
+pub(crate) const HOME: &str = "\x1b[H";
 pub(crate) const END: &str = "\x1b[F";
 pub(crate) const ESC: &str = "\x1b";
 pub(crate) const CTRL_S: &str = "\x13";

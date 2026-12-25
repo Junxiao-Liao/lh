@@ -1,4 +1,4 @@
-use crate::ui::TextScroll;
+use crate::ui::{RowMove, TextScroll};
 use crate::{
     app::{
         effect::Effect,
@@ -200,22 +200,6 @@ pub(super) fn handle_plan(
     }
     let outcome = match key {
         Key::Esc => editor.cancel(),
-        Key::Up => {
-            editor.move_up();
-            crate::plans::PlanOutcome::None
-        }
-        Key::Down => {
-            editor.move_down();
-            crate::plans::PlanOutcome::None
-        }
-        Key::PageUp => {
-            editor.move_page_up();
-            crate::plans::PlanOutcome::None
-        }
-        Key::PageDown => {
-            editor.move_page_down();
-            crate::plans::PlanOutcome::None
-        }
         Key::Enter => {
             editor.start_edit();
             crate::plans::PlanOutcome::None
@@ -224,7 +208,12 @@ pub(super) fn handle_plan(
         Key::Char('p') => editor.cycle_priority(),
         Key::Char('a') => editor.add_entry(),
         Key::Char('d') => editor.remove_entry(),
-        _ => crate::plans::PlanOutcome::None,
+        _ => {
+            if let Some(movement) = RowMove::from_key(key) {
+                editor.move_rows(movement);
+            }
+            crate::plans::PlanOutcome::None
+        }
     };
     finish_plan(state, editor, outcome)
 }
