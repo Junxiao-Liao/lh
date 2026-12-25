@@ -5,7 +5,7 @@ use crate::{
     },
     entry_tree::{EntryKind, EntryOrdinal},
     project_state::project_state_paths,
-    provider::{estimate_request_tokens, estimate_text_tokens},
+    provider::{Provider, estimate_request_tokens, estimate_text_tokens},
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent},
     store::TimestampMs,
@@ -38,16 +38,13 @@ pub(crate) async fn model_window(engine: &SessionEngine) -> (Option<u64>, Option
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    let Some((provider_id, entry_id)) = model.split_once('/') else {
-        return (None, None);
+    let entry = match model.split_once('/') {
+        Some((_, model_id)) => engine.provider.find_model(model_id).await,
+        None => None,
     };
-    let Ok(Some(cached)) = engine.catalog.read(provider_id).await else {
-        return (None, None);
-    };
-    match cached.entries.iter().find(|entry| entry.id == entry_id) {
-        Some(entry) => (entry.context_window, entry.output_limit),
-        None => (None, None),
-    }
+    entry.map_or((None, None), |entry| {
+        (entry.context_window, entry.output_limit)
+    })
 }
 
 async fn resolve_context_tokens(

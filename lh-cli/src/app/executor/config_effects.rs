@@ -251,14 +251,15 @@ async fn set_model(
             session_state.model = reference.clone();
         }
         let catalog_store = handles.catalog_store().clone();
+        let providers = handles.providers().clone();
         let tx = handles.engine_tx.clone();
         let target_session = session.clone();
         let target_ref = reference.clone();
         tokio::spawn(async move {
-            let window = crate::startup::lookup_cached_window(&catalog_store, &target_ref).await;
+            let model = providers.find_model(&catalog_store, &target_ref).await;
             let _ = tx.send(EngineMessage::ModelWindowLoaded {
                 session: target_session,
-                window,
+                window: model.and_then(|model| model.context_window),
             });
         });
     }

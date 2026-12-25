@@ -1,10 +1,12 @@
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
-use super::{ModelRequest, ModelResponse, ModelStreamEvent, ProviderError};
+use super::{ModelEntry, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError};
 
 #[async_trait::async_trait]
 pub trait Provider: Send + Sync {
+    async fn find_model(&self, model_id: &str) -> Option<ModelEntry>;
+
     async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError>;
 
     async fn complete_cancellable(

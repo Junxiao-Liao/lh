@@ -128,3 +128,26 @@ fn a_copied_session_keeps_the_latest_messages_of_a_compaction() {
     submit_prompt(&mut pty, "NEXT_PROMPT", "NEXT_REPLY");
     assert_only_the_early_turn_is_summarized(&server.recorded_json_requests()[3]);
 }
+
+#[test]
+fn a_model_with_a_declared_window_is_compacted_before_the_window_is_full() {
+    let fixture = TestFixture::new("compaction-declared-window");
+    let server = MockLlmServer::start_texts(vec![
+        reply(&"early context ".repeat(3_000), 8_000),
+        reply("RECENT_REPLY", 25_000),
+        summary(),
+        reply("NEXT_REPLY", 6_000),
+    ]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_tui(120, 40);
+    wait_for(&mut pty, "Quick Start");
+    submit_prompt(&mut pty, "EARLY_PROMPT", "early context");
+    pty.write("RECENT_PROMPT\r").unwrap();
+    wait_for(&mut pty, "compacted · above summarized");
+    submit_prompt(&mut pty, "NEXT_PROMPT", "NEXT_REPLY");
+    assert!(
+        pty.screen_text().contains("ctx 18% 6k/33k"),
+        "{}",
+        pty.screen_text()
+    );
+}

@@ -168,19 +168,6 @@ fn is_bundled_variant() -> bool {
     false
 }
 
-pub async fn lookup_cached_window(
-    catalog_store: &lh_core::api::models::CatalogStore,
-    reference: &str,
-) -> Option<u64> {
-    let (provider_id, model_id) = reference.split_once('/')?;
-    let cached = catalog_store.read(provider_id).await.ok()??;
-    cached
-        .entries
-        .iter()
-        .find(|entry| entry.id == model_id)
-        .and_then(|entry| entry.context_window)
-}
-
 pub fn summarize_extensions(
     loaded: &lh_core::api::extensions::LoadedExtensions,
 ) -> Vec<crate::config::ExtensionSummary> {

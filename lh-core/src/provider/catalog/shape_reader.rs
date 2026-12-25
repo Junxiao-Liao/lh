@@ -64,10 +64,9 @@ fn read_entries(array: &[Value], id_field: &str, name_field: &str) -> CatalogRea
                 .and_then(Value::as_str)
                 .or_else(|| item.get("display_name").and_then(Value::as_str))
                 .map(str::to_owned),
-            context_window: item
-                .get("context_length")
-                .and_then(Value::as_u64)
-                .or_else(|| item.get("context_window").and_then(Value::as_u64)),
+            context_window: ["context_length", "context_window"]
+                .into_iter()
+                .find_map(|field| item.get(field).and_then(Value::as_u64)),
             output_limit: item.get("max_tokens").and_then(Value::as_u64).or_else(|| {
                 item.pointer("/top_provider/max_completion_tokens")
                     .and_then(Value::as_u64)

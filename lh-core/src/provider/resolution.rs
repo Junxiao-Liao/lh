@@ -2,7 +2,9 @@ use rust_i18n::t;
 use std::collections::HashMap;
 
 use super::formats;
-use crate::provider::{ModelReference, ProviderDeclaration, ProviderError};
+use crate::provider::{
+    CatalogStore, ModelEntry, ModelReference, ProviderDeclaration, ProviderError, infer_thinking,
+};
 
 pub(super) const DECISIONS_FORMAT: &str = "decisions";
 
@@ -61,5 +63,18 @@ impl ProviderSet {
             )
         })?;
         Ok((declaration, model_id.to_owned()))
+    }
+
+    pub async fn find_model(&self, catalog: &CatalogStore, reference: &str) -> Option<ModelEntry> {
+        let (provider_id, model_id) = reference.split_once('/')?;
+        self.get(provider_id)?.find_model(catalog, model_id).await
+    }
+
+    pub async fn thinking_levels(&self, catalog: &CatalogStore, reference: &str) -> Vec<String> {
+        self.find_model(catalog, reference)
+            .await
+            .map(|entry| entry.thinking_levels)
+            .filter(|levels| !levels.is_empty())
+            .unwrap_or_else(|| infer_thinking(reference, None).0)
     }
 }

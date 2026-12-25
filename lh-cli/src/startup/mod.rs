@@ -19,8 +19,8 @@ use lh_core::api::tools::{
 use lh_core::bootstrap;
 use tokio::sync::mpsc;
 
+pub use self::initial_state::summarize_extensions;
 use self::initial_state::{InitialStateInputs, build_initial_state};
-pub use self::initial_state::{lookup_cached_window, summarize_extensions};
 use crate::{
     app::{
         background::resolve_provider_choices,
@@ -341,10 +341,12 @@ pub async fn initialize(
         runtime.providers().declarations().cloned().collect();
     let (initial_ctx_window, providers_choices) = tokio::join!(
         async {
-            match default_model.as_deref() {
-                Some(reference) => lookup_cached_window(runtime.catalog_store(), reference).await,
-                None => None,
-            }
+            let reference = default_model.as_deref()?;
+            let model = runtime
+                .providers()
+                .find_model(runtime.catalog_store(), reference)
+                .await?;
+            model.context_window
         },
         resolve_provider_choices(&declarations, runtime.credentials()),
     );

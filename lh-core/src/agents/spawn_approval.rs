@@ -89,7 +89,11 @@ impl SpawnApprover<'_> {
                 agent: agent.name.to_owned(),
             });
         };
-        if !model_available(&model, providers, catalog).await {
+        if providers
+            .find_model(catalog, model.as_str())
+            .await
+            .is_none()
+        {
             return Err(SpawnFailure::ModelUnavailable {
                 model: model.as_str().to_owned(),
             });
@@ -123,22 +127,5 @@ impl SpawnApprover<'_> {
             Decision::Allowed { .. } => Ok(()),
             Decision::Denied { reason } => Err(SpawnFailure::Denied { reason }),
         }
-    }
-}
-
-async fn model_available(
-    model: &ModelReference,
-    providers: &ProviderSet,
-    catalog: &CatalogStore,
-) -> bool {
-    let Ok((declaration, model_id)) = providers.resolve_model(model) else {
-        return false;
-    };
-    if declaration.models.iter().any(|entry| entry.id == model_id) {
-        return true;
-    }
-    match catalog.read(&declaration.id).await {
-        Ok(Some(cached)) => cached.entries.iter().any(|entry| entry.id == model_id),
-        _ => false,
     }
 }

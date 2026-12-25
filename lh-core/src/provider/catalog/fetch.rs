@@ -25,6 +25,10 @@ impl CatalogFetcher {
         }
     }
 
+    pub(in crate::provider) fn store(&self) -> &CatalogStore {
+        &self.store
+    }
+
     pub fn readers(&self) -> &ReaderRegistry {
         &self.readers
     }

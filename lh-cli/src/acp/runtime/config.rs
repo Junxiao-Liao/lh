@@ -8,7 +8,7 @@ use lh_core::api::{
     config::Configuration,
     extensions::FailClosedTrust,
     models::{
-        ModelKey, ModelReference, ModelRequest, ModelResponse, ProtocolKey, Provider,
+        ModelEntry, ModelKey, ModelReference, ModelRequest, ModelResponse, ProtocolKey, Provider,
         ProviderError, ThinkingKey,
     },
     session::{EventSink, ExtensionRequest, NativeDelegation, SessionCapabilities},
@@ -29,7 +29,7 @@ use crate::{
         elicitation::AcpAsker,
         model_catalog::{
             collect_model_choices, credential_present, refresh_empty_provider_catalogs,
-            refresh_stale_provider_catalogs, thinking_levels_for_model,
+            refresh_stale_provider_catalogs,
         },
         permissions::AcpAnswerer,
         strings,
@@ -43,6 +43,10 @@ struct UnconfiguredProvider {
 
 #[async_trait::async_trait]
 impl Provider for UnconfiguredProvider {
+    async fn find_model(&self, _model_id: &str) -> Option<ModelEntry> {
+        None
+    }
+
     async fn complete(
         &self,
         _request: &ModelRequest,
@@ -79,7 +83,7 @@ impl AcpSession {
         };
         let models =
             collect_model_choices(&current_model, &providers, &catalog, &credentials).await;
-        let thought_levels = thinking_levels_for_model(&current_model, &providers, &catalog).await;
+        let thought_levels = providers.thinking_levels(&catalog, &current_model).await;
         build_config_options(
             mode,
             cfg!(feature = "bundled"),
@@ -183,7 +187,7 @@ impl AcpSession {
             let runtime = self.workspace.runtime.read().await;
             (runtime.providers().clone(), runtime.catalog_store().clone())
         };
-        let levels = thinking_levels_for_model(&current_model, &providers, &catalog).await;
+        let levels = providers.thinking_levels(&catalog, &current_model).await;
         let Some(thinking) = parse_thought_level_id(level_id, &levels) else {
             let supported = if levels.is_empty() {
                 rust_i18n::t!(strings::THOUGHT_LEVELS_OFF_ONLY).to_string()
@@ -245,8 +249,10 @@ impl AcpSession {
         } else {
             model.clone()
         };
-        let levels =
-            thinking_levels_for_model(&model, runtime.providers(), runtime.catalog_store()).await;
+        let levels = runtime
+            .providers()
+            .thinking_levels(runtime.catalog_store(), &model)
+            .await;
         let effort = thinking_to_level_id(self.runner.thinking(), &levels);
         let protocol = ProtocolKey::resolve(&config).as_str();
         let mode = self.runner.approval_mode().as_str();

@@ -1,5 +1,4 @@
-use super::ModelEntry;
-use super::credentials::api_key_env_var;
+use super::{CatalogStore, ModelEntry, credentials::api_key_env_var};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderDeclaration {
@@ -12,6 +11,31 @@ pub struct ProviderDeclaration {
     pub format_rules: Vec<FormatRule>,
     pub auth: AuthEntry,
     pub extra_headers: Vec<(String, String)>,
+}
+
+impl ProviderDeclaration {
+    pub(super) async fn find_model(
+        &self,
+        catalog: &CatalogStore,
+        model_id: &str,
+    ) -> Option<ModelEntry> {
+        let fetched = catalog.read(&self.id).await.ok().flatten();
+        let entries = fetched.map_or_default(|catalog| catalog.entries);
+        self.find_model_among(&entries, model_id)
+    }
+
+    pub(super) fn find_model_among(
+        &self,
+        fetched: &[ModelEntry],
+        model_id: &str,
+    ) -> Option<ModelEntry> {
+        fetched
+            .iter()
+            .chain(&self.models)
+            .filter(|entry| entry.id == model_id)
+            .cloned()
+            .reduce(ModelEntry::completed_by)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

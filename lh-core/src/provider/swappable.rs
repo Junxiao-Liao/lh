@@ -3,7 +3,7 @@ use std::sync::{Arc, RwLock};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
-use super::{ModelRequest, ModelResponse, ModelStreamEvent, Provider, ProviderError};
+use super::{ModelEntry, ModelRequest, ModelResponse, ModelStreamEvent, Provider, ProviderError};
 
 pub(crate) struct SwappableProvider {
     current: RwLock<Arc<dyn Provider>>,
@@ -35,6 +35,10 @@ impl SwappableProvider {
 
 #[async_trait::async_trait]
 impl Provider for SwappableProvider {
+    async fn find_model(&self, model_id: &str) -> Option<ModelEntry> {
+        self.current().find_model(model_id).await
+    }
+
     async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         self.current().complete(request).await
     }

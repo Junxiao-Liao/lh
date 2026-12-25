@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     configuration::SharedConfiguration,
     provider::{
-        AuthEntry, ModelCapabilities, ModelMessage, ModelProtocolStore, ModelRequest,
+        AuthEntry, ModelCapabilities, ModelEntry, ModelMessage, ModelProtocolStore, ModelRequest,
         ModelResponse, ModelStreamEvent, ProtocolKey, Provider, ProviderDeclaration, ProviderError,
         ProviderErrorKind, WireProtocol,
         catalog::CatalogFetcher,
@@ -135,7 +135,7 @@ impl DeclaredProvider {
         headers: &[(String, String)],
         now: TimestampMs,
     ) -> Result<(String, ModelCapabilities, Option<String>), ProviderError> {
-        let entries = if self.declaration.catalog_url.is_some() {
+        let fetched = if self.declaration.catalog_url.is_some() {
             match self.catalog.cached(&self.declaration.id).await? {
                 Some(entries) => entries,
                 None => {
@@ -145,43 +145,20 @@ impl DeclaredProvider {
                 }
             }
         } else {
-            self.declaration.models.clone()
+            Vec::new()
         };
+        let find = |model_id| self.declaration.find_model_among(&fetched, model_id);
         let prefix = format!("{}/", self.declaration.id);
-        let wire_model = match raw_model.strip_prefix(&prefix) {
-            Some(stripped) if !stripped.is_empty() => {
-                let raw_matches = entries.iter().any(|entry| entry.id == raw_model)
-                    || self
-                        .declaration
-                        .models
-                        .iter()
-                        .any(|entry| entry.id == raw_model);
-                let stripped_matches = entries.iter().any(|entry| entry.id == stripped)
-                    || self
-                        .declaration
-                        .models
-                        .iter()
-                        .any(|entry| entry.id == stripped);
-                if raw_matches && !stripped_matches {
-                    raw_model.to_owned()
-                } else {
-                    stripped.to_owned()
-                }
-            }
-            _ => raw_model.to_owned(),
+        let (wire_model, entry) = match raw_model.strip_prefix(&prefix) {
+            Some(stripped) if !stripped.is_empty() => match (find(stripped), find(raw_model)) {
+                (None, Some(entry)) => (raw_model, Some(entry)),
+                (entry, _) => (stripped, entry),
+            },
+            _ => (raw_model, find(raw_model)),
         };
-        let entry = entries
-            .iter()
-            .find(|entry| entry.id == wire_model)
-            .or_else(|| {
-                self.declaration
-                    .models
-                    .iter()
-                    .find(|entry| entry.id == wire_model)
-            });
-        let capabilities = entry.map_or_default(|entry| entry.capabilities());
-        let format = entry.and_then(|entry| entry.format.clone());
-        Ok((wire_model, capabilities, format))
+        let capabilities = entry.as_ref().map_or_default(ModelEntry::capabilities);
+        let format = entry.and_then(|entry| entry.format);
+        Ok((wire_model.to_owned(), capabilities, format))
     }
 
     async fn resolve_protocol_overrides(
@@ -343,6 +320,12 @@ impl DeclaredProvider {
 
 #[async_trait::async_trait]
 impl Provider for DeclaredProvider {
+    async fn find_model(&self, model_id: &str) -> Option<ModelEntry> {
+        self.declaration
+            .find_model(self.catalog.store(), model_id)
+            .await
+    }
+
     async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         self.complete_with(request, CancellationToken::new(), None)
             .await
