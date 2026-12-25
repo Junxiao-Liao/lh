@@ -123,7 +123,7 @@ fn fork_preserves_compaction_boundaries_and_plan_entries_and_blocks_while_busy()
     pty.write("\x1b").unwrap();
     wait_for_screen(&mut pty, |s| !s.contains("Session Plan"), "plan closed");
     pty.write("/compact\r\r").unwrap();
-    wait_for(&mut pty, "compacted · above summarized");
+    wait_for(&mut pty, "compacted · older messages summarized");
     let before_ids = fixture.session_ids();
     write_command_once_input_settles(
         &mut pty,

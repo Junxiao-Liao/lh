@@ -5,7 +5,7 @@
 "transcript.masked" = "hidden from the model"
 "transcript.one_line" = "1 line"
 "transcript.line_count" = "%{count} lines"
-"transcript.compacted_divider" = "compacted · above summarized"
+"transcript.compacted_divider" = "compacted · older messages summarized"
 "transcript.subtask_report" = "subtask %{agent} %{status}"
 "transcript.thought_summary" = "thought (%{lines})"
 "transcript.thinking_header" = "thinking"

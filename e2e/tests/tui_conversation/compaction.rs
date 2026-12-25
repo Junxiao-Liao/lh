@@ -71,7 +71,8 @@ fn compact_after_two_turns(
     submit_prompt(&mut pty, "EARLY_PROMPT", "early context");
     submit_prompt(&mut pty, "RECENT_PROMPT", "RECENT_REPLY");
     pty.write("/compact\r\r").unwrap();
-    wait_for(&mut pty, "compacted · above summarized");
+    let compacted = wait_for(&mut pty, "compacted · older messages summarized");
+    assert_eq!(compacted.matches("compacted").count(), 1, "{compacted}");
     (server, pty)
 }
 
@@ -160,7 +161,7 @@ fn a_running_compaction_is_shown_and_can_be_stopped_and_repeated() {
         "the stopped compaction",
     );
     pty.write("/compact\r\r").unwrap();
-    wait_for(&mut pty, "compacted · above summarized");
+    wait_for(&mut pty, "compacted · older messages summarized");
 }
 
 #[test]
@@ -203,7 +204,7 @@ fn an_answer_limit_as_large_as_the_window_leaves_room_for_the_conversation() {
     wait_for(&mut pty, "Quick Start");
     submit_prompt(&mut pty, "EARLY_PROMPT", "early context");
     submit_prompt(&mut pty, "RECENT_PROMPT", "RECENT_REPLY");
-    wait_for(&mut pty, "compacted · above summarized");
+    wait_for(&mut pty, "compacted · older messages summarized");
     let requests = server.recorded_json_requests();
     assert!(
         conversation(&requests[1]).contains("EARLY_PROMPT"),
