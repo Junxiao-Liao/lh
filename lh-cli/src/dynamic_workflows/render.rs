@@ -1,3 +1,6 @@
+use std::path::Path;
+
+use lh_core::api::project_state::user_state_roots;
 use ratatui::{Frame, layout::Rect};
 
 use super::{
@@ -5,24 +8,32 @@ use super::{
     strings,
 };
 use crate::{
+    paths::short_path,
     theme::Theme,
     ui::{
         HitMap, HitTarget, InlineFieldSpec, PickListSpec, PickRow, ScreenWithInput,
         draw_empty_screen, draw_inline_field, draw_pick_list, glyphs, split_top, strings::NO_MATCH,
-        tr,
+        tr, tr_replace,
     },
 };
 
 const INPUT_HEIGHT: u16 = 3;
 
+pub struct DynamicWorkflowDrawSpec<'a> {
+    pub flow: &'a DynamicWorkflowFlow,
+    pub workspace_root: &'a Path,
+    pub home: &'a Path,
+    pub dragging: bool,
+}
+
 pub fn draw_dynamic_workflow_screen(
     frame: &mut Frame<'_>,
     area: Rect,
-    flow: &DynamicWorkflowFlow,
+    spec: &DynamicWorkflowDrawSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
-    dragging: bool,
 ) -> ScreenWithInput {
+    let flow = spec.flow;
     let title = tr(strings::DYNAMIC_WORKFLOW_TITLE);
     let chosen_file = flow
         .arguments
@@ -36,16 +47,12 @@ pub fn draw_dynamic_workflow_screen(
             screen.body_area,
             &PickListSpec {
                 search: Some(&flow.list.search),
-                rows: &file_rows(flow),
+                rows: &file_rows(spec),
                 selected: Some(flow.list.selection.selected_position()),
-                empty_text: &tr(if flow.files.is_empty() {
-                    strings::EMPTY
-                } else {
-                    NO_MATCH
-                }),
+                empty_text: &empty_text(spec),
                 notice: None,
                 scroll: flow.list.scroll_offset,
-                dragging,
+                dragging: spec.dragging,
             },
             theme,
             hit_map,
@@ -67,7 +74,17 @@ pub fn draw_dynamic_workflow_screen(
     ScreenWithInput { input, screen }
 }
 
-fn file_rows(flow: &DynamicWorkflowFlow) -> Vec<PickRow> {
+fn empty_text(spec: &DynamicWorkflowDrawSpec<'_>) -> String {
+    if !spec.flow.files.is_empty() {
+        return tr(NO_MATCH);
+    }
+    let global = user_state_roots(spec.home).global_dynamic_workflows_dir();
+    let global = short_path(&global, spec.workspace_root, spec.home);
+    tr_replace(strings::EMPTY, &[("%{global}", &global)])
+}
+
+fn file_rows(spec: &DynamicWorkflowDrawSpec<'_>) -> Vec<PickRow> {
+    let flow = spec.flow;
     flow.list
         .selection
         .visible()
@@ -78,7 +95,7 @@ fn file_rows(flow: &DynamicWorkflowFlow) -> Vec<PickRow> {
             name: file.name.clone(),
             detail: origin_name(file.origin),
             detail_color: None,
-            about: file.path.display().to_string(),
+            about: short_path(&file.path, spec.workspace_root, spec.home),
             target: HitTarget::DynamicWorkflowRow(position),
         })
         .collect()

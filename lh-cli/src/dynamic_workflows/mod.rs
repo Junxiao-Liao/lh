@@ -3,4 +3,4 @@ mod render;
 mod strings;
 
 pub use flow::{DynamicWorkflowFlow, DynamicWorkflowOutcome};
-pub use render::draw_dynamic_workflow_screen;
+pub use render::{DynamicWorkflowDrawSpec, draw_dynamic_workflow_screen};

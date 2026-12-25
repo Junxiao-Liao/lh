@@ -183,3 +183,15 @@ fn commands_that_need_a_conversation_say_so_before_the_first_message() {
     }
     assert!(fixture.session_ids().is_empty());
 }
+
+#[test]
+fn an_empty_list_of_workflows_names_directories_that_can_be_used() {
+    let fixture = configured("screens-no-workflows");
+    let mut pty = fixture.spawn_tui(160, 30);
+    wait_for(&mut pty, "Quick Start");
+    press(&mut pty, "/dynamic-workflow\r");
+    let empty = wait_for(&mut pty, "No workflows yet.");
+    assert!(empty.contains(".agents/dynamic_workflows/"), "{empty}");
+    assert!(empty.contains("global/dynamic_workflows/"), "{empty}");
+    assert!(!empty.contains("LH_DATA_DIR"), "{empty}");
+}

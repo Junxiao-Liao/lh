@@ -169,10 +169,14 @@ fn draw_workflow_screen(
             let rendered = crate::dynamic_workflows::draw_dynamic_workflow_screen(
                 frame,
                 area,
-                flow,
+                &crate::dynamic_workflows::DynamicWorkflowDrawSpec {
+                    flow,
+                    workspace_root: &state.workspace_root,
+                    home: &state.home,
+                    dragging: list_dragging,
+                },
                 &state.theme,
                 hit_map,
-                list_dragging,
             );
             managed_result(rendered.input, rendered.screen)
         }

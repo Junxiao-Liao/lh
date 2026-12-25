@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use lh_core::api::project_state::user_state_roots;
 use ratatui::{Frame, layout::Rect};
 
 use super::{
@@ -11,7 +12,7 @@ use crate::{
     theme::Theme,
     ui::{
         HitMap, HitTarget, PickListSpec, PickRow, ScreenWithInput, draw_empty_screen,
-        draw_pick_list, strings::NO_MATCH, tr,
+        draw_pick_list, strings::NO_MATCH, tr, tr_replace,
     },
 };
 
@@ -44,11 +45,13 @@ pub fn draw_skills_screen(
             target: HitTarget::SkillRow(position),
         })
         .collect();
-    let empty_text = tr(if view.rows.is_empty() {
-        strings::EMPTY
+    let empty_text = if view.rows.is_empty() {
+        let global = user_state_roots(spec.home).global_skills_dir();
+        let global = short_path(&global, spec.workspace_root, spec.home);
+        tr_replace(strings::EMPTY, &[("%{global}", &global)])
     } else {
-        NO_MATCH
-    });
+        tr(NO_MATCH)
+    };
     let input = draw_pick_list(
         frame,
         screen.body_area,
