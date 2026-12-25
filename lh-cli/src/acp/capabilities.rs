@@ -1,6 +1,9 @@
 use agent_client_protocol::{v1, v2};
 
+use lh_core::api::session::NativeDelegation;
+
 use super::commands::available_commands;
+use super::runtime::NATIVE_DELEGATION_META;
 
 pub(super) const OPTION_ALLOW_ONCE: &str = "allow_once";
 pub(super) const OPTION_ALLOW_SESSION: &str = "allow_session";
@@ -14,11 +17,11 @@ pub(super) const CONFIG_MODEL_ID: &str = "model";
 pub(super) const CONFIG_THOUGHT_LEVEL_ID: &str = "thought_level";
 pub(super) const SESSION_PLAN_ID: &str = "session-plan";
 
-fn mid_turn_meta() -> serde_json::Map<String, serde_json::Value> {
-    serde_json::Map::from_iter([(
-        "acpc/midTurnInput".to_owned(),
-        serde_json::Value::Bool(true),
-    )])
+fn supported_extensions() -> serde_json::Map<String, serde_json::Value> {
+    ["acpc/midTurnInput", NATIVE_DELEGATION_META]
+        .into_iter()
+        .map(|name| (name.to_owned(), serde_json::Value::Bool(true)))
+        .collect()
 }
 
 pub(super) fn v1_agent_info() -> v1::schema::Implementation {
@@ -39,7 +42,7 @@ pub(super) fn v1_agent_capabilities() -> v1::schema::AgentCapabilities {
     v1::schema::AgentCapabilities::new()
         .load_session(true)
         .session_capabilities(session)
-        .meta(mid_turn_meta())
+        .meta(supported_extensions())
 }
 
 pub(super) fn v2_agent_capabilities() -> v2::schema::AgentCapabilities {
@@ -49,7 +52,7 @@ pub(super) fn v2_agent_capabilities() -> v2::schema::AgentCapabilities {
                 .system_prompt(v2::schema::SessionSystemPromptCapabilities::new())
                 .fork(v2::schema::SessionForkCapabilities::new()),
         )
-        .meta(mid_turn_meta())
+        .meta(supported_extensions())
 }
 
 pub(super) fn v1_auth_methods(
@@ -118,8 +121,9 @@ pub(super) fn v1_supports_compaction(client_caps: &v1::schema::ClientCapabilitie
 
 pub(super) fn v1_available_commands(
     catalog: &lh_core::api::skills::SkillCatalog,
+    native_delegation: NativeDelegation,
 ) -> Vec<v1::schema::AvailableCommand> {
-    available_commands(catalog)
+    available_commands(catalog, native_delegation)
         .into_iter()
         .map(|command| {
             let mut item = v1::schema::AvailableCommand::new(command.name, command.description);
@@ -135,8 +139,9 @@ pub(super) fn v1_available_commands(
 
 pub(super) fn v2_available_commands(
     catalog: &lh_core::api::skills::SkillCatalog,
+    native_delegation: NativeDelegation,
 ) -> Vec<v2::schema::AvailableCommand> {
-    available_commands(catalog)
+    available_commands(catalog, native_delegation)
         .into_iter()
         .map(|command| {
             let mut item = v2::schema::Command::new(command.name, command.description);

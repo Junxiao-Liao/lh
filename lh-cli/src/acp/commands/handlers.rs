@@ -49,7 +49,7 @@ pub(super) async fn execute_command(
 
 async fn cmd_help(session: &AcpSession) -> SlashDisposition {
     let catalog = session.skill_catalog().await;
-    let lines: Vec<String> = available_commands(&catalog)
+    let lines: Vec<String> = available_commands(&catalog, session.native_delegation)
         .into_iter()
         .map(|command| format!("/{} - {}", command.name, command.description))
         .collect();

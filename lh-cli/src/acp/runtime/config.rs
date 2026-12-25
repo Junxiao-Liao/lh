@@ -11,7 +11,7 @@ use lh_core::api::{
         ModelKey, ModelReference, ModelRequest, ModelResponse, ProtocolKey, Provider,
         ProviderError, ThinkingKey,
     },
-    session::{EventSink, ExtensionRequest, SessionCapabilities},
+    session::{EventSink, ExtensionRequest, NativeDelegation, SessionCapabilities},
     tools::{
         ApplyModelKey, ApprovalMode, EditModeKey, ModelReviewer, ReviewerEffortKey,
         ReviewerModelKey, ToolRegistry,
@@ -331,6 +331,7 @@ pub(super) fn build_session_control_parts(
             apply_provider: resolved.apply_provider,
             apply_model: resolved.apply_model,
             provider_factory: Some(runtime.provider_factory().clone()),
+            native_delegation: NativeDelegation::Enabled,
         },
         reviewer,
         reviewer_follows_main,

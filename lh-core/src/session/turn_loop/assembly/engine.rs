@@ -42,6 +42,13 @@ pub struct ExtensionRequest {
     pub trust: Arc<dyn TrustDecider>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NativeDelegation {
+    #[default]
+    Enabled,
+    Disabled,
+}
+
 pub struct SessionCapabilities {
     pub provider: Arc<dyn Provider>,
     pub reviewer: Arc<dyn Reviewer>,
@@ -58,6 +65,7 @@ pub struct SessionCapabilities {
     pub apply_provider: Option<Arc<dyn Provider>>,
     pub apply_model: Option<String>,
     pub provider_factory: Option<ProviderFactory>,
+    pub native_delegation: NativeDelegation,
 }
 
 pub(crate) struct ChildContext {
@@ -101,6 +109,7 @@ pub(crate) struct SessionEngine {
     pub(in crate::session::turn_loop) owns_extensions: bool,
     pub(in crate::session::turn_loop) configuration: SharedConfiguration,
     pub(in crate::session::turn_loop) children: Option<Arc<ChildRegistry>>,
+    pub(in crate::session::turn_loop) native_delegation: NativeDelegation,
     pub(in crate::session::turn_loop) child_prompt: Option<String>,
     pub(in crate::session::turn_loop) parent_usage: Option<RequestUsages>,
     pub(in crate::session::turn_loop) workspace_root: PathBuf,
@@ -205,6 +214,7 @@ impl SessionEngine {
             configuration,
             catalog,
             provider_factory,
+            native_delegation,
             ..
         } = capabilities;
         let mcp_trust: Arc<dyn TrustDecider> = extension_request
@@ -244,6 +254,7 @@ impl SessionEngine {
             owns_extensions,
             configuration,
             children: parts.children,
+            native_delegation,
             child_prompt: child.as_ref().map(|child| child.agent_prompt.clone()),
             parent_usage: child.map(|child| child.parent_usage),
             workspace_root,
@@ -374,6 +385,9 @@ fn assemble_children(
     debug_log: &Arc<SessionDebugLog>,
 ) -> Option<Arc<ChildRegistry>> {
     let caps = &request.capabilities;
+    if caps.native_delegation == NativeDelegation::Disabled {
+        return None;
+    }
     build_children(
         child,
         caps.provider_factory.as_ref(),
@@ -446,6 +460,7 @@ fn assemble_tools(
             mcp_manager: request.mcp_manager.as_ref(),
             events: &caps.events,
             children: inputs.children,
+            native_delegation: caps.native_delegation,
             provider_factory: caps.provider_factory.as_ref(),
             usage_store: inputs.usage_store,
         },

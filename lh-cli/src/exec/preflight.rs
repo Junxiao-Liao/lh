@@ -255,6 +255,7 @@ fn build_exec_capabilities(
         apply_provider,
         apply_model,
         provider_factory: Some(req.runtime.provider_factory().clone()),
+        native_delegation: lh_core::api::session::NativeDelegation::Enabled,
     })
 }
 

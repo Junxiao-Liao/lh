@@ -24,6 +24,7 @@ use super::{
     config::build_session_control_parts,
     session::{AcpSession, TurnQueueState},
     session_not_found_error,
+    session_settings::{SessionSettings, SettingChanges},
 };
 use crate::acp::{
     domain::DomainUpdate,
@@ -40,7 +41,7 @@ pub(crate) struct AcpHost {
 struct HostState {
     workspaces: HashMap<PathBuf, Arc<WorkspaceContext>>,
     sessions: HashMap<String, Arc<AcpSession>>,
-    system_sections: HashMap<(PathBuf, String), Vec<String>>,
+    settings: HashMap<(PathBuf, String), SessionSettings>,
 }
 
 pub(crate) struct WorkspaceContext {
@@ -75,7 +76,7 @@ struct OpenSessionRequest {
     session_id: SessionId,
     elicitation_supported: bool,
     session_model: Option<String>,
-    system_sections: Option<Vec<String>>,
+    changes: SettingChanges,
 }
 
 impl AcpHost {
@@ -84,7 +85,7 @@ impl AcpHost {
             state: Mutex::new(HostState {
                 workspaces: HashMap::new(),
                 sessions: HashMap::new(),
-                system_sections: HashMap::new(),
+                settings: HashMap::new(),
             }),
         }
     }
@@ -140,7 +141,7 @@ impl AcpHost {
         &self,
         cwd: &Path,
         elicitation_supported: bool,
-        system_sections: Option<Vec<String>>,
+        changes: SettingChanges,
     ) -> Result<OpenedSession> {
         let workspace = self.workspace_for(cwd).await?;
         let raw_id = format!("s-{}-{}", now_ms().0, uuid::Uuid::new_v4().simple());
@@ -152,7 +153,7 @@ impl AcpHost {
             session_id,
             elicitation_supported,
             session_model: None,
-            system_sections,
+            changes,
         }))
         .await
     }
@@ -162,7 +163,7 @@ impl AcpHost {
         raw_id: &str,
         cwd: &Path,
         elicitation_supported: bool,
-        system_sections: Option<Vec<String>>,
+        changes: SettingChanges,
     ) -> Result<OpenedSession> {
         let session_id = SessionId::new(raw_id)
             .map_err(|error| Error::invalid_params().data(error.to_string()))?;
@@ -187,7 +188,7 @@ impl AcpHost {
             session_id,
             elicitation_supported,
             session_model,
-            system_sections,
+            changes,
         }))
         .await
     }
@@ -197,7 +198,7 @@ impl AcpHost {
         raw_id: &str,
         cwd: &Path,
         elicitation_supported: bool,
-        system_sections: Option<Vec<String>>,
+        changes: SettingChanges,
     ) -> Result<OpenedSession> {
         let source_id = SessionId::new(raw_id)
             .map_err(|error| Error::invalid_params().data(error.to_string()))?;
@@ -207,15 +208,9 @@ impl AcpHost {
             return Err(Error::invalid_params()
                 .data(rust_i18n::t!(strings::ERROR_CHILD_FORK, id = raw_id).to_string()));
         }
-        let inherited = if system_sections.is_none() {
-            let guard = self.state.lock().await;
-            guard
-                .system_sections
-                .get(&(workspace.root.clone(), raw_id.to_owned()))
-                .cloned()
-        } else {
-            None
-        };
+        let inherited = self
+            .settings_of(&(workspace.root.clone(), raw_id.to_owned()))
+            .await;
         let session_model = meta.model.filter(|model| !model.trim().is_empty());
         let fork_id = bootstrap::fork_session(&workspace.root, &source_id, now_ms())
             .await
@@ -226,27 +221,24 @@ impl AcpHost {
             session_id: fork_id,
             elicitation_supported,
             session_model,
-            system_sections: system_sections.or(inherited),
+            changes: changes.applied_to(inherited).into(),
         }))
         .await
     }
 
+    async fn settings_of(&self, key: &(PathBuf, String)) -> SessionSettings {
+        let guard = self.state.lock().await;
+        guard.settings.get(key).cloned().unwrap_or_default()
+    }
+
     async fn open_session_internal(&self, request: OpenSessionRequest) -> Result<OpenedSession> {
-        let sections_key = (
+        let settings_key = (
             request.workspace.root.clone(),
             request.session_id.as_str().to_owned(),
         );
-        let effective_sections = match request.system_sections {
-            Some(sections) => sections,
-            None => {
-                let guard = self.state.lock().await;
-                guard
-                    .system_sections
-                    .get(&sections_key)
-                    .cloned()
-                    .unwrap_or_default()
-            }
-        };
+        let settings = request
+            .changes
+            .applied_to(self.settings_of(&settings_key).await);
         let (perm_tx, perm_rx) = mpsc::unbounded_channel();
         let (quest_tx, quest_rx) = mpsc::unbounded_channel();
         let (updates_tx, updates_rx) = mpsc::unbounded_channel();
@@ -261,7 +253,7 @@ impl AcpHost {
 
         let (runner, reviewer, reviewer_follows_main) = {
             let runtime = request.workspace.runtime.read().await;
-            let parts = build_session_control_parts(
+            let mut parts = build_session_control_parts(
                 &runtime,
                 Some(request.cwd.clone()),
                 answerer,
@@ -269,10 +261,13 @@ impl AcpHost {
                 event_sink,
                 request.session_model.as_deref(),
             );
+            parts.capabilities.native_delegation = settings.native_delegation;
             let runner =
                 Box::pin(runtime.open_runner(&request.session_id, parts.capabilities, now_ms()))
                     .await
-                    .map(|runner| runner.with_extra_system_sections(effective_sections.clone()))
+                    .map(|runner| {
+                        runner.with_extra_system_sections(settings.system_sections.clone())
+                    })
                     .map_err(|error| map_open_runner_error(error, request.session_id.as_str()))?;
             request.workspace.start_storage_cleanup(&runtime);
             (runner, parts.reviewer, parts.reviewer_follows_main)
@@ -285,6 +280,7 @@ impl AcpHost {
             runner: Arc::new(runner),
             reviewer,
             reviewer_follows_main,
+            native_delegation: settings.native_delegation,
             closed,
             cancelled: Arc::new(AtomicBool::new(false)),
             turn_state: StdMutex::new(TurnQueueState {
@@ -310,13 +306,7 @@ impl AcpHost {
         guard
             .sessions
             .insert(session.id.clone(), Arc::clone(&session));
-        if effective_sections.is_empty() {
-            guard.system_sections.remove(&sections_key);
-        } else {
-            guard
-                .system_sections
-                .insert(sections_key, effective_sections);
-        }
+        guard.settings.insert(settings_key, settings);
         Ok(OpenedSession {
             session,
             permissions: perm_rx,

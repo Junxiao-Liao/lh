@@ -298,6 +298,7 @@ impl Handles {
             apply_provider: apply.0,
             apply_model: apply.1,
             provider_factory: Some(factory.clone()),
+            native_delegation: lh_core::api::session::NativeDelegation::Enabled,
         })
     }
 }

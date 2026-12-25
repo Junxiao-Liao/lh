@@ -25,7 +25,7 @@ use crate::{
     },
 };
 
-use crate::session::turn_loop::engine::ChildContext;
+use crate::session::turn_loop::engine::{ChildContext, NativeDelegation};
 
 pub(in crate::session::turn_loop) struct PrimaryToolsRequest<'a> {
     pub workspace_root: &'a Path,
@@ -366,6 +366,7 @@ pub(in crate::session::turn_loop) struct ToolWiringContext<'a> {
     pub mcp_manager: Option<&'a Arc<crate::mcp::McpClientManager>>,
     pub events: &'a Arc<dyn EventSink>,
     pub children: Option<&'a Arc<ChildRegistry>>,
+    pub native_delegation: NativeDelegation,
     pub provider_factory: Option<&'a ProviderFactory>,
     pub usage_store: &'a RequestUsages,
 }
@@ -443,7 +444,7 @@ pub(in crate::session::turn_loop) fn wire_tools(
         );
     }
     let deep_research_tools = Arc::new(tools.clone());
-    if ctx.child.is_none() {
+    if ctx.child.is_none() && ctx.native_delegation == NativeDelegation::Enabled {
         register_deep_research_tool(
             tools,
             &DeepResearchToolRequest {

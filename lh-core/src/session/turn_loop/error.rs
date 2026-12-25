@@ -31,6 +31,7 @@ pub enum TurnLoopError {
     Agents(AgentsError),
     DynamicWorkflows(DynamicWorkflowsError),
     DeepResearch(DeepResearchError),
+    DelegationUnavailable,
     Busy {
         lock_file: PathBuf,
     },
@@ -69,6 +70,9 @@ impl fmt::Display for TurnLoopError {
             Self::Agents(source) => write!(f, "{source}"),
             Self::DynamicWorkflows(source) => write!(f, "{source}"),
             Self::DeepResearch(source) => write!(f, "{source}"),
+            Self::DelegationUnavailable => {
+                write!(f, "{}", t!(crate::session::strings::DELEGATION_UNAVAILABLE))
+            }
             Self::Busy { lock_file } => {
                 write!(f, "{}", t!(BUSY, lock_file = lock_file.display()))
             }

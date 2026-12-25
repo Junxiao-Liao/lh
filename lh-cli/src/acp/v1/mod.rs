@@ -25,7 +25,7 @@ use crate::acp::{
         v1_supports_form_elicitation, v1_supports_notices,
     },
     projection::ReplayOptions,
-    runtime::AcpHost,
+    runtime::{AcpHost, SettingChanges},
     strings,
     system_prompt::{unsupported_mode_error, validate_sections},
 };
@@ -198,6 +198,16 @@ async fn handle_cancel_session(
         session.request_cancel();
     }
     Ok(())
+}
+
+fn requested_changes(
+    prompt: Option<schema::SystemPrompt>,
+    meta: Option<&schema::Meta>,
+) -> Result<SettingChanges> {
+    Ok(SettingChanges::requested(
+        parse_system_prompt(prompt)?,
+        meta,
+    ))
 }
 
 fn parse_system_prompt(prompt: Option<schema::SystemPrompt>) -> Result<Option<Vec<String>>> {

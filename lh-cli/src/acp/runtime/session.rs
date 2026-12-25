@@ -9,7 +9,7 @@ use std::{
 
 use agent_client_protocol::{Error, Result};
 use lh_core::api::{
-    session::{MessageEntry, PlanEntry, SessionRunner, TurnLoopError},
+    session::{MessageEntry, NativeDelegation, PlanEntry, SessionRunner, TurnLoopError},
     tools::{ApprovalMode, ModelReviewer},
 };
 use lh_core::bootstrap;
@@ -34,6 +34,7 @@ pub(crate) struct AcpSession {
     pub runner: Arc<SessionRunner>,
     pub reviewer: Arc<ModelReviewer>,
     pub reviewer_follows_main: bool,
+    pub native_delegation: NativeDelegation,
     pub closed: Arc<AtomicBool>,
     pub cancelled: Arc<AtomicBool>,
     pub turn_state: StdMutex<TurnQueueState>,

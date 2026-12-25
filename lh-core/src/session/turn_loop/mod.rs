@@ -23,7 +23,7 @@ pub(in crate::session::turn_loop) use step as turn_step;
 pub use compaction_pass::CompactionOutcome;
 pub use completed_turn::CompletedTurn;
 pub use delegation::DynamicWorkflowRequest;
-pub use engine::{ExtensionRequest, SessionCapabilities};
+pub use engine::{ExtensionRequest, NativeDelegation, SessionCapabilities};
 pub use error::TurnLoopError;
 pub use interrupt::Interrupt;
 pub(crate) use interrupt::InterruptSignal;

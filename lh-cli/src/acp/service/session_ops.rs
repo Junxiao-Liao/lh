@@ -8,7 +8,7 @@ use lh_core::api::{session::SessionListing, tools::ApprovalMode};
 
 use crate::acp::{
     capabilities::{CONFIG_MODE_ID, CONFIG_MODEL_ID, CONFIG_THOUGHT_LEVEL_ID},
-    runtime::{AcpHost, AcpSession, OpenedSession},
+    runtime::{AcpHost, AcpSession, OpenedSession, SettingChanges},
     strings,
 };
 
@@ -48,9 +48,9 @@ pub(crate) async fn open_new_session(
     host: &AcpHost,
     cwd: &Path,
     elicitation_supported: bool,
-    system_sections: Option<Vec<String>>,
+    changes: SettingChanges,
 ) -> Result<OpenedSession> {
-    Box::pin(host.create_session(cwd, elicitation_supported, system_sections)).await
+    Box::pin(host.create_session(cwd, elicitation_supported, changes)).await
 }
 
 pub(crate) async fn open_existing_session(
@@ -58,10 +58,9 @@ pub(crate) async fn open_existing_session(
     session_id: &str,
     cwd: &Path,
     elicitation_supported: bool,
-    system_sections: Option<Vec<String>>,
+    changes: SettingChanges,
 ) -> Result<OpenedSession> {
-    Box::pin(host.attach_existing_session(session_id, cwd, elicitation_supported, system_sections))
-        .await
+    Box::pin(host.attach_existing_session(session_id, cwd, elicitation_supported, changes)).await
 }
 
 pub(crate) async fn open_forked_session(
@@ -69,7 +68,7 @@ pub(crate) async fn open_forked_session(
     session_id: &str,
     cwd: &Path,
     elicitation_supported: bool,
-    system_sections: Option<Vec<String>>,
+    changes: SettingChanges,
 ) -> Result<OpenedSession> {
-    Box::pin(host.fork_session(session_id, cwd, elicitation_supported, system_sections)).await
+    Box::pin(host.fork_session(session_id, cwd, elicitation_supported, changes)).await
 }
