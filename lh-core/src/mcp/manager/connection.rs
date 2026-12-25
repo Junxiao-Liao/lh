@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
 use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
@@ -115,11 +115,15 @@ impl McpClientManager {
         if trusted {
             return Ok(());
         }
-        if !context
+        let asked_at = Instant::now();
+        let accepted = context
             .trust
             .decide(&server.name, &started_program(server))
-            .await
-        {
+            .await;
+        context
+            .approver
+            .add_user_wait(context.call_entry, asked_at.elapsed());
+        if !accepted {
             return Err(McpError::TrustRequired {
                 name: server.name.clone(),
             });

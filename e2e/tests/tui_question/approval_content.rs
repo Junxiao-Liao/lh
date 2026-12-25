@@ -1,4 +1,4 @@
-use std::fs;
+use std::{fs, time::Duration};
 
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, tool_output};
@@ -295,7 +295,10 @@ fn trusting_a_server_of_the_project_shows_its_whole_command() {
     assert!(trust.contains("NOTES_TOKEN"), "{trust}");
     assert!(!trust.contains("do-not-show"), "{trust}");
     assert!(trust.contains("1 trust until it changes"), "{trust}");
+    std::thread::sleep(Duration::from_millis(1_500));
     pty.write("\x1b").unwrap();
-    wait_for(&mut pty, "Understood.");
+    let denied = wait_for(&mut pty, "Understood.");
+    let call = line_containing(&denied, "mcp_call").unwrap();
+    assert!(call.contains("ms"), "the wait counts as tool time: {call}");
     assert!(!fixture.root.join("started.txt").exists());
 }
