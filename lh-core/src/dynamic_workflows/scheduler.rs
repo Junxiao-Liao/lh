@@ -255,7 +255,7 @@ async fn handle_yielded_request(
         })?;
     let kind: String = request.get("kind").map_err(script_error)?;
     match kind.as_str() {
-        "agent" => handle_agent_request(sched, task_id, request, join_set).await,
+        "agent" => Box::pin(handle_agent_request(sched, task_id, request, join_set)).await,
         "parallel" => handle_parallel_request(sched, task_id, request),
         "pipeline" => handle_pipeline_request(sched, task_id, request),
         other => Err(DynamicWorkflowsError::Script {
