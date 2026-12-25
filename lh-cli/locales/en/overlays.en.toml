@@ -58,6 +58,7 @@
 "tasks.breadcrumb" = "task"
 "tasks.hint_scroll" = "scroll"
 "tasks.hint_close" = "close"
+"tasks.hint_cancel" = "cancel"
 "tasks.hint_expand" = "expand"
 "tasks.hint_inspect" = "inspect"
 "tasks.hint_resume" = "resume"

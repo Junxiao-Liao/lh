@@ -2,6 +2,7 @@ pub(crate) mod keys;
 
 mod backend;
 mod catalog;
+mod child_notices;
 mod child_spawner;
 mod error;
 mod orm;
@@ -17,6 +18,7 @@ mod subtask_report;
 pub(crate) use backend::{BUILTIN_BACKEND, resolve_agent};
 pub(crate) use catalog::{AgentDefinition, builtin};
 pub use catalog::{CatalogEntry, catalog_entries};
+pub(crate) use child_notices::cancelled_by_user_notice;
 pub use child_spawner::{
     ChildCancelScope, ChildCompletion, ChildInspection, ChildRunResult, ChildSpawnError,
     ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, ChildToolCallSnapshot,

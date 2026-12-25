@@ -8,8 +8,8 @@ use rust_i18n::t;
 use super::footer::FooterRenderSpec;
 use crate::{
     tasks::{
-        child_actions::can_resume,
-        strings::{HINT_EXPAND, HINT_INSPECT, HINT_RESUME, HINT_RETURN},
+        child_actions::{can_cancel, can_resume},
+        strings::{HINT_CANCEL, HINT_EXPAND, HINT_INSPECT, HINT_RESUME, HINT_RETURN},
     },
     terminal::Key,
     theme::Theme,
@@ -102,8 +102,12 @@ fn footer_actions(child: Option<&ChildSummary>) -> Vec<FooterAction> {
     let resume = child
         .is_some_and(can_resume)
         .then(|| action(Key::Char('r'), "r", t!(HINT_RESUME).to_string()));
+    let cancel = child
+        .is_some_and(can_cancel)
+        .then(|| action(Key::Char('x'), "x", t!(HINT_CANCEL).to_string()));
     std::iter::once(action(Key::Enter, "enter", enter_label.to_string()))
         .chain(resume)
+        .chain(cancel)
         .chain(std::iter::once(action(
             Key::Esc,
             "esc",

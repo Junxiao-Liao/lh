@@ -25,20 +25,10 @@ impl SessionRunner {
         background: bool,
         now: TimestampMs,
     ) -> Result<crate::session_events::ChildSummary, TurnLoopError> {
-        let Some(children) = &self.engine.children else {
-            return Err(TurnLoopError::Agents(
-                crate::agents::AgentsError::InvalidState {
-                    value: rust_i18n::t!(crate::session::strings::DELEGATION_UNAVAILABLE)
-                        .to_string(),
-                },
-            ));
-        };
+        let children = self.child_registry()?;
         let record = children.child_record(child_id).await.ok_or_else(|| {
-            TurnLoopError::Agents(crate::agents::AgentsError::InvalidState {
-                value: crate::agents::ChildSpawnError::NotAChild {
-                    child_id: child_id.clone(),
-                }
-                .to_string(),
+            invalid_child_state(&crate::agents::ChildSpawnError::NotAChild {
+                child_id: child_id.clone(),
             })
         })?;
         let prompt = match task {
@@ -109,14 +99,30 @@ impl SessionRunner {
                 now,
             })
             .await
-            .map_err(|error| {
-                TurnLoopError::Agents(crate::agents::AgentsError::InvalidState {
-                    value: error.to_string(),
-                })
-            })? {
+            .map_err(|error| invalid_child_state(&error))?
+        {
             crate::agents::ChildSpawnOutcome::Completed(result) => Ok(result.summary),
             crate::agents::ChildSpawnOutcome::Running { summary, .. } => Ok(summary),
         }
+    }
+
+    pub async fn cancel_child(
+        &self,
+        child_id: &crate::store::SessionId,
+        now: TimestampMs,
+    ) -> Result<crate::session_events::ChildSummary, TurnLoopError> {
+        self.child_registry()?
+            .cancel_child_for_user(child_id, now)
+            .await
+            .map_err(|error| invalid_child_state(&error))
+    }
+
+    fn child_registry(&self) -> Result<&crate::session::children::ChildRegistry, TurnLoopError> {
+        self.engine.children.as_deref().ok_or_else(|| {
+            invalid_child_state(&rust_i18n::t!(
+                crate::session::strings::DELEGATION_UNAVAILABLE
+            ))
+        })
     }
 
     pub(crate) async fn reconcile_children(&self, now: TimestampMs) -> Result<(), TurnLoopError> {
@@ -207,4 +213,10 @@ impl Drop for TurnGuard<'_> {
             self.engine.sandbox.end_turn_best_effort();
         }
     }
+}
+
+fn invalid_child_state(reason: &dyn std::fmt::Display) -> TurnLoopError {
+    TurnLoopError::Agents(crate::agents::AgentsError::InvalidState {
+        value: reason.to_string(),
+    })
 }

@@ -1,5 +1,6 @@
 mod menu;
 
+use lh_core::api::session::ChildSummary;
 use rust_i18n::t;
 
 pub(crate) use menu::{accept_menu_item, sync_inline_menu};
@@ -14,7 +15,7 @@ use crate::{
     },
     commands,
     keymap::Action,
-    tasks::can_resume,
+    tasks::{can_cancel, can_resume},
     terminal::{Input, Key, MouseAction},
 };
 
@@ -182,26 +183,38 @@ fn handle_footer_key(state: &mut AppState, key: Key, count: usize) -> Option<Vec
             Some(target.into_iter().collect())
         }
         Key::Char('r') => {
-            let session = state.active_id.clone();
-            let selection = state.footer.selection;
-            let resume = state.active_session().and_then(|session_state| {
-                let child_index = selection.checked_sub(session_state.tasks.len())?;
-                let child = session_state.children.get(child_index)?;
-                can_resume(child).then(|| Effect::ResumeChild {
-                    session: session.clone(),
+            let resume = selected_child(state)
+                .filter(|child| can_resume(child))
+                .map(|child| Effect::ResumeChild {
+                    session: state.active_id.clone(),
                     child_id: child.child_id.clone(),
-                })
-            });
+                });
             if resume.is_some() {
                 state.footer.exit();
             }
             Some(resume.into_iter().collect())
         }
+        Key::Char('x') => Some(
+            selected_child(state)
+                .filter(|child| can_cancel(child))
+                .map(|child| Effect::CancelChild {
+                    session: state.active_id.clone(),
+                    child_id: child.child_id.clone(),
+                })
+                .into_iter()
+                .collect(),
+        ),
         _ => {
             state.footer.exit();
             None
         }
     }
+}
+
+fn selected_child(state: &AppState) -> Option<&ChildSummary> {
+    let session = state.active_session()?;
+    let index = state.footer.selection.checked_sub(session.tasks.len())?;
+    session.children.get(index)
 }
 
 fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {

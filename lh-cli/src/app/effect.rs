@@ -190,6 +190,10 @@ pub enum Effect {
         session: String,
         child_id: lh_core::api::storage::SessionId,
     },
+    CancelChild {
+        session: String,
+        child_id: lh_core::api::storage::SessionId,
+    },
     ReloadExtensions,
     Quit,
 }

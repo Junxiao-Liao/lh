@@ -61,7 +61,7 @@ lh uninstall
 | `/context` | Show the next request's sections and free space |
 | `/copy` | Copy the last assistant message |
 | `/export` | Export the session transcript as a Markdown file under `<LH_DATA_DIR>/exports/` by default |
-| `/subtask` | Delegate, resume, cancel, or inspect durable child subagents in a read-only in-window view (`Esc` returns) |
+| `/subtask` | Delegate a task to a subagent |
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/deep-research` | Run or resume a standalone deep research run with retained evidence |
 | `/reload` | Reload extensions, providers, skills, and extension config keys live |
@@ -70,6 +70,8 @@ lh uninstall
 | `/help` | Show the read-only command and keybinding reference |
 
 There is no `/setup` command: an unconfigured interactive launch opens onboarding automatically, and later changes belong in `/config`, `/login`, `/model`, and `/effort`.
+
+Running background commands and subagents are listed below the composer. Press `Down` there, or click `tasks`, to select one: `Enter` shows a command's output or opens a subagent's conversation read-only (`Esc` returns), `x` cancels a running subagent, and `r` resumes a failed or interrupted one.
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 

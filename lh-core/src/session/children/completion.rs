@@ -57,11 +57,8 @@ pub(super) async fn finish(
     }
     let notification =
         build_notification(request, &summary, &output, &report, output_file.as_ref()).await;
-    if owns_live
-        && !notification.is_empty()
-        && let Ok(payload) = serde_json::to_string(&notification)
-    {
-        let _ = inner.admission.admit(&payload, now).await;
+    if owns_live && !notification.is_empty() {
+        inner.admit_notice(&notification, now).await;
     }
     if owns_live {
         inner.events.emit(SessionEvent::ChildCompleted {

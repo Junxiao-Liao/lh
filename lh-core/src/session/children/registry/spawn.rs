@@ -280,6 +280,7 @@ pub(super) async fn prepare(
                 interrupt: Arc::clone(&interrupt),
                 detach: Arc::clone(&detach),
                 cancel_scope: request.cancel_scope,
+                notify_parent: request.notify_parent,
                 terminating: false,
                 completion: completion_sender,
                 completion_rx: completion_receiver.clone(),

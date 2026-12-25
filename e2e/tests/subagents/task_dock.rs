@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use lh_core::api::config::WriteScope;
-use lh_e2e::fixtures::TestFixture;
+use lh_e2e::fixtures::{TestFixture, query_strings};
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use lh_e2e::pty::{Pty, mouse_click, text_position, wait_for, wait_for_screen};
 use serde_json::json;
@@ -77,5 +77,71 @@ fn clicking_the_dock_actions_does_what_their_labels_say() {
         "{resumed}"
     );
     wait_for(&mut pty, "explore #2");
+    server.release_holds();
+}
+
+fn child_state(fixture: &TestFixture) -> String {
+    let session = fixture
+        .sessions_dir()
+        .join(format!("{}.db", parent_session_id(fixture)));
+    tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(query_strings(
+            &session,
+            "SELECT state || '|' || resumable FROM child_run",
+        ))
+        .join(",")
+}
+
+fn parent_session_id(fixture: &TestFixture) -> String {
+    fixture
+        .session_ids()
+        .into_iter()
+        .find(|id| !id.starts_with("c-"))
+        .unwrap()
+}
+
+#[test]
+fn cancelling_a_background_child_in_the_dock_stops_it_and_tells_the_parent() {
+    let server = MockLlmServer::start_texts(vec![
+        spawn_child(true),
+        MockTurnReply::Hold,
+        MockTurnReply::Hold,
+        text("understood"),
+    ]);
+    let fixture = fixture_with("subagent-dock-cancel", &server);
+    let mut pty = fixture.spawn_tui(120, 32);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("delegate\r").unwrap();
+    server.wait_for_requests(3, Duration::from_secs(8));
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("esc stop"),
+        "parent turn interrupted",
+    );
+
+    pty.write("\x1b[B").unwrap();
+    let dock = wait_for(&mut pty, "x cancel");
+    assert!(dock.contains("running"), "{dock}");
+    pty.write("x").unwrap();
+    wait_for(&mut pty, "interrupted (resumable)");
+    wait_for(&mut pty, "r resume");
+    assert_eq!(child_state(&fixture), "interrupted|1");
+
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("esc return"),
+        "dock closed",
+    );
+    pty.write("continue without it\r").unwrap();
+    wait_for(&mut pty, "understood");
+    let request = server.captured_requests().pop().unwrap();
+    assert!(
+        request.contains("cancelled by the user: dock child"),
+        "{request}"
+    );
+    assert!(request.contains("action=\\\"resume\\\""), "{request}");
     server.release_holds();
 }
