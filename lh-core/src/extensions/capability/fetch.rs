@@ -96,7 +96,14 @@ pub(crate) async fn execute_fetch(
         }
         let host = extract_host(&current_url)?;
         let redacted_url = redact(&current_url, &redacted_secrets);
-        authorize_egress(context, &host, &method, &redacted_url).await?;
+        let request = match &body {
+            Some(body) => format!(
+                "{method} {redacted_url}\n\n{}",
+                redact(body, &redacted_secrets)
+            ),
+            None => format!("{method} {redacted_url}"),
+        };
+        authorize_egress(context, &host, request).await?;
 
         let seq = FETCH_SPOOL_SEQ.fetch_add(1, Ordering::Relaxed);
         let spool_file_name = format!("ext-fetch-{}-{seq}.out", context.call_entry.0);
@@ -251,12 +258,11 @@ async fn resolve_fetch_headers(
 async fn authorize_egress(
     context: &EffectContext<'_>,
     host: &str,
-    method: &str,
-    redacted_url: &str,
+    request: String,
 ) -> Result<(), String> {
     let action = Action::Egress(EgressAction {
         host: host.to_owned(),
-        command: Some(format!("{method} {redacted_url}")),
+        command: Some(request),
         location: ExecutionLocation::Host,
     });
     let decision = tokio::select! {

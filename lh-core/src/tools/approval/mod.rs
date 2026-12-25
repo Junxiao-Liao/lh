@@ -25,8 +25,8 @@ pub(in crate::tools::approval) use prompt::{
 pub(crate) use action::program_command_line;
 pub use action::{
     Action, CommandAction, DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EgressAction,
-    ExecutionLocation, McpToolCallAction, MemoryWriteAction, PathReadAction, PathWriteAction,
-    SubagentSpawnAction, SubagentWriteAction,
+    ExecutionLocation, McpToolCallAction, MemoryWriteAction, MemoryWriteKind, PathReadAction,
+    PathWriteAction, PathWriteKind, SubagentSpawnAction, SubagentWriteAction,
 };
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
 pub(crate) use approver::Approver;
@@ -34,7 +34,7 @@ pub use child_policy::ToolPolicy;
 pub use decision_reviewer::DecisionReviewer;
 pub use error::{ApprovalError, ProjectGrantError};
 pub(crate) use gate::ApprovalGate;
-pub use grant_key::GrantRecord;
+pub use grant_key::{GrantKey, GrantRecord};
 pub use grants::{GrantColumns, GrantId, GrantKind, GrantRow, ProjectGrantStore, SessionGrants};
 pub use mode::{ApprovalMode, ApprovalModeKey};
 pub use model_reviewer::ModelReviewer;
@@ -42,8 +42,6 @@ pub(crate) use path_resolution::resolve as resolve_path;
 pub use reviewer::{FailClosedReviewer, ReviewError, ReviewRequest, Reviewer};
 pub use reviewer_keys::{ReviewerEffortKey, ReviewerModelKey};
 
-#[cfg(feature = "sandbox")]
-pub(crate) use grant_key::GrantKey;
 #[cfg(feature = "sandbox")]
 pub(crate) use verdict::AllowBasis;
 pub use verdict::{Decision, GrantScope, StoredGrantScope, Verdict, VerdictKind};

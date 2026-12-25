@@ -52,7 +52,7 @@ impl McpClientManager {
         let connected = self.ensure_connection(&server, context).await?;
         let descriptor = connected.tool(&server.name, tool_name)?;
         validate_tool_arguments(server_name, tool_name, &descriptor.input_schema, &arguments)?;
-        require_call_approval(descriptor, context).await?;
+        require_call_approval(descriptor, &arguments, context).await?;
         let call = ApprovedCall {
             server: &server,
             tool_name,
@@ -119,11 +119,13 @@ impl McpClientManager {
 
 async fn require_call_approval(
     descriptor: &McpToolDescriptor,
+    arguments: &Json,
     context: &McpCallContext<'_>,
 ) -> Result<(), McpError> {
     let action = Action::McpToolCall(McpToolCallAction {
         server: descriptor.server.clone(),
         tool: descriptor.tool.clone(),
+        arguments: arguments.clone(),
         read_only_hint: descriptor.read_only_hint,
     });
     match context.authorize(&action).await? {

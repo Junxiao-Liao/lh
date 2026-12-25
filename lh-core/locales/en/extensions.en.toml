@@ -137,6 +137,7 @@
 "extensions.effect_exec_type" = "exec needs a command string"
 "extensions.effect_exec_output_file" = "exec output_file_extension needs a short alphanumeric extension and %{placeholder} in args"
 "extensions.effect_write_file_content" = "write-file needs content"
+"extensions.effect_write_file_stale" = "%{path} changed while its new content waited for approval; nothing was written"
 "extensions.effect_log_message" = "log needs a message"
 "extensions.effect_path_required" = "a file path string is required"
 "extensions.fetch_url_required" = "fetch requires a non-empty URL string"

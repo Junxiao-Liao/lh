@@ -173,6 +173,7 @@ pub(super) const EFFECT_UNDECLARED_CONFIG_KEY: &str = "extensions.effect_undecla
 pub(super) const EFFECT_EXEC_TYPE: &str = "extensions.effect_exec_type";
 pub(super) const EFFECT_EXEC_OUTPUT_FILE: &str = "extensions.effect_exec_output_file";
 pub(super) const EFFECT_WRITE_FILE_CONTENT: &str = "extensions.effect_write_file_content";
+pub(super) const EFFECT_WRITE_FILE_STALE: &str = "extensions.effect_write_file_stale";
 pub(super) const EFFECT_LOG_MESSAGE: &str = "extensions.effect_log_message";
 pub(super) const EFFECT_PATH_REQUIRED: &str = "extensions.effect_path_required";
 pub(super) const FETCH_URL_REQUIRED: &str = "extensions.fetch_url_required";

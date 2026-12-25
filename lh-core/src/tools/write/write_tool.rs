@@ -9,16 +9,16 @@ use crate::{
     project_state::{session_output_file, session_output_recorded_path},
     provider::ToolCall,
     tools::{
-        Action, Decision, ExecutionLocation, PathWriteAction, Tool, ToolCallContext,
+        ExecutionLocation, PathWriteKind, Tool, ToolCallContext,
         edit::{
             CommittedEditResult, committed as file_write_committed, failed as file_write_failed,
             hashline::EditSnapshots, rejected as file_write_rejected,
         },
-        files::{self, FileAccess, FileStat, FullReads, PathWriteLocks, ReadFailure},
-        results::{DEFAULT_OUTPUT_LIMITS, FileWrite, OutputFileId, ToolResult, bound_head},
-        strings::{
-            BINARY_TARGET, IS_DIRECTORY, PATH_FAILED, SPECIAL_FILE, WHOLE_FILE_UNREAD, WRITE_FAILED,
+        files::{
+            self, FileAccess, FullReads, PathWriteLocks, PreparedWrite, ReadFailure, WriteApproval,
         },
+        results::{DEFAULT_OUTPUT_LIMITS, FileWrite, OutputFileId, ToolResult, bound_head},
+        strings::{BINARY_TARGET, PATH_FAILED, WHOLE_FILE_UNREAD, WRITE_FAILED},
         write::{strings::WRITE_STALE, write_arguments},
     },
 };
@@ -107,22 +107,31 @@ impl WriteTool {
             |_| resolved.display().to_string(),
             |relative| relative.display().to_string(),
         );
-        if let Some(result) = self
-            .authorize_write(call, context, &resolved, &display)
-            .await
-        {
-            return result;
-        }
-        if let Some(result) = self.check_target_stat(call, &resolved, &display).await {
-            return result;
-        }
+        let approval = WriteApproval {
+            call,
+            context,
+            location: self.file_access.location(),
+            operation: &display,
+        };
         let (existing, original_text) = match self
             .load_validated_existing(call, &resolved, &display)
             .await
         {
             Ok(loaded) => loaded,
-            Err(result) => return *result,
+            Err(failure) => return *approval.reveal_failure(&resolved, failure).await,
         };
+        let write = PreparedWrite {
+            path: &resolved,
+            kind: if existing.is_some() {
+                PathWriteKind::Change
+            } else {
+                PathWriteKind::Create
+            },
+            diff: files::unified_diff(&display, &original_text, &arguments.content),
+        };
+        if let Err(refusal) = approval.authorize(write).await {
+            return *refusal;
+        }
         let target = WriteTarget {
             resolved: &resolved,
             display: &display,
@@ -136,50 +145,20 @@ impl WriteTool {
             .await
     }
 
-    async fn authorize_write(
-        &self,
-        call: &ToolCall,
-        context: &ToolCallContext<'_>,
-        resolved: &Path,
-        display: &str,
-    ) -> Option<ToolResult> {
-        let action = Action::PathWrite(PathWriteAction {
-            path: resolved.to_path_buf(),
-            location: self.file_access.location(),
-        });
-        let decision = tokio::select! {
-            biased;
-            _ = context.cancel.cancelled() => {
-                return Some(crate::tools::interrupted_tool_result(call, self.file_access.location()));
-            }
-            decision = context.approval.authorize(&action, context.call_entry, context.now, &context.cancel) => decision,
-        };
-        match decision {
-            Decision::Denied { reason } => {
-                Some(file_write_rejected(call, display.to_owned(), reason))
-            }
-            Decision::Allowed { .. } => None,
-        }
-    }
-
     async fn check_target_stat(
         &self,
         call: &ToolCall,
         resolved: &Path,
         display: &str,
-    ) -> Option<ToolResult> {
-        match self.file_access.stat(resolved).await {
-            Ok(FileStat::Directory) => Some(file_write_rejected(
+    ) -> Result<(), Box<ToolResult>> {
+        let stat = self.file_access.stat(resolved).await;
+        match stat.ok().and_then(|stat| stat.why_not_a_file(display)) {
+            Some(problem) => Err(Box::new(file_write_rejected(
                 call,
                 display.to_owned(),
-                t!(IS_DIRECTORY, path = display).to_string(),
-            )),
-            Ok(FileStat::SpecialFile { kind }) => Some(file_write_rejected(
-                call,
-                display.to_owned(),
-                t!(SPECIAL_FILE, path = display, kind = kind.as_str()).to_string(),
-            )),
-            _ => None,
+                problem,
+            ))),
+            None => Ok(()),
         }
     }
 
@@ -189,6 +168,7 @@ impl WriteTool {
         resolved: &Path,
         display: &str,
     ) -> Result<(Option<Vec<u8>>, String), Box<ToolResult>> {
+        self.check_target_stat(call, resolved, display).await?;
         let existing = self
             .load(resolved)
             .await

@@ -178,13 +178,13 @@ fn action_line(action: &Action) -> String {
             ACTION_SUBAGENT_SPAWN,
             agent = spawn.agent.clone(),
             model = spawn.model.clone(),
-            task = spawn.task_label.clone()
+            task = spawn.task.clone()
         )
         .to_string(),
         Action::SubagentWrite(write) => t!(
             ACTION_SUBAGENT_WRITE,
             agent = write.agent.clone(),
-            task = write.task_label.clone()
+            task = write.task.clone()
         )
         .to_string(),
         Action::DynamicWorkflowScript(script) => t!(

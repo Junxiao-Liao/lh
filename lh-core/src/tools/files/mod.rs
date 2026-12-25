@@ -6,6 +6,7 @@ mod reading;
 mod revision;
 mod strings;
 mod text;
+mod write_approval;
 mod write_locks;
 
 pub(crate) use diff::{line_runs, unified_diff};
@@ -15,4 +16,5 @@ pub(crate) use kind::{FileKind, ImageFormat, sniff};
 pub(crate) use reading::ReadFailure;
 pub(crate) use revision::revision;
 pub(crate) use text::{FileText, encode, lines, normalize};
+pub(crate) use write_approval::{PreparedWrite, WriteApproval};
 pub(crate) use write_locks::PathWriteLocks;

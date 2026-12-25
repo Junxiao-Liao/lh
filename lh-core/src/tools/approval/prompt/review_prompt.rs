@@ -2,21 +2,23 @@ use rust_i18n::t;
 
 use crate::prompts::{prompt_text, render_template};
 use crate::tools::approval::{
+    action::{Action, ExecutionLocation, MemoryWriteKind},
     reviewer::{ReviewError, ReviewRequest},
     strings::{REVIEWER_BAD_VERDICT, REVIEWER_NO_VERDICT},
     verdict::Verdict,
 };
+use crate::tools::results::{DEFAULT_OUTPUT_LIMITS, bound_head};
 
 const REVIEWER_SYSTEM: &str = include_str!("../../../../prompts/approval/reviewer_system.md");
 const REVIEWER_CONTEXT: &str = include_str!("../../../../prompts/approval/reviewer_context.md");
 
 pub(crate) fn render_context(request: &ReviewRequest<'_>) -> String {
     let action = match request.action {
-        crate::tools::approval::action::Action::Command(command) => command.command.clone(),
-        crate::tools::approval::action::Action::Egress(egress) => {
+        Action::Command(command) => command.command.clone(),
+        Action::Egress(egress) => {
             let location = match egress.location {
-                crate::tools::approval::action::ExecutionLocation::Sandbox => "sandbox",
-                crate::tools::approval::action::ExecutionLocation::Host => "host",
+                ExecutionLocation::Sandbox => "sandbox",
+                ExecutionLocation::Host => "host",
             };
             match &egress.command {
                 Some(command) => {
@@ -25,26 +27,53 @@ pub(crate) fn render_context(request: &ReviewRequest<'_>) -> String {
                 None => format!("egress {} ({location})", egress.host),
             }
         }
-        crate::tools::approval::action::Action::MemoryWrite(write) => {
+        Action::MemoryWrite(write) => {
+            let change = match write.kind {
+                MemoryWriteKind::Remember => "remember",
+                MemoryWriteKind::Update => "update",
+                MemoryWriteKind::Forget => "forget",
+            };
             format!(
-                "memory-write {}\n{}",
+                "memory-write {change} {}\n{}",
                 write.path.display(),
                 write.entry_text
             )
         }
-        crate::tools::approval::action::Action::DynamicWorkflowScript(script) => {
+        Action::DynamicWorkflowScript(script) => {
             format!(
                 "dynamic-workflow-script {}\narguments: {}\n{}",
                 script.name, script.arguments, script.script
             )
         }
-        crate::tools::approval::action::Action::McpToolCall(call) => {
+        Action::McpToolCall(call) => {
             format!(
-                "mcp-tool-call {}.{} (read_only={})",
-                call.server, call.tool, call.read_only_hint
+                "mcp-tool-call {}.{} (read_only={})\narguments: {}",
+                call.server, call.tool, call.read_only_hint, call.arguments
             )
         }
-        other => format!("{} {}", other.kind(), other.resource()),
+        Action::PathWrite(write) => {
+            let shown = bound_head(&write.diff, &DEFAULT_OUTPUT_LIMITS);
+            let cut = shown.omission.map_or_default(|omission| {
+                format!("\nlines not shown: {}", omission.omitted_lines)
+            });
+            format!(
+                "path-write {}\n{}{cut}",
+                write.path.display(),
+                shown.text.unwrap_or_default()
+            )
+        }
+        Action::SubagentSpawn(spawn) => {
+            format!(
+                "subagent-spawn {} {}\ntask:\n{}",
+                spawn.agent, spawn.model, spawn.task
+            )
+        }
+        Action::SubagentWrite(write) => {
+            format!("subagent-write {}\ntask:\n{}", write.agent, write.task)
+        }
+        other @ (Action::PathRead(_) | Action::DynamicWorkflowFanout(_)) => {
+            format!("{} {}", other.kind(), other.resource())
+        }
     };
     let grants = request
         .grants

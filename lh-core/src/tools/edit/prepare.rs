@@ -8,6 +8,7 @@ use crate::{
     session_debug_log::{CacheOutcome, DebugEventKind},
     store::TimestampMs,
     tools::{
+        PathWriteKind,
         edit::{
             edit_arguments::EditArguments,
             edit_result,
@@ -18,9 +19,9 @@ use crate::{
             search_replace,
             strings::{EDIT_APPLY_EMPTY, EDIT_APPLY_FAILED, EDIT_MISSING_FILE, HASHLINE_PARSE},
         },
-        files::{self, FileStat, FileText},
+        files::{self, FileText, PreparedWrite},
         results::ToolResult,
-        strings::{BINARY_TARGET, IS_DIRECTORY, PATH_FAILED, SPECIAL_FILE, WHOLE_FILE_UNREAD},
+        strings::{BINARY_TARGET, PATH_FAILED, WHOLE_FILE_UNREAD},
     },
 };
 
@@ -44,6 +45,28 @@ pub(super) struct Prepared {
     pub(super) revision: String,
     pub(super) new_text: String,
     pub(super) delete: bool,
+}
+
+impl Prepared {
+    pub(super) fn as_write(&self) -> PreparedWrite<'_> {
+        let creates_file = self.original.text.is_empty()
+            && matches!(&self.target.payload, Payload::Patch(file) if file.create);
+        PreparedWrite {
+            path: &self.target.resolved,
+            kind: if self.delete {
+                PathWriteKind::Delete
+            } else if creates_file {
+                PathWriteKind::Create
+            } else {
+                PathWriteKind::Change
+            },
+            diff: self.diff(),
+        }
+    }
+
+    pub(super) fn diff(&self) -> String {
+        files::unified_diff(&self.target.display, &self.original.text, &self.new_text)
+    }
 }
 
 impl EditTool {
@@ -164,24 +187,12 @@ impl EditTool {
         call: &ToolCall,
         target: &Target,
     ) -> Result<(FileText, String), Box<ToolResult>> {
-        if let Ok(stat) = self.file_access.stat(&target.resolved).await {
-            let rejection = match &stat {
-                FileStat::Directory => {
-                    Some(t!(IS_DIRECTORY, path = target.display.as_str()).to_string())
-                }
-                FileStat::SpecialFile { kind } => Some(
-                    t!(
-                        SPECIAL_FILE,
-                        path = target.display.as_str(),
-                        kind = kind.as_str()
-                    )
-                    .to_string(),
-                ),
-                _ => None,
-            };
-            if let Some(message) = rejection {
-                return Err(self.rejection(call, target, message));
-            }
+        let stat = self.file_access.stat(&target.resolved).await;
+        if let Some(problem) = stat
+            .ok()
+            .and_then(|stat| stat.why_not_a_file(&target.display))
+        {
+            return Err(self.rejection(call, target, problem));
         }
         let bytes = self
             .read_existing(&target.resolved)

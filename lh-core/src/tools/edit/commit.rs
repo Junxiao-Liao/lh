@@ -114,11 +114,7 @@ impl EditTool {
         };
         if committed {
             self.after_write(file, mode);
-            diff.push_str(&files::unified_diff(
-                &file.target.display,
-                &file.original.text,
-                &file.new_text,
-            ));
+            diff.push_str(&file.diff());
         }
         FileWrite {
             path: file.target.display.clone(),
