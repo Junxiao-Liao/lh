@@ -11,12 +11,11 @@ use std::{
     time::Duration,
 };
 
-use process_wrap::std::ChildWrapper;
 use serde_json::{Value as Json, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::tools::bash::spawn_in_process_tree;
+use crate::tools::ProcessTree;
 
 use super::{
     protocol::{MAX_MESSAGE_BYTES, McpTransport, extract_jsonrpc_result},
@@ -31,7 +30,7 @@ pub(super) struct StdioMcpTransport {
     writer: Mutex<Option<mpsc::UnboundedSender<String>>>,
     pending: PendingMap,
     alive: Arc<AtomicBool>,
-    child: Mutex<Option<Box<dyn ChildWrapper>>>,
+    processes: Mutex<Option<ProcessTree>>,
 }
 
 impl StdioMcpTransport {
@@ -71,26 +70,24 @@ impl StdioMcpTransport {
         for (key, value) in &config.env {
             builder.env(key, value);
         }
-        let mut child =
-            spawn_in_process_tree(builder).map_err(|error| McpError::ConnectFailed {
+        let mut processes =
+            ProcessTree::spawn(builder).map_err(|error| McpError::ConnectFailed {
                 name: config.name.clone(),
                 detail: error.to_string(),
             })?;
-        let stdin = child
-            .stdin()
-            .take()
+        let stdin = processes
+            .take_stdin()
             .ok_or_else(|| McpError::ConnectFailed {
                 name: config.name.clone(),
                 detail: "stdin pipe unavailable".to_owned(),
             })?;
-        let stdout = child
-            .stdout()
-            .take()
+        let stdout = processes
+            .take_stdout()
             .ok_or_else(|| McpError::ConnectFailed {
                 name: config.name.clone(),
                 detail: "stdout pipe unavailable".to_owned(),
             })?;
-        if let Some(stderr) = child.stderr().take() {
+        if let Some(stderr) = processes.take_stderr() {
             spawn_stderr_drain(stderr);
         }
         let (writer_tx, writer_rx) = mpsc::unbounded_channel::<String>();
@@ -109,7 +106,7 @@ impl StdioMcpTransport {
             writer: Mutex::new(Some(writer_tx)),
             pending,
             alive,
-            child: Mutex::new(Some(child)),
+            processes: Mutex::new(Some(processes)),
         })
     }
 
@@ -140,15 +137,12 @@ impl StdioMcpTransport {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         fail_all_pending(&self.pending, &self.server_name);
-        if let Some(mut child) = self
-            .child
+        let processes = self
+            .processes
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take()
-        {
-            let _ = child.start_kill();
-            let _ = child.wait();
-        }
+            .take();
+        drop(processes);
     }
 }
 

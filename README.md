@@ -84,11 +84,13 @@ In `/config`, project values override global values; `subagents.general.enabled`
 | `<LH_DATA_DIR>/projects/<slug>-<hash16>/` | One project's configuration, memory, sessions and their output, deep research runs, and project-scoped extensions, skills, workflows and themes |
 | `<LH_DATA_DIR>/exports/` | Exported transcripts |
 | `<LH_CACHE_DIR>` | Sandbox runtime, MCP tool catalogs, and staging files |
-| `<LH_STATE_DIR>` | Crash log |
+| `<LH_STATE_DIR>` | Crash log, and a record of each command or MCP server process while it runs on the host |
 
 The directories default to the platform's own locations (XDG on Linux, `~/Library` on macOS, `%LOCALAPPDATA%\lh` on Windows) and the environment variables above override them.
 
 An existing `<workspace>/.agents/` is only read: its skills, extensions, dynamic workflows and themes are still discovered. The first time a project is opened, `lh` copies its old `.agents/config.db` and `.agents/memory/`; sessions and deep research runs stored there by earlier versions are not imported. Older database schemas upgrade in place on open, and a database written by a newer version is refused.
+
+Commands and MCP servers that `lh` started on the host stop when it exits, including when its terminal is closed or it is asked to terminate. If `lh` is killed or crashes instead, the next start of `lh` finds the recorded processes and stops the ones still running.
 
 At most once a day `lh` removes old data from the current project: by default sessions beyond the newest 100 and deep research runs beyond the newest 20, either of them after 90 days, and then output and the oldest entries while the project exceeds 512 MiB. Sessions in use are skipped. `lh storage prune` runs the same cleanup on demand, and `lh storage status` shows what is using space.
 

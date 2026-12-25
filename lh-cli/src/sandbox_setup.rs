@@ -7,7 +7,7 @@ use std::io::{IsTerminal, Write};
 use lh_core::api::config::ConfigurationKey;
 
 #[cfg(feature = "bundled")]
-use crate::cli_ui;
+use crate::{cli_ui, shutdown_signal::shutdown_requested};
 
 #[cfg(feature = "bundled")]
 pub fn run_sandbox_setup(image: Option<&str>, home: &Path) -> Result<String, String> {
@@ -52,9 +52,8 @@ async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, Str
     let cancel = CancellationToken::new();
     let signal_cancel = cancel.clone();
     let signal_task = tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            signal_cancel.cancel();
-        }
+        shutdown_requested().await;
+        signal_cancel.cancel();
     });
 
     let report = Box::pin(setup_sandbox(

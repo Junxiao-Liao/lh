@@ -3,6 +3,7 @@ pub(crate) mod ask;
 pub(crate) mod bash;
 pub(crate) mod edit;
 pub(crate) mod files;
+pub(crate) mod host_processes;
 pub(crate) mod memory;
 pub(crate) mod plan;
 pub(crate) mod read;
@@ -47,6 +48,7 @@ pub(crate) use bash::{
 pub use edit::{ApplyEffortKey, ApplyModelKey, EditMode, EditModeKey};
 pub(crate) use edit::{EditTool, hashline::EditSnapshots};
 pub(crate) use files::{FileAccess, FullReads, HostFileAccess, PathWriteLocks};
+pub(crate) use host_processes::{ProcessTree, stop_leftover_processes};
 pub(crate) use memory::MemoryTool;
 pub(crate) use plan::PlanTool;
 pub(crate) use read::ReadTool;

@@ -17,7 +17,7 @@ use crate::{
     },
     session::turn_loop::{SessionCapabilities, SessionRunner, TurnLoopError},
     store::{LazyDatabase, SessionId, TimestampMs},
-    tools::{ToolPolicy, approval},
+    tools::{ToolPolicy, approval, stop_leftover_processes},
 };
 
 use self::builders::build_catalog_fetcher_with_http;
@@ -93,6 +93,7 @@ impl WorkspaceRuntime {
             interrupt,
             now,
         } = config;
+        let _ = tokio::task::spawn_blocking(stop_leftover_processes).await;
         let project = open_project_database(&workspace_root);
         let user = open_user_database(&home);
         let auth = open_auth_database(&home);

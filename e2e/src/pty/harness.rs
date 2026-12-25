@@ -141,6 +141,10 @@ impl Pty {
         })
     }
 
+    pub fn process_id(&self) -> Option<u32> {
+        self.child.process_id()
+    }
+
     pub fn write(&mut self, data: &str) -> io::Result<()> {
         self.writer.write_all(data.as_bytes())?;
         self.writer.flush()
@@ -236,10 +240,7 @@ impl Pty {
                 Ok(bytes) => self.process_terminal_bytes(&bytes),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    if let Some(status) = self.child.try_wait()? {
-                        return Ok(status);
-                    }
-                    return Err(self.wait_timeout("child exit after stream disconnect"));
+                    thread::sleep(remaining.min(Duration::from_millis(10)));
                 }
             }
         }

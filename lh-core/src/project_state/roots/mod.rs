@@ -139,6 +139,10 @@ impl UserStateRoots {
         self.data_dir.join("exports")
     }
 
+    pub fn host_processes_dir(&self) -> PathBuf {
+        self.state_dir.join("host-processes")
+    }
+
     pub fn logs_dir(&self) -> PathBuf {
         self.state_dir.join("logs")
     }

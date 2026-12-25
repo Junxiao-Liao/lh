@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     io,
+    path::Path,
     process::{Command, ExitStatus},
     thread,
     time::{Duration, Instant},
@@ -130,6 +131,9 @@ pub fn descendant_pids(root_pid: u32) -> Vec<u32> {
     let root = sysinfo::Pid::from_u32(root_pid);
     let mut children_by_parent: HashMap<sysinfo::Pid, Vec<sysinfo::Pid>> = HashMap::new();
     for (pid, process) in system.processes() {
+        if process.thread_kind().is_some() {
+            continue;
+        }
         if let Some(parent) = process.parent() {
             children_by_parent.entry(parent).or_default().push(*pid);
         }
@@ -150,20 +154,22 @@ pub fn descendant_pids(root_pid: u32) -> Vec<u32> {
     descendants
 }
 
-pub fn wait_for_descendants(root_pid: u32, timeout: Duration) -> Vec<u32> {
+pub fn wait_for_pid_file(path: &Path, timeout: Duration) -> u32 {
     let deadline = Instant::now() + timeout;
-    let mut backoff = Duration::from_millis(15);
     loop {
-        let descendants = descendant_pids(root_pid);
-        if !descendants.is_empty() {
-            return descendants;
+        let recorded = std::fs::read_to_string(path).unwrap_or_default();
+        if let Some(pid) = recorded
+            .strip_suffix('\n')
+            .and_then(|text| text.trim().parse::<u32>().ok())
+        {
+            return pid;
         }
         assert!(
             Instant::now() < deadline,
-            "descendant processes for pid {root_pid} never appeared within {timeout:?}"
+            "no process id was written to {} within {timeout:?}",
+            path.display()
         );
-        thread::sleep(backoff);
-        backoff = (backoff * 2).min(Duration::from_millis(100));
+        thread::sleep(Duration::from_millis(20));
     }
 }
 

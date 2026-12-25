@@ -130,3 +130,55 @@ pub(super) fn evaluate_pwsh_probe(probe: PwshProbeResult) -> Result<(), Platform
 pub(super) fn is_missing_pwsh_spawn(shell: PlatformShell, error: &std::io::Error) -> bool {
     shell == PlatformShell::Pwsh && error.kind() == std::io::ErrorKind::NotFound
 }
+
+#[cfg(not(windows))]
+pub fn verify_platform_shell() -> Result<(), PlatformShellError> {
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn verify_platform_shell() -> Result<(), PlatformShellError> {
+    use std::process::{Command, Stdio};
+
+    let output = Command::new("pwsh")
+        .args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$PSVersionTable.PSVersion.Major",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output();
+    let probe = match output {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => PwshProbeResult::Missing,
+        Err(error) => PwshProbeResult::Failed {
+            detail: error.to_string(),
+        },
+        Ok(output) if !output.status.success() => {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            let detail = if stderr.is_empty() {
+                t!(
+                    super::super::strings::EXIT_STATUS,
+                    status = output.status.to_string()
+                )
+                .to_string()
+            } else {
+                stderr
+            };
+            PwshProbeResult::Failed { detail }
+        }
+        Ok(output) => {
+            let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+            match parse_pwsh_major_output(&stdout) {
+                Some(major_version) => PwshProbeResult::Found { major_version },
+                None => PwshProbeResult::Unreadable {
+                    output: stdout.trim().to_owned(),
+                },
+            }
+        }
+    };
+    evaluate_pwsh_probe(probe)
+}

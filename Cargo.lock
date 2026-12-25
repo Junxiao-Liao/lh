@@ -3640,6 +3640,7 @@ dependencies = [
  "jsonwebtoken",
  "microsandbox",
  "mlua",
+ "nix 0.31.3",
  "process-wrap",
  "rand 0.9.5",
  "reqwest",
@@ -3648,6 +3649,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "similar",
+ "sysinfo",
  "toasty",
  "toasty-core",
  "toasty-driver-turso",
@@ -7270,7 +7272,6 @@ dependencies = [
  "libc",
  "memchr",
  "ntapi",
- "rayon",
  "windows 0.57.0",
 ]
 

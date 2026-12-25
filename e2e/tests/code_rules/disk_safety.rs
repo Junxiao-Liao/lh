@@ -13,6 +13,7 @@ const APPROVED_FS_WRITE_FILES: &[&str] = &[
     "lh-core/src/store/connect.rs",
     "lh-core/src/store/lease/file_lock.rs",
     "lh-core/src/store/maintenance/inspect.rs",
+    "lh-core/src/tools/host_processes/process_record.rs",
     "lh-cli/src/ext/official/mod.rs",
     "lh-cli/src/terminal/crash_log.rs",
     "lh-cli/src/update/archive.rs",

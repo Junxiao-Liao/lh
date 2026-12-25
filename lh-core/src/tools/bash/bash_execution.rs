@@ -10,17 +10,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-use process_wrap::std::ChildWrapper;
 use tokio_util::sync::CancellationToken;
 
-use super::super::results::{OutputLimits, OutputSpool, OutputTail};
+use super::super::{
+    host_processes::ProcessTree,
+    results::{OutputLimits, OutputSpool, OutputTail},
+};
 use super::{
     bash_capture::OutputCapture,
     platform_shell::{
         PlatformShell, is_missing_pwsh_spawn, minimal_environment_keys, pwsh_missing_error_io,
         shell_invocation,
     },
-    process_tree::{signaled_exit, spawn_in_process_tree},
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
@@ -67,20 +68,11 @@ pub struct RawRun {
 pub(super) type ProgressFn = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub(super) struct HostCommand {
-    child: Option<Box<dyn ChildWrapper>>,
+    processes: ProcessTree,
     capture: Arc<Mutex<OutputCapture>>,
     terminate: Arc<AtomicBool>,
     limits: OutputLimits,
     pipes: u8,
-}
-
-impl Drop for HostCommand {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.start_kill();
-            let _ = child.wait();
-        }
-    }
 }
 
 impl HostCommand {
@@ -105,13 +97,13 @@ impl HostCommand {
         interrupt: &AtomicBool,
         cancel: &CancellationToken,
     ) -> RawRun {
-        let exit = match self.child.as_mut() {
-            Some(child) => {
-                wait_for_exit(child.as_mut(), timeout, interrupt, &self.terminate, cancel)
-            }
-            None => RawExit::Unobserved,
-        };
-        self.child = None;
+        let exit = wait_for_exit(
+            &mut self.processes,
+            timeout,
+            interrupt,
+            &self.terminate,
+            cancel,
+        );
         drain_readers(&self.capture, self.pipes);
         let mut capture = lock(&self.capture);
         let (tail, spool, spool_failed) = capture.finish(self.limits);
@@ -144,14 +136,14 @@ pub(super) fn spawn_command(spec: SpawnCommandSpec<'_>) -> std::io::Result<HostC
         spool,
         progress,
     } = spec;
-    let mut child = spawn(command, working_directory, environment)?;
+    let mut processes = spawn(command, working_directory, environment)?;
     let capture = Arc::new(Mutex::new(match spool {
         Some(spool) => OutputCapture::with_spool(limits, spool),
         None => OutputCapture::new(limits),
     }));
-    let pipes = spawn_readers(child.as_mut(), &capture, spool_path, progress);
+    let pipes = spawn_readers(&mut processes, &capture, spool_path, progress);
     Ok(HostCommand {
-        child: Some(child),
+        processes,
         capture,
         terminate: Arc::new(AtomicBool::new(false)),
         limits,
@@ -249,8 +241,8 @@ pub(crate) fn run_program(spec: RunProgramSpec<'_>) -> RawRun {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     environment.apply(&mut builder, shell);
-    let mut child = match spawn_in_process_tree(builder) {
-        Ok(child) => child,
+    let mut processes = match ProcessTree::spawn(builder) {
+        Ok(processes) => processes,
         Err(source) => {
             return RawRun {
                 tail: OutputTail::new(limits),
@@ -261,9 +253,9 @@ pub(crate) fn run_program(spec: RunProgramSpec<'_>) -> RawRun {
         }
     };
     let capture = Arc::new(Mutex::new(OutputCapture::new(limits)));
-    let pipes = spawn_readers(child.as_mut(), &capture, spool_path, progress);
+    let pipes = spawn_readers(&mut processes, &capture, spool_path, progress);
     HostCommand {
-        child: Some(child),
+        processes,
         capture,
         terminate: Arc::new(AtomicBool::new(false)),
         limits,
@@ -276,7 +268,7 @@ fn spawn(
     command: &str,
     working_directory: &Path,
     environment: CommandEnvironment,
-) -> std::io::Result<Box<dyn ChildWrapper>> {
+) -> std::io::Result<ProcessTree> {
     let shell = PlatformShell::current();
     let (program, args) = shell_invocation(shell, command);
     let mut builder = Command::new(program);
@@ -287,7 +279,7 @@ fn spawn(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     environment.apply(&mut builder, shell);
-    spawn_in_process_tree(builder).map_err(|error| {
+    ProcessTree::spawn(builder).map_err(|error| {
         if is_missing_pwsh_spawn(shell, &error) {
             pwsh_missing_error_io()
         } else {
@@ -297,13 +289,13 @@ fn spawn(
 }
 
 fn spawn_readers(
-    child: &mut dyn ChildWrapper,
+    processes: &mut ProcessTree,
     capture: &Arc<Mutex<OutputCapture>>,
     spool_path: &Path,
     progress: ProgressFn,
 ) -> u8 {
     let mut pipes = 0;
-    if let Some(stream) = child.stdout().take() {
+    if let Some(stream) = processes.take_stdout() {
         pipes += 1;
         spawn_reader(
             stream,
@@ -312,7 +304,7 @@ fn spawn_readers(
             Arc::clone(&progress),
         );
     }
-    if let Some(stream) = child.stderr().take() {
+    if let Some(stream) = processes.take_stderr() {
         pipes += 1;
         spawn_reader(
             stream,
@@ -354,7 +346,7 @@ fn spawn_reader(
 }
 
 fn wait_for_exit(
-    child: &mut dyn ChildWrapper,
+    processes: &mut ProcessTree,
     timeout: Option<Duration>,
     interrupt: &AtomicBool,
     terminate: &AtomicBool,
@@ -362,12 +354,11 @@ fn wait_for_exit(
 ) -> RawExit {
     let deadline = timeout.map(|timeout| Instant::now() + timeout);
     loop {
-        match child.try_wait() {
+        match processes.try_wait() {
             Ok(Some(status)) => return exited(status),
             Ok(None) => {}
             Err(_) => {
-                let _ = child.start_kill();
-                let _ = child.wait();
+                processes.terminate();
                 return RawExit::Unobserved;
             }
         }
@@ -375,13 +366,11 @@ fn wait_for_exit(
             || terminate.load(Ordering::Relaxed)
             || cancel.is_cancelled()
         {
-            let _ = child.start_kill();
-            let _ = child.wait();
+            processes.terminate();
             return RawExit::Interrupted { started: true };
         }
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            let _ = child.start_kill();
-            let _ = child.wait();
+            processes.terminate();
             return RawExit::TimedOut {
                 seconds: timeout.map_or(0, |timeout| timeout.as_secs()),
             };
@@ -395,6 +384,21 @@ fn exited(status: ExitStatus) -> RawExit {
         Some(code) => RawExit::Exited { code },
         None => signaled_exit(&status),
     }
+}
+
+#[cfg(unix)]
+fn signaled_exit(status: &ExitStatus) -> RawExit {
+    use std::os::unix::process::ExitStatusExt;
+
+    match status.signal() {
+        Some(signal) => RawExit::Signaled { signal },
+        None => RawExit::Unobserved,
+    }
+}
+
+#[cfg(not(unix))]
+fn signaled_exit(_status: &ExitStatus) -> RawExit {
+    RawExit::Unobserved
 }
 
 fn drain_readers(capture: &Mutex<OutputCapture>, pipes: u8) {

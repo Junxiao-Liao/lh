@@ -9,7 +9,9 @@ use lh_e2e::fixtures::TestFixture;
 #[cfg(unix)]
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 #[cfg(unix)]
-use lh_e2e::process::{ChildGuard, descendant_pids, wait_for_descendants, wait_for_pids_gone};
+use lh_e2e::process::{
+    ChildGuard, descendant_pids, pid_exists, wait_for_pid_file, wait_for_pids_gone,
+};
 #[cfg(unix)]
 use serde_json::json;
 
@@ -28,7 +30,7 @@ fn assert_nested_cancel_reaps_process_tree(
             MockTurnReply::ToolCall {
                 call_id: "nested_bash".to_owned(),
                 name: "bash".to_owned(),
-                args: json!({ "command": "sh -c 'sleep 30 & wait'" }),
+                args: json!({ "command": "sh -c 'sleep 30 & echo $! > sleeper.pid; wait'" }),
             },
             MockTurnReply::Text {
                 text: "unreachable after cancellation".to_owned(),
@@ -45,10 +47,11 @@ fn assert_nested_cancel_reaps_process_tree(
         .stderr(Stdio::piped());
     let mut child = ChildGuard::spawn(command).unwrap();
     let root_pid = child.id();
-    let descendants = wait_for_descendants(root_pid, Duration::from_secs(8));
+    let sleeper = wait_for_pid_file(&fixture.root.join("sleeper.pid"), Duration::from_secs(8));
+    let descendants = descendant_pids(root_pid);
     assert!(
-        !descendants.is_empty(),
-        "nested bash descendants never appeared"
+        descendants.contains(&sleeper) && pid_exists(sleeper),
+        "nested sleep {sleeper} is not a running descendant: {descendants:?}"
     );
     for _ in 0..signal_count {
         nix::sys::signal::kill(nix::unistd::Pid::from_raw(root_pid as i32), signal).unwrap();
