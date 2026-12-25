@@ -22,6 +22,14 @@ pub(crate) fn enable_backend(fixture: &TestFixture, name: &str, settings: &[&str
 }
 
 pub(crate) fn call_tools(fixture: &TestFixture, calls: &[(&str, Value)]) -> Vec<String> {
+    call_tools_with_environment(fixture, calls, &[])
+}
+
+pub(crate) fn call_tools_with_environment(
+    fixture: &TestFixture,
+    calls: &[(&str, Value)],
+    environment: &[(&str, &str)],
+) -> Vec<String> {
     let call_id = |index: usize| format!("call-{index}");
     let mut turns: Vec<MockTurnReply> = calls
         .iter()
@@ -39,7 +47,12 @@ pub(crate) fn call_tools(fixture: &TestFixture, calls: &[(&str, Value)]) -> Vec<
     let server = MockLlmServer::start(turns, "ALLOW");
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model_blocking("mock/m1");
-    fixture.run_exec(&["--json", "--allow-mutations", "call the web tools"]);
+    let output = fixture.run_exec_raw(
+        &["--json", "--allow-mutations", "call the web tools"],
+        None,
+        environment,
+    );
+    assert!(output.status.success(), "{output:?}");
     (0..calls.len())
         .map(|index| tool_output(&server, &call_id(index)))
         .collect()

@@ -14,6 +14,13 @@ local function split_command(text)
     return program, base_args
 end
 
+local function extract_mode(requested)
+    if requested == "fetch" or requested == "stealthy-fetch" then
+        return "fetch"
+    end
+    return "get"
+end
+
 local schema = {
     type = "object",
     properties = {
@@ -23,7 +30,8 @@ local schema = {
         },
         mode = {
             type = "string",
-            description = "Optional fetch mode override (get, fetch, stealthy-fetch)",
+            enum = { "get", "fetch" },
+            description = "Optional fetch mode override: get sends a plain HTTP request, fetch renders the page in a browser",
         },
     },
     required = { "url" },
@@ -39,9 +47,9 @@ register_tool(
         if type(url) ~= "string" or not url:match("^https?://") then
             error("scrapling_fetch requires an http:// or https:// url string")
         end
-        local command = get_config("command") or "uvx --from scrapling scrapling"
+        local command = get_config("command") or "uvx --from scrapling[shell] scrapling"
         local program, argv = split_command(tostring(command))
-        local mode = tostring(args.mode or get_config("mode") or "get")
+        local mode = extract_mode(args.mode or get_config("mode"))
         local headless = get_config("headless")
         if headless == nil then
             headless = true
@@ -51,7 +59,8 @@ register_tool(
         argv[#argv + 1] = "extract"
         argv[#argv + 1] = mode
         argv[#argv + 1] = url
-        if mode ~= "get" and not headless then
+        argv[#argv + 1] = "{{output_file}}"
+        if mode == "fetch" and not headless then
             argv[#argv + 1] = "--no-headless"
         end
 
@@ -59,15 +68,21 @@ register_tool(
             program = program,
             args = argv,
             timeout_secs = timeout_secs,
+            output_file_extension = "md",
         })
+        local message = tostring(run.output or "")
         if tonumber(run.exit_code) ~= 0 then
-            error("scrapling exited with code " .. tostring(run.exit_code) .. ": " .. tostring(run.output or ""))
+            error("scrapling exited with code " .. tostring(run.exit_code) .. ": " .. message)
+        end
+        if type(run.output_file_content) ~= "string" then
+            error("scrapling saved no page content: " .. message)
         end
         return {
             final_url = url,
             mode = mode,
             backend = "scrapling",
-            text = tostring(run.output or ""),
+            complete = not run.output_file_truncated,
+            text = run.output_file_content,
         }
     end,
     "web_fetch"
