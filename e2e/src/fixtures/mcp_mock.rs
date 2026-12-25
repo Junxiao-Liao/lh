@@ -14,14 +14,22 @@ use axum::{
     response::Response,
     routing::post,
 };
+use futures_util::stream;
 use serde_json::{Value, json};
 
 use crate::mock_llm::{MockLlmServer, ServerHandle};
 
 use super::workspace::TestFixture;
 
+#[derive(Clone, Copy)]
+pub enum ConnectionLoss {
+    BeforeTheAnswer,
+    WithinTheAnswer,
+}
+
 struct McpMockState {
     calls: Mutex<Vec<Value>>,
+    next_connection_loss: Mutex<Option<ConnectionLoss>>,
     headers: Mutex<Vec<Vec<(String, String)>>>,
     session: AtomicU64,
     tools: Vec<Value>,
@@ -43,6 +51,7 @@ impl MockMcpHttpServer {
     pub fn start(tools: Vec<Value>) -> Self {
         let state = Arc::new(McpMockState {
             calls: Mutex::new(Vec::new()),
+            next_connection_loss: Mutex::new(None),
             headers: Mutex::new(Vec::new()),
             session: AtomicU64::new(1),
             tools,
@@ -91,6 +100,14 @@ impl MockMcpHttpServer {
             .filter(|(header, _)| header.eq_ignore_ascii_case(name))
             .map(|(_, value)| value.clone())
             .collect()
+    }
+
+    pub fn lose_next_tool_call(&self, loss: ConnectionLoss) {
+        *self
+            .state
+            .next_connection_loss
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(loss);
     }
 
     pub fn forget_sessions(&self) {
@@ -186,6 +203,14 @@ async fn mcp_http_handler(
             "tools": state.tools,
         }),
         "tools/call" => {
+            let loss = state
+                .next_connection_loss
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
+            if let Some(loss) = loss {
+                return lose_connection(loss);
+            }
             let name = request["params"]["name"].as_str().unwrap_or("unknown");
             let arguments = &request["params"]["arguments"];
             json!({
@@ -213,6 +238,21 @@ async fn mcp_http_handler(
         }),
         &session_id,
     )
+}
+
+fn lose_connection(loss: ConnectionLoss) -> Response {
+    match loss {
+        ConnectionLoss::BeforeTheAnswer => std::panic::resume_unwind(Box::new("connection lost")),
+        ConnectionLoss::WithinTheAnswer => {
+            let start = Ok(Bytes::from_static(b"{\"jsonrpc\":\"2.0\","));
+            let failure = Err(std::io::Error::other("connection lost"));
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from_stream(stream::iter([start, failure])))
+                .unwrap_or_else(|error| panic!("failed to build MCP broken response: {error}"))
+        }
+    }
 }
 
 fn mcp_json_response(payload: &Value, session_id: &str) -> Response {
