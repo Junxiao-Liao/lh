@@ -5,7 +5,8 @@ use super::{QuestionEntryState, QuestionFocus, QuestionInputOutcome, QuestionVie
 use crate::{
     composer::Editor,
     question::strings::{
-        EMPTY_ANSWER, EMPTY_MULTI_SELECTION, NOTE_SUFFIX, REVIEW_EMPTY_ERROR, REVIEW_UNANSWERED,
+        DISCARD_HINT, EMPTY_ANSWER, EMPTY_MULTI_SELECTION, NOTE_SUFFIX, REVIEW_EMPTY_ERROR,
+        REVIEW_UNANSWERED,
     },
 };
 
@@ -159,31 +160,24 @@ impl QuestionView {
         }
     }
 
-    pub fn quick_select(&mut self, ch: char) -> QuestionInputOutcome {
-        if self.is_editing_text() {
-            return QuestionInputOutcome::Pending;
-        }
-        let Some(digit) = ch.to_digit(10) else {
-            return QuestionInputOutcome::Pending;
-        };
-        if digit < 1 {
-            return QuestionInputOutcome::Pending;
-        }
-        let index = (digit - 1) as usize;
+    pub fn select_row(&mut self, index: usize) -> bool {
         if self.is_in_review() {
-            if index < 2 {
-                self.review_selected = index;
-                return self.confirm_review();
+            if index > 1 {
+                return false;
             }
-            return QuestionInputOutcome::Pending;
+            self.review_selected = index;
+            return true;
         }
-        let choice_count = self
-            .current_entry()
-            .map_or(0, QuestionEntryState::choice_count);
-        if index < choice_count {
-            return self.activate_row(index);
-        }
-        QuestionInputOutcome::Pending
+        let Some(entry) = self
+            .current_entry_mut()
+            .filter(|entry| index < entry.row_count())
+        else {
+            return false;
+        };
+        entry.cursor = index;
+        self.validation_message = None;
+        self.scroll_to_selection = true;
+        true
     }
 
     pub fn enter_custom_answer(&mut self) {
@@ -225,25 +219,24 @@ impl QuestionView {
     }
 
     pub fn leave_editor_or_cancel(&mut self) -> QuestionInputOutcome {
-        if self.is_in_review() {
-            return QuestionInputOutcome::Answer(QuestionAnswer::Cancelled);
-        }
         let has_options = self
             .current_entry()
             .is_some_and(QuestionEntryState::has_options);
-        match self.focus {
-            QuestionFocus::Note => {
-                self.close_note();
-                QuestionInputOutcome::Pending
-            }
-            QuestionFocus::CustomAnswer if has_options => {
-                self.focus = QuestionFocus::Options;
-                self.validation_message = None;
-                QuestionInputOutcome::Pending
-            }
-            QuestionFocus::Options | QuestionFocus::CustomAnswer => {
-                QuestionInputOutcome::Answer(QuestionAnswer::Cancelled)
-            }
+        if self.is_editing_text() && has_options {
+            self.close_note();
+            return QuestionInputOutcome::Pending;
+        }
+        if !self.discard_asked && self.items.iter().any(QuestionEntryState::has_input) {
+            self.discard_asked = true;
+            self.validation_message = Some(t!(DISCARD_HINT).to_string());
+            return QuestionInputOutcome::Pending;
+        }
+        QuestionInputOutcome::Answer(QuestionAnswer::Cancelled)
+    }
+
+    pub fn keep_answers(&mut self) {
+        if std::mem::take(&mut self.discard_asked) {
+            self.validation_message = None;
         }
     }
 
@@ -296,16 +289,6 @@ impl QuestionView {
             QuestionFocus::CustomAnswer => Some(&mut entry.custom_editor),
             QuestionFocus::Note => Some(&mut entry.note_editor),
         }
-    }
-
-    pub fn will_commit_immediately(&self, index: usize) -> bool {
-        if self.is_in_review() {
-            return true;
-        }
-        let Some(entry) = self.current_entry() else {
-            return false;
-        };
-        !entry.item.allow_multiple && self.hide_submit_tab() && index < entry.item.options.len()
     }
 
     fn confirm_custom_answer(&mut self) -> QuestionInputOutcome {

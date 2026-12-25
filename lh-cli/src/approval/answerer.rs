@@ -1,5 +1,5 @@
 use lh_core::api::tools::{
-    Action, Answer, AnswerError, Answerer, ApprovalPrompt, ExecutionLocation, GrantScope,
+    Action, Answer, AnswerError, Answerer, ApprovalPrompt, GrantKey, GrantScope,
 };
 use rust_i18n::t;
 use tokio::sync::{mpsc, oneshot};
@@ -13,8 +13,8 @@ use crate::app::state::EngineMessage;
 pub struct ApprovalRequest {
     pub action: Action,
     pub reason: String,
-    pub location: ExecutionLocation,
     pub scopes: Vec<GrantScope>,
+    pub always: Option<GrantKey>,
 }
 
 impl ApprovalRequest {
@@ -22,10 +22,16 @@ impl ApprovalRequest {
         Self {
             action: prompt.action.clone(),
             reason: prompt.verdict.reason().to_owned(),
-            location: prompt.location,
             scopes: prompt.scopes.to_vec(),
+            always: always_key(prompt).cloned(),
         }
     }
+}
+
+pub fn always_key<'a>(prompt: &ApprovalPrompt<'a>) -> Option<&'a GrantKey> {
+    prompt
+        .grant_key
+        .filter(|_| prompt.scopes.iter().any(|scope| *scope != GrantScope::Once))
 }
 
 pub type ApprovalChannel = mpsc::UnboundedSender<EngineMessage>;

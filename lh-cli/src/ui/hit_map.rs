@@ -36,7 +36,6 @@ pub enum HitTarget {
     QuestionTab(usize),
     QuestionOption(usize),
     QuestionNote,
-    TrustChoice(usize),
     ModelRow(usize),
     ModelEffortOption(usize),
     OnboardingStep(usize),

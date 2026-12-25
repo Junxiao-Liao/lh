@@ -4,6 +4,7 @@ pub const MIN_WIDTH: u16 = 40;
 pub const MIN_HEIGHT: u16 = 8;
 pub const MAX_COMPOSER_LINES: u16 = 10;
 pub const MAX_FOOTER_LINES: u16 = 4;
+const DOCK_FIRST_BELOW_HEIGHT: u16 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -39,7 +40,8 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
         has_toast,
         dock_lines,
     } = *spec;
-    let header_h = if height >= 3 { 1 } else { 0 };
+    let dock_first = dock_lines > 0 && height < DOCK_FIRST_BELOW_HEIGHT;
+    let header_h = u16::from(height >= 3 && !dock_first);
     let header_rule_h = u16::from(height >= 9 && header_h > 0);
     let status_h = if height >= 2 { 1 } else { 0 };
     let show_rules = height >= 9;
@@ -66,8 +68,16 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
         composer_lines.clamp(1, max_composer)
     };
 
+    let min_transcript = if dock_first { 0 } else { 2 };
     let max_dock = height.saturating_sub(
-        header_h + header_rule_h + status_h + rules_h + toast_h + footer_h + composer_h + 2,
+        header_h
+            + header_rule_h
+            + status_h
+            + rules_h
+            + toast_h
+            + footer_h
+            + composer_h
+            + min_transcript,
     );
     let dock_h = dock_lines.min(max_dock);
 

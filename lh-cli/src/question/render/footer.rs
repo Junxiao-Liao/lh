@@ -15,7 +15,7 @@ use crate::{
     },
     theme::Theme,
     transcript::display_width,
-    ui::{PanelTone, box_lines, filled_style, render_input_line},
+    ui::{PanelTone, box_lines, filled_style, glyphs::FOCUS_GUTTER, render_input_line},
 };
 
 pub(super) struct PinnedChoiceHit {
@@ -34,6 +34,7 @@ pub(super) struct PinnedFooter {
 
 pub(super) fn render_pinned_footer(
     view: &QuestionView,
+    ready: bool,
     width: usize,
     theme: &Theme,
 ) -> PinnedFooter {
@@ -49,7 +50,7 @@ pub(super) fn render_pinned_footer(
         )));
     }
     if view.is_in_review() {
-        return render_review_footer(lines, view, theme);
+        return render_review_footer(lines, view, ready, theme);
     }
     let Some(entry) = view.current_entry() else {
         return PinnedFooter {
@@ -158,6 +159,7 @@ fn push_input_box_footer(
 fn render_review_footer(
     mut lines: Vec<Line<'static>>,
     view: &QuestionView,
+    ready: bool,
     theme: &Theme,
 ) -> PinnedFooter {
     let row = lines.len() as u16;
@@ -170,11 +172,11 @@ fn render_review_footer(
             spans.push(Span::raw("  "));
             col += 2;
         }
-        let focused = view.review_selected == index;
+        let focused = ready && view.review_selected == index;
         let token = format!("[{}] {}", index + 1, label);
         let start = col as u16;
         if focused {
-            let text = format!(" ▸ {token} ");
+            let text = format!(" {FOCUS_GUTTER}{token} ");
             col += display_width(&text);
             spans.push(Span::styled(text, filled_style(theme)));
         } else {

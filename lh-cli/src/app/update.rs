@@ -12,6 +12,17 @@ pub use super::{
 };
 
 pub fn update(state: &mut AppState, event: Event) -> Vec<Effect> {
+    let now = crate::engine::unix_ms();
+    state.drop_withdrawn_requests(now);
+    let covered = state.has_overlay();
+    let effects = handle_event(state, event);
+    if covered && !state.has_overlay() {
+        state.user_requests.restart_grace(now);
+    }
+    effects
+}
+
+fn handle_event(state: &mut AppState, event: Event) -> Vec<Effect> {
     match event {
         Event::Engine(message) => handle_engine(state, message),
         Event::Input(input) => handle_input(state, input),

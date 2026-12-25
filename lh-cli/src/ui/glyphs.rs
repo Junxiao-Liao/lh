@@ -45,6 +45,7 @@ pub const FAIL: &str = "✗";
 pub const WARN: &str = "!";
 pub const INFO: &str = "·";
 pub const SKIP: &str = "–";
+pub const SKIPPED_LINES: &str = "⋯";
 
 pub const HAIRLINE: &str = "─";
 pub const ELLIPSIS: &str = "…";

@@ -71,6 +71,8 @@ lh uninstall
 
 There is no `/setup` command: an unconfigured interactive launch opens onboarding automatically, and later changes belong in `/config`, `/login`, `/model`, and `/effort`.
 
+Approvals and questions open above the composer. The arrow keys or a digit choose, and only `Enter` or a click answers; anything else you type goes to the composer, and `Esc` leaves the draft to answer. An approval shows the whole command, diff, task or arguments, and names what an `always` choice remembers. The `manual` mode asks every time and remembers nothing.
+
 Running background commands and subagents are listed below the composer. Press `Down` there, or click `tasks`, to select one. Up to two lines show its full title and why it failed; `Enter` shows a command's output or opens a subagent's conversation read-only, with the whole reason (`Esc` goes back), `x` cancels a running subagent, and `r` resumes a failed or interrupted one.
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.

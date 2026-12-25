@@ -16,7 +16,8 @@ use crate::{
     commands,
     keymap::Action,
     tasks::{can_cancel, can_resume},
-    terminal::{Input, Key, MouseAction},
+    terminal::{Input, Key},
+    user_requests,
 };
 
 const DOUBLE_ESC_WINDOW_MS: u64 = 500;
@@ -35,34 +36,16 @@ pub(crate) fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
             if state.has_overlay() {
                 return overlay_input::handle_overlay_paste(state, &text);
             }
+            if user_requests::paste_into_request(state, &text) {
+                return Vec::new();
+            }
             if let Some(session) = state.active_session_mut() {
                 session.composer.paste(&text);
                 return sync_inline_menu(state);
             }
             Vec::new()
         }
-        Input::Mouse(mouse) => {
-            if state.has_overlay() {
-                return overlay_input::handle_overlay_mouse(state, mouse.action);
-            }
-            match mouse.action {
-                MouseAction::ScrollUp => {
-                    if let Some(session) = state.active_session_mut() {
-                        session.transcript.scroll_up(3);
-                    }
-                    Vec::new()
-                }
-                MouseAction::ScrollDown => {
-                    if let Some(session) = state.active_session_mut() {
-                        session.transcript.scroll_down(3);
-                    }
-                    Vec::new()
-                }
-                MouseAction::Down | MouseAction::Drag | MouseAction::Up | MouseAction::Move => {
-                    Vec::new()
-                }
-            }
-        }
+        Input::Mouse(_) => Vec::new(),
         Input::Key(key) => {
             if key != Key::Esc {
                 state.last_empty_esc_ms = None;
@@ -71,10 +54,10 @@ pub(crate) fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
                 state.last_ctrl_c_ms = None;
             }
             if state.has_overlay() {
-                overlay_input::handle_overlay(state, key)
-            } else {
-                handle_composer(state, key)
+                return overlay_input::handle_overlay(state, key);
             }
+            user_requests::handle_request_key(state, key)
+                .unwrap_or_else(|| handle_composer(state, key))
         }
     }
 }

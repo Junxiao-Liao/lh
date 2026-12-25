@@ -1,0 +1,294 @@
+use std::fs;
+
+use lh_e2e::fixtures::TestFixture;
+use lh_e2e::mock_llm::{MockLlmServer, tool_output};
+use lh_e2e::pty::{wait_for, wait_for_screen};
+use serde_json::json;
+
+use super::{final_text, spawn_asking, tool_call};
+
+const NEEDS_DECISION: &str = "REVIEW\nneeds your decision";
+
+#[test]
+fn an_approval_shows_the_whole_command_and_its_end() {
+    let fixture = TestFixture::new("approval-command");
+    let long_line = format!("echo {}; echo end-of-line", "word ".repeat(40));
+    let script = (1..=20)
+        .map(|step| format!("echo step {step}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let server = MockLlmServer::start(
+        vec![
+            tool_call("wide", "bash", json!({ "command": long_line })),
+            tool_call(
+                "long",
+                "bash",
+                json!({ "command": format!("{script}\necho very-last-step") }),
+            ),
+            final_text("Understood."),
+        ],
+        NEEDS_DECISION,
+    );
+    let mut pty = spawn_asking(&fixture, &server, "manual", (60, 20));
+    wait_for(&mut pty, "/model");
+    pty.write("run it\r").unwrap();
+    let wide = wait_for(&mut pty, "enter confirm");
+    assert!(wide.contains("needs your decision"), "{wide}");
+    assert!(wide.contains("end-of-line"), "{wide}");
+    pty.write("\x1b").unwrap();
+
+    let long = wait_for_screen(
+        &mut pty,
+        |text| text.contains("echo step 1") && text.contains("enter confirm"),
+        "the second approval opens",
+    );
+    assert!(long.contains("more lines"), "{long}");
+    assert!(!long.contains("very-last-step"), "{long}");
+    pty.write("\x1b[F").unwrap();
+    let end = wait_for(&mut pty, "echo very-last-step");
+    assert!(end.contains("lines above"), "{end}");
+    assert!(
+        end.contains("1 allow once") && end.contains("esc deny"),
+        "{end}"
+    );
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Understood.");
+}
+
+#[test]
+fn an_edit_is_shown_as_a_diff_and_asked_only_when_it_can_succeed() {
+    let fixture = TestFixture::new("approval-edit");
+    let before = "select 1;\n-- old remark\nselect 2;\n";
+    fs::write(fixture.root.join("query.sql"), before).unwrap();
+    let server = MockLlmServer::start(
+        vec![
+            tool_call(
+                "missing",
+                "edit",
+                json!({ "files": [{ "path": "query.sql", "edits": [
+                    { "old_text": "not in the file", "new_text": "x" }
+                ] }] }),
+            ),
+            tool_call(
+                "change",
+                "edit",
+                json!({ "files": [{ "path": "query.sql", "edits": [
+                    { "old_text": "-- old remark\n", "new_text": "-- new remark\n" }
+                ] }] }),
+            ),
+            tool_call(
+                "create",
+                "write",
+                json!({ "path": "notes.txt", "content": "first line\nsecond line\n" }),
+            ),
+            final_text("All changed."),
+        ],
+        NEEDS_DECISION,
+    );
+    let mut pty = spawn_asking(&fixture, &server, "manual", (100, 36));
+    wait_for(&mut pty, "/model");
+    pty.write("change the remark\r").unwrap();
+
+    let change = wait_for(&mut pty, "enter confirm");
+    assert!(change.contains("Change query.sql?"), "{change}");
+    assert!(change.contains("- -- old remark"), "{change}");
+    assert!(change.contains("+ -- new remark"), "{change}");
+    assert!(tool_output(&server, "missing").contains("not found"));
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("query.sql")).unwrap(),
+        before
+    );
+    pty.write("\r").unwrap();
+
+    let create = wait_for_screen(
+        &mut pty,
+        |text| text.contains("Create notes.txt?") && text.contains("enter confirm"),
+        "the new file is asked for",
+    );
+    assert!(create.contains("+ first line"), "{create}");
+    assert!(create.contains("+ second line"), "{create}");
+    assert!(!fixture.root.join("notes.txt").exists());
+    pty.write("\r").unwrap();
+
+    let done = wait_for(&mut pty, "All changed.");
+    assert!(done.contains("edit query.sql"), "{done}");
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("query.sql")).unwrap(),
+        "select 1;\n-- new remark\nselect 2;\n"
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("notes.txt")).unwrap(),
+        "first line\nsecond line\n"
+    );
+}
+
+#[test]
+fn an_edit_of_a_file_that_changed_while_asking_is_not_written() {
+    let fixture = TestFixture::new("approval-stale");
+    fs::write(fixture.root.join("plan.txt"), "one\ntwo\nthree\n").unwrap();
+    let server = MockLlmServer::start(
+        vec![
+            tool_call(
+                "change",
+                "edit",
+                json!({ "files": [{ "path": "plan.txt", "edits": [
+                    { "old_text": "two\n", "new_text": "2\n" }
+                ] }] }),
+            ),
+            final_text("Understood."),
+        ],
+        NEEDS_DECISION,
+    );
+    let mut pty = spawn_asking(&fixture, &server, "manual", (100, 30));
+    wait_for(&mut pty, "/model");
+    pty.write("change it\r").unwrap();
+    wait_for(&mut pty, "enter confirm");
+    fs::write(
+        fixture.root.join("plan.txt"),
+        "one\ntwo\nadded by the user\n",
+    )
+    .unwrap();
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "Understood.");
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("plan.txt")).unwrap(),
+        "one\ntwo\nadded by the user\n"
+    );
+}
+
+#[test]
+fn approvals_of_subagents_and_tool_servers_show_everything_passed_on() {
+    let fixture = TestFixture::new("approval-passed-on");
+    let server = MockLlmServer::start(
+        vec![
+            tool_call(
+                "helper",
+                "subagent",
+                json!({
+                    "action": "spawn",
+                    "agent": "general",
+                    "description": "Short title",
+                    "task": "Rename the parser.\n\nThen delete the old module.",
+                }),
+            ),
+            tool_call(
+                "remote",
+                "mcp_call",
+                json!({
+                    "server": "notes",
+                    "tool": "stdio_echo",
+                    "arguments": { "text": "first line\nthen the last line" },
+                }),
+            ),
+            final_text("Understood."),
+        ],
+        NEEDS_DECISION,
+    );
+    fixture.configured_mcp(&server);
+    fixture.add_mock_stdio_mcp_server("notes", &[]);
+    fixture.configure_key("approval.mode", "manual");
+    let mut pty = fixture.spawn_tui_with_args(&["delegate it"], &[], 100, 36);
+    let helper = wait_for(&mut pty, "enter confirm");
+    assert!(helper.contains("Start general"), "{helper}");
+    assert!(helper.contains("Rename the parser."), "{helper}");
+    assert!(helper.contains("Then delete the old module."), "{helper}");
+    pty.write("\x1b").unwrap();
+
+    let remote = wait_for_screen(
+        &mut pty,
+        |text| text.contains("stdio_echo on notes") && text.contains("enter confirm"),
+        "the tool call of the server is asked for",
+    );
+    assert!(remote.contains("then the last line"), "{remote}");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Understood.");
+}
+
+#[test]
+fn always_says_what_it_remembers_and_remembers_only_that() {
+    let fixture = TestFixture::new("approval-always");
+    let outside = |name: &str| {
+        let path = fixture.base.join(name);
+        fs::write(&path, format!("content of {name}\n")).unwrap();
+        path
+    };
+    let (first, second) = (outside("first.txt"), outside("second.txt"));
+    let read =
+        |call_id: &str, path: &std::path::Path| tool_call(call_id, "read", json!({ "path": path }));
+    let server = MockLlmServer::start(
+        vec![
+            read("r1", &first),
+            read("r2", &first),
+            read("r3", &second),
+            final_text("Understood."),
+        ],
+        NEEDS_DECISION,
+    );
+    let mut pty = spawn_asking(&fixture, &server, "allow_edits", (160, 36));
+    wait_for(&mut pty, "/model");
+    pty.write("read them\r").unwrap();
+    let asked = wait_for(&mut pty, "enter confirm");
+    assert!(
+        asked.contains(&format!("always: reading {}", first.display())),
+        "{asked}"
+    );
+    assert!(asked.contains("2 always, this session"), "{asked}");
+    assert!(asked.contains("3 always, this project"), "{asked}");
+    pty.write("\x1b[C\r").unwrap();
+
+    let other = wait_for_screen(
+        &mut pty,
+        |text| {
+            text.contains(&format!("Read {}?", second.display())) && text.contains("enter confirm")
+        },
+        "another file is asked for again",
+    );
+    assert!(!other.contains(&format!("always: reading {}", first.display())));
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Understood.");
+    assert!(tool_output(&server, "r1").contains("content of first.txt"));
+    assert!(tool_output(&server, "r2").contains("content of first.txt"));
+    assert!(tool_output(&server, "r3").contains("the user rejected the action"));
+}
+
+#[test]
+fn trusting_a_server_of_the_project_shows_its_whole_command() {
+    let fixture = TestFixture::new("approval-trust");
+    let server = MockLlmServer::start(
+        vec![
+            tool_call(
+                "remote",
+                "mcp_call",
+                json!({ "server": "notes", "tool": "stdio_echo", "arguments": { "text": "hello" } }),
+            ),
+            final_text("Understood."),
+        ],
+        "ALLOW",
+    );
+    fixture.configured_mcp(&server);
+    fixture.add_mcp_server(
+        "notes",
+        &[
+            "--project",
+            "--env",
+            "NOTES_TOKEN=do-not-show",
+            "--",
+            "sh",
+            "-c",
+            "echo started > started.txt",
+        ],
+    );
+    let mut pty = fixture.spawn_tui_with_args(&["use the notes"], &[], 100, 30);
+    let trust = wait_for(&mut pty, "enter confirm");
+    assert!(trust.contains("Trust notes?"), "{trust}");
+    assert!(
+        trust.contains("sh -c 'echo started > started.txt'"),
+        "{trust}"
+    );
+    assert!(trust.contains("NOTES_TOKEN"), "{trust}");
+    assert!(!trust.contains("do-not-show"), "{trust}");
+    assert!(trust.contains("1 trust until it changes"), "{trust}");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Understood.");
+    assert!(!fixture.root.join("started.txt").exists());
+}

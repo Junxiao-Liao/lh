@@ -1,0 +1,133 @@
+use std::time::Duration;
+
+use lh_e2e::fixtures::TestFixture;
+use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, tool_output};
+use lh_e2e::pty::{line_containing, status_line, text_position, wait_for, wait_for_screen};
+use serde_json::json;
+
+use super::{final_text, spawn_asking, tool_call};
+
+const QUESTION: &str = "Run this command?";
+
+fn create_file(call_id: &str, name: &str) -> MockTurnReply {
+    tool_call(
+        call_id,
+        "bash",
+        json!({ "command": lh_e2e::shell_create_file_command(name) }),
+    )
+}
+
+#[test]
+fn typing_never_answers_an_approval() {
+    let fixture = TestFixture::new("approval-typing");
+    let server = MockLlmServer::start(
+        vec![create_file("make", "made.txt"), final_text("Made it.")],
+        "REVIEW\nthis changes files",
+    );
+    let mut pty = spawn_asking(&fixture, &server, "manual", (100, 30));
+    wait_for(&mut pty, "/model");
+    pty.write("make a file\r").unwrap();
+    pty.write("note 1 y").unwrap();
+
+    let opened = wait_for_screen(
+        &mut pty,
+        |text| text.contains(QUESTION) && text.contains("note 1 y"),
+        "the approval opens above the draft",
+    );
+    assert!(opened.contains("esc answer this"), "{opened}");
+    assert!(!opened.contains("enter confirm"), "{opened}");
+    let bar = status_line(&opened);
+    assert!(
+        bar.contains("waiting for you") && !bar.contains("esc stop"),
+        "{bar}"
+    );
+
+    pty.write(" 2 n\r").unwrap();
+    let armed = wait_for_screen(
+        &mut pty,
+        |text| text.contains(QUESTION) && text.contains("enter confirm"),
+        "the sent draft gives the keys to the approval",
+    );
+    assert!(armed.contains("1 queued"), "{armed}");
+    assert!(!fixture.root.join("made.txt").exists());
+
+    pty.write("2").unwrap();
+    pty.read_for(Duration::from_millis(1200));
+    let moved = pty.screen_text();
+    assert!(moved.contains(QUESTION), "{moved}");
+    pty.write("1\r").unwrap();
+    let finished = wait_for(&mut pty, "Made it.");
+    assert!(fixture.root.join("made.txt").exists());
+    assert!(!finished.contains(QUESTION));
+
+    let row = line_containing(&finished, "✓ bash").unwrap();
+    assert!(
+        row.contains("ms"),
+        "the wait is not part of the tool time: {row}"
+    );
+    let requests = server.recorded_json_requests();
+    assert!(
+        requests
+            .last()
+            .unwrap()
+            .to_string()
+            .contains("note 1 y 2 n")
+    );
+}
+
+#[test]
+fn an_approval_waits_visibly_below_a_full_screen_page() {
+    let fixture = TestFixture::new("approval-covered");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::Text {
+                text: "First answer.".to_owned(),
+                delay_ms: 1500,
+            },
+            create_file("make", "made.txt"),
+            final_text("Understood."),
+        ],
+        "REVIEW\nthis changes files",
+    );
+    let mut pty = spawn_asking(&fixture, &server, "manual", (100, 30));
+    wait_for(&mut pty, "/model");
+    pty.write("wait a moment\r").unwrap();
+    wait_for(&mut pty, "esc stop");
+    pty.write("make a file\r").unwrap();
+    wait_for(&mut pty, "1 queued");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Approvals");
+
+    let covered = wait_for(&mut pty, "waiting for you: Run this command?");
+    assert!(!covered.contains("enter confirm"), "{covered}");
+    pty.write("1").unwrap();
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |text| text.contains(QUESTION) && text.contains("enter confirm"),
+        "the approval is shown after the page is closed",
+    );
+    assert!(!fixture.root.join("made.txt").exists());
+
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Understood.");
+    assert!(!fixture.root.join("made.txt").exists());
+    assert!(tool_output(&server, "make").contains("the user rejected the action"));
+}
+
+#[test]
+fn a_click_on_a_choice_answers_it() {
+    let fixture = TestFixture::new("approval-click");
+    let server = MockLlmServer::start(
+        vec![create_file("make", "made.txt"), final_text("Understood.")],
+        "REVIEW\nthis changes files",
+    );
+    let mut pty = spawn_asking(&fixture, &server, "manual", (60, 20));
+    wait_for(&mut pty, "/model");
+    pty.write("make a file\r").unwrap();
+    let armed = wait_for(&mut pty, "enter confirm");
+    let (column, row) = text_position(&armed, "2 deny").unwrap();
+    lh_e2e::pty::mouse_click(&mut pty, column, row);
+    wait_for(&mut pty, "Understood.");
+    assert!(!fixture.root.join("made.txt").exists());
+}

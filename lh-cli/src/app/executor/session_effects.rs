@@ -10,7 +10,6 @@ use crate::{
         background,
         effect::Effect,
         event::RewoundTranscript,
-        overlay_input,
         session_open::{open_loaded_session, spawn_open_read_only, spawn_session_open},
         state::{AppState, EngineMessage, PendingSessionAction, SessionState, ToastKind},
     },
@@ -25,7 +24,6 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
             if let Some(bridge) = handles.bridges.get(&session) {
                 bridge.interrupt();
             }
-            overlay_input::prune_closed_interactions(state);
         }
         Effect::OpenSession { id } => Box::pin(open_session(id, state, handles)).await,
         Effect::NewSession => new_session(state, handles),

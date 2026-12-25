@@ -24,6 +24,10 @@ pub fn now_ms() -> TimestampMs {
     )
 }
 
+pub fn unix_ms() -> u64 {
+    now_ms().0.unsigned_abs()
+}
+
 pub struct SessionBridge {
     id: String,
     runner: Arc<SessionRunner>,

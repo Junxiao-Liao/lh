@@ -15,6 +15,7 @@ pub enum QuestionFocus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QuestionInputOutcome {
     Pending,
+    NotHandled,
     Answer(QuestionAnswer),
 }
 
@@ -26,6 +27,7 @@ pub struct QuestionView {
     pub validation_message: Option<String>,
     pub scroll: usize,
     pub scroll_to_selection: bool,
+    discard_asked: bool,
 }
 
 impl QuestionView {
@@ -49,6 +51,7 @@ impl QuestionView {
             validation_message: None,
             scroll: 0,
             scroll_to_selection: false,
+            discard_asked: false,
         }
     }
 
@@ -82,12 +85,26 @@ impl QuestionView {
         !self.is_in_review() && !matches!(self.focus, QuestionFocus::Options)
     }
 
+    pub fn can_switch_question(&self) -> bool {
+        let answers_in_text_only = self.focus == QuestionFocus::CustomAnswer
+            && self
+                .current_entry()
+                .is_some_and(|entry| !entry.has_options());
+        !self.hide_submit_tab() && (!self.is_editing_text() || answers_in_text_only)
+    }
+
     pub fn all_answered(&self) -> bool {
         self.items.iter().all(QuestionEntryState::is_answered)
     }
 
     pub fn any_answered(&self) -> bool {
         self.items.iter().any(QuestionEntryState::is_answered)
+    }
+
+    pub fn shown_question(&self) -> &str {
+        self.current_entry()
+            .or_else(|| self.items.first())
+            .map_or("", |entry| entry.item.question.as_str())
     }
 
     pub fn tab_count(&self) -> usize {

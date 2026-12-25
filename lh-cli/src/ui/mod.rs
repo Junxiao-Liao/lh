@@ -3,7 +3,6 @@ mod form;
 pub mod glyphs;
 mod hit_map;
 mod i18n;
-mod overlay_surface;
 mod panel;
 mod screen;
 mod selected;
@@ -23,9 +22,6 @@ pub use form::{
 };
 pub use hit_map::{HitMap, HitTarget, OverlayInputMetrics, ScrollZone, ScrollbarZone};
 pub use i18n::{tr, tr_replace};
-pub use overlay_surface::{
-    APPROVAL_GRACE_MS, approval_grace_deadline_ms, is_approval_commit_key, is_approval_in_grace,
-};
 pub use panel::{
     PanelSpec, PanelTone, box_lines, register_box_line_regions, render_panel, render_section_box,
 };

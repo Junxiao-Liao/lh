@@ -58,3 +58,4 @@ pub mod transcript;
 pub mod tree;
 pub mod ui;
 pub mod update;
+pub mod user_requests;

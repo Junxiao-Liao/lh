@@ -72,8 +72,8 @@ pub(super) fn needs_animation(state: &AppState) -> bool {
 
 pub(super) fn next_deadline_ms(state: &AppState, now_ms: u64) -> Option<u64> {
     let toast_deadline = state.toast.as_ref().and_then(|toast| toast.expires_at_ms);
-    let approval_deadline = state.approval_grace_deadline_ms(now_ms);
-    match (toast_deadline, approval_deadline) {
+    let request_deadline = state.user_requests.grace_deadline_ms(now_ms);
+    match (toast_deadline, request_deadline) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (Some(a), None) => Some(a),
         (None, Some(b)) => Some(b),

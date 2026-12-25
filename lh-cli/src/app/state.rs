@@ -1,28 +1,20 @@
-use std::{
-    collections::{HashMap, VecDeque},
-    path::PathBuf,
-};
-
-use lh_core::api::tools::{Answer, QuestionAnswer};
-use tokio::sync::oneshot;
+use std::{collections::HashMap, path::PathBuf};
 
 pub use super::event::{
     ConfigOpenTarget, EngineMessage, PendingSessionAction, SessionOpened, TurnOutcome,
 };
 use crate::{
-    approval::ApprovalView,
     composer::{Editor, Menu},
     config::{ConfigSurface, ExtensionSummary},
     keymap::Keymap,
     login::LoginFlow,
     models::ModelEffortPicker,
-    question::QuestionView,
     sessions::SessionPicker,
     terminal::ScreenSelection,
     theme::Theme,
     transcript::{DragSelection, Transcript},
     tree::TreeState,
-    ui::{approval_grace_deadline_ms, is_approval_in_grace},
+    user_requests::{RequestFocus, UserRequest, UserRequests},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,17 +122,6 @@ impl SessionState {
 }
 
 pub enum Overlay {
-    Approval {
-        view: ApprovalView,
-        answer: oneshot::Sender<Answer>,
-        scroll: usize,
-        opened_at_ms: u64,
-    },
-    Question {
-        view: Box<QuestionView>,
-        answer: oneshot::Sender<QuestionAnswer>,
-        opened_at_ms: u64,
-    },
     Config(Box<ConfigSurface>),
     Skills(Box<crate::skills::SkillsView>),
     SessionPicker(SessionPicker),
@@ -166,24 +147,11 @@ pub enum Overlay {
     Subtask(crate::subtask::SubtaskFlow),
     DynamicWorkflow(crate::dynamic_workflows::DynamicWorkflowFlow),
     DeepResearch(crate::deep_research::DeepResearchFlow),
-    Trust {
-        name: String,
-        summary: String,
-        answer: oneshot::Sender<bool>,
-        selection: crate::selection::Selection,
-        scroll: usize,
-    },
 }
 
 impl Overlay {
     pub fn is_full_screen(&self) -> bool {
-        !matches!(
-            self,
-            Self::Approval { .. }
-                | Self::Question { .. }
-                | Self::Trust { .. }
-                | Self::ModelEffort(_)
-        )
+        !matches!(self, Self::ModelEffort(_))
     }
 }
 
@@ -224,8 +192,7 @@ pub struct AppState {
     pub view_stack: Vec<String>,
     pub sessions: HashMap<String, SessionState>,
     pub overlay_stack: Vec<Overlay>,
-    pub pending_approvals: VecDeque<(ApprovalView, oneshot::Sender<Answer>)>,
-    pub pending_questions: VecDeque<(QuestionView, oneshot::Sender<QuestionAnswer>)>,
+    pub user_requests: UserRequests,
     pub footer: crate::tasks::FooterState,
     pub theme: Theme,
     pub keymap: Keymap,
@@ -310,15 +277,45 @@ impl AppState {
             .retain(|overlay| !matches!(overlay, Overlay::Onboarding(_)));
     }
 
-    pub fn approval_grace_deadline_ms(&self, now_ms: u64) -> Option<u64> {
-        let opened_at_ms = match self.active_overlay() {
-            Some(Overlay::Approval { opened_at_ms, .. }) => *opened_at_ms,
-            Some(Overlay::Question {
-                view, opened_at_ms, ..
-            }) if !view.is_editing_text() => *opened_at_ms,
-            _ => return None,
-        };
-        is_approval_in_grace(opened_at_ms, now_ms).then(|| approval_grace_deadline_ms(opened_at_ms))
+    pub fn active_request(&self) -> Option<&UserRequest> {
+        self.user_requests.current().filter(|_| !self.has_overlay())
+    }
+
+    pub fn request_focus(&self, now_ms: u64) -> Option<RequestFocus> {
+        let request = self.active_request()?;
+        let has_draft = self
+            .active_session()
+            .is_some_and(|session| !session.composer.is_empty());
+        Some(if has_draft && !self.user_requests.draft_left {
+            RequestFocus::Draft
+        } else if request.is_editing_text() || self.user_requests.is_answerable(now_ms) {
+            RequestFocus::Ready
+        } else {
+            RequestFocus::JustOpened
+        })
+    }
+
+    pub fn take_request(&mut self, now_ms: u64) -> Option<UserRequest> {
+        let (request, waited_ms) = self.user_requests.take_current(now_ms)?;
+        self.leave_out_of_turn_time(waited_ms, now_ms);
+        Some(request)
+    }
+
+    pub fn drop_withdrawn_requests(&mut self, now_ms: u64) {
+        let waited_ms = self.user_requests.drop_withdrawn(now_ms);
+        self.leave_out_of_turn_time(waited_ms, now_ms);
+    }
+
+    fn leave_out_of_turn_time(&mut self, waited_ms: u64, now_ms: u64) {
+        let started = self
+            .sessions
+            .values_mut()
+            .filter_map(|session| session.turn_started_ms.as_mut());
+        for started_ms in started {
+            *started_ms = started_ms
+                .saturating_add_unsigned(waited_ms)
+                .min(now_ms as i64);
+        }
     }
 
     pub fn active_session(&self) -> Option<&SessionState> {

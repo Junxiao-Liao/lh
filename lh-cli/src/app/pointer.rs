@@ -71,14 +71,11 @@ fn pointer_down(
 
     match metrics.hit_map.hit_test(mouse.column, mouse.row) {
         Some(HitTarget::InlineInput(input)) => {
-            if let (Some(overlay), input) = (state.active_overlay_mut(), *input)
-                && mouse.row == input.row
-                && mouse.column >= input.start_col
-            {
-                if let Overlay::Tree(tree) = overlay {
+            if mouse.row == input.row && mouse.column >= input.start_col {
+                if let Some(Overlay::Tree(tree)) = state.active_overlay_mut() {
                     tree.search_active = true;
                 }
-                if let Some(editor) = super::overlay_input::active_overlay_editor_mut(overlay) {
+                if let Some(editor) = super::overlay_input::active_input_mut(state) {
                     let rel_col = (mouse.column - input.start_col) as usize;
                     let offset = crate::composer::inline_cursor_at(
                         editor,
@@ -95,6 +92,7 @@ fn pointer_down(
         }
         Some(HitTarget::Composer) => {
             state.footer.exit();
+            state.user_requests.draft_left = false;
             let composer = metrics.composer_area;
             if let Some(session) = state.active_session_mut()
                 && mouse.row >= composer.y

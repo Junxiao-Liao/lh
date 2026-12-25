@@ -22,6 +22,7 @@ pub struct StatusInfo {
     pub running: bool,
     pub backgroundable_running: bool,
     pub elapsed_ms: u64,
+    pub waiting_for_user: bool,
     pub queued: usize,
     pub sandbox: Option<String>,
     pub scroll_offset: usize,
@@ -189,7 +190,14 @@ fn build_left_segments(
         });
     }
 
-    if info.running {
+    if info.waiting_for_user {
+        segments.push(Segment::single(
+            t!("status.waiting_for_user").to_string(),
+            Style::default()
+                .fg(theme.warning)
+                .add_modifier(Modifier::BOLD),
+        ));
+    } else if info.running {
         let frame = SPINNER
             .get((info.tick as usize) % SPINNER.len())
             .copied()

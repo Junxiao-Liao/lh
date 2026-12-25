@@ -4,7 +4,6 @@ use super::first_user_title;
 use crate::{
     app::{
         effect::Effect,
-        overlay_input,
         session_open::populate_transcript,
         state::{AppState, EngineMessage, Overlay, SessionState, ToastKind, TurnOutcome},
     },
@@ -340,7 +339,6 @@ fn turn_finished(
             TurnOutcome::Completed(_) => {}
         }
     }
-    overlay_input::prune_closed_interactions(state);
     vec![Effect::EnsureTurn {
         session: session.to_owned(),
     }]
