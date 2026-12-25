@@ -28,6 +28,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
     let mcp_server_store = handles.runtime.mcp_servers().clone();
     let project_grants = handles.project_grants().clone();
     let project_trust = handles.project_trust().clone();
+    let workspace_root = handles.workspace_root().to_path_buf();
     let root_id = state.root_session_id();
     let session_grants = handles
         .bridges
@@ -43,9 +44,22 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
             async {
                 match session_grants {
                     Some(session_grants) => {
-                        config::load_grants(&project_grants, &project_trust, &session_grants).await
+                        config::load_grants(
+                            &project_grants,
+                            &project_trust,
+                            &session_grants,
+                            &workspace_root,
+                        )
+                        .await
                     }
-                    None => config::load_project_grants(&project_grants, &project_trust).await,
+                    None => {
+                        config::load_project_grants(
+                            &project_grants,
+                            &project_trust,
+                            &workspace_root,
+                        )
+                        .await
+                    }
                 }
             },
             load_sandbox_range(active_runner),

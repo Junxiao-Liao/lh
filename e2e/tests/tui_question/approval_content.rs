@@ -2,7 +2,7 @@ use std::fs;
 
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, tool_output};
-use lh_e2e::pty::{wait_for, wait_for_screen};
+use lh_e2e::pty::{line_containing, wait_for, wait_for_screen};
 use serde_json::json;
 
 use super::{final_text, spawn_asking, tool_call};
@@ -249,6 +249,13 @@ fn always_says_what_it_remembers_and_remembers_only_that() {
     assert!(tool_output(&server, "r1").contains("content of first.txt"));
     assert!(tool_output(&server, "r2").contains("content of first.txt"));
     assert!(tool_output(&server, "r3").contains("the user rejected the action"));
+
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Approvals");
+    pty.write("\x1b[B").unwrap();
+    let saved = wait_for(&mut pty, "Saved Grants & Trust");
+    let row = line_containing(&saved, &format!("reading {}", first.display())).unwrap();
+    assert!(row.contains("session"), "{row}");
 }
 
 #[test]

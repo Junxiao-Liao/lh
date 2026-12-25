@@ -181,8 +181,16 @@ impl GrantKey {
         row: &GrantRow,
         scope: StoredGrantScope,
     ) -> Result<GrantRecord, GrantKeyError> {
-        let columns = &row.columns;
-        let key = match columns.kind {
+        Ok(GrantRecord {
+            id: row.id,
+            key: Self::from_columns(&row.columns)?,
+            scope,
+            created_at: row.created_at,
+        })
+    }
+
+    fn from_columns(columns: &GrantColumns) -> Result<Self, GrantKeyError> {
+        Ok(match columns.kind {
             GrantKind::Command => Self::Command {
                 program: non_empty(columns.program.as_deref())?,
                 arguments: decode_arguments(
@@ -218,13 +226,13 @@ impl GrantKey {
                 server: non_empty(columns.host.as_deref())?,
                 tool: non_empty(columns.program.as_deref())?,
             },
-        };
-        Ok(GrantRecord {
-            id: row.id,
-            key,
-            scope,
-            created_at: row.created_at,
         })
+    }
+}
+
+impl GrantRow {
+    pub fn key(&self) -> Option<GrantKey> {
+        GrantKey::from_columns(&self.columns).ok()
     }
 }
 

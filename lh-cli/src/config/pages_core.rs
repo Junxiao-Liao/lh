@@ -226,10 +226,7 @@ fn build_approvals_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
         for grant in &snapshot.grants {
             let scope = super::grants::scope_label(grant.scope);
             items.push(ConfigItem {
-                label: tr_replace(
-                    super::strings::FORMAT_REVOKE_GRANT,
-                    &[("{scope}", scope), ("{label}", &grant.label)],
-                ),
+                label: grant.label.clone(),
                 value: tr(super::strings::STATE_REVOKE),
                 source: None,
                 inherited: false,
