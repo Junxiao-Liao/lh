@@ -11,7 +11,7 @@
 "command.plan" = "edit the session plan checklist"
 "command.btw" = "ask a side question without interrupting the turn"
 "command.compact" = "compact the conversation context"
-"command.context" = "show the next request's sections and free space"
+"command.context" = "show how full the context window is"
 "command.help" = "show commands and shortcuts"
 "command.copy" = "copy the last assistant message"
 "command.export" = "export the session transcript as a Markdown file"

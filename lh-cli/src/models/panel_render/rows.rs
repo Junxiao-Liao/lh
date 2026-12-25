@@ -11,7 +11,7 @@ use crate::{
         strings::{INHERIT_ROW, REASONING, SLOT_PRIMARY, UNSET},
     },
     theme::Theme,
-    ui::{display_width, fill_focused_row, glyphs, truncate_ellipsis},
+    ui::{display_width, fill_focused_row, format_tokens, glyphs, truncate_ellipsis},
 };
 
 pub(super) fn render_inherit_row(
@@ -135,7 +135,7 @@ pub(super) fn render_model_row(
         if show_ctx && used + prov_pad + 5 <= right_limit {
             spans.push(Span::raw(" ".repeat(prov_pad)));
             used += prov_pad;
-            let ctx = entry.context_window.map_or_default(format_context_compact);
+            let ctx = entry.context_window.map_or_default(format_tokens);
             let ctx_w = display_width(&ctx);
             spans.push(Span::styled(ctx, Style::default().fg(theme.text_faint)));
             used += ctx_w;
@@ -259,19 +259,4 @@ pub(super) fn render_input_row(
         spans.push(Span::styled(after, Style::default().fg(theme.text_strong)));
     }
     Line::from(spans)
-}
-
-pub(super) fn format_context_compact(tokens: u64) -> String {
-    if tokens >= 1_000_000 {
-        let millions = tokens as f64 / 1_000_000.0;
-        if (millions - millions.round()).abs() < 0.05 {
-            format!("{}M", millions.round() as u64)
-        } else {
-            format!("{millions:.1}M")
-        }
-    } else if tokens >= 1_000 {
-        format!("{}k", tokens / 1_000)
-    } else {
-        format!("{tokens}")
-    }
 }

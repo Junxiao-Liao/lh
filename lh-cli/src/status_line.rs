@@ -8,7 +8,7 @@ use rust_i18n::t;
 
 use crate::{
     theme::Theme,
-    ui::{HitTarget, glyphs::SKIP},
+    ui::{HitTarget, format_tokens, glyphs::SKIP},
 };
 
 const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -416,23 +416,6 @@ fn push_side(
 
 fn short_model_alias(model: &str) -> &str {
     model.split_once('/').map_or(model, |(_, rest)| rest)
-}
-
-fn format_tokens(tokens: u64) -> String {
-    if tokens >= 999_500 {
-        format!("{:.1}M", tokens as f64 / 1_000_000.0)
-    } else if tokens >= 9_950 {
-        format!("{}k", (tokens + 500) / 1000)
-    } else if tokens >= 1_000 {
-        let tenths = (tokens + 50) / 100;
-        if tenths.is_multiple_of(10) {
-            format!("{}k", tenths / 10)
-        } else {
-            format!("{:.1}k", tokens as f64 / 1000.0)
-        }
-    } else {
-        tokens.to_string()
-    }
 }
 
 fn ctx_style(pct: u64, theme: &Theme) -> Style {

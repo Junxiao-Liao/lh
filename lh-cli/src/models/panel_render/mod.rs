@@ -8,7 +8,7 @@ use ratatui::{
 use rust_i18n::t;
 
 pub(crate) use self::effort::render_effort_panel;
-use self::rows::{format_context_compact, render_inherit_row, render_input_row, render_model_row};
+use self::rows::{render_inherit_row, render_input_row, render_model_row};
 use crate::{
     models::{
         model_effort::{ModelEffortPicker, ModelEffortStage},
@@ -18,7 +18,7 @@ use crate::{
         },
     },
     theme::Theme,
-    ui::{PanelTone, box_lines, glyphs, wrap_line},
+    ui::{PanelTone, box_lines, format_tokens, glyphs, wrap_line},
 };
 
 pub(crate) struct ModelListRender {
@@ -249,7 +249,7 @@ fn no_models_list(
 fn model_detail_summary(provider: &str, entry: &lh_core::api::models::ModelEntry) -> String {
     let mut parts = vec![format!("{provider}/{}", entry.id)];
     if let Some(ctx) = entry.context_window {
-        parts.push(format_context_compact(ctx));
+        parts.push(format_tokens(ctx));
     }
     if !entry.thinking_levels.is_empty() {
         parts.push(entry.thinking_levels.join("/"));

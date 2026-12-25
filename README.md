@@ -58,7 +58,7 @@ lh uninstall
 | `/plan` | Edit the session plan checklist |
 | `/btw <question>` | Ask a side question without interrupting the turn |
 | `/compact [instructions]` | Compact conversation context at the next boundary |
-| `/context` | Show the next request's sections and free space |
+| `/context` | Show how full the context window is and what fills it |
 | `/copy` | Copy the last assistant message |
 | `/export` | Export the session transcript as a Markdown file under `<LH_DATA_DIR>/exports/` by default |
 | `/subtask` | Delegate a task to a subagent |
