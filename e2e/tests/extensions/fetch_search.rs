@@ -121,7 +121,7 @@ fn a_truncated_extension_fetch_names_a_file_that_holds_the_whole_page() {
     let output = tool_output(&server, "short-1");
     let (_, saved) = output
         .split_once("saved at ")
-        .unwrap_or_else(|| panic!("no saved file: {output}"));
+        .expect("the extension reports the saved file");
     let path = Path::new(saved.lines().next().unwrap().trim());
     assert!(path.is_absolute(), "not absolute: {}", path.display());
     assert!(
