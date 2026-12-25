@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use reqwest::StatusCode;
 use rust_i18n::t;
 use serde_json::{Value as Json, json};
 use tokio::sync::Mutex;
@@ -42,6 +43,7 @@ pub(super) struct HttpMcpTransport {
     redacted_secrets: Vec<String>,
     session_id: Mutex<Option<String>>,
     next_id: AtomicU64,
+    has_been_accepted: AtomicBool,
     alive: AtomicBool,
 }
 
@@ -68,6 +70,7 @@ impl HttpMcpTransport {
             redacted_secrets,
             session_id: Mutex::new(None),
             next_id: AtomicU64::new(1),
+            has_been_accepted: AtomicBool::new(false),
             alive: AtomicBool::new(true),
         })
     }
@@ -97,6 +100,37 @@ impl HttpMcpTransport {
                 name,
                 request_sent: true,
             }
+        }
+    }
+
+    async fn explain_refusal(
+        &self,
+        status: StatusCode,
+        body: String,
+        had_session: bool,
+    ) -> McpError {
+        let name = self.server_name.clone();
+        let was_accepted_before = match status {
+            StatusCode::NOT_FOUND => had_session,
+            StatusCode::UNAUTHORIZED => self.has_been_accepted.load(Ordering::Acquire),
+            _ => false,
+        };
+        if was_accepted_before {
+            *self.session_id.lock().await = None;
+            McpError::SessionRejected {
+                name,
+                status: status.as_u16(),
+                body,
+            }
+        } else {
+            let detail = t!(
+                HTTP_STATUS,
+                name = name.as_str(),
+                status = status.as_u16().to_string(),
+                body = body.as_str()
+            )
+            .to_string();
+            McpError::Protocol { name, detail }
         }
     }
 
@@ -134,13 +168,17 @@ impl HttpMcpTransport {
                 detail: t!(HTTP_REDIRECT_BLOCKED, name = self.server_name.as_str()).to_string(),
             });
         }
-        if session_id.is_some() && is_session_rejection(status) {
-            *self.session_id.lock().await = None;
-            return Err(McpError::SessionRejected {
-                name: self.server_name.clone(),
-                status: status.as_u16(),
-            });
+        if !status.is_success() {
+            let body_bytes = self
+                .read_bounded_body(response, 8192, timeout, cancel)
+                .await
+                .unwrap_or_default();
+            let body = self.redact(&String::from_utf8_lossy(&body_bytes));
+            return Err(self
+                .explain_refusal(status, body, session_id.is_some())
+                .await);
         }
+        self.has_been_accepted.store(true, Ordering::Release);
         if let Some(sid) = response
             .headers()
             .get("mcp-session-id")
@@ -149,27 +187,10 @@ impl HttpMcpTransport {
         {
             *self.session_id.lock().await = Some(sid.to_owned());
         }
-        if !status.is_success() {
-            let body_bytes = self
-                .read_bounded_body(response, 8192, timeout, cancel)
-                .await
-                .unwrap_or_default();
-            let snippet = self.redact(&String::from_utf8_lossy(&body_bytes));
-            return Err(McpError::Protocol {
-                name: self.server_name.clone(),
-                detail: t!(
-                    HTTP_STATUS,
-                    name = self.server_name.as_str(),
-                    status = status.as_u16().to_string(),
-                    body = snippet.as_str()
-                )
-                .to_string(),
-            });
-        }
         let Some(target_id) = expected_id else {
             return Ok(None);
         };
-        if status == reqwest::StatusCode::ACCEPTED || status == reqwest::StatusCode::NO_CONTENT {
+        if status == StatusCode::ACCEPTED || status == StatusCode::NO_CONTENT {
             return Err(McpError::MissingResult {
                 name: self.server_name.clone(),
             });
@@ -328,13 +349,6 @@ impl McpTransport for HttpMcpTransport {
             let _ = req.send().await;
         }
     }
-}
-
-fn is_session_rejection(status: reqwest::StatusCode) -> bool {
-    matches!(
-        status,
-        reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::UNAUTHORIZED
-    )
 }
 
 fn take_answer(data_lines: &mut Vec<String>, target_id: u64) -> Option<Json> {

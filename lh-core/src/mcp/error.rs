@@ -68,6 +68,7 @@ pub enum McpError {
     SessionRejected {
         name: String,
         status: u16,
+        body: String,
     },
     CallOutcomeUnknown {
         server: String,
@@ -228,10 +229,11 @@ impl McpError {
             Self::TransportClosed { name, .. } => {
                 t!(TRANSPORT_CLOSED, name = name.as_str()).to_string()
             }
-            Self::SessionRejected { name, status } => t!(
+            Self::SessionRejected { name, status, body } => t!(
                 SESSION_REJECTED,
                 name = name.as_str(),
-                status = status.to_string()
+                status = status.to_string(),
+                body = body.as_str()
             )
             .to_string(),
             Self::CallOutcomeUnknown { server, tool } => t!(
