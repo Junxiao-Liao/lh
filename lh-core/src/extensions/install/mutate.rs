@@ -3,6 +3,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     extensions::manifest::TrustStore,
@@ -31,6 +32,7 @@ pub(crate) struct InstallExtensionParams<'a> {
     pub raw_source: &'a str,
     pub store: &'a InstallStore,
     pub now: TimestampMs,
+    pub cancel: &'a CancellationToken,
 }
 
 pub(crate) async fn install_extension(
@@ -44,6 +46,7 @@ pub(crate) async fn install_extension(
         raw_source,
         store,
         now,
+        cancel,
     } = params;
     let parsed = parse_install_source(raw_source)?;
     let target_root = scope_directory(workspace_root, home, scope);
@@ -64,7 +67,7 @@ pub(crate) async fn install_extension(
 
     let (_staging, staging_path) = create_extension_staging(home)?;
 
-    let staged = stage_source(parsed, raw_source, cwd, &staging_path).await?;
+    let staged = stage_source(parsed, raw_source, cwd, &staging_path, cancel).await?;
 
     let validate_staging = staging_path.clone();
     let target_root_clone = target_root.clone();

@@ -68,7 +68,7 @@ description = "API key for Example service"
 - `"time"`: read current epoch milliseconds
 
 ### Valid `kinds`
-- `"tool"`: `register_tool(name, description, json_schema, handler[, role])`
+- `"tool"`: `register_tool(name, description, json_schema, handler[, options])`
 - `"command"`: `register_command(name, description, handler)`
 - `"hook"`: `register_hook(event_name, handler)`
 - `"catalog-reader"`: `register_catalog_reader(name, handler)`
@@ -115,20 +115,28 @@ input_image = false
 - Sandboxed Lua 5.4: only `base`, `coroutine`, `table`, `string`, `math`, `utf8`.
 - `os`, `io`, `package`, `debug`, `print`, `dofile`, `loadfile`, `math.random`, `math.randomseed` are absent.
 - Limits: 10 million instructions per dispatch, 8 MiB RAM cap per extension state.
+- `json.decode(text)` and `json.encode(value)` are always bound. `json.decode` raises on invalid JSON, turns `null` into `nil`, and replaces an unpaired `\uD800`-`\uDFFF` escape with U+FFFD. `json.encode` writes an empty table as `[]`. Do not hand-write a JSON parser or string escaper in Lua.
 - Persistent globals/closures keep in-memory state across events (`session_start` initializes, `session_end` cleans up).
 - Declared primitives are bound in snake_case (`read_file`, `write_file`, `exec`, `fetch`, `log`, `time`). Undeclared primitives do not exist.
 - If `[[config]]` is declared, `get_config(local_key_name)` is bound (the harness namespaces keys as `ext.<extension_name>.<key>`).
 - Effects only work inside active tool handlers (hooks and catalog readers fail closed if they call effects).
 
 ### Registration calls (run once at load)
-- `register_tool(name, description, schema_table, function(args) ... end[, role])`
-  - Optional `role`: `"general"` (default), `"web_search"`, `"web_fetch"` (or `{ role = "web_search" }`).
+- `register_tool(name, description, schema_table, function(args) ... end[, options])`
+  - Optional `options`: a role string, or a table such as `{ role = "web_search", enabled_when = { enable_search = true } }`.
+  - `role`: `"general"` (default), `"web_search"` or `"web_fetch"`.
+  - `enabled_when`: declared config key names with the value each must have. While any of them differs, the tool is left out of the session, the `/config` pages and Deep Research. Changing the key in `/config` applies at once; after `lh ext config` run `/reload`.
   - Return string -> completed tool output; `nil` -> empty output; table/number/bool -> JSON serialized; `error("msg")` -> failed tool result (extension stays enabled).
 - `register_command(name, description, function(args) ... end)`
 - `register_hook(name, function(payload) ... end)`
   - Events: `"session_start"`, `"session_end"`, `"turn_start"`, `"turn_end"`, `"before_tool_call"` (return string to deny, `nil`/`true` to allow), `"after_tool_result"`.
 - `register_catalog_reader(name, function(body) ... end)`
   - Return array of `{ id, display_name, context_window, output_limit, thinking_levels, thinking_style, input_image, format }`; `format` is optional and overrides the provider default for that model.
+
+### `exec(command)` primitive
+- `exec("shell command")` runs one shell command; `exec({ program = "tool", args = { ... }, timeout_secs = 45, cwd = "..." })` runs a program directly without a shell (at most 120 seconds).
+- Returns `{ exit_code, output }`. `output` is the end of the combined stdout and stderr, so do not parse it as data.
+- For a program that writes its result to a file, set `output_file_extension = "json"` (or `"md"`, ...) and put `{{output_file}}` where the path belongs in `args`. The host passes a temporary path (the approval prompt shows the placeholder), returns up to 1 MiB of the file as `output_file_content` with `output_file_truncated`, and removes the file. `output_file_content` is `nil` when the program did not write the file.
 
 ### `fetch(options)` primitive
 - Call with `fetch({ url = "...", method = "GET"|"POST"|..., headers = { ... }, body = "...", max_bytes = 524288, timeout_seconds = 30, max_redirects = 5 })` (or `fetch("https://...")`).
@@ -142,12 +150,15 @@ Tools tagged with role `"web_search"` or `"web_fetch"` are auto-discovered by `d
 ### `"web_search"` contract
 - Input schema properties: `query` (string, required), `limit` (integer, optional), `scope` (string, optional).
 - Return JSON string (or Lua table) with:
-  `{ scope = "...", exhaustive = false, results = { { url = "https://...", title = "...", snippet = "..." } } }`
+  `{ results = { { url = "https://...", title = "...", snippet = "...", content = "...", published_at = "..." } }, scope = "web", exhaustive = false }`
+- Only `results` is required, and each hit needs `url`, `title` and `snippet`. `scope` defaults to `"web"` and `exhaustive` to `false`.
+- Put full page text, when the backend returns it with the hits, in `content`: Deep Research keeps it as evidence without fetching the page again. No other key is read.
 
 ### `"web_fetch"` contract
 - Input schema properties: `url` (string, required), `max_bytes` (integer, optional).
 - Return JSON string (or Lua table) with:
-  `{ final_url = "https://...", status = 200, content_type = "text/markdown", complete = true, title = "...", text = "..." }`
+  `{ final_url = "https://...", text = "...", title = "...", status = 200, content_type = "text/markdown", complete = true }`
+- Only `final_url` and `text` are required. `status` defaults to `200`, `content_type` to `"text/markdown"` and `complete` to `true`; report the real page status when the backend knows it, because Deep Research tries the next fetch tool when the status is not 2xx or `text` is empty.
 
 ## Mandatory verification and activation checklist
 

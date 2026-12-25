@@ -2,10 +2,11 @@ mod hash;
 mod install;
 mod state;
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
 use fs4::fs_std::FileExt;
 use rust_i18n::t;
+use tokio_util::sync::CancellationToken;
 
 pub use self::install::install_official;
 use self::{
@@ -15,14 +16,17 @@ use self::{
 };
 use crate::{
     cli_ui,
+    command_failure::CommandFailure,
     ext::{
         official_catalog::{OFFICIAL_EXTENSIONS, is_legacy_hash},
         strings::{
-            OFFICIAL_INSTALLED_MANY, OFFICIAL_SKIPPED_MODIFIED, OFFICIAL_UP_TO_DATE,
-            OFFICIAL_UPDATED_MANY,
+            OFFICIAL_INSTALLED_MANY, OFFICIAL_INTERRUPTED, OFFICIAL_SKIPPED_MODIFIED,
+            OFFICIAL_UP_TO_DATE, OFFICIAL_UPDATED_MANY,
         },
     },
 };
+
+const LOCK_RETRY_INTERVAL: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OfficialSyncReport {
@@ -67,13 +71,15 @@ pub fn ensure_auto_installed(home: &Path) -> Result<OfficialSyncReport, String> 
 }
 
 pub fn reconcile_official_extensions(home: &Path) -> Result<OfficialSyncReport, String> {
-    reconcile_official_extensions_with_progress(home, &mut |_, _, _| {})
+    reconcile_official_extensions_with_progress(home, &CancellationToken::new(), &mut |_, _, _| {})
+        .map_err(|failure| failure.to_string())
 }
 
 pub fn reconcile_official_extensions_with_progress(
     home: &Path,
+    cancel: &CancellationToken,
     on_progress: &mut dyn FnMut(usize, usize, &str),
-) -> Result<OfficialSyncReport, String> {
+) -> Result<OfficialSyncReport, CommandFailure> {
     let roots = lh_core::api::project_state::user_state_roots(home);
     let global_dir = roots.global_dir();
     let sentinel = roots.official_extensions_state_file();
@@ -90,9 +96,7 @@ pub fn reconcile_official_extensions_with_progress(
         .truncate(false)
         .open(&lock_path)
         .map_err(|error| error.to_string())?;
-    lock_file
-        .lock_exclusive()
-        .map_err(|error| error.to_string())?;
+    lock_official_state(&lock_file, cancel)?;
 
     let (mut state, was_legacy_format, file_exists) = read_official_state(&sentinel);
     let version = crate::update::current_version().to_owned();
@@ -103,7 +107,12 @@ pub fn reconcile_official_extensions_with_progress(
     let mut report = OfficialSyncReport::default();
 
     let total = OFFICIAL_EXTENSIONS.len();
+    let mut interrupted = false;
     for (index, extension) in OFFICIAL_EXTENSIONS.iter().enumerate() {
+        interrupted = cancel.is_cancelled();
+        if interrupted {
+            break;
+        }
         on_progress(index + 1, total, extension.name);
         reconcile_one_official(
             &extensions_dir,
@@ -118,7 +127,30 @@ pub fn reconcile_official_extensions_with_progress(
     if dirty {
         write_official_state(&global_dir, &sentinel, &state)?;
     }
+    if interrupted {
+        return Err(official_interrupted());
+    }
     Ok(report)
+}
+
+fn official_interrupted() -> CommandFailure {
+    CommandFailure::Interrupted(t!(OFFICIAL_INTERRUPTED).to_string())
+}
+
+fn lock_official_state(
+    lock_file: &fs::File,
+    cancel: &CancellationToken,
+) -> Result<(), CommandFailure> {
+    while !lock_file
+        .try_lock_exclusive()
+        .map_err(|error| error.to_string())?
+    {
+        if cancel.is_cancelled() {
+            return Err(official_interrupted());
+        }
+        std::thread::sleep(LOCK_RETRY_INTERVAL);
+    }
+    Ok(())
 }
 
 fn reconcile_one_official(

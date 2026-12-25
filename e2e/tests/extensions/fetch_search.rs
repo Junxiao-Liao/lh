@@ -1,96 +1,99 @@
 use std::{fs, path::Path};
 
-use lh_e2e::fixtures::{MockWebBackendServer, TestFixture};
-use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, tool_output};
+use lh_e2e::fixtures::{MockWebBackendServer, TestFixture, WebReply};
 use serde_json::json;
+
+use super::backend_support::{call_tools, enable_backend, parse_output};
 
 #[test]
 fn opt_in_searxng_and_firecrawl_route_to_mock_backends() {
     let fixture = TestFixture::new("opt-in-web-backends");
-    let web = MockWebBackendServer::start();
-    let base_url = web.base_url();
-    assert!(
-        fixture
-            .run_lh(&["install", "official:search_searxng"])
-            .status
-            .success()
-    );
-    assert!(
-        fixture
-            .run_lh(&["install", "official:fetch_firecrawl"])
-            .status
-            .success()
-    );
-    let en_search = fixture.run_lh(&[
-        "ext",
-        "enable",
-        "search_searxng",
-        "--set",
-        &format!("base_url={base_url}"),
-    ]);
-    assert!(
-        en_search.status.success(),
-        "stderr={}",
-        String::from_utf8_lossy(&en_search.stderr)
-    );
-    let en_fetch = fixture.run_lh(&[
-        "ext",
-        "enable",
-        "fetch_firecrawl",
-        "--set",
-        &format!("base_url={base_url}"),
-    ]);
-    assert!(
-        en_fetch.status.success(),
-        "stderr={}",
-        String::from_utf8_lossy(&en_fetch.stderr)
-    );
-
-    let server = MockLlmServer::start(
-        vec![
-            MockTurnReply::ToolCall {
-                call_id: "sx-1".to_owned(),
-                name: "searxng_search".to_owned(),
-                args: json!({ "query": "lh resilience" }),
-            },
-            MockTurnReply::ToolCall {
-                call_id: "fc-1".to_owned(),
-                name: "firecrawl_fetch".to_owned(),
-                args: json!({ "url": "https://example.invalid/article" }),
-            },
-            MockTurnReply::Text {
-                text: "web backends ok".to_owned(),
-                delay_ms: 0,
-            },
+    let web = MockWebBackendServer::start(|request| match request.path.as_str() {
+        "/search" => WebReply::json(
+            200,
+            &json!({
+                "results": [{
+                    "title": "SEARXNG_MOCK_TITLE",
+                    "url": "https://example.invalid/searxng-result",
+                    "content": "SEARXNG_MOCK_SNIPPET"
+                }]
+            }),
+        ),
+        "/v1/scrape" => WebReply::json(
+            200,
+            &json!({
+                "success": true,
+                "data": {
+                    "markdown": "FIRECRAWL_MOCK_MARKDOWN_CONTENT",
+                    "metadata": {
+                        "title": "FIRECRAWL_MOCK_TITLE",
+                        "sourceURL": "https://example.invalid/firecrawl-page"
+                    }
+                }
+            }),
+        ),
+        _ => WebReply::json(404, &json!({ "error": "not found" })),
+    });
+    let base_url = format!("base_url={}", web.base_url());
+    enable_backend(&fixture, "search_searxng", &[&base_url]);
+    enable_backend(&fixture, "fetch_firecrawl", &[&base_url]);
+    let outputs = call_tools(
+        &fixture,
+        &[
+            ("searxng_search", json!({ "query": "lh resilience" })),
+            (
+                "firecrawl_fetch",
+                json!({ "url": "https://example.invalid/article" }),
+            ),
         ],
-        "ALLOW",
     );
-    fixture.install_mock_provider(&server.base_url());
-    fixture.configure_model_blocking("mock/m1");
-    fixture.run_exec(&[
-        "--json",
-        "--allow-mutations",
-        "search and fetch with opt-in backends",
-    ]);
 
-    assert!(tool_output(&server, "sx-1").contains("SEARXNG_MOCK_TITLE"));
-    assert!(tool_output(&server, "fc-1").contains("FIRECRAWL_MOCK_MARKDOWN_CONTENT"));
-    let paths = web.recorded_paths();
+    assert!(outputs[0].contains("SEARXNG_MOCK_TITLE"), "{outputs:?}");
     assert!(
-        paths.iter().any(|p| p.contains("/search")),
-        "paths: {paths:?}"
+        outputs[1].contains("FIRECRAWL_MOCK_MARKDOWN_CONTENT"),
+        "{outputs:?}"
     );
-    assert!(
-        paths.iter().any(|p| p.contains("/v1/scrape")),
-        "paths: {paths:?}"
+    assert_eq!(web.requests_to("GET", "/search").len(), 1);
+    assert_eq!(web.requests_to("POST", "/v1/scrape").len(), 1);
+}
+
+#[test]
+fn searxng_results_with_escaped_emoji_and_broken_escapes_are_decoded() {
+    let fixture = TestFixture::new("searxng-emoji");
+    let web = MockWebBackendServer::start(|_| {
+        WebReply::raw_json(
+            200,
+            r#"{"query": "rocket", "results": [
+                {"title": "Rocket \ud83d\ude80 launch", "url": "https://example.invalid/rocket", "content": "caf\u00e9 \u2014 lone \ud83d half, back\\slash \\ud83d", "publishedDate": null},
+                {"title": "Tail \ude80", "url": "https://example.invalid/tail", "content": "\ud83d\u0041"}
+            ]}"#,
+        )
+    });
+    enable_backend(
+        &fixture,
+        "search_searxng",
+        &[&format!("base_url={}", web.base_url())],
     );
+    let outputs = call_tools(
+        &fixture,
+        &[("searxng_search", json!({ "query": "rocket" }))],
+    );
+    let output = parse_output(&outputs[0]);
+
+    assert_eq!(output["results"][0]["title"], "Rocket 🚀 launch");
+    assert_eq!(
+        output["results"][0]["snippet"],
+        "café — lone \u{FFFD} half, back\\slash \\ud83d"
+    );
+    assert_eq!(output["results"][1]["title"], "Tail \u{FFFD}");
+    assert_eq!(output["results"][1]["snippet"], "\u{FFFD}A");
 }
 
 #[test]
 fn a_truncated_extension_fetch_names_a_file_that_holds_the_whole_page() {
     let fixture = TestFixture::new("fetch-output-file");
     fixture.suppress_official_extensions();
-    let web = MockWebBackendServer::start();
+    let web = MockWebBackendServer::start(|_| WebReply::json(200, &json!("WHOLE_PAGE_CONTENT")));
     let extension = fixture.write_extension(
         "short-fetch-ext",
         "name = \"short-fetch\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nprimitives = [\"fetch\"]\nkinds = [\"tool\"]\n",
@@ -100,26 +103,9 @@ fn a_truncated_extension_fetch_names_a_file_that_holds_the_whole_page() {
         ),
     );
     fixture.install_extension(&extension, None);
-    let server = MockLlmServer::start(
-        vec![
-            MockTurnReply::ToolCall {
-                call_id: "short-1".to_owned(),
-                name: "short_fetch".to_owned(),
-                args: json!({}),
-            },
-            MockTurnReply::Text {
-                text: "fetched".to_owned(),
-                delay_ms: 0,
-            },
-        ],
-        "ALLOW",
-    );
-    fixture.install_mock_provider(&server.base_url());
-    fixture.configure_model_blocking("mock/m1");
-    fixture.run_exec(&["--json", "--allow-mutations", "fetch the page"]);
 
-    let output = tool_output(&server, "short-1");
-    let (_, saved) = output
+    let outputs = call_tools(&fixture, &[("short_fetch", json!({}))]);
+    let (_, saved) = outputs[0]
         .split_once("saved at ")
         .expect("the extension reports the saved file");
     let path = Path::new(saved.lines().next().unwrap().trim());
@@ -127,6 +113,6 @@ fn a_truncated_extension_fetch_names_a_file_that_holds_the_whole_page() {
     assert!(
         fs::read_to_string(path)
             .unwrap()
-            .contains("WEB_MOCK_HTML_BODY")
+            .contains("WHOLE_PAGE_CONTENT")
     );
 }

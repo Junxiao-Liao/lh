@@ -12,23 +12,23 @@ name = "command"
 label = "Command"
 type = "command"
 required = true
-default = "uvx --from scrapling scrapling"
-description = "Executable and base arguments used to invoke scrapling"
+default = "uvx --from scrapling[shell] scrapling"
+description = "Executable and base arguments used to invoke scrapling; the extract command needs the scrapling[shell] extra"
 
 [[config]]
 name = "mode"
 label = "Fetch mode"
 type = "enum"
-options = ["get", "fetch", "stealthy-fetch"]
+options = ["get", "fetch"]
 default = "get"
-description = "Scrapling extraction mode"
+description = "get sends a plain HTTP request; fetch renders the page in a stealth browser, which `scrapling install` must have downloaded once"
 
 [[config]]
 name = "headless"
 label = "Headless"
 type = "boolean"
 default = "true"
-description = "Run browser-backed fetch modes headlessly"
+description = "Hide the browser window in fetch mode"
 
 [[config]]
 name = "timeout_secs"

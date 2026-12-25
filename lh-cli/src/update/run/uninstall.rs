@@ -1,13 +1,16 @@
 use std::{
     fs,
     io::{IsTerminal, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
+use lh_core::api::project_state::{UserStateRoots, user_state_roots};
 use rust_i18n::t;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     cli_ui,
+    interrupt::cancel_on_interrupt,
     update::{
         plan::{format_uninstall_outcome, format_uninstall_plan},
         replace::{
@@ -26,14 +29,10 @@ use crate::{
 
 pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, UpdateError> {
     let binary_path = resolve_target_executable()?;
-    let roots = lh_core::api::project_state::user_state_roots(home);
+    let roots = user_state_roots(home);
     let user_data_dir = roots.data_dir().to_path_buf();
-    let config_dir = roots.config_dir().to_path_buf();
-    let cache_dir = roots.cache_dir().to_path_buf();
-    let state_dir = roots.state_dir().to_path_buf();
     let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     let stderr_styled = cli_ui::colors_enabled(std::io::stderr().is_terminal());
-    let stdout_styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
     let user_data_bytes = user_data_dir
         .exists()
         .then(|| directory_size_bytes(&user_data_dir));
@@ -72,6 +71,45 @@ pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, 
         false
     };
 
+    remove_installation(binary_path, &roots, purge)
+}
+
+struct InterruptCheck<'a> {
+    cancel: CancellationToken,
+    directories: Vec<&'a Path>,
+}
+
+impl InterruptCheck<'_> {
+    fn run(&self) -> Result<(), UpdateError> {
+        if !self.cancel.is_cancelled() {
+            return Ok(());
+        }
+        let remaining: Vec<PathBuf> = self
+            .directories
+            .iter()
+            .filter(|path| fs::symlink_metadata(path).is_ok())
+            .map(|path| path.to_path_buf())
+            .collect();
+        if remaining.is_empty() {
+            return Ok(());
+        }
+        Err(UpdateError::UninstallInterrupted { remaining })
+    }
+}
+
+fn remove_installation(
+    binary_path: PathBuf,
+    roots: &UserStateRoots,
+    purge: bool,
+) -> Result<String, UpdateError> {
+    let data_directories = [roots.data_dir(), roots.config_dir(), roots.state_dir()];
+    let interrupt = InterruptCheck {
+        cancel: cancel_on_interrupt(),
+        directories: std::iter::once(roots.cache_dir())
+            .chain(data_directories.into_iter().filter(|_| purge))
+            .collect(),
+    };
+    let stdout_styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
     let status = cli_ui::CliStatusBar::stderr();
     let total_stages = if purge { 4 } else { 3 };
 
@@ -84,10 +122,11 @@ pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, 
 
     let removed_cache = remove_dirs_stage(
         &status,
+        &interrupt,
         &DirStageSpec {
             step: 2,
             total_stages,
-            paths: &[cache_dir.as_path()],
+            paths: &[roots.cache_dir()],
             active_label: t!(UNINSTALL_STAGE_CACHE).as_ref(),
             done_label: t!(UNINSTALL_STAGE_CACHE_DONE).as_ref(),
             absent_label: t!(UNINSTALL_STAGE_CACHE_ABSENT).as_ref(),
@@ -97,14 +136,11 @@ pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, 
     let removed_user_data = if purge {
         remove_dirs_stage(
             &status,
+            &interrupt,
             &DirStageSpec {
                 step: 3,
                 total_stages,
-                paths: &[
-                    user_data_dir.as_path(),
-                    config_dir.as_path(),
-                    state_dir.as_path(),
-                ],
+                paths: &data_directories,
                 active_label: t!(UNINSTALL_STAGE_DATA).as_ref(),
                 done_label: t!(UNINSTALL_STAGE_DATA_DONE).as_ref(),
                 absent_label: t!(UNINSTALL_STAGE_DATA_ABSENT).as_ref(),
@@ -122,10 +158,10 @@ pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, 
 
     let outcome = UninstallOutcome {
         removed_binary: binary_path,
-        user_data_directory: user_data_dir,
-        config_directory: config_dir,
-        cache_directory: cache_dir,
-        state_directory: state_dir,
+        user_data_directory: roots.data_dir().to_path_buf(),
+        config_directory: roots.config_dir().to_path_buf(),
+        cache_directory: roots.cache_dir().to_path_buf(),
+        state_directory: roots.state_dir().to_path_buf(),
         removed_user_data,
         removed_cache,
     };
@@ -143,8 +179,10 @@ struct DirStageSpec<'a> {
 
 fn remove_dirs_stage(
     status: &cli_ui::CliStatusBar,
+    interrupt: &InterruptCheck<'_>,
     spec: &DirStageSpec<'_>,
 ) -> Result<bool, UpdateError> {
+    interrupt.run()?;
     if !spec
         .paths
         .iter()
@@ -164,12 +202,14 @@ fn remove_dirs_stage(
         )
         .to_string();
         status.set_item_progress(removed.files, stats.files, &detail);
+        interrupt.run()
     });
     match result {
         Ok(removed_any) => {
             status.finish_ok(spec.step, spec.total_stages, spec.done_label);
             Ok(removed_any)
         }
+        Err(error @ UpdateError::UninstallInterrupted { .. }) => Err(error),
         Err(error) => {
             status.finish_err(spec.step, spec.total_stages, spec.active_label);
             Err(error)

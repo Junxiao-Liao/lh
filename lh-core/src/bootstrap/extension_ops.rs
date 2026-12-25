@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use tokio_util::sync::CancellationToken;
+
 use crate::{deep_research, extensions, skills, store::TimestampMs};
 
 use super::workspace_runtime::{
@@ -54,6 +56,7 @@ impl ExtensionInstaller {
             user: &self.user,
             project: &self.project,
             now,
+            cancel: &CancellationToken::new(),
         })
         .await
     }
@@ -107,6 +110,7 @@ impl ExtensionInstaller {
             user: &self.user,
             project: &self.project,
             now,
+            cancel: &CancellationToken::new(),
         })
         .await
     }
@@ -159,6 +163,7 @@ pub struct InstallExtensionRequest<'a> {
     pub user: &'a UserDatabase,
     pub project: &'a ProjectDatabase,
     pub now: TimestampMs,
+    pub cancel: &'a CancellationToken,
 }
 
 pub async fn install_extension(
@@ -176,6 +181,7 @@ pub async fn install_extension(
         raw_source: request.raw_source,
         store: &store,
         now: request.now,
+        cancel: request.cancel,
     })
     .await
 }
@@ -234,6 +240,7 @@ pub struct SyncExtensionsRequest<'a> {
     pub user: &'a UserDatabase,
     pub project: &'a ProjectDatabase,
     pub now: TimestampMs,
+    pub cancel: &'a CancellationToken,
 }
 
 pub async fn sync_extensions(
@@ -243,14 +250,15 @@ pub async fn sync_extensions(
         extensions::InstallScope::User => open_user_install_store(request.user),
         extensions::InstallScope::Project => open_project_install_store(request.project),
     };
-    extensions::install::sync_extensions(
-        request.workspace_root,
-        request.home,
-        request.scope,
-        request.target_name,
-        &store,
-        request.now,
-    )
+    extensions::install::sync_extensions(extensions::install::SyncExtensionsParams {
+        workspace_root: request.workspace_root,
+        home: request.home,
+        scope: request.scope,
+        target_name: request.target_name,
+        store: &store,
+        now: request.now,
+        cancel: request.cancel,
+    })
     .await
 }
 

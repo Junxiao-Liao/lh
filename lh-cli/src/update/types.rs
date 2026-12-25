@@ -4,7 +4,8 @@ use rust_i18n::t;
 
 use super::strings::{
     ERR_ARCHIVE, ERR_CHECKSUM_MISMATCH, ERR_CHECKSUM_MISSING, ERR_DOWNLOAD, ERR_INVALID_TAG,
-    ERR_METADATA, ERR_REPLACE, ERR_UNINSTALL, ERR_UNSUPPORTED_PLATFORM,
+    ERR_METADATA, ERR_REPLACE, ERR_UNINSTALL, ERR_UNINSTALL_INTERRUPTED, ERR_UNSUPPORTED_PLATFORM,
+    ERR_UPDATE_INTERRUPTED,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +95,10 @@ pub enum UpdateError {
     Archive(String),
     Replace(String),
     Uninstall(String),
+    UpdateInterrupted,
+    UninstallInterrupted {
+        remaining: Vec<PathBuf>,
+    },
 }
 
 impl std::fmt::Display for UpdateError {
@@ -122,6 +127,14 @@ impl std::fmt::Display for UpdateError {
             Self::Archive(detail) => t!(ERR_ARCHIVE, detail = detail.as_str()).to_string(),
             Self::Replace(detail) => t!(ERR_REPLACE, detail = detail.as_str()).to_string(),
             Self::Uninstall(detail) => t!(ERR_UNINSTALL, detail = detail.as_str()).to_string(),
+            Self::UpdateInterrupted => t!(ERR_UPDATE_INTERRUPTED).to_string(),
+            Self::UninstallInterrupted { remaining } => {
+                let paths: Vec<String> = remaining
+                    .iter()
+                    .map(|path| path.display().to_string())
+                    .collect();
+                t!(ERR_UNINSTALL_INTERRUPTED, paths = paths.join(", ")).to_string()
+            }
         };
         formatter.write_str(&text)
     }

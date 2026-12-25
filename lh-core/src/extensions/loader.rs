@@ -282,7 +282,7 @@ async fn load_scripted_extension(
         entry_source,
         manifest.kinds.clone(),
         manifest.primitives.clone(),
-        !manifest.config_keys.is_empty(),
+        manifest.config_key_names(),
         interrupt,
     )
     .await

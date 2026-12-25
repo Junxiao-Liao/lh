@@ -79,7 +79,7 @@ pub(super) fn directory_stats(paths: &[&Path]) -> DirectoryStats {
 
 pub(super) fn remove_directories_with_progress(
     directories: &[&Path],
-    on_progress: &mut dyn FnMut(DirectoryStats),
+    on_progress: &mut dyn FnMut(DirectoryStats) -> Result<(), UpdateError>,
 ) -> Result<bool, UpdateError> {
     let mut removed = DirectoryStats::default();
     let mut removed_any = false;
@@ -138,7 +138,7 @@ fn remove_tree(
     root: &Path,
     path: &Path,
     removed: &mut DirectoryStats,
-    on_progress: &mut dyn FnMut(DirectoryStats),
+    on_progress: &mut dyn FnMut(DirectoryStats) -> Result<(), UpdateError>,
 ) -> Result<(), UpdateError> {
     let meta = fs::symlink_metadata(path).map_err(|error| remove_data_error(root, &error))?;
     if meta.file_type().is_symlink() {
@@ -146,7 +146,7 @@ fn remove_tree(
             .or_else(|_| fs::remove_dir(path))
             .map_err(|error| remove_data_error(root, &error))?;
         removed.files = removed.files.saturating_add(1);
-        on_progress(*removed);
+        on_progress(*removed)?;
         return Ok(());
     }
     if meta.is_file() {
@@ -154,7 +154,7 @@ fn remove_tree(
         fs::remove_file(path).map_err(|error| remove_data_error(root, &error))?;
         removed.files = removed.files.saturating_add(1);
         removed.bytes = removed.bytes.saturating_add(bytes);
-        on_progress(*removed);
+        on_progress(*removed)?;
         return Ok(());
     }
     if meta.is_dir() {
@@ -168,8 +168,7 @@ fn remove_tree(
     }
     fs::remove_file(path).map_err(|error| remove_data_error(root, &error))?;
     removed.files = removed.files.saturating_add(1);
-    on_progress(*removed);
-    Ok(())
+    on_progress(*removed)
 }
 
 fn remove_data_error(directory: &Path, error: &std::io::Error) -> UpdateError {

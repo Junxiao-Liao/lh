@@ -51,7 +51,9 @@ cleanup() {
   fi
 }
 
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'printf "\n" >&2; exit 130' INT
+trap 'exit 143' TERM
 
 fail() {
   printf 'lh install: %s\n' "$1" >&2

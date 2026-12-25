@@ -14,6 +14,30 @@ local function split_command(text)
     return program, base_args
 end
 
+local function parse_results(content, message, limit)
+    if type(content) ~= "string" then
+        if message:find("No results found", 1, true) then
+            return {}
+        end
+        error("ddgs returned no results file: " .. message)
+    end
+    local decoded = json.decode(content)
+    local results = {}
+    for _, item in ipairs(type(decoded) == "table" and decoded or {}) do
+        if #results >= limit then
+            break
+        end
+        if type(item) == "table" and type(item.href) == "string" and item.href ~= "" then
+            results[#results + 1] = {
+                title = tostring(item.title or item.href),
+                url = item.href,
+                snippet = tostring(item.body or ""),
+            }
+        end
+    end
+    return results
+end
+
 local schema = {
     type = "object",
     properties = {
@@ -62,18 +86,22 @@ register_tool(
         argv[#argv + 1] = safesearch
         argv[#argv + 1] = "-m"
         argv[#argv + 1] = tostring(limit)
+        argv[#argv + 1] = "-o"
+        argv[#argv + 1] = "{{output_file}}"
 
         local run = exec({
             program = program,
             args = argv,
             timeout_secs = timeout_secs,
+            output_file_extension = "json",
         })
+        local message = tostring(run.output or "")
         if tonumber(run.exit_code) ~= 0 then
-            error("ddgs exited with code " .. tostring(run.exit_code) .. ": " .. tostring(run.output or ""))
+            error("ddgs exited with code " .. tostring(run.exit_code) .. ": " .. message)
         end
         return {
             backend = "ddgs",
-            output = tostring(run.output or ""),
+            results = parse_results(run.output_file_content, message, limit),
         }
     end,
     "web_search"

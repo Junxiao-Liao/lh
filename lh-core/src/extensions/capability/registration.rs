@@ -1,4 +1,4 @@
-use serde_json::Value as Json;
+use serde_json::{Map, Value as Json};
 
 use crate::tools::ToolRole;
 
@@ -16,6 +16,7 @@ pub struct ToolRegistration {
     pub description: String,
     pub input_schema: Json,
     pub role: ToolRole,
+    pub enabled_when: Map<String, Json>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

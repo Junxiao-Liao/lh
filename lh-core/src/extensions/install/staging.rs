@@ -3,6 +3,7 @@ use std::{
     path::{Component, Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
 };
 
 use crate::{
@@ -15,6 +16,9 @@ use crate::{
 
 use super::types::{GitSource, InstallError, InstallScope, InstallSource, InstallSourceKind};
 use rust_i18n::t;
+use tokio_util::sync::CancellationToken;
+
+const INTERRUPT_ARRIVAL_TIME: Duration = Duration::from_millis(200);
 
 static NEXT_BACKUP_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -220,6 +224,23 @@ pub(super) fn copy_directory_snapshot(
 }
 
 pub(super) async fn stage_source(
+    parsed: InstallSource,
+    raw_source: &str,
+    cwd: &Path,
+    staging_path: &Path,
+    cancel: &CancellationToken,
+) -> Result<StagedSource, InstallError> {
+    let staged = copy_or_clone_source(parsed, raw_source, cwd, staging_path).await;
+    if matches!(staged, Err(InstallError::GitFailed { .. })) {
+        let _ = tokio::time::timeout(INTERRUPT_ARRIVAL_TIME, cancel.cancelled()).await;
+    }
+    if cancel.is_cancelled() {
+        return Err(InstallError::Interrupted);
+    }
+    staged
+}
+
+async fn copy_or_clone_source(
     parsed: InstallSource,
     raw_source: &str,
     cwd: &Path,

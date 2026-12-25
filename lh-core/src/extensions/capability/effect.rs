@@ -15,7 +15,7 @@ use crate::{
     configuration::SharedConfiguration,
     entry_tree::EntryOrdinal,
     extensions::{
-        config_keys::{extension_config_key_name, parse_config_json},
+        config_keys::{extension_config_key_name, resolve_config_json},
         lua::EffectHandler,
         manifest::{ConfigKeyDecl, Primitive, SecretDecl},
         strings::{EFFECT_DENIED, EFFECT_FAILED, EFFECT_UNAVAILABLE, EFFECT_UNDECLARED},
@@ -24,13 +24,12 @@ use crate::{
     session_events::{EventSink, SessionEvent, ToolProgress},
     store::TimestampMs,
     tools::{
-        Action, Approver, CommandAction, CommandEnvironment, DEFAULT_OUTPUT_LIMITS,
-        DEFAULT_TIMEOUT_SECONDS, Decision, ExecutionLocation, OutputRecorder, PathReadAction,
-        PathWriteAction, PathWriteLocks, RawExit, run_command, run_program,
+        Action, Approver, DEFAULT_OUTPUT_LIMITS, Decision, ExecutionLocation, OutputRecorder,
+        PathReadAction, PathWriteAction, PathWriteLocks,
     },
 };
 
-use super::fetch::execute_fetch;
+use super::{exec::execute_command, fetch::execute_fetch};
 
 pub(crate) struct EffectContext<'a> {
     pub approver: Approver<'a>,
@@ -47,6 +46,22 @@ pub(crate) struct EffectContext<'a> {
     pub credentials: Option<CredentialStore>,
     pub mcp_manager: Option<Arc<crate::mcp::McpClientManager>>,
     pub events: Option<Arc<dyn EventSink>>,
+}
+
+impl EffectContext<'_> {
+    pub(super) async fn authorize(&self, action: &Action) -> Result<(), String> {
+        let decision = tokio::select! {
+            biased;
+            _ = self.cancel.cancelled() => return Err("interrupted".to_owned()),
+            decision = self.approver.authorize(action, self.call_entry, self.now, &self.cancel) => decision,
+        };
+        match decision {
+            Decision::Allowed { .. } => Ok(()),
+            Decision::Denied { reason } => {
+                Err(t!(EFFECT_DENIED, reason = reason.as_str()).to_string())
+            }
+        }
+    }
 }
 
 pub(crate) struct EffectDispatcher<'a> {
@@ -111,20 +126,6 @@ impl<'a> EffectDispatcher<'a> {
         self.secrets = secrets;
         self
     }
-
-    async fn authorize(&self, context: &EffectContext<'_>, action: &Action) -> Result<(), String> {
-        let decision = tokio::select! {
-            biased;
-            _ = context.cancel.cancelled() => return Err("interrupted".to_owned()),
-            decision = context.approver.authorize(action, context.call_entry, context.now, &context.cancel) => decision,
-        };
-        match decision {
-            Decision::Allowed { .. } => Ok(()),
-            Decision::Denied { reason } => {
-                Err(t!(EFFECT_DENIED, reason = reason.as_str()).to_string())
-            }
-        }
-    }
 }
 
 #[async_trait::async_trait]
@@ -148,7 +149,7 @@ impl EffectHandler for EffectDispatcher<'_> {
         };
         let result = match parsed {
             Primitive::Log => return self.log(items),
-            Primitive::Exec => self.exec(context, items).await,
+            Primitive::Exec => execute_command(context, items).await,
             Primitive::ReadFile => self.read_file(context, items).await,
             Primitive::WriteFile => self.write_file(context, items).await,
             Primitive::Time => Ok(json!(context.now.0)),
@@ -195,18 +196,17 @@ impl EffectDispatcher<'_> {
                 )
                 .to_string()
             })?;
-        let full_name = extension_config_key_name(&self.extension_name, &decl.name);
-        let value_text = self
+        let configuration = self
             .context
             .as_ref()
-            .and_then(|ctx| ctx.configuration.as_ref())
+            .and_then(|context| context.configuration.as_ref())
             .or(self.hook_configuration.as_ref())
-            .and_then(|shared| shared.get().resolved_text(&full_name).map(str::to_owned))
-            .or_else(|| decl.default.clone());
-        Ok(match value_text {
-            Some(text) => parse_config_json(&decl.value_type, &text),
-            None => Json::Null,
-        })
+            .map(SharedConfiguration::get);
+        Ok(resolve_config_json(
+            configuration.as_ref(),
+            &self.extension_name,
+            decl,
+        ))
     }
 
     async fn mcp(&self, context: &EffectContext<'_>, items: &[Json]) -> Result<Json, String> {
@@ -245,87 +245,13 @@ impl EffectDispatcher<'_> {
         Box::pin(manager.dispatch_primitive(spec, max_sub_calls, &mcp_ctx)).await
     }
 
-    async fn exec(&self, context: &EffectContext<'_>, items: &[Json]) -> Result<Json, String> {
-        let spool_path = crate::project_state::session_output_file(
-            &context.workspace_root,
-            &context.session_id,
-            &format!("ext-exec-{}.log", context.call_entry.0),
-        );
-        let interrupt = Arc::clone(&context.interrupt);
-        let progress = context.progress.clone();
-        let run = match items.first() {
-            Some(Json::String(command)) => {
-                let action = Action::Command(CommandAction {
-                    command: command.clone(),
-                    working_directory: context.workspace_root.clone(),
-                    location: ExecutionLocation::Host,
-                });
-                self.authorize(context, &action).await?;
-                let command = command.clone();
-                let working_directory = context.workspace_root.clone();
-                tokio::task::spawn_blocking(move || {
-                    run_command(crate::tools::RunCommandSpec {
-                        command: &command,
-                        working_directory: &working_directory,
-                        timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECONDS),
-                        interrupt: &interrupt,
-                        spool_path: &spool_path,
-                        limits: DEFAULT_OUTPUT_LIMITS,
-                        environment: CommandEnvironment::Minimal,
-                        progress: Arc::new(move |tail: &str| progress.progress(tail)),
-                    })
-                })
-                .await
-                .map_err(|error| {
-                    t!(EFFECT_FAILED, name = "exec", detail = error.to_string()).to_string()
-                })?
-            }
-            Some(Json::Object(spec)) => {
-                let (program, args, timeout_secs, working_directory) =
-                    parse_program_spec(spec, &context.workspace_root)?;
-                let action = Action::Command(CommandAction {
-                    command: display_argv(&program, &args),
-                    working_directory: working_directory.clone(),
-                    location: ExecutionLocation::Host,
-                });
-                self.authorize(context, &action).await?;
-                tokio::task::spawn_blocking(move || {
-                    run_program(crate::tools::RunProgramSpec {
-                        program: &program,
-                        args: &args,
-                        working_directory: &working_directory,
-                        timeout: Duration::from_secs(timeout_secs),
-                        interrupt: &interrupt,
-                        spool_path: &spool_path,
-                        limits: DEFAULT_OUTPUT_LIMITS,
-                        environment: CommandEnvironment::Minimal,
-                        progress: Arc::new(move |tail: &str| progress.progress(tail)),
-                    })
-                })
-                .await
-                .map_err(|error| {
-                    t!(EFFECT_FAILED, name = "exec", detail = error.to_string()).to_string()
-                })?
-            }
-            _ => {
-                return Err(t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string());
-            }
-        };
-        let exit_code = match run.exit {
-            RawExit::Exited { code } => code,
-            _ => -1,
-        };
-        let output = String::from_utf8_lossy(run.tail.window()).into_owned();
-        Ok(json!({"exit_code": exit_code, "output": output}))
-    }
-
     async fn read_file(&self, context: &EffectContext<'_>, items: &[Json]) -> Result<Json, String> {
         let path = resolve_path(&context.workspace_root, items)?;
         let action = Action::PathRead(PathReadAction {
             path: path.clone(),
             location: ExecutionLocation::Host,
         });
-        self.authorize(context, &action).await?;
+        context.authorize(&action).await?;
         let file = fs::File::open(&path).map_err(|error| {
             t!(
                 EFFECT_FAILED,
@@ -362,7 +288,7 @@ impl EffectDispatcher<'_> {
             path: path.clone(),
             location: ExecutionLocation::Host,
         });
-        self.authorize(context, &action).await?;
+        context.authorize(&action).await?;
         let _guard = context.write_locks.lock(&path).await;
         crate::project_state::write_atomic(&path, content.as_bytes()).map_err(|error| {
             t!(
@@ -399,51 +325,6 @@ impl EffectDispatcher<'_> {
     }
 }
 
-fn parse_program_spec(
-    spec: &serde_json::Map<String, Json>,
-    workspace_root: &Path,
-) -> Result<(String, Vec<String>, u64, PathBuf), String> {
-    let program = spec
-        .get("program")
-        .and_then(Json::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string())?
-        .to_owned();
-    let args: Vec<String> = match spec.get("args") {
-        None | Some(Json::Null) => Vec::new(),
-        Some(Json::Array(list)) => list
-            .iter()
-            .map(|item| {
-                item.as_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string())
-            })
-            .collect::<Result<Vec<_>, _>>()?,
-        Some(_) => return Err(t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string()),
-    };
-    let timeout_secs = spec
-        .get("timeout_secs")
-        .or_else(|| spec.get("timeout_seconds"))
-        .and_then(Json::as_u64)
-        .map_or(DEFAULT_TIMEOUT_SECONDS, |secs| secs.clamp(1, 120));
-    let working_directory = spec
-        .get("cwd")
-        .and_then(Json::as_str)
-        .map(PathBuf::from)
-        .map_or_else(
-            || workspace_root.to_path_buf(),
-            |path| {
-                if path.is_absolute() {
-                    path
-                } else {
-                    workspace_root.join(path)
-                }
-            },
-        );
-    Ok((program, args, timeout_secs, working_directory))
-}
-
 fn resolve_path(workspace_root: &Path, items: &[Json]) -> Result<PathBuf, String> {
     let path = items
         .first()
@@ -455,25 +336,4 @@ fn resolve_path(workspace_root: &Path, items: &[Json]) -> Result<PathBuf, String
     } else {
         workspace_root.join(path)
     })
-}
-
-fn display_argv(program: &str, args: &[String]) -> String {
-    let mut parts = Vec::with_capacity(args.len() + 1);
-    parts.push(quote_display_token(program));
-    for arg in args {
-        parts.push(quote_display_token(arg));
-    }
-    parts.join(" ")
-}
-
-fn quote_display_token(token: &str) -> String {
-    if !token.is_empty()
-        && token.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || matches!(byte, b'-' | b'_' | b'.' | b'/' | b':' | b'=' | b'@')
-        })
-    {
-        return token.to_owned();
-    }
-    format!("'{}'", token.replace('\'', "'\"'\"'"))
 }

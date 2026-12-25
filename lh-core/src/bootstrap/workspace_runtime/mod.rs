@@ -113,19 +113,17 @@ impl WorkspaceRuntime {
             credentials.clone(),
             trust_store.clone(),
         ));
-        let extensions = Arc::new(
-            load_extensions(LoadExtensionsRequest {
-                workspace_root: &workspace_root,
-                home: &home,
-                project: &project,
-                user: &user,
-                explicit: explicit_extensions,
-                trust,
-                interrupt,
-                now,
-            })
-            .await,
-        );
+        let mut extensions = load_extensions(LoadExtensionsRequest {
+            workspace_root: &workspace_root,
+            home: &home,
+            project: &project,
+            user: &user,
+            explicit: explicit_extensions,
+            trust,
+            interrupt,
+            now,
+        })
+        .await;
         let (providers, provider_errors) = build_provider_set(&extensions);
         let catalog_fetcher = build_catalog_fetcher_with_http(&http, &user, &extensions);
         let openai_login =
@@ -135,6 +133,7 @@ impl WorkspaceRuntime {
         all_keys.extend(extension_config_keys(&extensions));
         let configuration =
             open_configuration_writer(project.clone(), user.clone(), all_keys).await?;
+        extensions::remove_tools_disabled_by_config(&mut extensions, configuration.configuration());
         let shared_configuration = SharedConfiguration::new(configuration.configuration().clone());
         let provider_factory = ProviderFactory::new(
             providers.clone(),
@@ -159,7 +158,7 @@ impl WorkspaceRuntime {
             extension_state,
             mcp_servers,
             mcp_manager,
-            extensions,
+            extensions: Arc::new(extensions),
             providers,
             provider_errors,
             catalog_fetcher,
@@ -347,25 +346,24 @@ impl WorkspaceRuntime {
         now: TimestampMs,
     ) -> Result<(), ConfigurationError> {
         self.close_extensions().await;
-        let extensions = Arc::new(
-            load_extensions(LoadExtensionsRequest {
-                workspace_root: &self.workspace_root,
-                home: &self.home,
-                project: &self.project,
-                user: &self.user,
-                explicit: explicit_extensions,
-                trust,
-                interrupt,
-                now,
-            })
-            .await,
-        );
+        let mut extensions = load_extensions(LoadExtensionsRequest {
+            workspace_root: &self.workspace_root,
+            home: &self.home,
+            project: &self.project,
+            user: &self.user,
+            explicit: explicit_extensions,
+            trust,
+            interrupt,
+            now,
+        })
+        .await;
         let (providers, provider_errors) = build_provider_set(&extensions);
         let catalog_fetcher = build_catalog_fetcher_with_http(&self.http, &self.user, &extensions);
         let mut all_keys = frontend_keys;
         all_keys.extend(extension_config_keys(&extensions));
         let configuration =
             open_configuration_writer(self.project.clone(), self.user.clone(), all_keys).await?;
+        extensions::remove_tools_disabled_by_config(&mut extensions, configuration.configuration());
         self.shared_configuration
             .replace(configuration.configuration().clone());
         let provider_factory = ProviderFactory::new(
@@ -379,7 +377,7 @@ impl WorkspaceRuntime {
             self.shared_configuration.clone(),
             self.protocol_store.clone(),
         );
-        self.extensions = extensions;
+        self.extensions = Arc::new(extensions);
         self.providers = providers;
         self.provider_errors = provider_errors;
         self.catalog_fetcher = catalog_fetcher;

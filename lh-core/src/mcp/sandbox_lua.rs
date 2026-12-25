@@ -11,7 +11,7 @@ use rust_i18n::t;
 use serde_json::{Value as Json, json};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::lua::{InstructionBudget, LuaError, from_lua, to_lua};
+use crate::lua::{InstructionBudget, LuaError, bind_json, from_lua, to_lua};
 
 use super::{
     catalog::DEFAULT_SEARCH_LIMIT,
@@ -60,7 +60,9 @@ pub(super) async fn run_mcp_lua(
     let budget = InstructionBudget::new(MCP_LUA_INSTRUCTION_BUDGET, Arc::clone(&interrupt));
     let lua = build_restricted_lua(&budget)?;
     let (tx, mut rx) = mpsc::unbounded_channel::<BridgeRequest>();
-    bind_json_global(&lua)?;
+    bind_json(&lua).map_err(|error| McpError::LuaRuntime {
+        detail: error.to_string(),
+    })?;
     bind_mcp_global(&lua, tx)?;
 
     let function = lua
@@ -174,35 +176,6 @@ fn build_restricted_lua(budget: &InstructionBudget) -> Result<Lua, McpError> {
         detail: error.to_string(),
     })?;
     Ok(lua)
-}
-
-fn bind_json_global(lua: &Lua) -> Result<(), McpError> {
-    let json_table = lua.create_table().map_err(|error| runtime_err(&error))?;
-    let encode = lua
-        .create_function(|_, value: Value| {
-            let parsed =
-                from_lua(value).map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
-            serde_json::to_string(&parsed)
-                .map_err(|error| mlua::Error::RuntimeError(error.to_string()))
-        })
-        .map_err(|error| runtime_err(&error))?;
-    let decode = lua
-        .create_function(|lua, text: String| {
-            let parsed: Json = serde_json::from_str(&text)
-                .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
-            to_lua(lua, &parsed).map_err(|error| mlua::Error::RuntimeError(error.to_string()))
-        })
-        .map_err(|error| runtime_err(&error))?;
-    json_table
-        .raw_set("encode", encode)
-        .map_err(|error| runtime_err(&error))?;
-    json_table
-        .raw_set("decode", decode)
-        .map_err(|error| runtime_err(&error))?;
-    lua.globals()
-        .raw_set("json", json_table)
-        .map_err(|error| runtime_err(&error))?;
-    Ok(())
 }
 
 fn bind_mcp_global(

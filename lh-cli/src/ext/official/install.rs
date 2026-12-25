@@ -2,6 +2,7 @@ use std::{fs, io::IsTerminal, path::Path};
 
 use lh_core::api::extensions::InstallScope;
 use rust_i18n::t;
+use tokio_util::sync::CancellationToken;
 
 use super::{
     hash::official_content_hash,
@@ -9,12 +10,13 @@ use super::{
 };
 use crate::{
     cli_ui,
+    command_failure::CommandFailure,
     ext::{
         official_catalog::{OFFICIAL_EXTENSIONS, OfficialExtension},
         strings::{
-            ERROR_NO_PARENT, OFFICIAL_INSTALLED_ONE, OFFICIAL_UNKNOWN, PROGRESS_INSTALLED_OFFICIAL,
-            PROGRESS_INSTALLED_OFFICIAL_ONE, PROGRESS_INSTALLING_OFFICIAL,
-            PROGRESS_INSTALLING_OFFICIAL_ONE, PROGRESS_OFFICIAL_ITEM,
+            ERROR_NO_PARENT, OFFICIAL_INSTALL_INTERRUPTED, OFFICIAL_INSTALLED_ONE,
+            OFFICIAL_UNKNOWN, PROGRESS_INSTALLED_OFFICIAL, PROGRESS_INSTALLED_OFFICIAL_ONE,
+            PROGRESS_INSTALLING_OFFICIAL, PROGRESS_INSTALLING_OFFICIAL_ONE, PROGRESS_OFFICIAL_ITEM,
         },
     },
 };
@@ -24,7 +26,8 @@ pub fn install_official(
     home: &Path,
     scope: InstallScope,
     name: Option<&str>,
-) -> Result<String, String> {
+    cancel: &CancellationToken,
+) -> Result<String, CommandFailure> {
     let target_root = match scope {
         InstallScope::User => lh_core::api::project_state::user_extensions_directory(home),
         InstallScope::Project => {
@@ -32,7 +35,7 @@ pub fn install_official(
         }
     };
     fs::create_dir_all(&target_root).map_err(|error| error.to_string())?;
-    let selected: Vec<&OfficialExtension> = match name {
+    let mut selected: Vec<&OfficialExtension> = match name {
         None => OFFICIAL_EXTENSIONS.iter().collect(),
         Some(wanted) => {
             let Some(found) = OFFICIAL_EXTENSIONS.iter().find(|ext| ext.name == wanted) else {
@@ -42,7 +45,8 @@ pub fn install_official(
                     name = wanted,
                     available = available.join(", ").as_str()
                 )
-                .to_string());
+                .to_string()
+                .into());
             };
             vec![found]
         }
@@ -64,9 +68,22 @@ pub fn install_official(
             total as u64,
         );
     }
-    let lines = install_selected_extensions(&selected, &target_root, styled, &status)?;
+    let lines = install_selected_extensions(&selected, &target_root, styled, &status, cancel)?;
+    let is_complete = lines.len() == total;
     if scope == InstallScope::User {
-        record_user_install_state(home, &selected, name.is_none(), single_name, &status)?;
+        selected.truncate(lines.len());
+        record_user_install_state(
+            home,
+            &selected,
+            is_complete && name.is_none(),
+            single_name,
+            &status,
+        )?;
+    }
+    if !is_complete {
+        return Err(CommandFailure::Interrupted(
+            t!(OFFICIAL_INSTALL_INTERRUPTED).to_string(),
+        ));
     }
     if let Some(ext_name) = single_name {
         let done_label = t!(PROGRESS_INSTALLED_OFFICIAL_ONE, name = ext_name).to_string();
@@ -83,10 +100,14 @@ fn install_selected_extensions(
     target_root: &Path,
     styled: bool,
     status: &cli_ui::CliStatusBar,
+    cancel: &CancellationToken,
 ) -> Result<Vec<String>, String> {
     let total = selected.len();
     let mut lines = Vec::new();
     for (index, extension) in selected.iter().enumerate() {
+        if cancel.is_cancelled() {
+            break;
+        }
         if total > 1 {
             let detail = t!(
                 PROGRESS_OFFICIAL_ITEM,

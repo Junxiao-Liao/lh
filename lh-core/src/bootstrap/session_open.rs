@@ -232,7 +232,7 @@ async fn open_runner_with_policy(
         match &capabilities.extensions {
             Some(request) => {
                 let user = open_user_database(&request.home);
-                let loaded = extensions::load(extensions::LoadRequest {
+                let mut loaded = extensions::load(extensions::LoadRequest {
                     workspace_root,
                     home: &request.home,
                     explicit: &request.explicit_paths,
@@ -243,6 +243,10 @@ async fn open_runner_with_policy(
                     now,
                 })
                 .await;
+                extensions::remove_tools_disabled_by_config(
+                    &mut loaded,
+                    &capabilities.configuration.get(),
+                );
                 let credentials = open_credential_store(open_auth_database(&request.home));
                 let mcp_store = mcp::McpServerStore::new(project.database.clone(), user.database);
                 let trust_store = extensions::manifest::TrustStore::new(project.database.clone());

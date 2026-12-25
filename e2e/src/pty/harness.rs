@@ -13,6 +13,7 @@ use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use super::windows_conpty::{CursorQueryScanner, escape_raw_tail, format_cursor_position_reply};
 
 const RAW_TAIL_CAPACITY: usize = 2048;
+const LAST_OUTPUT_WINDOW: Duration = Duration::from_millis(200);
 
 pub struct SpawnOptions {
     pub cols: u16,
@@ -227,6 +228,7 @@ impl Pty {
         loop {
             let _ = self.pump_pending();
             if let Some(status) = self.child.try_wait()? {
+                self.read_for(LAST_OUTPUT_WINDOW);
                 return Ok(status);
             }
             let remaining = deadline.saturating_duration_since(Instant::now());

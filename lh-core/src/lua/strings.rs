@@ -7,3 +7,4 @@ pub(super) const STRING_NOT_UTF8: &str = "lua.string_not_utf8";
 pub(super) const TABLE_KEY_NOT_UTF8: &str = "lua.table_key_not_utf8";
 pub(super) const TABLE_SHAPE: &str = "lua.table_shape";
 pub(super) const VALUE_NOT_TRANSPORTABLE: &str = "lua.value_not_transportable";
+pub(super) const INVALID_JSON: &str = "lua.invalid_json";

@@ -9,11 +9,11 @@ mod error;
 mod loader;
 mod strings;
 
-pub(crate) use config_keys::config_keys;
 pub use config_keys::{
     ConfigValidationIssue, extension_config_key_name, validate_config_field_value,
     validate_extension_config,
 };
+pub(crate) use config_keys::{config_keys, remove_tools_disabled_by_config};
 pub use error::ExtensionError;
 pub use install::{
     CopyResult, GitSource, InstallError, InstallRecord, InstallScope, InstallSource,

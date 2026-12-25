@@ -18,7 +18,9 @@ pub struct SearchHit {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchResponse {
+    #[serde(default = "default_search_scope")]
     pub scope: String,
+    #[serde(default)]
     pub exhaustive: bool,
     pub results: Vec<SearchHit>,
 }
@@ -26,12 +28,31 @@ pub struct SearchResponse {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FetchResponse {
     pub final_url: String,
+    #[serde(default = "default_fetch_status")]
     pub status: u16,
+    #[serde(default = "default_fetch_content_type")]
     pub content_type: String,
+    #[serde(default = "default_fetch_complete")]
     pub complete: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub text: String,
+}
+
+fn default_search_scope() -> String {
+    "web".to_owned()
+}
+
+fn default_fetch_status() -> u16 {
+    200
+}
+
+fn default_fetch_content_type() -> String {
+    "text/markdown".to_owned()
+}
+
+fn default_fetch_complete() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
