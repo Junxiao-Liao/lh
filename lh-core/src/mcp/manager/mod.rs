@@ -1,5 +1,7 @@
+mod call;
 mod connection;
 mod connection_pool;
+mod failed_connections;
 mod search;
 
 use std::{
@@ -18,19 +20,15 @@ use crate::{
     mcp::{
         catalog::McpCatalogCache,
         error::McpError,
-        protocol::{TOOL_CALL_TIMEOUT, call_remote_tool, validate_tool_arguments},
         strings::{UNAVAILABLE, UNKNOWN_ACTION},
-        types::{
-            McpServerConfig, McpServerSummary, McpToolCallResult, McpToolDescriptor,
-            McpTransportKind,
-        },
+        types::{McpServerConfig, McpServerSummary, McpToolDescriptor},
     },
     provider::CredentialStore,
     store::TimestampMs,
-    tools::{Action, Approver, Decision, McpToolCallAction},
+    tools::{Action, Approver, Decision},
 };
 
-use self::connection_pool::ConnectionPool;
+use self::{connection_pool::ConnectionPool, failed_connections::FailedConnections};
 
 pub struct McpCallContext<'a> {
     pub approver: Approver<'a>,
@@ -39,6 +37,16 @@ pub struct McpCallContext<'a> {
     pub now: TimestampMs,
     pub cancel: &'a CancellationToken,
     pub default_idle_timeout: Duration,
+}
+
+impl McpCallContext<'_> {
+    async fn authorize(&self, action: &Action) -> Result<Decision, McpError> {
+        tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => Err(McpError::Interrupted),
+            decision = self.approver.authorize(action, self.call_entry, self.now, self.cancel) => Ok(decision),
+        }
+    }
 }
 
 pub(super) struct McpToolSearch<'a> {
@@ -57,6 +65,7 @@ pub struct McpClientManager {
     pub(super) credentials: CredentialStore,
     pub(super) trust_store: TrustStore,
     connections: Arc<ConnectionPool>,
+    failed_connections: FailedConnections,
 }
 
 impl McpClientManager {
@@ -74,6 +83,7 @@ impl McpClientManager {
             credentials,
             trust_store,
             connections: Arc::new(ConnectionPool::default()),
+            failed_connections: FailedConnections::default(),
         }
     }
 
@@ -127,73 +137,6 @@ impl McpClientManager {
                 .catalog_cache
                 .load_any(&server.name, &hash)
                 .map(|cached| cached.tools),
-        }
-    }
-
-    pub async fn call_tool(
-        &self,
-        server_name: &str,
-        tool_name: &str,
-        arguments: Json,
-        context: &McpCallContext<'_>,
-    ) -> Result<McpToolCallResult, McpError> {
-        let server = self
-            .servers
-            .get(server_name)
-            .await?
-            .filter(|server| server.enabled)
-            .ok_or_else(|| McpError::ServerNotFound {
-                name: server_name.to_owned(),
-            })?;
-        let (transport, descriptor) = self
-            .connect_and_find_tool(&server, tool_name, context)
-            .await?;
-        validate_tool_arguments(server_name, tool_name, &descriptor.input_schema, &arguments)?;
-        let action = Action::McpToolCall(McpToolCallAction {
-            server: server_name.to_owned(),
-            tool: tool_name.to_owned(),
-            read_only_hint: descriptor.read_only_hint,
-        });
-        let decision = tokio::select! {
-            biased;
-            _ = context.cancel.cancelled() => return Err(McpError::Interrupted),
-            decision = context.approver.authorize(&action, context.call_entry, context.now, context.cancel) => decision,
-        };
-        if let Decision::Denied { reason } = decision {
-            return Err(McpError::ApprovalDenied { reason });
-        }
-        match call_remote_tool(
-            transport.as_ref(),
-            tool_name,
-            arguments.clone(),
-            TOOL_CALL_TIMEOUT,
-            context.cancel,
-        )
-        .await
-        {
-            Ok(outcome) => {
-                self.connections.mark_used(&server.name).await;
-                Ok(outcome)
-            }
-            Err(McpError::TransportClosed { .. })
-                if server.transport == McpTransportKind::Stdio =>
-            {
-                self.connections.close(&server.name).await;
-                let (reconnected, _) = self
-                    .connect_and_find_tool(&server, tool_name, context)
-                    .await?;
-                let outcome = call_remote_tool(
-                    reconnected.as_ref(),
-                    tool_name,
-                    arguments,
-                    TOOL_CALL_TIMEOUT,
-                    context.cancel,
-                )
-                .await?;
-                self.connections.mark_used(&server.name).await;
-                Ok(outcome)
-            }
-            Err(error) => Err(error),
         }
     }
 

@@ -1,7 +1,10 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use axum::{
@@ -20,7 +23,14 @@ use super::workspace::TestFixture;
 struct McpMockState {
     calls: Mutex<Vec<Value>>,
     headers: Mutex<Vec<Vec<(String, String)>>>,
+    session: AtomicU64,
     tools: Vec<Value>,
+}
+
+impl McpMockState {
+    fn session_id(&self) -> String {
+        format!("mock-session-{}", self.session.load(Ordering::SeqCst))
+    }
 }
 
 pub struct MockMcpHttpServer {
@@ -34,6 +44,7 @@ impl MockMcpHttpServer {
         let state = Arc::new(McpMockState {
             calls: Mutex::new(Vec::new()),
             headers: Mutex::new(Vec::new()),
+            session: AtomicU64::new(1),
             tools,
         });
         let app = axum::Router::new()
@@ -80,6 +91,10 @@ impl MockMcpHttpServer {
             .filter(|(header, _)| header.eq_ignore_ascii_case(name))
             .map(|(_, value)| value.clone())
             .collect()
+    }
+
+    pub fn forget_sessions(&self) {
+        self.state.session.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -142,6 +157,17 @@ async fn mcp_http_handler(
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .push(request.clone());
 
+    let session_id = state.session_id();
+    let uses_forgotten_session = headers
+        .get("mcp-session-id")
+        .is_some_and(|sent| sent.as_bytes() != session_id.as_bytes());
+    if uses_forgotten_session {
+        return Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Body::from("session not found"))
+            .unwrap_or_else(|error| panic!("failed to build MCP 404 response: {error}"));
+    }
+
     let method = request["method"].as_str().unwrap_or("");
     let id = request.get("id").cloned();
     if id.is_none() || method.starts_with("notifications/") {
@@ -176,21 +202,24 @@ async fn mcp_http_handler(
                 "id": id,
                 "error": { "code": -32601, "message": format!("unknown method: {other}") }
             });
-            return mcp_json_response(&payload);
+            return mcp_json_response(&payload, &session_id);
         }
     };
-    mcp_json_response(&json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "result": result
-    }))
+    mcp_json_response(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": result
+        }),
+        &session_id,
+    )
 }
 
-fn mcp_json_response(payload: &Value) -> Response {
+fn mcp_json_response(payload: &Value, session_id: &str) -> Response {
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/json")
-        .header("mcp-session-id", "mock-session-1")
+        .header("mcp-session-id", session_id)
         .body(Body::from(payload.to_string()))
         .unwrap_or_else(|error| panic!("failed to build MCP JSON response: {error}"))
 }

@@ -94,6 +94,14 @@ impl McpClientManager {
         if let Some(connected) = self.reuse_connection(server, context).await? {
             return Ok(CatalogSource::Known(connected.tools));
         }
+        if search.server_filter.is_some() {
+            self.wait_until_next_attempt(server, context).await?;
+        } else if let Some(pause) = self.retry_pause(server).await {
+            return Err(McpError::WaitingToRetry {
+                reason: pause.reason,
+                seconds: pause.remaining.as_secs() + 1,
+            });
+        }
         self.approve_connection(server, context).await?;
         Ok(CatalogSource::ApprovedConnection)
     }

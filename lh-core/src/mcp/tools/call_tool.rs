@@ -106,7 +106,12 @@ impl Tool for McpCallTool {
                 if is_rejected {
                     rejected(call, "mcp_call", error.to_string())
                 } else {
-                    failed(call, "mcp_call", error.to_string(), false)
+                    failed(
+                        call,
+                        "mcp_call",
+                        error.to_string(),
+                        error.may_have_changed_something(),
+                    )
                 }
             }
         }

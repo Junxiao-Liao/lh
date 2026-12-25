@@ -7,12 +7,28 @@ use std::{
 use tokio::sync::Mutex;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
-use crate::mcp::{protocol::McpTransport, types::McpToolDescriptor};
+use crate::mcp::{error::McpError, protocol::McpTransport, types::McpToolDescriptor};
 
 #[derive(Clone)]
 pub(super) struct ConnectedServer {
     pub(super) transport: Arc<dyn McpTransport>,
     pub(super) tools: Vec<McpToolDescriptor>,
+}
+
+impl ConnectedServer {
+    pub(super) fn tool(
+        &self,
+        server_name: &str,
+        tool_name: &str,
+    ) -> Result<&McpToolDescriptor, McpError> {
+        self.tools
+            .iter()
+            .find(|descriptor| descriptor.tool == tool_name)
+            .ok_or_else(|| McpError::ToolNotFound {
+                server: server_name.to_owned(),
+                tool: tool_name.to_owned(),
+            })
+    }
 }
 
 struct PooledConnection {
@@ -105,11 +121,19 @@ impl ConnectionPool {
         }
     }
 
-    pub(super) async fn close(&self, server_name: &str) {
-        let removed = self.connections.lock().await.remove(server_name);
-        if let Some(connection) = removed {
-            connection.server.transport.close().await;
-        }
+    pub(super) async fn discard(&self, server_name: &str, broken: &ConnectedServer) -> bool {
+        let removed = {
+            let mut connections = self.connections.lock().await;
+            let is_pooled = connections.get(server_name).is_some_and(|connection| {
+                Arc::ptr_eq(&connection.server.transport, &broken.transport)
+            });
+            is_pooled.then(|| connections.remove(server_name)).flatten()
+        };
+        let Some(connection) = removed else {
+            return false;
+        };
+        connection.server.transport.close().await;
+        true
     }
 
     pub(super) async fn close_all(&self) {

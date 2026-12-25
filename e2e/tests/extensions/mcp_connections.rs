@@ -200,3 +200,40 @@ async fn changing_a_server_address_replaces_its_catalog_and_connection() {
     assert!(green_requests > 0, "the open session kept the old header");
     client.close_session(&session_id).await;
 }
+
+#[tokio::test]
+async fn an_expired_http_session_is_reopened_without_an_error() {
+    let fixture = TestFixture::new("mcp-expired-session");
+    let remote = MockMcpHttpServer::start(vec![tag_tool("ping")]);
+    let ping = |call_id: &str, tag: &str| {
+        tool_call(
+            call_id,
+            "mcp_call",
+            json!({ "server": "remote", "tool": "ping", "arguments": { "tag": tag } }),
+        )
+    };
+    let server = MockLlmServer::start(
+        vec![
+            ping("call-before", "one"),
+            done(),
+            ping("call-after", "two"),
+            done(),
+        ],
+        "ALLOW",
+    );
+    fixture.configured_mcp(&server);
+    fixture.add_mcp_server("remote", &["--url", &remote.mcp_url()]);
+
+    let (mut client, session_id) = open_acp_session(&fixture).await;
+    prompt_allowing_everything(&mut client, &session_id).await;
+    assert!(tool_output(&server, "call-before").contains("mock-mcp:ping"));
+    remote.forget_sessions();
+    prompt_allowing_everything(&mut client, &session_id).await;
+    let after = tool_output(&server, "call-after");
+    assert!(
+        after.contains("mock-mcp:ping") && after.contains("two"),
+        "the expired session was not reopened: {after}"
+    );
+    assert_eq!(remote.call_count("initialize"), 2);
+    client.close_session(&session_id).await;
+}

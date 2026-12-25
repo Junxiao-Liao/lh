@@ -96,7 +96,8 @@ impl HttpMcpTransport {
         for (name, value) in &self.headers {
             req = req.header(name.as_str(), value.as_str());
         }
-        if let Some(session_id) = self.session_id.lock().await.as_deref() {
+        let session_id = self.session_id.lock().await.clone();
+        if let Some(session_id) = &session_id {
             req = req.header("Mcp-Session-Id", session_id);
         }
         let response = tokio::select! {
@@ -112,6 +113,13 @@ impl HttpMcpTransport {
             return Err(McpError::Protocol {
                 name: self.server_name.clone(),
                 detail: t!(HTTP_REDIRECT_BLOCKED, name = self.server_name.as_str()).to_string(),
+            });
+        }
+        if session_id.is_some() && is_session_rejection(status) {
+            *self.session_id.lock().await = None;
+            return Err(McpError::SessionRejected {
+                name: self.server_name.clone(),
+                status: status.as_u16(),
             });
         }
         if let Some(sid) = response
@@ -222,6 +230,13 @@ impl McpTransport for HttpMcpTransport {
             let _ = req.send().await;
         }
     }
+}
+
+fn is_session_rejection(status: reqwest::StatusCode) -> bool {
+    matches!(
+        status,
+        reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::UNAUTHORIZED
+    )
 }
 
 async fn read_bounded_body(

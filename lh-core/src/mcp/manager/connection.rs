@@ -16,32 +16,18 @@ use crate::{
     tools::{Action, Decision, EgressAction, ExecutionLocation},
 };
 
-use super::{McpCallContext, McpClientManager, connection_pool::ConnectedServer};
+use super::{
+    McpCallContext, McpClientManager, connection_pool::ConnectedServer,
+    failed_connections::RetryPause,
+};
 
 impl McpClientManager {
     pub async fn close_all(&self) {
         self.connections.close_all().await;
+        self.failed_connections.forget_all().await;
     }
 
-    pub(super) async fn connect_and_find_tool(
-        &self,
-        server: &McpServerConfig,
-        tool_name: &str,
-        context: &McpCallContext<'_>,
-    ) -> Result<(Arc<dyn McpTransport>, McpToolDescriptor), McpError> {
-        let connected = self.ensure_connection(server, context).await?;
-        let descriptor = connected
-            .tools
-            .into_iter()
-            .find(|tool| tool.tool == tool_name)
-            .ok_or_else(|| McpError::ToolNotFound {
-                server: server.name.clone(),
-                tool: tool_name.to_owned(),
-            })?;
-        Ok((connected.transport, descriptor))
-    }
-
-    async fn ensure_connection(
+    pub(super) async fn ensure_connection(
         &self,
         server: &McpServerConfig,
         context: &McpCallContext<'_>,
@@ -49,8 +35,42 @@ impl McpClientManager {
         if let Some(connected) = self.reuse_connection(server, context).await? {
             return Ok(connected);
         }
+        self.wait_until_next_attempt(server, context).await?;
         self.approve_connection(server, context).await?;
         self.open_connection(server, context).await
+    }
+
+    pub(super) async fn reconnect(
+        &self,
+        server: &McpServerConfig,
+        context: &McpCallContext<'_>,
+    ) -> Result<ConnectedServer, McpError> {
+        if let Some(connected) = self.reuse_connection(server, context).await? {
+            return Ok(connected);
+        }
+        self.wait_until_next_attempt(server, context).await?;
+        self.open_connection(server, context).await
+    }
+
+    pub(super) async fn wait_until_next_attempt(
+        &self,
+        server: &McpServerConfig,
+        context: &McpCallContext<'_>,
+    ) -> Result<(), McpError> {
+        let Some(pause) = self.retry_pause(server).await else {
+            return Ok(());
+        };
+        tokio::select! {
+            biased;
+            () = context.cancel.cancelled() => Err(McpError::Interrupted),
+            () = tokio::time::sleep(pause.remaining) => Ok(()),
+        }
+    }
+
+    pub(super) async fn retry_pause(&self, server: &McpServerConfig) -> Option<RetryPause> {
+        self.failed_connections
+            .pause(&server.name, &server.config_hash())
+            .await
     }
 
     pub(super) async fn reuse_connection(
@@ -117,6 +137,22 @@ impl McpClientManager {
         server: &McpServerConfig,
         context: &McpCallContext<'_>,
     ) -> Result<ConnectedServer, McpError> {
+        let opened = self.start_and_list_tools(server, context).await;
+        if let Err(error) = &opened
+            && error.is_server_failure()
+        {
+            self.failed_connections
+                .record(&server.name, server.config_hash(), error.to_string())
+                .await;
+        }
+        opened
+    }
+
+    async fn start_and_list_tools(
+        &self,
+        server: &McpServerConfig,
+        context: &McpCallContext<'_>,
+    ) -> Result<ConnectedServer, McpError> {
         let transport: Arc<dyn McpTransport> = match server.transport {
             McpTransportKind::Stdio => {
                 Arc::new(StdioMcpTransport::connect(server, &self.workspace_root)?)
@@ -168,13 +204,8 @@ async fn require_egress_approval(
         command: Some(format!("MCP HTTP {url}")),
         location: ExecutionLocation::Host,
     });
-    let decision = tokio::select! {
-        biased;
-        _ = context.cancel.cancelled() => return Err(McpError::Interrupted),
-        decision = context.approver.authorize(&action, context.call_entry, context.now, context.cancel) => decision,
-    };
-    match decision {
+    match context.authorize(&action).await? {
+        Decision::Allowed { .. } => Ok(()),
         Decision::Denied { reason } => Err(McpError::EgressDenied { host, reason }),
-        _ => Ok(()),
     }
 }

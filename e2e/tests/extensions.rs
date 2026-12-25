@@ -10,6 +10,9 @@ mod enable_apply;
 mod fetch_search;
 #[path = "extensions/mcp_connections.rs"]
 mod mcp_connections;
+#[cfg(unix)]
+#[path = "extensions/mcp_crash.rs"]
+mod mcp_crash;
 #[path = "extensions/mcp_lazy.rs"]
 mod mcp_lazy;
 #[path = "extensions/mcp_lua_codemode.rs"]

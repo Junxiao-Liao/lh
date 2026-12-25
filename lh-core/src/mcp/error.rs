@@ -3,12 +3,13 @@ use rust_i18n::t;
 use crate::store::DatabaseError;
 
 use super::strings::{
-    APPROVAL_DENIED, CONNECT_FAILED, EGRESS_DENIED, INTERRUPTED, INVALID_FIELD, INVALID_JSON,
-    INVALID_SERVER_NAME, INVALID_TRANSPORT, INVALID_URL, JSON_PARSE_ERROR, LUA_BUDGET,
-    LUA_CALL_LIMIT, LUA_CANCELLED, LUA_INVALID_ARGS, LUA_MEMORY, LUA_RUNTIME, LUA_TIMEOUT,
-    MISSING_COMMAND, MISSING_RESULT, NO_SERVER_AVAILABLE, PAGINATION_LIMIT, PROTOCOL_ERROR,
-    RESPONSE_TOO_LARGE, SCHEMA_MISMATCH, SECRET_INVALID_ENV, SECRET_NOT_CONFIGURED, SECRET_STORE,
-    SECRET_UNCLOSED, SERVER_NOT_FOUND, TIMEOUT, TOOL_NOT_FOUND, TRANSPORT_CLOSED, TRUST_REQUIRED,
+    APPROVAL_DENIED, CALL_OUTCOME_UNKNOWN, CONNECT_FAILED, EGRESS_DENIED, INTERRUPTED,
+    INVALID_FIELD, INVALID_JSON, INVALID_SERVER_NAME, INVALID_TRANSPORT, INVALID_URL,
+    JSON_PARSE_ERROR, LUA_BUDGET, LUA_CALL_LIMIT, LUA_CANCELLED, LUA_INVALID_ARGS, LUA_MEMORY,
+    LUA_RUNTIME, LUA_TIMEOUT, MISSING_COMMAND, MISSING_RESULT, NO_SERVER_AVAILABLE,
+    PAGINATION_LIMIT, PROTOCOL_ERROR, RESPONSE_TOO_LARGE, SCHEMA_MISMATCH, SECRET_INVALID_ENV,
+    SECRET_NOT_CONFIGURED, SECRET_STORE, SECRET_UNCLOSED, SERVER_NOT_FOUND, SESSION_REJECTED,
+    TIMEOUT, TOOL_NOT_FOUND, TRANSPORT_CLOSED, TRUST_REQUIRED, WAITING_TO_RETRY,
 };
 use super::types::{UnavailableServer, list_unavailable_servers};
 
@@ -62,6 +63,19 @@ pub enum McpError {
     },
     TransportClosed {
         name: String,
+        request_sent: bool,
+    },
+    SessionRejected {
+        name: String,
+        status: u16,
+    },
+    CallOutcomeUnknown {
+        server: String,
+        tool: String,
+    },
+    WaitingToRetry {
+        reason: String,
+        seconds: u64,
     },
     Timeout {
         name: String,
@@ -127,7 +141,26 @@ impl From<DatabaseError> for McpError {
 }
 
 impl McpError {
-    fn format_config_or_transport(&self) -> Option<String> {
+    pub(super) fn is_server_failure(&self) -> bool {
+        matches!(
+            self,
+            Self::ConnectFailed { .. }
+                | Self::Protocol { .. }
+                | Self::TransportClosed { .. }
+                | Self::SessionRejected { .. }
+                | Self::Timeout { .. }
+                | Self::ResponseTooLarge { .. }
+                | Self::JsonParse { .. }
+                | Self::MissingResult { .. }
+                | Self::PaginationLimit { .. }
+        )
+    }
+
+    pub(super) fn may_have_changed_something(&self) -> bool {
+        matches!(self, Self::CallOutcomeUnknown { .. } | Self::Timeout { .. })
+    }
+
+    fn format_definition_or_permission(&self) -> Option<String> {
         let text = match self {
             Self::InvalidServerName { name } => {
                 t!(INVALID_SERVER_NAME, name = name.as_str()).to_string()
@@ -167,6 +200,14 @@ impl McpError {
                 reason = reason.as_str()
             )
             .to_string(),
+            Self::Database(source) => source.to_string(),
+            _ => return None,
+        };
+        Some(text)
+    }
+
+    fn format_connection(&self) -> Option<String> {
+        let text = match self {
             Self::ConnectFailed { name, detail } => t!(
                 CONNECT_FAILED,
                 name = name.as_str(),
@@ -184,14 +225,31 @@ impl McpError {
                 detail = detail.as_str()
             )
             .to_string(),
-            Self::TransportClosed { name } => {
+            Self::TransportClosed { name, .. } => {
                 t!(TRANSPORT_CLOSED, name = name.as_str()).to_string()
             }
+            Self::SessionRejected { name, status } => t!(
+                SESSION_REJECTED,
+                name = name.as_str(),
+                status = status.to_string()
+            )
+            .to_string(),
+            Self::CallOutcomeUnknown { server, tool } => t!(
+                CALL_OUTCOME_UNKNOWN,
+                server = server.as_str(),
+                tool = tool.as_str()
+            )
+            .to_string(),
+            Self::WaitingToRetry { reason, seconds } => t!(
+                WAITING_TO_RETRY,
+                reason = reason.as_str(),
+                seconds = seconds.to_string()
+            )
+            .to_string(),
             Self::Timeout { name, seconds } => {
                 t!(TIMEOUT, name = name.as_str(), seconds = seconds.to_string()).to_string()
             }
             Self::Interrupted => t!(INTERRUPTED).to_string(),
-            Self::Database(source) => source.to_string(),
             _ => return None,
         };
         Some(text)
@@ -260,7 +318,8 @@ impl McpError {
 impl std::fmt::Display for McpError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let text = self
-            .format_config_or_transport()
+            .format_definition_or_permission()
+            .or_else(|| self.format_connection())
             .unwrap_or_else(|| self.format_data_or_lua());
         formatter.write_str(&text)
     }
