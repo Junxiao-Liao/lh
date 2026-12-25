@@ -117,3 +117,24 @@ fn a_full_context_is_summarized_for_a_model_that_an_extension_declares() {
     let continued = wait_for_end_of_turn(&mut pty, "AFTER_THE_SUMMARY");
     assert!(!continued.contains('✗'), "{continued}");
 }
+
+#[test]
+fn the_window_of_a_model_from_another_provider_is_shown_at_once() {
+    let server = MockLlmServer::start_texts(vec![answer_using("FIRST_ANSWER", 8_000)]);
+    let fixture = fixture_with("context-other-model", &server);
+    fixture.install_provider(
+        "other",
+        "other",
+        &server.base_url(),
+        "[[provider.models]]\nid = \"wide\"\ncontext_window = 65536\noutput_limit = 8192\ninput_image = false\n",
+        None,
+    );
+    let mut pty = open(&fixture, 100, 30);
+    pty.write("first question\r").unwrap();
+    wait_for_end_of_turn(&mut pty, "FIRST_ANSWER");
+    wait_for(&mut pty, "ctx 25% 8.1k/33k");
+    pty.write("/model\r").unwrap();
+    wait_for(&mut pty, "type to filter");
+    pty.write("wide\r").unwrap();
+    wait_for(&mut pty, "ctx 12% 8.1k/66k");
+}
