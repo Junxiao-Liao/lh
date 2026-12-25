@@ -148,6 +148,32 @@ impl McpClientManager {
         opened
     }
 
+    pub(super) async fn list_tools_again(
+        &self,
+        server: &McpServerConfig,
+        connected: ConnectedServer,
+        context: &McpCallContext<'_>,
+    ) -> Result<Vec<McpToolDescriptor>, McpError> {
+        let listed =
+            list_all_tools(&server.name, connected.transport.as_ref(), context.cancel).await;
+        match listed {
+            Ok(tools) => {
+                self.catalog_cache
+                    .save(&server.name, &server.config_hash(), &tools, context.now);
+                self.connections
+                    .replace_tools(&server.name, &connected, &tools)
+                    .await;
+                Ok(tools)
+            }
+            Err(McpError::ConnectionLost { .. } | McpError::SessionRejected { .. }) => {
+                self.connections.discard(&server.name, &connected).await;
+                drop(connected);
+                Ok(self.open_connection(server, context).await?.tools)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     async fn start_and_list_tools(
         &self,
         server: &McpServerConfig,

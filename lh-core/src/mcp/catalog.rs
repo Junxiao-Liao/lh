@@ -13,7 +13,7 @@ use crate::{
 
 use super::types::McpToolDescriptor;
 
-pub(super) const CATALOG_TTL_MS: i64 = 60 * 60 * 1000;
+const CATALOG_TTL_MS: i64 = 60 * 60 * 1000;
 const MAX_CACHE_FILES: usize = 64;
 const MAX_CACHE_FILE_BYTES: u64 = 2 * 1024 * 1024;
 pub const DEFAULT_SEARCH_LIMIT: usize = 5;
@@ -26,6 +26,12 @@ pub struct CachedServerCatalog {
     pub fetched_at_ms: i64,
     pub config_hash: String,
     pub tools: Vec<McpToolDescriptor>,
+}
+
+impl CachedServerCatalog {
+    pub(super) fn is_recent(&self, now: TimestampMs) -> bool {
+        now.0.saturating_sub(self.fetched_at_ms) <= CATALOG_TTL_MS
+    }
 }
 
 #[derive(Clone)]
@@ -41,30 +47,7 @@ impl McpCatalogCache {
         }
     }
 
-    pub fn load(
-        &self,
-        server: &str,
-        config_hash: &str,
-        now: TimestampMs,
-    ) -> Option<CachedServerCatalog> {
-        let path = self.entry_path(server);
-        let meta = fs::metadata(&path).ok()?;
-        if meta.len() > MAX_CACHE_FILE_BYTES {
-            return None;
-        }
-        let raw = fs::read_to_string(&path).ok()?;
-        let cached: CachedServerCatalog = serde_json::from_str(&raw).ok()?;
-        if cached.server != server || cached.config_hash != config_hash {
-            return None;
-        }
-        let age = now.0.saturating_sub(cached.fetched_at_ms);
-        if age > CATALOG_TTL_MS {
-            return None;
-        }
-        Some(cached)
-    }
-
-    pub fn load_any(&self, server: &str, config_hash: &str) -> Option<CachedServerCatalog> {
+    pub fn load(&self, server: &str, config_hash: &str) -> Option<CachedServerCatalog> {
         let path = self.entry_path(server);
         let meta = fs::metadata(&path).ok()?;
         if meta.len() > MAX_CACHE_FILE_BYTES {

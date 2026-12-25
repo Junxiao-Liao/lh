@@ -6,10 +6,11 @@ use crate::mcp::{
     types::{McpSearchResults, McpServerConfig, McpToolDescriptor, UnavailableServer},
 };
 
-use super::{McpCallContext, McpClientManager, McpToolSearch};
+use super::{McpCallContext, McpClientManager, McpToolSearch, connection_pool::ConnectedServer};
 
 enum CatalogSource {
     Known(Vec<McpToolDescriptor>),
+    OpenConnection(ConnectedServer),
     ApprovedConnection,
 }
 
@@ -85,14 +86,19 @@ impl McpClientManager {
         context: &McpCallContext<'_>,
     ) -> Result<CatalogSource, McpError> {
         if !search.refresh
-            && let Some(cached) =
-                self.catalog_cache
-                    .load(&server.name, &server.config_hash(), context.now)
+            && let Some(cached) = self
+                .catalog_cache
+                .load(&server.name, &server.config_hash())
+                .filter(|cached| cached.is_recent(context.now))
         {
             return Ok(CatalogSource::Known(cached.tools));
         }
         if let Some(connected) = self.reuse_connection(server, context).await? {
-            return Ok(CatalogSource::Known(connected.tools));
+            return Ok(if search.refresh {
+                CatalogSource::OpenConnection(connected)
+            } else {
+                CatalogSource::Known(connected.tools)
+            });
         }
         if search.server_filter.is_some() {
             self.wait_until_next_attempt(server, context).await?;
@@ -114,6 +120,9 @@ impl McpClientManager {
     ) -> Result<Vec<McpToolDescriptor>, McpError> {
         match source? {
             CatalogSource::Known(tools) => Ok(tools),
+            CatalogSource::OpenConnection(connected) => {
+                self.list_tools_again(server, connected, context).await
+            }
             CatalogSource::ApprovedConnection => {
                 Ok(self.open_connection(server, context).await?.tools)
             }

@@ -40,6 +40,10 @@ struct PooledConnection {
 }
 
 impl PooledConnection {
+    fn is_same_as(&self, server: &ConnectedServer) -> bool {
+        Arc::ptr_eq(&self.server.transport, &server.transport)
+    }
+
     fn is_in_use(&self) -> bool {
         Arc::strong_count(&self.server.transport) > 1
     }
@@ -115,6 +119,22 @@ impl ConnectionPool {
             .map(|connection| connection.server.tools.clone())
     }
 
+    pub(super) async fn replace_tools(
+        &self,
+        server_name: &str,
+        listed_by: &ConnectedServer,
+        tools: &[McpToolDescriptor],
+    ) {
+        let mut connections = self.connections.lock().await;
+        if let Some(connection) = connections
+            .get_mut(server_name)
+            .filter(|connection| connection.is_same_as(listed_by))
+        {
+            connection.server.tools = tools.to_vec();
+            connection.last_used = Instant::now();
+        }
+    }
+
     pub(super) async fn mark_used(&self, server_name: &str) {
         if let Some(connection) = self.connections.lock().await.get_mut(server_name) {
             connection.last_used = Instant::now();
@@ -124,9 +144,9 @@ impl ConnectionPool {
     pub(super) async fn discard(&self, server_name: &str, broken: &ConnectedServer) -> bool {
         let removed = {
             let mut connections = self.connections.lock().await;
-            let is_pooled = connections.get(server_name).is_some_and(|connection| {
-                Arc::ptr_eq(&connection.server.transport, &broken.transport)
-            });
+            let is_pooled = connections
+                .get(server_name)
+                .is_some_and(|connection| connection.is_same_as(broken));
             is_pooled.then(|| connections.remove(server_name)).flatten()
         };
         let Some(connection) = removed else {

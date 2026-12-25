@@ -264,6 +264,49 @@ fn an_event_stream_split_inside_a_character_is_read_completely() {
 }
 
 #[tokio::test]
+async fn a_refreshed_search_lists_the_tools_again_over_the_open_connection() {
+    let fixture = TestFixture::new("mcp-refreshed-tools");
+    let remote = MockMcpHttpServer::start(vec![tag_tool("old_tool")]);
+    let search = |call_id: &str, refresh: bool| {
+        tool_call(
+            call_id,
+            "mcp_search",
+            json!({ "server": "remote", "query": "tag", "refresh": refresh }),
+        )
+    };
+    let server = MockLlmServer::start(
+        vec![
+            search("search-before", false),
+            done(),
+            search("search-refreshed", true),
+            tool_call(
+                "call-new",
+                "mcp_call",
+                json!({ "server": "remote", "tool": "new_tool", "arguments": { "tag": "one" } }),
+            ),
+            done(),
+        ],
+        "ALLOW",
+    );
+    fixture.configured_mcp(&server);
+    fixture.add_mcp_server("remote", &["--url", &remote.mcp_url()]);
+
+    let (mut client, session_id) = open_acp_session(&fixture).await;
+    prompt_allowing_everything(&mut client, &session_id).await;
+    assert!(tool_output(&server, "search-before").contains("old_tool"));
+    remote.replace_tools(vec![tag_tool("new_tool")]);
+    prompt_allowing_everything(&mut client, &session_id).await;
+    let refreshed = tool_output(&server, "search-refreshed");
+    assert!(
+        refreshed.contains("new_tool") && !refreshed.contains("old_tool"),
+        "the search still shows the tools from connect time: {refreshed}"
+    );
+    assert!(tool_output(&server, "call-new").contains("mock-mcp:new_tool"));
+    assert_eq!(remote.call_count("initialize"), 1);
+    client.close_session(&session_id).await;
+}
+
+#[tokio::test]
 async fn a_replaced_token_is_used_by_a_session_that_is_already_open() {
     let fixture = TestFixture::new("mcp-replaced-token");
     let private = MockMcpHttpServer::start(vec![tag_tool("ping")]);

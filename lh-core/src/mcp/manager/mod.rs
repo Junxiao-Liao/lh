@@ -135,7 +135,7 @@ impl McpClientManager {
             Some(tools) => Some(tools),
             None => self
                 .catalog_cache
-                .load_any(&server.name, &hash)
+                .load(&server.name, &hash)
                 .map(|cached| cached.tools),
         }
     }
