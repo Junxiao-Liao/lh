@@ -33,7 +33,11 @@ fn forget_last_cleanup(fixture: &TestFixture) {
     fs::write(path, serde_json::to_vec_pretty(&metadata).unwrap()).unwrap();
 }
 
-async fn project_with_expired_sessions(tag: &str, server: &MockLlmServer) -> (TestFixture, String) {
+async fn project_with_expired_sessions(
+    tag: &str,
+    server: &MockLlmServer,
+    others: i64,
+) -> (TestFixture, String) {
     let fixture = TestFixture::new(tag);
     fixture.suppress_official_extensions();
     fixture.install_mock_provider(&server.base_url());
@@ -43,7 +47,7 @@ async fn project_with_expired_sessions(tag: &str, server: &MockLlmServer) -> (Te
     fixture
         .set_session_last_used(&wanted, days_ago_ms(300))
         .await;
-    for index in 0..24_i64 {
+    for index in 0..others {
         fixture
             .seed_session(&format!("s-expired-{index}"), days_ago_ms(100 + index))
             .await;
@@ -72,7 +76,7 @@ fn text(reply: &str) -> MockTurnReply {
 #[tokio::test]
 async fn the_daily_cleanup_keeps_the_expired_session_that_exec_resumes() {
     let server = MockLlmServer::start(vec![text("noted"), MockTurnReply::Hold], "ALLOW");
-    let (fixture, wanted) = project_with_expired_sessions("retention-exec", &server).await;
+    let (fixture, wanted) = project_with_expired_sessions("retention-exec", &server, 12).await;
 
     let answered = server.request_count();
     let resumed = spawn_quiet(
@@ -106,7 +110,7 @@ async fn the_daily_cleanup_keeps_the_expired_session_that_exec_resumes() {
 #[tokio::test]
 async fn the_daily_cleanup_keeps_the_expired_session_that_an_editor_loads() {
     let server = MockLlmServer::start(vec![text("noted")], "ALLOW");
-    let (fixture, wanted) = project_with_expired_sessions("retention-acp", &server).await;
+    let (fixture, wanted) = project_with_expired_sessions("retention-acp", &server, 12).await;
 
     let mut client = fixture.spawn_acp().await;
     client.initialize_v1().await;
@@ -131,7 +135,7 @@ fn the_daily_cleanup_keeps_the_expired_session_that_the_terminal_app_resumes() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let server = MockLlmServer::start(vec![text("noted")], "ALLOW");
     let (fixture, wanted) =
-        runtime.block_on(project_with_expired_sessions("retention-tui", &server));
+        runtime.block_on(project_with_expired_sessions("retention-tui", &server, 12));
 
     let mut pty = fixture.spawn_tui_with_args(&["resume", &wanted], &[], 100, 32);
     pty.read_until("remember the blue door", DEADLINE).unwrap();
@@ -145,7 +149,7 @@ fn the_daily_cleanup_keeps_the_expired_session_that_the_terminal_app_resumes() {
 #[tokio::test]
 async fn a_session_opened_while_a_prune_runs_is_never_deleted_under_it() {
     let server = MockLlmServer::start(vec![text("noted")], "ALLOW");
-    let (fixture, wanted) = project_with_expired_sessions("retention-race", &server).await;
+    let (fixture, wanted) = project_with_expired_sessions("retention-race", &server, 32).await;
     for id in fixture.session_ids() {
         let output = fixture.session_output_dir(&id);
         fs::create_dir_all(&output).unwrap();
