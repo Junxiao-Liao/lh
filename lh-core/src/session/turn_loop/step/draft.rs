@@ -58,7 +58,7 @@ impl DraftState {
         };
         let saved = match self.ordinal {
             Some(ordinal) => entry_tree
-                .update_partial(ordinal, &encoded, now)
+                .update_draft(ordinal, &encoded, now)
                 .await
                 .unwrap_or(false),
             None => match entry_tree
