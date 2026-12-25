@@ -22,23 +22,24 @@ Usage:
   install.sh [options]
 
 Options:
-  --variant <bundled|slim>  Select release variant (Linux supports bundled and slim; macOS is slim only)
-  --version <tag>           Install a specific release tag (for example 0.0.1-rc1); defaults to latest
-  --dir <path>              Destination directory for the lh binary (default: ~/.local/bin)
-  --modify-path             Append the install directory to your shell profile if missing
-  --no-modify-path          Do not modify your shell profile even when interactive
-  --skip-sandbox-setup      Skip pre-installing the microVM sandbox runtime and image on bundled builds
-  -y, --yes                 Do not prompt interactively; choose default variant and skip PATH edit
-  -h, --help                Show this help message
+  --variant <bundled|slim>  bundled runs commands in a Linux microVM, slim directly on
+                            this computer (macOS: slim only)
+  --version <tag>           Release to install, for example 0.0.1-rc1 [default: latest]
+  --dir <path>              Where to put lh [default: ~/.local/bin]
+  --modify-path             Add that directory to PATH in your shell profile
+  --no-modify-path          Leave your shell profile as it is
+  --skip-sandbox-setup      Do not set up the sandbox of bundled now
+  -y, --yes                 Ask nothing; pick the variant that works here and leave PATH
+  -h, --help                Show this help
 
 Environment:
   LH_VARIANT                Same as --variant
   LH_VERSION                Same as --version
   LH_INSTALL_DIR            Same as --dir
-  LH_NON_INTERACTIVE        Set to 1 to skip interactive prompts
-  LH_SKIP_SANDBOX_SETUP     Set to 1 to skip microVM sandbox setup on bundled builds
+  LH_NON_INTERACTIVE=1      Same as --yes
+  LH_SKIP_SANDBOX_SETUP=1   Same as --skip-sandbox-setup
 
-Manage an installed binary with `lh update` and `lh uninstall`.
+Update later with `lh update`; remove with `lh uninstall`.
 EOF
 }
 
@@ -356,25 +357,17 @@ choose_variant() {
 
   if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
     default_variant="bundled"
-    kvm_note="/dev/kvm detected"
+    default_choice="1"
+    kvm_note="needs /dev/kvm"
   else
     default_variant="slim"
-    kvm_note="/dev/kvm not accessible"
+    default_choice="2"
+    kvm_note="needs /dev/kvm, which cannot be used here"
   fi
 
   if [ "$NON_INTERACTIVE" != "1" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
-    if [ "$default_variant" = "bundled" ]; then
-      default_choice="1"
-      bundled_note=" [recommended]"
-      slim_note=""
-    else
-      default_choice="2"
-      bundled_note=""
-      slim_note=" [recommended]"
-    fi
-    printf 'Choose lh variant for Linux (%s):\n' "$kvm_note" >/dev/tty
-    printf '  1) bundled  - Linux microVM sandbox (requires /dev/kvm)%s\n' "$bundled_note" >/dev/tty
-    printf '  2) slim     - host execution without microVM%s\n' "$slim_note" >/dev/tty
+    printf '  1) bundled  runs commands in a Linux microVM (%s)\n' "$kvm_note" >/dev/tty
+    printf '  2) slim     runs commands directly on this computer\n' >/dev/tty
     while :; do
       printf 'Choose [1/2] (default %s): ' "$default_choice" >/dev/tty
       if ! IFS= read -r choice </dev/tty; then
@@ -395,7 +388,7 @@ choose_variant() {
           return
           ;;
         *)
-          printf 'Invalid selection. Please enter 1 or 2.\n' >/dev/tty
+          printf 'Enter 1 or 2.\n' >/dev/tty
           ;;
       esac
     done
@@ -494,7 +487,7 @@ append_path_profile() {
   marker_begin="# >>> lh path >>>"
   marker_end="# <<< lh path <<<"
   if [ -f "$profile" ] && grep -F "$marker_begin" "$profile" >/dev/null 2>&1; then
-    printf 'PATH profile already configured: %s\n' "$profile"
+    printf 'lh is already added to PATH in %s; open a new terminal to use it\n' "$profile"
     return
   fi
 
@@ -503,7 +496,7 @@ append_path_profile() {
     printf "export PATH='%s':\"\$PATH\"\n" "$escaped_dir"
     printf '%s\n' "$marker_end"
   } >>"$profile"
-  printf 'Updated shell profile: %s\n' "$profile"
+  printf 'Added lh to PATH in %s; open a new terminal to use it\n' "$profile"
 }
 
 configure_path() {
@@ -553,7 +546,7 @@ main() {
     total_stages=5
   fi
 
-  stage_line 1 "$total_stages" "Resolving release version..."
+  stage_line 1 "$total_stages" "Finding the release..."
   resolve_tag
 
   asset="lh-${VARIANT}-${TARGET}.tar.gz"
@@ -576,10 +569,10 @@ main() {
   download_file "$sums_url" "$sums_path" 0 || fail "failed to download $sums_url"
   download_file "$asset_url" "$archive_path" 1 || fail "failed to download $asset_url"
 
-  stage_line 3 "$total_stages" "Verifying SHA-256 checksum..."
+  stage_line 3 "$total_stages" "Checking the download..."
   verify_checksum "$sums_path" "$asset" "$archive_path"
 
-  stage_line 4 "$total_stages" "Installing binary and official extensions..."
+  stage_line 4 "$total_stages" "Installing lh and the official extensions..."
   tar -xzf "$archive_path" -C "$extract_dir" || fail "failed to extract $asset"
   [ -f "$extract_dir/lh" ] && [ ! -L "$extract_dir/lh" ] || fail "archive $asset did not contain a regular lh binary"
 
@@ -591,12 +584,10 @@ main() {
   mv -f "$STAGED_BIN" "$dest"
   STAGED_BIN=""
 
-  printf 'Installed binary: %s\n' "$dest"
-  printf 'Release: %s (%s)\n' "$TAG" "$VARIANT"
-  printf 'Preserved user state: %s\n' "$(user_state_dir)"
-  printf 'Initializing official extensions...\n' >&2
+  printf 'Installed lh %s (%s): %s\n' "$TAG" "$VARIANT" "$dest"
+  printf 'Data directory: %s\n' "$(user_state_dir)"
   if ! official_out="$("$dest" install official 2>&1)"; then
-    printf 'lh install: warning: `lh install official` failed (non-fatal):\n' >&2
+    printf 'lh install: the official extensions are not installed; run `lh install official` later\n' >&2
     if [ -n "$official_out" ]; then
       printf '%s\n' "$official_out" >&2
     fi
@@ -605,15 +596,15 @@ main() {
   fi
 
   if [ "$VARIANT" = "bundled" ] && [ "$SKIP_SANDBOX_SETUP" != "1" ]; then
-    stage_line 5 "$total_stages" "Setting up microVM sandbox runtime and default image..."
+    stage_line 5 "$total_stages" "Setting up the sandbox..."
     if ! "$dest" sandbox setup; then
-      printf 'lh install: warning: `lh sandbox setup` failed (non-fatal); run `lh sandbox setup` later to finish sandbox setup\n' >&2
+      printf 'lh install: the sandbox is not ready; run `lh sandbox setup` later\n' >&2
     fi
   fi
 
   configure_path "$INSTALL_DIR"
 
-  printf 'Update later with `lh update`; remove binary with `lh uninstall`.\n'
+  printf 'Update later with `lh update`; remove with `lh uninstall`.\n'
 }
 
 main "$@"

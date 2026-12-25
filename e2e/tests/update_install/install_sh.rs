@@ -304,7 +304,7 @@ fn shell_installer_names_the_state_directory_of_the_platform_it_runs_on() {
             String::from_utf8_lossy(&output.stderr)
         );
         let expected = format!(
-            "Preserved user state: {}\n",
+            "Data directory: {}\n",
             fixture.home.join(state_directory).display()
         );
         let stdout = String::from_utf8_lossy(&output.stdout);
