@@ -1,8 +1,8 @@
 use agent_client_protocol::{v1, v2};
-use lh_core::api::models::{ModelEntry, ThinkingValue, select_level};
+use lh_core::api::models::ModelEntry;
 use lh_core::api::tools::ApprovalMode;
 
-use crate::models::{effort_label, level_to_effort_value};
+use crate::models::{effort_name, level_to_effort_value};
 
 use super::{
     capabilities::{CONFIG_MODE_ID, CONFIG_MODEL_ID, CONFIG_THOUGHT_LEVEL_ID},
@@ -55,22 +55,7 @@ pub(super) fn parse_thought_level_id(value: &str, levels: &[String]) -> Option<f
 }
 
 pub(super) fn thinking_to_level_id(thinking: f64, levels: &[String]) -> String {
-    if levels.is_empty() {
-        return effort_label(thinking).to_owned();
-    }
-    let clamped = if thinking.is_finite() {
-        thinking.clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    if clamped <= 0.001 {
-        return "off".to_owned();
-    }
-    ThinkingValue::new(clamped)
-        .and_then(|value| select_level(value, levels))
-        .and_then(|index| levels.get(index))
-        .cloned()
-        .unwrap_or_else(|| "off".to_owned())
+    effort_name(thinking, levels).unwrap_or_else(|| "off".to_owned())
 }
 
 fn thought_level_choices(levels: &[String]) -> Vec<ConfigChoice> {

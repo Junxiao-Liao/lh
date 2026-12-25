@@ -4,6 +4,9 @@ use lh_core::api::config::WriteScope;
 use lh_core::api::extensions::{
     ConfigKeyDecl, ConfigValidationIssue, ExtensionActivationSource, LoadedExtension,
 };
+use lh_core::api::models::infer_thinking;
+
+use crate::models::effort_name;
 
 #[derive(Clone, Debug)]
 pub struct ExtensionSummary {
@@ -123,4 +126,13 @@ pub struct ConfigSnapshot {
     pub search_tools: Vec<String>,
     pub fetch_tools: Vec<String>,
     pub model_levels: std::collections::HashMap<String, Vec<String>>,
+}
+
+impl ConfigSnapshot {
+    pub fn effort_name(&self, model: &str, effort: f64) -> Option<String> {
+        self.model_levels.get(model).map_or_else(
+            || effort_name(effort, &infer_thinking(model, None).0),
+            |levels| effort_name(effort, levels),
+        )
+    }
 }

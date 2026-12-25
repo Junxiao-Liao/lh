@@ -1,10 +1,10 @@
 use lh_core::api::models::{ModelEntry, ThinkingValue, infer_thinking, select_level};
 
-use super::{ModelEffortCommit, ModelEffortPicker, ModelEffortStage};
+use super::{ChosenEffort, ModelEffortCommit, ModelEffortPicker, ModelEffortStage};
 use crate::{
     composer::Editor,
     models::{
-        effort::{clamp_effort, effort_label, format_effort, index_to_effort_value},
+        effort::{clamp_effort, effort_name, format_effort, index_to_effort_value},
         picker::PickerContinuation,
     },
 };
@@ -281,40 +281,24 @@ impl ModelEffortPicker {
                 .then(|| self.active_model.clone())
                 .flatten()
         })?;
-        let (effort, effort_label) = self.resolved_commit_effort();
         Some(ModelEffortCommit::Set {
             slot: self.slot,
             model,
-            effort,
-            effort_label,
+            effort: self.chosen_effort(),
         })
     }
 
-    fn resolved_commit_effort(&self) -> (f64, String) {
+    fn chosen_effort(&self) -> Option<ChosenEffort> {
         if !self.highlighted_supports_reasoning() {
-            return (0.0, "off".to_owned());
+            return None;
         }
         let levels = self.highlighted_levels();
-        if !levels.is_empty() && !self.numeric_mode {
-            let (options, selected) = self.highlighted_effort_options();
-            let value = index_to_effort_value(selected, &levels);
-            let label = options
-                .get(selected)
-                .cloned()
-                .unwrap_or_else(|| effort_label(value).to_owned());
-            return (value, label);
-        }
-        let value = clamp_effort(self.effort);
-        let label = if !levels.is_empty() {
-            ThinkingValue::new(value)
-                .filter(|v| !v.is_off())
-                .and_then(|v| select_level(v, &levels))
-                .and_then(|idx| levels.get(idx))
-                .cloned()
-                .unwrap_or_else(|| effort_label(value).to_owned())
+        let value = if levels.is_empty() || self.numeric_mode {
+            clamp_effort(self.effort)
         } else {
-            format_effort(value)
+            index_to_effort_value(self.highlighted_effort_options().1, &levels)
         };
-        (value, label)
+        let name = effort_name(value, &levels).unwrap_or_else(|| format_effort(value));
+        Some(ChosenEffort { value, name })
     }
 }

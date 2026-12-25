@@ -163,6 +163,7 @@ fn new_session(state: &mut AppState, handles: &mut Handles) {
     state
         .sessions
         .insert(id.clone(), SessionState::new(&id, &model));
+    background::spawn_measure_context(handles, id.clone(), model);
     state.active_id = id;
     state.clear_overlays();
 }

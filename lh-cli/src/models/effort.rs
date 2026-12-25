@@ -1,4 +1,4 @@
-use super::cascade::short_model_name;
+use lh_core::api::models::{ThinkingValue, select_level};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EffortPreset {
@@ -58,7 +58,7 @@ pub fn parse_effort_arg(raw: &str) -> Option<(String, String)> {
     parse_effort(raw)
 }
 
-pub fn effort_label(thinking: f64) -> &'static str {
+fn effort_label(thinking: f64) -> &'static str {
     if thinking <= 0.001 {
         "off"
     } else if thinking < 0.35 {
@@ -118,6 +118,19 @@ pub fn index_to_effort_value(option_index: usize, levels: &[String]) -> f64 {
     }
 }
 
-pub fn model_with_effort(model: &str, effort: f64) -> String {
-    format!("{} · {}", short_model_name(model), effort_label(effort))
+pub fn effort_name(effort: f64, levels: &[String]) -> Option<String> {
+    if levels.is_empty() {
+        return None;
+    }
+    let level = ThinkingValue::new(clamp_effort(effort))
+        .and_then(|value| select_level(value, levels))
+        .and_then(|index| levels.get(index));
+    Some(level.map_or_else(|| "off".to_owned(), Clone::clone))
+}
+
+pub fn model_with_effort(model: &str, effort_name: Option<String>) -> String {
+    std::iter::once(model.to_owned())
+        .chain(effort_name)
+        .collect::<Vec<_>>()
+        .join(" · ")
 }

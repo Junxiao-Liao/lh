@@ -225,7 +225,7 @@
 "models.slot_explore_description" = "Reads the code, changes nothing"
 "models.slot_general_description" = "Can change files"
 "models.inherit_restored" = "%{slot}: inherited"
-"models.slot_set" = "%{slot}: %{model} (%{effort}) · %{scope}"
+"models.slot_set" = "%{slot}: %{model} · %{scope}"
 "deep_research.title" = "Deep Research run"
 "deep_research.step_depth" = "Step 1 of 2 | Deep Research Depth"
 "deep_research.step_question" = "Step 2 of 2 | Deep Research Question"

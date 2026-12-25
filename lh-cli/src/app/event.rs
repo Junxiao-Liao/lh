@@ -115,8 +115,7 @@ pub enum EngineMessage {
     ContextMeasured {
         session: String,
         model: String,
-        usage: lh_core::api::session::ContextUsage,
-        masked_outputs: Option<lh_core::api::session::MaskPlan>,
+        measured: MeasuredContext,
     },
     ContextLoaded {
         session: String,
@@ -187,6 +186,12 @@ pub struct ReadOnlySession {
     pub model: String,
     pub as_child_view: bool,
     pub generation: u64,
+}
+
+pub struct MeasuredContext {
+    pub usage: Option<lh_core::api::session::ContextUsage>,
+    pub effort_levels: Vec<String>,
+    pub masked_outputs: Option<lh_core::api::session::MaskPlan>,
 }
 
 pub struct RewoundTranscript {

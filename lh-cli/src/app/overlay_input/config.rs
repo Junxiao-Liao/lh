@@ -10,7 +10,7 @@ use crate::{
     keymap::Action,
     models::{
         ModelEffortCommit, ModelEffortKeyOutcome, ModelEffortPicker, ModelEffortStage,
-        PickerContinuation, format_effort, handle_model_effort_key,
+        PickerContinuation, handle_model_effort_key,
     },
     terminal::Key,
     ui::RowMove,
@@ -89,12 +89,10 @@ fn handle_model_effort(
                     slot,
                     model,
                     effort,
-                    ..
                 } => ConfigOutcome::WriteMany {
-                    entries: vec![
-                        (slot.model_key().to_owned(), model),
-                        (slot.effort_key().to_owned(), format_effort(effort)),
-                    ],
+                    entries: std::iter::once((slot.model_key().to_owned(), model))
+                        .chain(effort.map(|effort| effort.config_entry(slot)))
+                        .collect(),
                     scope,
                 },
             }
@@ -248,7 +246,10 @@ fn open_config_model_slot(
     let inherited_summary = slot.parent().map(|parent| {
         let p = crate::models::resolve_slot(parent, &surface.snapshot.keys);
         match p.model {
-            Some(model) => crate::models::model_with_effort(&model, p.effort),
+            Some(model) => {
+                let effort = surface.snapshot.effort_name(&model, p.effort);
+                crate::models::model_with_effort(&crate::models::short_model_name(&model), effort)
+            }
             None => rust_i18n::t!(crate::models::strings::UNSET).to_string(),
         }
     });

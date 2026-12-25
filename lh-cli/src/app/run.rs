@@ -4,6 +4,7 @@ use ratatui::{Terminal, backend::Backend};
 use tokio::sync::mpsc;
 
 use super::{
+    effect::Effect,
     event::{EngineMessage, Event, SessionOpened},
     executor::{execute, run_pending_extension_reload},
     frame_scheduler::FrameScheduler,
@@ -138,6 +139,10 @@ async fn initialize_session(state: &mut AppState, handles: &mut Handles, options
         resume,
         initial_prompt,
     } = options;
+    let measure = Effect::MeasureContext {
+        session: state.active_id.clone(),
+    };
+    Box::pin(execute(vec![measure], state, handles)).await;
     let has_resume = resume.is_some();
     if let Some(target) = resume {
         Box::pin(apply_startup_resume(target, state, handles)).await;

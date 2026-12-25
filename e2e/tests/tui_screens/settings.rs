@@ -1,7 +1,9 @@
 use crate::{CTRL_C, CTRL_S, DOWN, END, HOME, LEFT, RIGHT, configured, press, selected_row};
 use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::wait_for_project_config_value;
-use lh_e2e::pty::{Pty, focused_pane_column, line_containing, wait_for, wait_for_screen};
+use lh_e2e::pty::{
+    Pty, focused_pane_column, line_containing, status_line, wait_for, wait_for_screen,
+};
 
 const EXTENSION_WITH_SETTINGS: &str = r#"name = "settled"
 version = "0.2.0"
@@ -129,4 +131,42 @@ fn a_model_without_effort_levels_is_shown_without_an_effort() {
         "the models",
     );
     assert!(!models.contains("m2 ·"), "{models}");
+}
+
+fn choose_model(pty: &mut Pty, model: &str) {
+    press(pty, &format!("/model {model}\r"));
+    wait_for_screen(
+        pty,
+        |s| selected_row(s).contains(model) && s.contains("ctrl+s"),
+        "the model in the list",
+    );
+    press(pty, "\r");
+}
+
+fn wait_for_status(pty: &mut Pty, text: &str) -> String {
+    wait_for_screen(pty, |s| status_line(s).contains(text), text)
+}
+
+#[test]
+fn the_chosen_effort_is_still_there_after_a_model_without_effort_levels() {
+    let fixture = configured("screens-kept-effort");
+    fixture.configure_key("thinking", "1");
+    let mut pty = fixture.spawn_tui(120, 34);
+    wait_for(&mut pty, "Quick Start");
+    wait_for_status(&mut pty, "m1 high");
+    choose_model(&mut pty, "m2");
+    let without_levels = wait_for_status(&mut pty, "m2");
+    assert!(
+        !status_line(&without_levels).contains("high"),
+        "{without_levels}"
+    );
+    wait_for_project_config_value(&fixture, "model", Some("mock/m2"));
+    assert_eq!(
+        fixture.project_config_value("thinking").as_deref(),
+        Some("1")
+    );
+    choose_model(&mut pty, "m1");
+    wait_for(&mut pty, "esc back to models");
+    press(&mut pty, "\r");
+    wait_for_status(&mut pty, "m1 high");
 }

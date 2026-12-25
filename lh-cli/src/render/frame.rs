@@ -409,7 +409,8 @@ fn draw_status_bar(
     let info = StatusInfo {
         mode: state.mode.clone(),
         model: session.model.clone(),
-        effort: crate::models::effort_label(state.thinking).to_owned(),
+        effort: crate::models::effort_name(state.thinking, &session.effort_levels)
+            .unwrap_or_default(),
         generation_rate: session.generation.rate(),
         running: session.is_working() || state.is_running_child(&session.id),
         stoppable: session.is_working(),

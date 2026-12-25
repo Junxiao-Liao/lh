@@ -189,6 +189,7 @@ async fn set_model(
         handles.default_model = Some(reference.clone());
         if let Some(session_state) = state.sessions.get_mut(&session) {
             session_state.model = reference.clone();
+            session_state.effort_levels.clear();
         }
         background::spawn_measure_context(handles, session, reference.clone());
     }

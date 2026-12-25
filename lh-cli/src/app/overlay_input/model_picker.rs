@@ -9,9 +9,9 @@ use crate::{
     },
     keymap::Action,
     models::{
-        ModelEffortCommit, ModelEffortKeyOutcome, ModelEffortPicker, ModelEffortStage,
-        ModelPickerInit, ModelSlot, PickerContinuation, format_effort, handle_model_effort_key,
-        model_with_effort, strings,
+        ChosenEffort, ModelEffortCommit, ModelEffortKeyOutcome, ModelEffortPicker,
+        ModelEffortStage, ModelPickerInit, ModelSlot, PickerContinuation, effort_name,
+        handle_model_effort_key, model_with_effort, short_model_name, strings,
     },
     onboarding::SetupItem,
     terminal::Key,
@@ -47,9 +47,12 @@ pub(crate) fn open_reviewer_model(state: &mut AppState) -> Vec<Effect> {
     let init = ModelPickerInit {
         slot: ModelSlot::Reviewer,
         active_model: state.reviewer_model.clone(),
-        inherited_summary: state
-            .active_model()
-            .map(|model| model_with_effort(&model, state.thinking)),
+        inherited_summary: state.active_model().map(|model| {
+            let effort = state
+                .active_session()
+                .and_then(|session| effort_name(state.thinking, &session.effort_levels));
+            model_with_effort(&short_model_name(&model), effort)
+        }),
         initial_effort: state.thinking,
         providers: state.provider_ids(),
         scope: WriteScope::Project,
@@ -150,19 +153,18 @@ fn save_choice(state: &mut AppState, commit: ModelEffortCommit, scope: WriteScop
             slot,
             model,
             effort,
-            effort_label,
         } => {
+            let effort_name = effort.as_ref().map(|effort| effort.name.clone());
             state.set_toast(
                 t!(
                     strings::SLOT_SET,
                     slot = slot.label(),
-                    model = model,
-                    effort = effort_label,
+                    model = model_with_effort(&model, effort_name),
                     scope = scope.as_str()
                 ),
                 ToastKind::Success,
             );
-            save_model(state, slot, model, format_effort(effort), scope)
+            save_model(state, slot, model, effort.as_ref(), scope)
         }
     }
 }
@@ -171,30 +173,29 @@ fn save_model(
     state: &mut AppState,
     slot: ModelSlot,
     model: String,
-    effort: String,
+    effort: Option<&ChosenEffort>,
     scope: WriteScope,
 ) -> Vec<Effect> {
+    let effort_entry = effort.map(|effort| effort.config_entry(slot));
     if slot == ModelSlot::Primary {
-        return vec![
-            Effect::SetModel {
-                session: state.active_id.clone(),
-                reference: model,
-                scope,
-            },
-            Effect::WriteConfig {
-                entries: vec![(slot.effort_key().to_owned(), effort)],
-                scope,
-            },
-        ];
+        let set_model = Effect::SetModel {
+            session: state.active_id.clone(),
+            reference: model,
+            scope,
+        };
+        let write_effort = effort_entry.map(|entry| Effect::WriteConfig {
+            entries: vec![entry],
+            scope,
+        });
+        return std::iter::once(set_model).chain(write_effort).collect();
     }
     if slot == ModelSlot::Reviewer {
         state.reviewer_model_configured = true;
     }
     vec![Effect::WriteConfig {
-        entries: vec![
-            (slot.model_key().to_owned(), model),
-            (slot.effort_key().to_owned(), effort),
-        ],
+        entries: std::iter::once((slot.model_key().to_owned(), model))
+            .chain(effort_entry)
+            .collect(),
         scope,
     }]
 }

@@ -4,7 +4,7 @@ use rust_i18n::t;
 use crate::{
     app::{
         effect::Effect,
-        event::{BtwReply, ReadOnlySession},
+        event::{BtwReply, MeasuredContext, ReadOnlySession},
         session_open::show_branch,
         state::{AppState, EngineMessage, Overlay, SessionState, ToastKind, TurnOutcome},
     },
@@ -78,17 +78,12 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         EngineMessage::ContextMeasured {
             session,
             model,
-            usage,
-            masked_outputs,
+            measured,
         } => {
             if let Some(session_state) = state.sessions.get_mut(&session)
                 && session_state.model == model
             {
-                session_state.ctx_window = usage.window;
-                session_state.ctx_used = usage.tokens.or(session_state.ctx_used);
-                if let Some(mask) = masked_outputs {
-                    session_state.transcript.mark_masked_outputs(&mask);
-                }
+                show_measured_context(session_state, measured);
             }
             Vec::new()
         }
@@ -354,6 +349,17 @@ fn turn_finished(
             session: session.to_owned(),
         },
     ]
+}
+
+fn show_measured_context(session_state: &mut SessionState, measured: MeasuredContext) {
+    session_state.effort_levels = measured.effort_levels;
+    if let Some(usage) = measured.usage {
+        session_state.ctx_window = usage.window;
+        session_state.ctx_used = usage.tokens.or(session_state.ctx_used);
+    }
+    if let Some(mask) = measured.masked_outputs {
+        session_state.transcript.mark_masked_outputs(&mask);
+    }
 }
 
 fn rewound(

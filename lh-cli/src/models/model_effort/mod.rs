@@ -23,6 +23,18 @@ pub enum ModelEffortStage {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ChosenEffort {
+    pub value: f64,
+    pub name: String,
+}
+
+impl ChosenEffort {
+    pub fn config_entry(&self, slot: ModelSlot) -> (String, String) {
+        (slot.effort_key().to_owned(), format_effort(self.value))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum ModelEffortCommit {
     Inherit {
         slot: ModelSlot,
@@ -30,8 +42,7 @@ pub enum ModelEffortCommit {
     Set {
         slot: ModelSlot,
         model: String,
-        effort: f64,
-        effort_label: String,
+        effort: Option<ChosenEffort>,
     },
 }
 

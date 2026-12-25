@@ -1,7 +1,7 @@
 use lh_core::api::session::{ContextUsage, MessageEntry};
 
 use crate::{
-    app::state::EngineMessage,
+    app::{event::MeasuredContext, state::EngineMessage},
     engine::now_ms,
     sessions,
     startup::Handles,
@@ -143,14 +143,16 @@ pub fn spawn_measure_context(handles: &Handles, session: String, model: String) 
                 (Some(usage), None)
             }
         };
-        if let Some(usage) = usage {
-            let _ = tx.send(EngineMessage::ContextMeasured {
-                session,
-                model,
+        let effort_levels = providers.thinking_levels(&catalog_store, &model).await;
+        let _ = tx.send(EngineMessage::ContextMeasured {
+            session,
+            model,
+            measured: MeasuredContext {
                 usage,
+                effort_levels,
                 masked_outputs,
-            });
-        }
+            },
+        });
     });
 }
 

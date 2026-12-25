@@ -1,5 +1,4 @@
 use lh_core::api::config::WriteScope;
-use lh_core::api::models::{ThinkingValue, infer_thinking, select_level};
 
 use super::{
     choice_values::value_meaning,
@@ -12,7 +11,7 @@ use super::{
     strings,
 };
 use crate::{
-    models::{ModelSlot, effort_label, resolve_slot, short_model_name},
+    models::{ModelSlot, model_with_effort, resolve_slot, short_model_name},
     ui::{glyphs, tr, tr_replace},
 };
 
@@ -117,12 +116,7 @@ fn model_slot_item(snapshot: &ConfigSnapshot, slot: ModelSlot) -> ConfigItem {
     let resolved = resolve_slot(slot, &snapshot.keys);
     let value = resolved.model.as_ref().map_or_else(
         || tr(strings::STATE_UNSET),
-        |model| {
-            std::iter::once(model.clone())
-                .chain(effort_name(snapshot, model, resolved.effort))
-                .collect::<Vec<_>>()
-                .join(" · ")
-        },
+        |model| model_with_effort(model, snapshot.effort_name(model, resolved.effort)),
     );
     let tone = if resolved.inherited || resolved.model.is_none() {
         ValueTone::Muted
@@ -184,22 +178,6 @@ fn build_approvals_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
         .into_iter()
         .chain(grants)
         .collect()
-}
-
-fn effort_name(snapshot: &ConfigSnapshot, model_ref: &str, effort: f64) -> Option<String> {
-    let thinking = ThinkingValue::new(effort)?;
-    let levels = snapshot
-        .model_levels
-        .get(model_ref)
-        .cloned()
-        .unwrap_or_else(|| infer_thinking(model_ref, None).0);
-    if levels.is_empty() {
-        return (!thinking.is_off()).then(|| effort_label(effort).to_owned());
-    }
-    if thinking.is_off() {
-        return Some(tr(strings::STATE_OFF));
-    }
-    select_level(thinking, &levels).and_then(|index| levels.get(index).cloned())
 }
 
 fn find_row<'a>(snapshot: &'a ConfigSnapshot, key: &str) -> Option<&'a KeyRow> {
