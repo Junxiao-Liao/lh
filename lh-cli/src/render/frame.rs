@@ -344,7 +344,7 @@ fn draw_composer(
     let request_focus = state.request_focus(crate::engine::unix_ms());
     let composer_focused = !state.has_overlay()
         && !state.footer.focused
-        && matches!(request_focus, None | Some(RequestFocus::Draft));
+        && matches!(request_focus, None | Some(RequestFocus::Elsewhere));
     if let Some(rule) = regions.composer_top_rule {
         chrome::draw_composer_top_rule(
             frame,

@@ -39,7 +39,7 @@ impl UserRequest {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestFocus {
-    Draft,
+    Elsewhere,
     JustOpened,
     Ready,
 }

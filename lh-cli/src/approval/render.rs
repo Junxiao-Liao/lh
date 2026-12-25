@@ -132,7 +132,7 @@ pub fn draw_approval_dock(
 fn action_hints(focus: RequestFocus, scrollable: bool) -> Vec<(String, String)> {
     let scroll = scrollable.then_some(("↑↓", HINT_SCROLL));
     let answer: &[(&str, &str)] = match focus {
-        RequestFocus::Draft => return focus_hints(),
+        RequestFocus::Elsewhere => return focus_hints(),
         RequestFocus::JustOpened => &[("←→", HINT_CHOOSE), ("esc", HINT_DENY)],
         RequestFocus::Ready => &[
             ("←→", HINT_CHOOSE),

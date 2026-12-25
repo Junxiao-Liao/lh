@@ -286,8 +286,9 @@ impl AppState {
         let has_draft = self
             .active_session()
             .is_some_and(|session| !session.composer.is_empty());
-        Some(if has_draft && !self.user_requests.draft_left {
-            RequestFocus::Draft
+        let in_draft = has_draft && !self.user_requests.draft_left;
+        Some(if in_draft || self.footer.focused {
+            RequestFocus::Elsewhere
         } else if request.is_editing_text() || self.user_requests.is_answerable(now_ms) {
             RequestFocus::Ready
         } else {

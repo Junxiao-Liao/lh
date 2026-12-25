@@ -46,7 +46,7 @@ fn action_hints(
     focus: RequestFocus,
     scrollable: bool,
 ) -> Vec<(String, String)> {
-    if focus == RequestFocus::Draft {
+    if focus == RequestFocus::Elsewhere {
         return focus_hints();
     }
     let mut hints = question_hints(view, scrollable);

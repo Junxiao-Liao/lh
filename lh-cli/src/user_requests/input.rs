@@ -22,7 +22,6 @@ pub fn handle_request_key(state: &mut AppState, key: Key) -> Option<Vec<Effect>>
     let now = crate::engine::unix_ms();
     let focus = state.request_focus(now)?;
     let action = state.keymap.resolve(key);
-    state.footer.exit();
     if matches!(action, Some(Action::Interrupt)) {
         decline(state, now);
         return Some(Vec::new());
@@ -30,14 +29,14 @@ pub fn handle_request_key(state: &mut AppState, key: Key) -> Option<Vec<Effect>>
     if focus != RequestFocus::Ready {
         state.user_requests.restart_grace(now);
     }
-    if focus == RequestFocus::Draft {
+    if focus == RequestFocus::Elsewhere {
         let completing = state
             .active_session()
             .is_some_and(|session| session.menu.is_some());
         if key != Key::Esc || completing {
             return None;
         }
-        state.user_requests.draft_left = true;
+        turn_to_request(state);
         return Some(Vec::new());
     }
     if matches!(action, Some(Action::ToggleBrief)) {
@@ -71,6 +70,11 @@ pub fn handle_request_key(state: &mut AppState, key: Key) -> Option<Vec<Effect>>
             None
         }
     }
+}
+
+fn turn_to_request(state: &mut AppState) {
+    state.footer.exit();
+    state.user_requests.draft_left = true;
 }
 
 fn approval_key(view: &mut ApprovalView, key: Key, ready: bool) -> KeyOutcome {
@@ -119,7 +123,7 @@ pub fn paste_into_request(state: &mut AppState, text: &str) -> bool {
     let Some(focus) = state.request_focus(now) else {
         return false;
     };
-    if focus != RequestFocus::Draft
+    if focus != RequestFocus::Elsewhere
         && let Some(UserRequest::Question { view, .. }) = state.user_requests.current_mut()
         && handle_question_paste(view, text)
     {
@@ -132,7 +136,7 @@ pub fn paste_into_request(state: &mut AppState, text: &str) -> bool {
 
 pub fn choose_approval(state: &mut AppState, index: usize) {
     let now = crate::engine::unix_ms();
-    state.user_requests.draft_left = true;
+    turn_to_request(state);
     if let Some(UserRequest::Approval(view)) = state.user_requests.current_mut() {
         view.select(index);
         if state.user_requests.is_answerable(now) {
@@ -144,7 +148,7 @@ pub fn choose_approval(state: &mut AppState, index: usize) {
 pub fn choose_question_option(state: &mut AppState, index: usize) {
     let now = crate::engine::unix_ms();
     let answerable = state.user_requests.is_answerable(now);
-    state.user_requests.draft_left = true;
+    turn_to_request(state);
     let outcome = match state.user_requests.current_mut() {
         Some(UserRequest::Question { view, .. }) => handle_question_click(view, index, answerable),
         _ => return,
@@ -158,12 +162,12 @@ pub fn open_question_tab(state: &mut AppState, index: usize) {
     if let Some(UserRequest::Question { view, .. }) = state.user_requests.current_mut() {
         view.go_to_tab(index);
     }
-    state.user_requests.draft_left = true;
+    turn_to_request(state);
 }
 
 pub fn edit_question_note(state: &mut AppState) {
     if let Some(UserRequest::Question { view, .. }) = state.user_requests.current_mut() {
         view.open_note();
     }
-    state.user_requests.draft_left = true;
+    turn_to_request(state);
 }

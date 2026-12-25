@@ -2,7 +2,9 @@ use std::time::Duration;
 
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, tool_output};
-use lh_e2e::pty::{line_containing, status_line, text_position, wait_for, wait_for_screen};
+use lh_e2e::pty::{
+    line_containing, mouse_click, status_line, text_position, wait_for, wait_for_screen,
+};
 use serde_json::json;
 
 use super::{final_text, spawn_asking, tool_call};
@@ -127,7 +129,59 @@ fn a_click_on_a_choice_answers_it() {
     pty.write("make a file\r").unwrap();
     let armed = wait_for(&mut pty, "enter confirm");
     let (column, row) = text_position(&armed, "2 deny").unwrap();
-    lh_e2e::pty::mouse_click(&mut pty, column, row);
+    mouse_click(&mut pty, column, row);
     wait_for(&mut pty, "Understood.");
     assert!(!fixture.root.join("made.txt").exists());
+}
+
+#[test]
+fn enter_in_the_task_list_opens_the_task_and_not_the_approval() {
+    let fixture = TestFixture::new("approval-task-list");
+    let server = MockLlmServer::start(
+        vec![
+            tool_call(
+                "sleeper",
+                "bash",
+                json!({
+                    "command": "sleep 60",
+                    "disposition": "background",
+                    "description": "sleeper",
+                }),
+            ),
+            create_file("make", "made.txt"),
+            final_text("Understood."),
+        ],
+        "REVIEW\nthis changes files",
+    );
+    let mut pty = spawn_asking(&fixture, &server, "manual", (100, 30));
+    wait_for(&mut pty, "/model");
+    pty.write("make a file\r").unwrap();
+    wait_for(&mut pty, "enter confirm");
+    pty.write("\r").unwrap();
+    let listed = wait_for_screen(
+        &mut pty,
+        |text| text.contains("made.txt") && text.contains("enter confirm"),
+        "the second approval opens above the task list",
+    );
+    let (column, row) = text_position(&listed, "↓ tasks").unwrap();
+    mouse_click(&mut pty, column + 1, row);
+    let in_list = wait_for(&mut pty, "enter expand");
+    assert!(in_list.contains("esc answer this"), "{in_list}");
+    assert!(!in_list.contains("enter confirm"), "{in_list}");
+
+    pty.read_for(Duration::from_millis(1200));
+    pty.write("\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |text| !text.contains("enter expand"),
+        "enter opens the output of the task",
+    );
+    assert!(!fixture.root.join("made.txt").exists());
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "esc answer this");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "enter confirm");
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "Understood.");
+    assert!(fixture.root.join("made.txt").exists());
 }
