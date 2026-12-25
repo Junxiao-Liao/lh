@@ -1,3 +1,5 @@
+use std::{fs, path::Path};
+
 use lh_e2e::fixtures::{MockWebBackendServer, TestFixture};
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, tool_output};
 use serde_json::json;
@@ -81,5 +83,50 @@ fn opt_in_searxng_and_firecrawl_route_to_mock_backends() {
     assert!(
         paths.iter().any(|p| p.contains("/v1/scrape")),
         "paths: {paths:?}"
+    );
+}
+
+#[test]
+fn a_truncated_extension_fetch_names_a_file_that_holds_the_whole_page() {
+    let fixture = TestFixture::new("fetch-output-file");
+    fixture.suppress_official_extensions();
+    let web = MockWebBackendServer::start();
+    let extension = fixture.write_extension(
+        "short-fetch-ext",
+        "name = \"short-fetch\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nprimitives = [\"fetch\"]\nkinds = [\"tool\"]\n",
+        &format!(
+            "register_tool(\"short_fetch\", \"Fetch a page\", {{ type = \"object\" }}, function() return \"saved at \" .. fetch(\"{}/page\", {{ max_bytes = 8 }}).output_file end)\n",
+            web.base_url()
+        ),
+    );
+    fixture.install_extension(&extension, None);
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "short-1".to_owned(),
+                name: "short_fetch".to_owned(),
+                args: json!({}),
+            },
+            MockTurnReply::Text {
+                text: "fetched".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model_blocking("mock/m1");
+    fixture.run_exec(&["--json", "--allow-mutations", "fetch the page"]);
+
+    let output = tool_output(&server, "short-1");
+    let (_, saved) = output
+        .split_once("saved at ")
+        .expect("the extension reports the saved file");
+    let path = Path::new(saved.lines().next().unwrap().trim());
+    assert!(path.is_absolute(), "not absolute: {}", path.display());
+    assert!(
+        fs::read_to_string(path)
+            .unwrap()
+            .contains("WEB_MOCK_HTML_BODY")
     );
 }
