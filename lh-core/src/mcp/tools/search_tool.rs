@@ -16,7 +16,7 @@ use crate::{
     tools::{Tool, ToolCallContext, ToolResult},
 };
 
-use super::{completed, configured_idle_timeout, failed, parse_object_with_allowed_keys, rejected};
+use super::{configured_idle_timeout, parse_object_with_allowed_keys};
 
 pub struct McpSearchTool {
     manager: Arc<McpClientManager>,
@@ -72,7 +72,7 @@ impl Tool for McpSearchTool {
         const ALLOWED: &[&str] = &["query", "server", "tool", "names", "limit", "refresh"];
         let args = match parse_object_with_allowed_keys("mcp_search", &call.arguments, ALLOWED) {
             Ok(args) => args,
-            Err(message) => return rejected(call, "mcp_search", message),
+            Err(message) => return ToolResult::rejected(call, message),
         };
         let query = args.get("query").and_then(Json::as_str).unwrap_or("");
         let server = args.get("server").and_then(Json::as_str);
@@ -83,9 +83,8 @@ impl Tool for McpSearchTool {
                 let mut out = Vec::with_capacity(items.len());
                 for item in items {
                     let Some(text) = item.as_str() else {
-                        return rejected(
+                        return ToolResult::rejected(
                             call,
-                            "mcp_search",
                             t!(
                                 INVALID_ARGUMENTS,
                                 tool = "mcp_search",
@@ -99,9 +98,8 @@ impl Tool for McpSearchTool {
                 out
             }
             Some(_) => {
-                return rejected(
+                return ToolResult::rejected(
                     call,
-                    "mcp_search",
                     t!(
                         INVALID_ARGUMENTS,
                         tool = "mcp_search",
@@ -139,8 +137,8 @@ impl Tool for McpSearchTool {
         ))
         .await
         {
-            Ok(results) => completed(call, "mcp_search", describe(&results)),
-            Err(error) => failed(call, "mcp_search", error.to_string(), false),
+            Ok(results) => ToolResult::completed(call, describe(&results)),
+            Err(error) => ToolResult::failed(call, error.to_string(), false),
         }
     }
 }

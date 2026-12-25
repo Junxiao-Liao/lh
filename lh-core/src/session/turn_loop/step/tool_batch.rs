@@ -95,7 +95,7 @@ async fn dispatch_tool_call(
         return interrupted_tool_result(call, engine.tools.execution_location(&call.tool_name));
     }
     if !call.has_json_arguments() {
-        return rejected_tool_result(call, rust_i18n::t!("tools.malformed_arguments").as_ref());
+        return ToolResult::rejected(call, rust_i18n::t!("tools.malformed_arguments").to_string());
     }
     let before_denial = tokio::select! {
         biased;
@@ -106,7 +106,7 @@ async fn dispatch_tool_call(
         return interrupted_tool_result(call, engine.tools.execution_location(&call.tool_name));
     }
     if let Some(reason) = before_denial {
-        return rejected_tool_result(call, &reason);
+        return ToolResult::rejected(call, reason);
     }
     let progress = ToolProgress::new(Arc::clone(&engine.events), call.call_id.clone());
     let context = ToolCallContext {
@@ -224,28 +224,5 @@ fn termination_name(termination: Termination) -> &'static str {
         Termination::TimedOut { .. } => "timed_out",
         Termination::Interrupted => "interrupted",
         Termination::Signaled { .. } => "signaled",
-    }
-}
-
-fn rejected_tool_result(call: &ToolCall, reason: &str) -> ToolResult {
-    ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
-        operation: call.arguments.clone(),
-        execution_outcome: ExecutionOutcome::Rejected,
-        effect_outcome: EffectOutcome::None,
-        termination: None,
-        exit_code: None,
-        bounded_output: Some(reason.to_owned()),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
     }
 }

@@ -288,25 +288,6 @@ impl Tool for DynamicWorkflowTool {
 
 impl DynamicWorkflowTool {
     fn base(&self, call: &ToolCall, outcome: ExecutionOutcome, output: String) -> ToolResult {
-        ToolResult {
-            execution_location: ExecutionLocation::Host,
-            call_id: call.call_id.clone(),
-            tool_name: "dynamic_workflow".to_owned(),
-            operation: call.arguments.clone(),
-            execution_outcome: outcome,
-            effect_outcome: EffectOutcome::None,
-            termination: None,
-            exit_code: None,
-            bounded_output: Some(output),
-            omission: None,
-            output_file: None,
-            output_unavailable: false,
-            served: None,
-            files: None,
-            edit_mode: None,
-            image: None,
-            task: None,
-            child: None,
-        }
+        ToolResult::new(call, outcome, EffectOutcome::None).with_output(output)
     }
 }

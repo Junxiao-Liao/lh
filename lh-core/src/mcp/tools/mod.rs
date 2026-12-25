@@ -17,8 +17,6 @@ use crate::{
             MAX_SUB_CALLS_LIMIT, MIN_IDLE_TIMEOUT_SECS,
         },
     },
-    provider::ToolCall,
-    tools::{EffectOutcome, ExecutionLocation, ExecutionOutcome, ToolResult},
 };
 
 pub use self::{call_tool::McpCallTool, run_tool::McpRunTool, search_tool::McpSearchTool};
@@ -90,82 +88,4 @@ pub(super) fn parse_object_with_allowed_keys(
 
 pub(crate) fn default_trust_decider() -> Arc<dyn TrustDecider> {
     Arc::new(FailClosedTrust)
-}
-
-pub(super) fn completed(call: &ToolCall, name: &str, output: String) -> ToolResult {
-    ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: name.to_owned(),
-        operation: call.arguments.clone(),
-        execution_outcome: ExecutionOutcome::Completed,
-        effect_outcome: EffectOutcome::None,
-        termination: None,
-        exit_code: None,
-        bounded_output: Some(output),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
-    }
-}
-
-pub(super) fn rejected(call: &ToolCall, name: &str, message: String) -> ToolResult {
-    ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: name.to_owned(),
-        operation: call.arguments.clone(),
-        execution_outcome: ExecutionOutcome::Rejected,
-        effect_outcome: EffectOutcome::None,
-        termination: None,
-        exit_code: None,
-        bounded_output: Some(message),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
-    }
-}
-
-pub(super) fn failed(
-    call: &ToolCall,
-    name: &str,
-    message: String,
-    side_effect_possible: bool,
-) -> ToolResult {
-    ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: name.to_owned(),
-        operation: call.arguments.clone(),
-        execution_outcome: ExecutionOutcome::Failed,
-        effect_outcome: if side_effect_possible {
-            EffectOutcome::Possible
-        } else {
-            EffectOutcome::None
-        },
-        termination: None,
-        exit_code: None,
-        bounded_output: Some(message),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
-    }
 }

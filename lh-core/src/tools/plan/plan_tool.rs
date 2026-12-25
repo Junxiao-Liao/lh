@@ -59,10 +59,10 @@ impl Tool for PlanTool {
     async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
         let entries = match plan_arguments::parse_arguments(&call.arguments) {
             Ok(entries) => entries,
-            Err(error) => return plan_result::rejected(call, error.message()),
+            Err(error) => return ToolResult::rejected(call, error.message()),
         };
         if let Err(error) = self.writer.replace_plan(entries.clone(), context.now).await {
-            return plan_result::rejected(
+            return ToolResult::rejected(
                 call,
                 t!(PLAN_WRITE_FAILED, detail = error.to_string()).to_string(),
             );

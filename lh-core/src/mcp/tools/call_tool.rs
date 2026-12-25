@@ -1,10 +1,4 @@
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
-};
+use std::{path::PathBuf, sync::Arc};
 
 use rust_i18n::t;
 use serde_json::{Value as Json, json};
@@ -19,16 +13,10 @@ use crate::{
         types::McpToolCallResult,
     },
     provider::ToolCall,
-    store::SpoolCap,
-    tools::{
-        DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionLocation, ExecutionOutcome, OutputFileId,
-        SaveSpoolSpec, Tool, ToolCallContext, ToolResult, bound_head, save_spool_with_cap,
-    },
+    tools::{EffectOutcome, ExecutionOutcome, ExternalOutput, Tool, ToolCallContext, ToolResult},
 };
 
-use super::{configured_idle_timeout, failed, parse_object_with_allowed_keys, rejected};
-
-static MCP_SPOOL_SEQ: AtomicU64 = AtomicU64::new(1);
+use super::{configured_idle_timeout, parse_object_with_allowed_keys};
 
 pub struct McpCallTool {
     manager: Arc<McpClientManager>,
@@ -104,14 +92,9 @@ impl Tool for McpCallTool {
                         | McpError::ApprovalDenied { .. }
                 );
                 if is_rejected {
-                    rejected(call, "mcp_call", error.to_string())
+                    ToolResult::rejected(call, error.to_string())
                 } else {
-                    failed(
-                        call,
-                        "mcp_call",
-                        error.to_string(),
-                        error.may_have_changed_something(),
-                    )
+                    ToolResult::failed(call, error.to_string(), error.may_have_changed_something())
                 }
             }
         }
@@ -125,84 +108,36 @@ impl McpCallTool {
         context: &ToolCallContext<'_>,
         outcome: McpToolCallResult,
     ) -> ToolResult {
-        let bounded = bound_head(&outcome.text, &DEFAULT_OUTPUT_LIMITS);
-        let (bounded_output, omission, output_file, output_unavailable) = if bounded
-            .omission
-            .is_some()
-        {
-            let seq = MCP_SPOOL_SEQ.fetch_add(1, Ordering::Relaxed);
-            let stem = format!("mcp-call-{}-{seq}", context.call_entry.0);
-            let file_name = format!("{stem}.out");
-            let rel =
-                crate::project_state::session_output_recorded_path(&self.session_id, &file_name);
-            let abs = crate::project_state::session_output_file(
-                &self.workspace_root,
-                &self.session_id,
-                &file_name,
-            );
-            let spool_result = match OutputFileId::new(stem) {
-                Ok(id) => save_spool_with_cap(SaveSpoolSpec {
-                    spool_path: &abs,
-                    bytes: outcome.text.as_bytes(),
-                    cap: SpoolCap::external_default(),
-                    recorder: context.output,
-                    output_file_id: &id,
-                    recorded_path: &rel,
-                    created_at: context.now,
-                })
-                .await
-                .ok(),
-                Err(_) => None,
-            };
-            let unavailable = spool_result.is_none();
-            (
-                bounded.text.or_else(|| Some(String::new())),
-                bounded.omission,
-                spool_result,
-                unavailable,
-            )
+        let execution_outcome = if outcome.is_error {
+            ExecutionOutcome::Failed
         } else {
-            (Some(outcome.text), None, None, false)
+            ExecutionOutcome::Completed
         };
-        ToolResult {
-            execution_location: ExecutionLocation::Host,
-            call_id: call.call_id.clone(),
-            tool_name: "mcp_call".to_owned(),
-            operation: call.arguments.clone(),
-            execution_outcome: if outcome.is_error {
-                ExecutionOutcome::Failed
-            } else {
-                ExecutionOutcome::Completed
-            },
-            effect_outcome: EffectOutcome::Possible,
-            termination: None,
-            exit_code: None,
-            bounded_output,
-            omission,
-            output_file,
-            output_unavailable,
-            served: None,
-            files: None,
-            edit_mode: None,
-            image: None,
-            task: None,
-            child: None,
+        ExternalOutput {
+            text: outcome.text,
+            file_prefix: "mcp-call",
+            workspace_root: &self.workspace_root,
+            session_id: &self.session_id,
         }
+        .attach_to(
+            ToolResult::new(call, execution_outcome, EffectOutcome::Possible),
+            context,
+        )
+        .await
     }
 }
 
 fn parse_call_arguments(call: &ToolCall) -> Result<(String, String, Json), Box<ToolResult>> {
     const ALLOWED: &[&str] = &["server", "tool", "arguments"];
     let args = parse_object_with_allowed_keys("mcp_call", &call.arguments, ALLOWED)
-        .map_err(|message| Box::new(rejected(call, "mcp_call", message)))?;
+        .map_err(|message| Box::new(ToolResult::rejected(call, message)))?;
     let Some(server) = args
         .get("server")
         .and_then(Json::as_str)
         .filter(|s| !s.trim().is_empty())
     else {
-        return Err(Box::new(rejected(
+        return Err(Box::new(ToolResult::rejected(
             call,
-            "mcp_call",
             t!(
                 INVALID_ARGUMENTS,
                 tool = "mcp_call",
@@ -216,9 +151,8 @@ fn parse_call_arguments(call: &ToolCall) -> Result<(String, String, Json), Box<T
         .and_then(Json::as_str)
         .filter(|s| !s.trim().is_empty())
     else {
-        return Err(Box::new(rejected(
+        return Err(Box::new(ToolResult::rejected(
             call,
-            "mcp_call",
             t!(
                 INVALID_ARGUMENTS,
                 tool = "mcp_call",
@@ -228,9 +162,8 @@ fn parse_call_arguments(call: &ToolCall) -> Result<(String, String, Json), Box<T
         )));
     };
     let Some(arguments) = args.get("arguments").filter(|val| val.is_object()).cloned() else {
-        return Err(Box::new(rejected(
+        return Err(Box::new(ToolResult::rejected(
             call,
-            "mcp_call",
             t!(
                 INVALID_ARGUMENTS,
                 tool = "mcp_call",

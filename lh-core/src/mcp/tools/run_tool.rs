@@ -15,10 +15,7 @@ use crate::{
     tools::{Tool, ToolCallContext, ToolResult},
 };
 
-use super::{
-    completed, configured_idle_timeout, configured_max_sub_calls, failed,
-    parse_object_with_allowed_keys, rejected,
-};
+use super::{configured_idle_timeout, configured_max_sub_calls, parse_object_with_allowed_keys};
 
 pub struct McpRunTool {
     manager: Arc<McpClientManager>,
@@ -67,16 +64,15 @@ impl Tool for McpRunTool {
         const ALLOWED: &[&str] = &["script", "timeout_ms"];
         let args = match parse_object_with_allowed_keys("mcp_run", &call.arguments, ALLOWED) {
             Ok(args) => args,
-            Err(message) => return rejected(call, "mcp_run", message),
+            Err(message) => return ToolResult::rejected(call, message),
         };
         let Some(script) = args
             .get("script")
             .and_then(Json::as_str)
             .filter(|s| !s.trim().is_empty())
         else {
-            return rejected(
+            return ToolResult::rejected(
                 call,
-                "mcp_run",
                 t!(
                     INVALID_ARGUMENTS,
                     tool = "mcp_run",
@@ -107,8 +103,8 @@ impl Tool for McpRunTool {
         ))
         .await
         {
-            Ok(output) => completed(call, "mcp_run", output),
-            Err(error) => failed(call, "mcp_run", error.to_string(), true),
+            Ok(output) => ToolResult::completed(call, output),
+            Err(error) => ToolResult::failed(call, error.to_string(), true),
         }
     }
 }

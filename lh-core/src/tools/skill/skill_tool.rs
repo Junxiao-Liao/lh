@@ -7,9 +7,7 @@ use super::strings;
 use crate::{
     provider::ToolCall,
     skills::{discover, load_skill},
-    tools::{
-        EffectOutcome, ExecutionLocation, ExecutionOutcome, Tool, ToolCallContext, ToolResult,
-    },
+    tools::{Tool, ToolCallContext, ToolResult},
 };
 
 pub(crate) struct SkillTool {
@@ -59,13 +57,13 @@ impl Tool for SkillTool {
     async fn execute(&self, call: &ToolCall, _context: &ToolCallContext<'_>) -> ToolResult {
         let requested = match parse_requested_skill(&call.arguments) {
             Ok(requested) => requested,
-            Err(message) => return rejected(call, message),
+            Err(message) => return ToolResult::rejected(call, message),
         };
         let output = match self.load_output(requested).await {
             Ok(output) => output,
-            Err(message) => return rejected(call, message),
+            Err(message) => return ToolResult::rejected(call, message),
         };
-        completed(call, output)
+        ToolResult::completed(call, output)
     }
 }
 
@@ -148,51 +146,5 @@ fn parse_requested_skill(arguments: &str) -> Result<Option<String>, String> {
             detail = t!(strings::ARG_NAME_NONNULL).as_ref()
         )
         .to_string()),
-    }
-}
-
-fn completed(call: &ToolCall, output: String) -> ToolResult {
-    ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
-        operation: call.arguments.clone(),
-        execution_outcome: ExecutionOutcome::Completed,
-        effect_outcome: EffectOutcome::None,
-        termination: None,
-        exit_code: None,
-        bounded_output: Some(output),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
-    }
-}
-
-fn rejected(call: &ToolCall, message: String) -> ToolResult {
-    ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
-        operation: call.arguments.clone(),
-        execution_outcome: ExecutionOutcome::Rejected,
-        effect_outcome: EffectOutcome::None,
-        termination: None,
-        exit_code: None,
-        bounded_output: Some(message),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
     }
 }

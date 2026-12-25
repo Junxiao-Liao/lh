@@ -1,5 +1,3 @@
-use crate::tools::ExecutionLocation;
-
 use rust_i18n::t;
 
 use crate::{
@@ -39,24 +37,9 @@ pub(super) fn forgotten(call: &ToolCall, path: &str) -> ToolResult {
 
 fn committed(call: &ToolCall, operation: String, message: String) -> ToolResult {
     ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
         operation,
-        execution_outcome: ExecutionOutcome::Completed,
-        effect_outcome: EffectOutcome::Committed,
-        termination: None,
-        exit_code: None,
         bounded_output: Some(message),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
+        ..ToolResult::new(call, ExecutionOutcome::Completed, EffectOutcome::Committed)
     }
 }
 
@@ -98,24 +81,9 @@ fn base(
     message: String,
 ) -> ToolResult {
     ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
         operation,
-        execution_outcome,
-        effect_outcome,
-        termination: None,
-        exit_code: None,
         bounded_output: Some(message),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
+        ..ToolResult::new(call, execution_outcome, effect_outcome)
     }
 }
 
@@ -140,24 +108,10 @@ pub(super) fn search_results(call: &ToolCall, query: &str, matches: &[SearchMatc
     };
     let bounded = bound_head(&text, &crate::tools::results::DEFAULT_OUTPUT_LIMITS);
     ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
         operation: format!("search {query}"),
-        execution_outcome: ExecutionOutcome::Completed,
-        effect_outcome: EffectOutcome::None,
-        termination: None,
-        exit_code: None,
         bounded_output: bounded.text,
         omission: bounded.omission,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
+        ..ToolResult::new(call, ExecutionOutcome::Completed, EffectOutcome::None)
     }
 }
 
@@ -180,23 +134,12 @@ pub(super) fn read_body(call: &ToolCall, spec: MemoryReadBody<'_>) -> ToolResult
         output_unavailable,
     } = spec;
     ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
         operation: entry.path.clone(),
-        execution_outcome: ExecutionOutcome::Completed,
-        effect_outcome: EffectOutcome::None,
-        termination: None,
-        exit_code: None,
         bounded_output: (!text.is_empty()).then_some(text),
         omission,
         output_file,
         output_unavailable,
         served: Some(served),
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
+        ..ToolResult::new(call, ExecutionOutcome::Completed, EffectOutcome::None)
     }
 }

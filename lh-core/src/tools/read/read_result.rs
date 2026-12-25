@@ -1,5 +1,3 @@
-use crate::tools::ExecutionLocation;
-
 use crate::{
     provider::ToolCall,
     tools::results::{
@@ -125,23 +123,13 @@ struct ReadResultBase {
 
 fn base(call: &ToolCall, spec: ReadResultBase) -> ToolResult {
     ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
         operation: spec.operation,
-        execution_outcome: spec.execution_outcome,
-        effect_outcome: EffectOutcome::None,
-        termination: None,
-        exit_code: None,
         bounded_output: spec.bounded_output,
         omission: spec.omission,
         output_file: spec.output_file,
         output_unavailable: spec.output_unavailable,
         served: spec.served,
-        files: None,
-        edit_mode: None,
         image: spec.image,
-        task: None,
-        child: None,
+        ..ToolResult::new(call, spec.execution_outcome, EffectOutcome::None)
     }
 }

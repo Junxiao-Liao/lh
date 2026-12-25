@@ -47,23 +47,9 @@ impl BashTool {
     fn rejected_result(&self, call: &ToolCall, operation: String, message: String) -> ToolResult {
         ToolResult {
             execution_location: self.registry.location(),
-            call_id: call.call_id.clone(),
-            tool_name: call.tool_name.clone(),
             operation,
-            execution_outcome: ExecutionOutcome::Rejected,
-            effect_outcome: EffectOutcome::None,
-            termination: None,
-            exit_code: None,
             bounded_output: Some(message),
-            omission: None,
-            output_file: None,
-            output_unavailable: false,
-            served: None,
-            files: None,
-            edit_mode: None,
-            image: None,
-            task: None,
-            child: None,
+            ..ToolResult::new(call, ExecutionOutcome::Rejected, EffectOutcome::None)
         }
     }
 }

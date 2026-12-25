@@ -72,24 +72,14 @@ pub(super) fn from_run(
         _ => bounded.text,
     };
     ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
         operation: arguments.command.clone(),
-        execution_outcome,
-        effect_outcome,
         termination,
         exit_code,
         bounded_output,
         omission: bounded.omission,
         output_file,
         output_unavailable: run.spool_failed,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
+        ..ToolResult::new(call, execution_outcome, effect_outcome)
     }
 }
 
@@ -115,21 +105,9 @@ pub(super) fn running(call: &ToolCall, spec: RunningBashResult<'_>) -> ToolResul
     } = spec;
     ToolResult {
         execution_location: location,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
         operation: command.to_owned(),
-        execution_outcome: ExecutionOutcome::Running,
-        effect_outcome: EffectOutcome::Unknown,
-        termination: None,
-        exit_code: None,
         bounded_output: Some(notice),
-        omission: None,
         output_file,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
         task: Some(TaskReport {
             task_id,
             disposition,
@@ -137,7 +115,7 @@ pub(super) fn running(call: &ToolCall, spec: RunningBashResult<'_>) -> ToolResul
             exit_code: None,
             next_cursor: None,
         }),
-        child: None,
+        ..ToolResult::new(call, ExecutionOutcome::Running, EffectOutcome::Unknown)
     }
 }
 
@@ -201,25 +179,15 @@ pub(super) fn query(call: &ToolCall, spec: QueryBashResult) -> ToolResult {
     } = spec;
     ToolResult {
         execution_location: location,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
         operation: t!(
             super::super::strings::BASH_QUERY_OPERATION,
             task_id = task_id.as_str()
         )
         .to_string(),
-        execution_outcome: ExecutionOutcome::Completed,
-        effect_outcome: EffectOutcome::None,
-        termination: None,
         exit_code,
         bounded_output: output,
-        omission: None,
         output_file,
         output_unavailable,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
         task: Some(TaskReport {
             task_id,
             disposition,
@@ -227,6 +195,6 @@ pub(super) fn query(call: &ToolCall, spec: QueryBashResult) -> ToolResult {
             exit_code,
             next_cursor: Some(next_cursor),
         }),
-        child: None,
+        ..ToolResult::new(call, ExecutionOutcome::Completed, EffectOutcome::None)
     }
 }

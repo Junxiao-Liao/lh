@@ -1,10 +1,4 @@
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
-};
+use std::{path::PathBuf, sync::Arc};
 
 use serde_json::{Value as Json, json};
 
@@ -20,15 +14,8 @@ use crate::{
     },
     provider::{CredentialStore, ToolCall},
     session_events::EventSink,
-    store::SpoolCap,
-    tools::{
-        DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionLocation, ExecutionOutcome, OutputFileId,
-        PathWriteLocks, SaveSpoolSpec, Tool, ToolCallContext, ToolResult, ToolRole, bound_head,
-        save_spool_with_cap,
-    },
+    tools::{ExternalOutput, PathWriteLocks, Tool, ToolCallContext, ToolResult, ToolRole},
 };
-
-static TOOL_SPOOL_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) struct ExtensionTool {
     extension_name: String,
@@ -126,14 +113,14 @@ impl Tool for ExtensionTool {
         let arguments: Json = match serde_json::from_str(&call.arguments) {
             Ok(arguments) => arguments,
             Err(error) => {
-                return rejected_result(
+                return ToolResult::rejected(
                     call,
-                    &self.registration.name,
-                    &rust_i18n::t!(
+                    rust_i18n::t!(
                         crate::extensions::strings::TOOL_INVALID_JSON,
                         tool = self.registration.name.as_str(),
                         error = error.to_string()
-                    ),
+                    )
+                    .to_string(),
                 );
             }
         };
@@ -170,140 +157,24 @@ impl Tool for ExtensionTool {
             .await
         {
             Ok(value) => {
-                result_from_value(
-                    call,
-                    &self.registration.name,
-                    &value,
-                    &self.workspace_root,
-                    &self.session_id,
-                    context,
-                )
+                ExternalOutput {
+                    text: output_text(value),
+                    file_prefix: "ext-tool",
+                    workspace_root: &self.workspace_root,
+                    session_id: &self.session_id,
+                }
+                .attach_to(ToolResult::completed(call, String::new()), context)
                 .await
             }
-            Err(error) => failed_result(
-                call,
-                &self.registration.name,
-                &error.to_string(),
-                dispatcher.side_effect_ran(),
-            ),
+            Err(error) => ToolResult::failed(call, error.to_string(), dispatcher.side_effect_ran()),
         }
     }
 }
 
-async fn result_from_value(
-    call: &ToolCall,
-    name: &str,
-    value: &Json,
-    workspace_root: &std::path::Path,
-    session_id: &str,
-    context: &ToolCallContext<'_>,
-) -> ToolResult {
-    let raw_output = match value {
-        Json::String(text) => text.clone(),
+fn output_text(value: Json) -> String {
+    match value {
+        Json::String(text) => text,
         Json::Null => String::new(),
         other => other.to_string(),
-    };
-    let bounded = bound_head(&raw_output, &DEFAULT_OUTPUT_LIMITS);
-    let (bounded_output, omission, output_file, output_unavailable) = if bounded.omission.is_some()
-    {
-        let seq = TOOL_SPOOL_SEQ.fetch_add(1, Ordering::Relaxed);
-        let file_stem = format!("ext-tool-{}-{seq}", context.call_entry.0);
-        let file_name = format!("{file_stem}.out");
-        let rel_path = crate::project_state::session_output_recorded_path(session_id, &file_name);
-        let abs_path =
-            crate::project_state::session_output_file(workspace_root, session_id, &file_name);
-        let spool_result = match OutputFileId::new(file_stem) {
-            Ok(id) => save_spool_with_cap(SaveSpoolSpec {
-                spool_path: &abs_path,
-                bytes: raw_output.as_bytes(),
-                cap: SpoolCap::external_default(),
-                recorder: context.output,
-                output_file_id: &id,
-                recorded_path: &rel_path,
-                created_at: context.now,
-            })
-            .await
-            .ok(),
-            Err(_) => None,
-        };
-        let unavailable = spool_result.is_none();
-        (
-            bounded.text.or_else(|| Some(String::new())),
-            bounded.omission,
-            spool_result,
-            unavailable,
-        )
-    } else {
-        (Some(raw_output), None, None, false)
-    };
-    ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: name.to_owned(),
-        operation: call.arguments.clone(),
-        execution_outcome: ExecutionOutcome::Completed,
-        effect_outcome: EffectOutcome::None,
-        termination: None,
-        exit_code: None,
-        bounded_output,
-        omission,
-        output_file,
-        output_unavailable,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
-    }
-}
-
-fn rejected_result(call: &ToolCall, name: &str, message: &str) -> ToolResult {
-    ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: name.to_owned(),
-        operation: call.arguments.clone(),
-        execution_outcome: ExecutionOutcome::Rejected,
-        effect_outcome: EffectOutcome::None,
-        termination: None,
-        exit_code: None,
-        bounded_output: Some(message.to_owned()),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
-    }
-}
-
-fn failed_result(call: &ToolCall, name: &str, message: &str, side_effect_ran: bool) -> ToolResult {
-    ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: name.to_owned(),
-        operation: call.arguments.clone(),
-        execution_outcome: ExecutionOutcome::Failed,
-        effect_outcome: if side_effect_ran {
-            EffectOutcome::Possible
-        } else {
-            EffectOutcome::None
-        },
-        termination: None,
-        exit_code: None,
-        bounded_output: Some(message.to_owned()),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
     }
 }

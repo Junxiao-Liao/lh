@@ -6,6 +6,7 @@ use super::file_results::{FileWrite, ImageRecord, ServedFile};
 use super::output_files::OutputFileId;
 use super::task_report::TaskReport;
 use crate::project_state::ProjectStatePaths;
+use crate::provider::ToolCall;
 use crate::tools::approval::ExecutionLocation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +101,61 @@ impl OutputFileReference {
 }
 
 impl ToolResult {
+    pub(crate) fn new(
+        call: &ToolCall,
+        execution_outcome: ExecutionOutcome,
+        effect_outcome: EffectOutcome,
+    ) -> Self {
+        Self {
+            call_id: call.call_id.clone(),
+            tool_name: call.tool_name.clone(),
+            operation: call.arguments.clone(),
+            execution_outcome,
+            effect_outcome,
+            execution_location: ExecutionLocation::Host,
+            termination: None,
+            exit_code: None,
+            bounded_output: None,
+            omission: None,
+            output_file: None,
+            output_unavailable: false,
+            served: None,
+            files: None,
+            edit_mode: None,
+            image: None,
+            task: None,
+            child: None,
+        }
+    }
+
+    pub(crate) fn completed(call: &ToolCall, output: String) -> Self {
+        Self::new(call, ExecutionOutcome::Completed, EffectOutcome::None).with_output(output)
+    }
+
+    pub(crate) fn rejected(call: &ToolCall, reason: String) -> Self {
+        Self::new(call, ExecutionOutcome::Rejected, EffectOutcome::None).with_output(reason)
+    }
+
+    pub(crate) fn failed(
+        call: &ToolCall,
+        reason: String,
+        may_have_changed_something: bool,
+    ) -> Self {
+        let effect_outcome = if may_have_changed_something {
+            EffectOutcome::Possible
+        } else {
+            EffectOutcome::None
+        };
+        Self::new(call, ExecutionOutcome::Failed, effect_outcome).with_output(reason)
+    }
+
+    pub(crate) fn with_output(self, output: String) -> Self {
+        Self {
+            bounded_output: Some(output),
+            ..self
+        }
+    }
+
     pub(crate) fn with_output_file_resolved_in(self, project: &ProjectStatePaths) -> Self {
         Self {
             output_file: self.output_file.map(|file| file.resolved_in(project)),

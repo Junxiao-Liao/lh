@@ -58,8 +58,8 @@ pub use results::{
     Termination, ToolResult,
 };
 pub(crate) use results::{
-    DEFAULT_OUTPUT_LIMITS, OutputFiles, SaveSpoolSpec, bound_head, save_spool_with_cap,
-    tool_call_payload, tool_result_payload,
+    DEFAULT_OUTPUT_LIMITS, ExternalOutput, OutputFiles, bound_head, tool_call_payload,
+    tool_result_payload,
 };
 pub(crate) use skill::SkillTool;
 pub use tool::{Tool, ToolCallContext, ToolRegistry, ToolRole};

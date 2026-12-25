@@ -144,70 +144,21 @@ impl ToolRegistry {
 }
 
 fn unknown_tool_result(call: &ToolCall) -> ToolResult {
-    ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
-        operation: call.arguments.clone(),
-        execution_outcome: ExecutionOutcome::Rejected,
-        effect_outcome: EffectOutcome::None,
-        termination: None,
-        exit_code: None,
-        bounded_output: Some(t!(UNKNOWN_TOOL, tool_name = call.tool_name.as_str()).to_string()),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
-    }
+    ToolResult::rejected(
+        call,
+        t!(UNKNOWN_TOOL, tool_name = call.tool_name.as_str()).to_string(),
+    )
 }
 
 pub(crate) fn lost_tool_result(call: &ToolCall) -> ToolResult {
-    ToolResult {
-        execution_location: ExecutionLocation::Host,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
-        operation: call.arguments.clone(),
-        execution_outcome: ExecutionOutcome::Unknown,
-        effect_outcome: EffectOutcome::Possible,
-        termination: None,
-        exit_code: None,
-        bounded_output: Some(t!(LOST_RESULT).to_string()),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
-    }
+    ToolResult::new(call, ExecutionOutcome::Unknown, EffectOutcome::Possible)
+        .with_output(t!(LOST_RESULT).to_string())
 }
 
 pub(crate) fn interrupted_tool_result(call: &ToolCall, location: ExecutionLocation) -> ToolResult {
     ToolResult {
         execution_location: location,
-        call_id: call.call_id.clone(),
-        tool_name: call.tool_name.clone(),
-        operation: call.arguments.clone(),
-        execution_outcome: ExecutionOutcome::Rejected,
-        effect_outcome: EffectOutcome::None,
         termination: Some(Termination::Interrupted),
-        exit_code: None,
-        bounded_output: None,
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
-        served: None,
-        files: None,
-        edit_mode: None,
-        image: None,
-        task: None,
-        child: None,
+        ..ToolResult::new(call, ExecutionOutcome::Rejected, EffectOutcome::None)
     }
 }
