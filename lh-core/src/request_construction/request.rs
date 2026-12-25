@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use super::{
-    RequestConstructionError, image_parts::load_images, memory_section::render_memory_section,
-    plan_section::render_plan_section,
+    RequestConstructionError, image_parts::with_stored_image,
+    memory_section::render_memory_section, plan_section::render_plan_section,
 };
 use crate::{
     agents::{payload_subtask_report, subtask_report_for_model},
@@ -76,10 +76,11 @@ pub(crate) async fn build_from_entries(
                 } else {
                     render_tool_result(&result)
                 };
+                let (text, images) = with_stored_image(text, &result, output_files, project).await;
                 ModelMessage::ToolResult {
                     call_id: result.call_id.clone(),
                     text,
-                    images: load_images(&result, output_files, project).await,
+                    images,
                 }
             }
             EntryKind::SubtaskReport => {
