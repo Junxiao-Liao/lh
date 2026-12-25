@@ -5,7 +5,7 @@ use std::{
 };
 
 use fs4::fs_std::FileExt;
-use microsandbox::{NetworkPolicy, Sandbox};
+use microsandbox::{NetworkPolicy, Sandbox, sandbox::SecurityProfile};
 use tokio_util::sync::CancellationToken;
 
 use crate::sandbox::{
@@ -15,6 +15,10 @@ use crate::sandbox::{
     runtime,
     settings::{GuestConfig, SandboxSettings},
 };
+
+use super::directory_masks;
+
+const MASK_SIZE_MB: u32 = 1;
 
 pub(in crate::sandbox) struct SandboxInstanceLock {
     path: PathBuf,
@@ -88,12 +92,17 @@ pub(super) async fn start_guest(
             detail: format!("sandbox lock busy for {name}"),
         }
     })?;
+    directory_masks::create_host_directories(&config.mounts.masks)?;
     let sandbox = Box::pin(build_sandbox(&name, config, cancel, &|progress| {
         on_progress(&progress.message);
     }))
     .await?;
-    if let Err(error) = guest_boot::seed(&sandbox, &config.mounts.identity, settings, cancel).await
-    {
+    let prepared = async {
+        directory_masks::verify(&sandbox, &config.mounts.masks, cancel).await?;
+        guest_boot::seed(&sandbox, &config.mounts.identity, settings, cancel).await
+    }
+    .await;
+    if let Err(error) = prepared {
         let _ = Box::pin(sandbox.destroy()).await;
         return Err(error);
     }
@@ -142,6 +151,14 @@ async fn build_sandbox(
     for tmp in &config.mounts.tmpfs {
         let size = tmp.size_mb;
         builder = builder.volume(tmp.guest.clone(), move |mount| mount.tmpfs().size(size));
+    }
+    for mask in &config.mounts.masks {
+        builder = builder.volume(mask.guest.display().to_string(), |mount| {
+            mount.tmpfs().size(MASK_SIZE_MB).readonly()
+        });
+    }
+    if !config.mounts.masks.is_empty() {
+        builder = builder.security(SecurityProfile::Restricted);
     }
     let egress = config.egress.clone();
     let policy = if config.open_network {
