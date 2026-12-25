@@ -379,10 +379,10 @@ pub(super) async fn open_read_only_inner(
 ) -> Result<(LoadedBranch, String), String> {
     let session_id =
         lh_core::api::storage::SessionId::new(id).map_err(|error| error.to_string())?;
-    let sessions_dir = lh_core::api::project_state::sessions_directory(workspace_root);
-    let view = lh_core::bootstrap::open_read_only_session(&sessions_dir, &session_id)
+    let view = lh_core::bootstrap::open_read_only_existing_session(workspace_root, &session_id)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| rust_i18n::t!("app.no_active_session_yet_send").to_string())?;
     let metadata = view.metadata().await.map_err(|error| error.to_string())?;
     let entries = view
         .active_branch_entries()

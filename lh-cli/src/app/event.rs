@@ -106,10 +106,7 @@ pub enum EngineMessage {
         prefill: Option<String>,
         result: Result<RewoundTranscript, String>,
     },
-    PlanLoaded {
-        session: String,
-        entries: Vec<lh_core::api::session::PlanEntry>,
-    },
+    PlanLoaded(Result<Vec<lh_core::api::session::PlanEntry>, String>),
     PlanWritten(Result<(), String>),
     BtwReplied {
         session: String,

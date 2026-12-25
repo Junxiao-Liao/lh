@@ -166,3 +166,20 @@ fn a_model_can_be_searched_for_with_the_command_and_a_long_name_keeps_the_way_to
     assert!(bar.trim_end().ends_with("esc stop"), "{bar}");
     server.release_holds();
 }
+
+#[test]
+fn commands_that_need_a_conversation_say_so_before_the_first_message() {
+    let fixture = configured("screens-before-first");
+    let mut pty = fixture.spawn_tui(80, 24);
+    for command in ["/plan", "/export", "/fork"] {
+        wait_for(&mut pty, "Quick Start");
+        press(&mut pty, &format!("{command}\r"));
+        let refused = wait_for(&mut pty, "send a message first");
+        assert!(refused.contains("Quick Start"), "{command}: {refused}");
+        press(&mut pty, "/help\r");
+        wait_for(&mut pty, "lh › help");
+        press(&mut pty, ESC);
+        wait_for_screen(&mut pty, |s| !s.contains("lh › help"), "the help is closed");
+    }
+    assert!(fixture.session_ids().is_empty());
+}

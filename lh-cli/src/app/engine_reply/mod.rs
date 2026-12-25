@@ -23,7 +23,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         | EngineMessage::ExportFinished(_)
         | EngineMessage::TreeLoaded { .. }
         | EngineMessage::Rewound { .. }
-        | EngineMessage::PlanLoaded { .. }
+        | EngineMessage::PlanLoaded(_)
         | EngineMessage::PlanWritten(_)
         | EngineMessage::BtwReplied { .. }
         | EngineMessage::ContextMeasured { .. }

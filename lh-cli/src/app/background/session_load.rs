@@ -112,11 +112,11 @@ pub fn spawn_load_plan(handles: &Handles, session: String) {
         .map(|bridge| std::sync::Arc::clone(bridge.runner()));
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
-        let entries = match runner {
-            Some(runner) => runner.plan().await.unwrap_or_default(),
-            None => Vec::new(),
+        let plan = match runner {
+            Some(runner) => runner.plan().await.map_err(|error| error.to_string()),
+            None => Err(rust_i18n::t!("app.no_active_session_yet_send").to_string()),
         };
-        let _ = tx.send(EngineMessage::PlanLoaded { session, entries });
+        let _ = tx.send(EngineMessage::PlanLoaded(plan));
     });
 }
 

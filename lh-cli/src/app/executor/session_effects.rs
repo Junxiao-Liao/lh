@@ -168,6 +168,14 @@ fn new_session(state: &mut AppState, handles: &mut Handles) {
 }
 
 async fn fork_session(session: String, state: &mut AppState, handles: &mut Handles) {
+    let is_read_only = state
+        .sessions
+        .get(&session)
+        .is_some_and(|session| session.read_only);
+    if !is_read_only && !handles.bridges.contains_key(&session) {
+        state.set_toast(t!("app.no_active_session_yet_send"), ToastKind::Error);
+        return;
+    }
     let workspace_root = handles.workspace_root().to_path_buf();
     let copied = lh_core::api::storage::SessionId::new(session).map_err(|error| error.to_string());
     let result = match copied {

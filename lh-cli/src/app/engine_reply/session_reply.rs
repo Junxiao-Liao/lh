@@ -64,10 +64,13 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             prefill,
             result,
         } => rewound(state, &session, prefill, result),
-        EngineMessage::PlanLoaded { entries, .. } => {
-            state.push_overlay(Overlay::Plan(Box::new(crate::plans::PlanEditor::new(
-                entries,
-            ))));
+        EngineMessage::PlanLoaded(plan) => {
+            match plan {
+                Ok(entries) => state.push_overlay(Overlay::Plan(Box::new(
+                    crate::plans::PlanEditor::new(entries),
+                ))),
+                Err(error) => state.set_toast(error, ToastKind::Error),
+            }
             Vec::new()
         }
         EngineMessage::PlanWritten(result) => plan_written(state, result),
