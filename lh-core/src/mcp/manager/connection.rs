@@ -62,7 +62,7 @@ impl McpClientManager {
         let idle_timeout = server.idle_timeout(context.default_idle_timeout);
         Ok(self
             .connections
-            .reuse(&server.name, &server.trust_hash(), idle_timeout)
+            .reuse(&server.name, &server.config_hash(), idle_timeout)
             .await)
     }
 
@@ -132,7 +132,7 @@ impl McpClientManager {
                 return Err(error);
             }
         };
-        let config_hash = server.trust_hash();
+        let config_hash = server.config_hash();
         self.catalog_cache
             .save(&server.name, &config_hash, &tools, context.now);
         let connected = ConnectedServer { transport, tools };

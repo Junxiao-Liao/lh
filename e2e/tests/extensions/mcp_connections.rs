@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use lh_e2e::{
     acp_client::AcpClient,
-    fixtures::TestFixture,
+    fixtures::{MockMcpHttpServer, TestFixture},
     mock_llm::{MockLlmServer, MockTurnReply, tool_output},
     process::{descendant_pids_without_threads, pid_exists, wait_for_pids_gone},
 };
@@ -29,6 +29,19 @@ fn echo_call(call_id: &str, server: &str) -> MockTurnReply {
         "mcp_call",
         json!({ "server": server, "tool": "stdio_echo", "arguments": { "text": "hello" } }),
     )
+}
+
+fn tag_tool(name: &str) -> Value {
+    json!({
+        "name": name,
+        "description": "Echo a tag",
+        "inputSchema": {
+            "type": "object",
+            "properties": { "tag": { "type": "string" } },
+            "required": ["tag"],
+            "additionalProperties": false
+        }
+    })
 }
 
 async fn open_acp_session(fixture: &TestFixture) -> (AcpClient, String) {
@@ -110,5 +123,80 @@ async fn idle_timeout_flag_decides_when_its_own_server_closes() {
         steady_processes.iter().all(|pid| pid_exists(*pid)),
         "a server without its own timeout keeps the extension default"
     );
+    client.close_session(&session_id).await;
+}
+
+#[tokio::test]
+async fn changing_a_server_address_replaces_its_catalog_and_connection() {
+    let fixture = TestFixture::new("mcp-moved-server");
+    let old_home = MockMcpHttpServer::start(vec![tag_tool("old_tool")]);
+    let new_home = MockMcpHttpServer::start(vec![tag_tool("new_tool")]);
+    let server = MockLlmServer::start(
+        vec![
+            tool_call(
+                "search-before",
+                "mcp_search",
+                json!({ "server": "moved", "query": "tag" }),
+            ),
+            done(),
+            tool_call(
+                "search-after",
+                "mcp_search",
+                json!({ "server": "moved", "query": "tag" }),
+            ),
+            tool_call(
+                "call-after",
+                "mcp_call",
+                json!({ "server": "moved", "tool": "new_tool", "arguments": { "tag": "one" } }),
+            ),
+            done(),
+            tool_call(
+                "call-with-new-header",
+                "mcp_call",
+                json!({ "server": "moved", "tool": "new_tool", "arguments": { "tag": "two" } }),
+            ),
+            done(),
+        ],
+        "ALLOW",
+    );
+    fixture.configured_mcp(&server);
+    fixture.add_mcp_server("moved", &["--url", &old_home.mcp_url()]);
+
+    let (mut client, session_id) = open_acp_session(&fixture).await;
+    prompt_allowing_everything(&mut client, &session_id).await;
+    assert!(tool_output(&server, "search-before").contains("old_tool"));
+
+    fixture.add_mcp_server(
+        "moved",
+        &["--url", &new_home.mcp_url(), "--header", "X-Team=blue"],
+    );
+    prompt_allowing_everything(&mut client, &session_id).await;
+    let found = tool_output(&server, "search-after");
+    assert!(
+        found.contains("new_tool") && !found.contains("old_tool"),
+        "search still shows the previous address: {found}"
+    );
+    assert!(tool_output(&server, "call-after").contains("mock-mcp:new_tool"));
+    assert_eq!(
+        (old_home.tool_call_count(), new_home.tool_call_count()),
+        (0, 1)
+    );
+    assert_eq!(
+        new_home.received_header_values("x-team").last().unwrap(),
+        "blue"
+    );
+
+    fixture.add_mcp_server(
+        "moved",
+        &["--url", &new_home.mcp_url(), "--header", "X-Team=green"],
+    );
+    prompt_allowing_everything(&mut client, &session_id).await;
+    assert!(tool_output(&server, "call-with-new-header").contains("mock-mcp:new_tool"));
+    let green_requests = new_home
+        .received_header_values("x-team")
+        .into_iter()
+        .filter(|value| value == "green")
+        .count();
+    assert!(green_requests > 0, "the open session kept the old header");
     client.close_session(&session_id).await;
 }

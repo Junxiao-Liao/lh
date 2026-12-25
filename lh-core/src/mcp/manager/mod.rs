@@ -120,7 +120,7 @@ impl McpClientManager {
     }
 
     async fn known_tools(&self, server: &McpServerConfig) -> Option<Vec<McpToolDescriptor>> {
-        let hash = server.trust_hash();
+        let hash = server.config_hash();
         match self.connections.tools(&server.name, &hash).await {
             Some(tools) => Some(tools),
             None => self

@@ -149,8 +149,23 @@ impl McpServerConfig {
         if let Some(cwd) = &self.cwd {
             hasher.update(cwd.as_bytes());
         }
-        let digest = hasher.finalize();
-        digest.iter().map(|byte| format!("{byte:02x}")).collect()
+        hex_digest(hasher)
+    }
+
+    pub fn config_hash(&self) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(self.trust_hash().as_bytes());
+        if let Some(url) = &self.url {
+            hasher.update(url.as_bytes());
+        }
+        hasher.update(b"\0");
+        for (name, template) in &self.headers {
+            hasher.update(name.as_bytes());
+            hasher.update(b"=");
+            hasher.update(template.as_bytes());
+            hasher.update(b"\0");
+        }
+        hex_digest(hasher)
     }
 }
 
@@ -281,6 +296,13 @@ pub(super) fn hash_json(value: &Json) -> String {
     let serialized = serde_json::to_string(value).unwrap_or_default();
     let mut hasher = Sha256::new();
     hasher.update(serialized.as_bytes());
-    let digest = hasher.finalize();
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    hex_digest(hasher)
+}
+
+fn hex_digest(hasher: Sha256) -> String {
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }

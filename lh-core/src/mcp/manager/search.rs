@@ -87,7 +87,7 @@ impl McpClientManager {
         if !search.refresh
             && let Some(cached) =
                 self.catalog_cache
-                    .load(&server.name, &server.trust_hash(), context.now)
+                    .load(&server.name, &server.config_hash(), context.now)
         {
             return Ok(CatalogSource::Known(cached.tools));
         }
