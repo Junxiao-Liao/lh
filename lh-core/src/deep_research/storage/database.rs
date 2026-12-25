@@ -3,10 +3,8 @@ use std::path::{Path, PathBuf};
 use rust_i18n::t;
 
 use crate::{
-    project_state::{deep_research_directory, deep_research_run_database},
-    store::{
-        DatabaseUseLock, TimestampMs, checkpoint_wal_truncate, connect, ensure_schema_version,
-    },
+    project_state::{database_use_lock, deep_research_directory, deep_research_run_database},
+    store::{LockFile, TimestampMs, checkpoint_wal_truncate, connect, ensure_schema_version},
 };
 
 use crate::deep_research::{
@@ -52,15 +50,12 @@ pub(crate) fn deep_research_models() -> toasty::ModelSet {
 pub(crate) fn lock_deep_research_run(
     workspace_root: &Path,
     run_id: &DeepResearchRunId,
-) -> Result<DatabaseUseLock, DeepResearchError> {
+) -> Result<LockFile, DeepResearchError> {
     let dir = deep_research_directory(workspace_root);
     std::fs::create_dir_all(&dir).map_err(|source| DeepResearchError::Io { path: dir, source })?;
-    let database = deep_research_run_database(workspace_root, run_id.as_str());
-    DatabaseUseLock::try_acquire(&database)
-        .map_err(|source| DeepResearchError::Io {
-            path: DatabaseUseLock::path_for(&database),
-            source,
-        })?
+    let path = database_use_lock(&deep_research_run_database(workspace_root, run_id.as_str()));
+    LockFile::try_acquire(path.clone())
+        .map_err(|source| DeepResearchError::Io { path, source })?
         .ok_or_else(|| DeepResearchError::RunInUse {
             run_id: run_id.as_str().to_owned(),
         })

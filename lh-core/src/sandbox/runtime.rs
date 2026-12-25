@@ -135,10 +135,7 @@ async fn cleanup_stopped_sandboxes(cache_dir: &Path) {
             ) {
                 stale.push(handle);
             } else if super::session_sandbox::is_pid_tagged_sandbox_name(handle.name())
-                && let Some(lock) = super::session_sandbox::SandboxInstanceLock::try_acquire(
-                    cache_dir,
-                    handle.name(),
-                )
+                && let Some(lock) = super::session_sandbox::lock_sandbox(cache_dir, handle.name())
             {
                 orphaned_running.push((handle, lock));
             }

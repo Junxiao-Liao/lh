@@ -5,11 +5,11 @@ use crate::{
         UserStateRoots, read_last_gc_ms_at, record_last_gc_ms_at, stale_staging_bytes,
         sweep_stale_staging, user_state_roots,
     },
-    store::TimestampMs,
+    store::{LockFile, TimestampMs},
 };
 
 use super::{
-    inspect::{directory_usage, is_lock_file_held},
+    inspect::directory_usage,
     items::take_inventory,
     keys::{ACTIVE_SANDBOXES_DIRECTORY, GC_INTERVAL_MS, StoragePolicy},
     prune_report::PruneReport,
@@ -117,7 +117,7 @@ fn is_sandbox_cache_in_use(sandbox_cache: &Path) -> bool {
         .into_iter()
         .flatten()
         .flatten()
-        .any(|entry| is_lock_file_held(&entry.path()))
+        .any(|entry| LockFile::is_held(&entry.path()))
 }
 
 pub async fn prune_project(

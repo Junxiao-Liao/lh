@@ -1,12 +1,15 @@
 use std::{fs, path::Path};
 
-use crate::store::{
-    DatabaseUseLock, SQLITE_INCREMENTAL_VACUUM_PAGES, checkpoint_wal_truncate,
-    connect_existing_raw, incremental_vacuum, lease::access_lock_path,
+use crate::{
+    project_state::{database_access_lock, database_use_lock},
+    store::{
+        LockFile, SQLITE_INCREMENTAL_VACUUM_PAGES, checkpoint_wal_truncate, connect_existing_raw,
+        incremental_vacuum,
+    },
 };
 
 use super::{
-    inspect::{db_modified_ms, db_sidecar_paths, directory_usage, is_lock_file_held},
+    inspect::{db_modified_ms, db_sidecar_paths, directory_usage},
     items::StoredItem,
     prune_report::PruneReport,
     removal_plan::{Conversation, RemovalPlan, SpoolTrim},
@@ -69,7 +72,7 @@ fn remove_run(run: &StoredItem) -> Option<u64> {
     remove_item(run)
 }
 
-async fn lock_if_still_unused(conversation: &Conversation) -> Option<DatabaseUseLock> {
+async fn lock_if_still_unused(conversation: &Conversation) -> Option<LockFile> {
     let lock = lock_unused(&conversation.db_path)?;
     let parent_is_unchanged = match &conversation.parent {
         Some(parent) => is_unchanged(&parent.item).await,
@@ -91,13 +94,15 @@ async fn is_unchanged(item: &StoredItem) -> bool {
     read_session_record(&item.db_path).await.last_used_ms <= item.last_used_ms
 }
 
-fn lock_unused(db_path: &Path) -> Option<DatabaseUseLock> {
-    let lock = DatabaseUseLock::try_acquire(db_path).ok().flatten()?;
-    (!is_lock_file_held(&access_lock_path(db_path))).then_some(lock)
+fn lock_unused(db_path: &Path) -> Option<LockFile> {
+    let lock = LockFile::try_acquire(database_use_lock(db_path))
+        .ok()
+        .flatten()?;
+    (!LockFile::is_held(&database_access_lock(db_path))).then_some(lock)
 }
 
 fn remove_item(item: &StoredItem) -> Option<u64> {
-    let held_lock_file = DatabaseUseLock::path_for(&item.db_path);
+    let held_lock_file = database_use_lock(&item.db_path);
     let output_bytes = remove_directory(&item.item_dir);
     let database_bytes = remove_file(&item.db_path)?;
     Some(

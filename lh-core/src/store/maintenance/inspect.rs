@@ -1,17 +1,15 @@
 use std::{
-    fs::{self, OpenOptions},
+    fs,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use fs4::fs_std::FileExt;
-
 use crate::{
     project_state::{
-        database_sidecars, database_write_ahead_log, path_with_suffix, read_last_gc_ms_at,
-        user_state_roots,
+        database_access_lock, database_initialization_lock, database_sidecars, database_use_lock,
+        database_write_ahead_log, read_last_gc_ms_at, user_state_roots,
     },
-    store::{DatabaseUseLock, lease::access_lock_path},
+    store::LockFile,
 };
 
 use super::{
@@ -252,31 +250,19 @@ fn accumulate_usage(path: &Path, usage: &mut AreaUsage) {
 }
 
 pub(super) fn db_sidecar_paths(db_path: &Path) -> Vec<PathBuf> {
-    let lock_files =
-        [".lock", ".init.lock", ".access.lock"].map(|suffix| path_with_suffix(db_path, suffix));
     std::iter::once(db_path.to_path_buf())
         .chain(database_sidecars(db_path))
-        .chain(lock_files)
+        .chain([
+            database_use_lock(db_path),
+            database_initialization_lock(db_path),
+            database_access_lock(db_path),
+        ])
         .collect()
 }
 
 pub(super) fn is_db_locked(db_path: &Path) -> bool {
-    is_lock_file_held(&DatabaseUseLock::path_for(db_path))
-        || is_lock_file_held(&access_lock_path(db_path))
-}
-
-pub(super) fn is_lock_file_held(lock_path: &Path) -> bool {
-    if !lock_path.is_file() {
-        return false;
-    }
-    let Ok(file) = OpenOptions::new().read(true).write(true).open(lock_path) else {
-        return true;
-    };
-    let acquired = matches!(file.try_lock_exclusive(), Ok(true));
-    if acquired {
-        let _ = file.unlock();
-    }
-    !acquired
+    LockFile::is_held(&database_use_lock(db_path))
+        || LockFile::is_held(&database_access_lock(db_path))
 }
 
 pub(super) fn db_modified_ms(db_path: &Path) -> i64 {

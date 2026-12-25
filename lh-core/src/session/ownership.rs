@@ -9,7 +9,7 @@ use std::{
 use rust_i18n::t;
 use tokio::sync::Notify;
 
-use crate::store::DatabaseUseLock;
+use crate::{project_state::database_use_lock, store::LockFile};
 
 static OWNED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 static RELEASE_NOTIFY: LazyLock<Notify> = LazyLock::new(Notify::new);
@@ -68,13 +68,13 @@ impl Error for SessionOwnershipError {
 
 pub struct SessionOwnership {
     database: PathBuf,
-    lock: Option<DatabaseUseLock>,
+    lock: Option<LockFile>,
 }
 
 impl SessionOwnership {
     pub fn acquire(database: PathBuf) -> Result<Arc<Self>, SessionOwnershipError> {
         let canonical = canonical_database_path(database);
-        let lock_file = DatabaseUseLock::path_for(&canonical);
+        let lock_file = database_use_lock(&canonical);
         if let Some(parent) = canonical.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -89,7 +89,7 @@ impl SessionOwnership {
                 return Err(SessionOwnershipError::InProcess { lock_file });
             }
         }
-        let failure = match DatabaseUseLock::try_acquire(&canonical) {
+        let failure = match LockFile::try_acquire(lock_file.clone()) {
             Ok(Some(lock)) => {
                 return Ok(Arc::new(Self {
                     database: canonical,

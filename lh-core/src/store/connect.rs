@@ -1,4 +1,9 @@
-use std::{borrow::Cow, path::Path, sync::Arc, time::Duration};
+use std::{
+    borrow::Cow,
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use rust_i18n::t;
 use toasty_core::{
@@ -14,7 +19,11 @@ use toasty_core::{
     },
 };
 
-use super::{DatabaseError, strings::OPERATION_OPEN};
+use crate::project_state::database_initialization_lock;
+
+use super::{
+    DatabaseError, DbSchemaKind, LockFile, ensure_schema_version, strings::OPERATION_OPEN,
+};
 
 pub(crate) const SQLITE_JOURNAL_SIZE_LIMIT_BYTES: i64 = 8 * 1024 * 1024;
 pub(crate) const SQLITE_WAL_AUTOCHECKPOINT_PAGES: i64 = 1000;
@@ -23,14 +32,14 @@ pub(crate) const SQLITE_INCREMENTAL_VACUUM_PAGES: i64 = 200;
 #[derive(Debug)]
 struct PragmaTurso {
     inner: toasty_driver_turso::Turso,
-    _access_lock: Option<crate::store::lease::AccessLockGuard>,
+    _access_lock: Option<LockFile>,
     _drop_signal: std::sync::Arc<crate::store::lease::DriverDropSignal>,
 }
 
 impl PragmaTurso {
     fn file(
         path: &Path,
-        access_lock: Option<crate::store::lease::AccessLockGuard>,
+        access_lock: Option<LockFile>,
         drop_signal: std::sync::Arc<crate::store::lease::DriverDropSignal>,
     ) -> Self {
         Self {
@@ -193,27 +202,35 @@ async fn connect_with(
     }
 }
 
+pub(crate) struct SchemaInitialization {
+    pub(crate) kind: DbSchemaKind,
+    pub(crate) lock_deadline: Instant,
+}
+
 pub(crate) async fn open_database(
     path: &Path,
     models: toasty::ModelSet,
-    access_lock: Option<crate::store::lease::AccessLockGuard>,
+    access_lock: Option<LockFile>,
     drop_signal: std::sync::Arc<crate::store::lease::DriverDropSignal>,
-    initialize_schema: bool,
-    schema_kind: crate::store::DbSchemaKind,
+    initialization: Option<SchemaInitialization>,
 ) -> Result<toasty::Db, DatabaseError> {
     let operation = t!(OPERATION_OPEN).to_string();
-    let initialization_guard = if initialize_schema {
-        create_parent(path)?;
-        Some(initialization_lock(path)?)
-    } else {
-        None
+    let initialization = match initialization {
+        Some(SchemaInitialization {
+            kind,
+            lock_deadline,
+        }) => {
+            create_parent(path)?;
+            Some((kind, lock_initialization(path, lock_deadline).await?))
+        }
+        None => None,
     };
     let result: Result<toasty::Db, toasty::Error> = async {
         let mut db = toasty::Db::builder()
             .models(models.clone())
             .build(PragmaTurso::file(path, access_lock, drop_signal))
             .await?;
-        if initialize_schema {
+        if initialization.is_some() {
             toasty::sql::query("PRAGMA journal_mode = WAL")
                 .exec(&mut db)
                 .await?;
@@ -223,12 +240,20 @@ pub(crate) async fn open_database(
     }
     .await;
     let mut db = result.map_err(failure::<DatabaseError>(path, operation.clone()))?;
-    if initialization_guard.is_some() {
-        crate::store::schema_version::ensure_schema_version(&mut db, path, &operation, schema_kind)
-            .await?;
+    if let Some((kind, _lock)) = initialization {
+        ensure_schema_version(&mut db, path, &operation, kind).await?;
     }
-    drop(initialization_guard);
     Ok(db)
+}
+
+async fn lock_initialization(path: &Path, deadline: Instant) -> Result<LockFile, DatabaseError> {
+    let lock_path = database_initialization_lock(path);
+    LockFile::acquire_before(lock_path.clone(), deadline)
+        .await
+        .map_err(|source| DatabaseError::Lock {
+            path: lock_path,
+            source,
+        })
 }
 
 fn create_parent(path: &Path) -> Result<(), DatabaseError> {
@@ -238,46 +263,6 @@ fn create_parent(path: &Path) -> Result<(), DatabaseError> {
     std::fs::create_dir_all(parent).map_err(|source| DatabaseError::CreateDirectory {
         path: parent.to_path_buf(),
         source,
-    })
-}
-
-struct InitLockGuard {
-    file: Option<std::fs::File>,
-    path: std::path::PathBuf,
-}
-
-impl Drop for InitLockGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-        if let Some(file) = self.file.take() {
-            let _ = file.unlock();
-        }
-    }
-}
-
-fn initialization_lock(path: &Path) -> Result<InitLockGuard, DatabaseError> {
-    use fs4::fs_std::FileExt;
-    let mut lock_name = path.as_os_str().to_os_string();
-    lock_name.push(".init.lock");
-    let lock_path = std::path::PathBuf::from(lock_name);
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&lock_path)
-        .map_err(|source| DatabaseError::Lock {
-            path: lock_path.clone(),
-            source,
-        })?;
-    file.lock_exclusive()
-        .map_err(|source| DatabaseError::Lock {
-            path: lock_path.clone(),
-            source,
-        })?;
-    Ok(InitLockGuard {
-        file: Some(file),
-        path: lock_path,
     })
 }
 

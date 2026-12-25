@@ -7,15 +7,15 @@ use std::{
 
 use crate::{
     extensions, mcp,
-    project_state::{database_sidecars, sessions_directory},
+    project_state::{database_sidecars, database_use_lock, sessions_directory},
     provider::CredentialStore,
     session::{
         self, ReadOnlySession, SessionError, SessionOwnership, SessionOwnershipError,
         copy_open_session, initialize, turn_loop,
     },
     store::{
-        DatabaseError, DatabaseUseLock, SessionDatabase, SessionDatabaseShared, SessionId,
-        TimestampMs, connect,
+        DatabaseError, LockFile, SessionDatabase, SessionDatabaseShared, SessionId, TimestampMs,
+        connect,
     },
     tools::{ToolPolicy, approval},
 };
@@ -84,7 +84,7 @@ pub async fn fork_session(
     let sessions_dir = sessions_directory(workspace_root);
     let target_path = sessions_dir.join(format!("{}.db", target_id.as_str()));
     let source_path = sessions_dir.join(format!("{}.db", source_id.as_str()));
-    let _source_use = DatabaseUseLock::try_acquire(&source_path);
+    let _source_use = LockFile::try_acquire(database_use_lock(&source_path));
     let result = async {
         let source = open_session(&sessions_dir, source_id, now)
             .await

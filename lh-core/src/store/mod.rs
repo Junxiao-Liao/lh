@@ -1,9 +1,9 @@
 pub(crate) mod bounded_spool;
 mod connect;
-mod database_use_lock;
 mod error;
 mod lazy_database;
 pub(crate) mod lease;
+mod lock_file;
 pub(crate) mod maintenance;
 mod schema_version;
 mod session_database;
@@ -22,9 +22,9 @@ pub(crate) use connect::{
     SQLITE_INCREMENTAL_VACUUM_PAGES, begin_write_tx, checkpoint_wal_truncate, connect,
     connect_existing_raw, failure, incremental_vacuum,
 };
-pub(crate) use database_use_lock::DatabaseUseLock;
 pub use error::DatabaseError;
 pub(crate) use lazy_database::LazyDatabase;
+pub(crate) use lock_file::LockFile;
 #[cfg(feature = "sandbox")]
 pub(crate) use maintenance::ACTIVE_SANDBOXES_DIRECTORY;
 pub use maintenance::{

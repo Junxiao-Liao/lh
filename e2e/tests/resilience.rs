@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
+#[path = "resilience/database_opening.rs"]
+mod database_opening;
 #[cfg(unix)]
 #[path = "resilience/graceful_stop.rs"]
 mod graceful_stop;

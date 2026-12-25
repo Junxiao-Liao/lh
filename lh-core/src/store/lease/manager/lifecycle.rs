@@ -3,12 +3,12 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::Notify;
 
-use crate::store::{
-    DatabaseError,
-    connect::open_database,
-    lease::{
-        file_lock::{access_lock_path, acquire_access_lock},
-        policy::LeaseMode,
+use crate::{
+    project_state::database_access_lock,
+    store::{
+        DatabaseError, LockFile,
+        connect::{SchemaInitialization, open_database},
+        lease::policy::LeaseMode,
     },
 };
 
@@ -202,17 +202,16 @@ pub(super) async fn supervisor_loop(weak: Weak<ManagerInner>, wake: Arc<Notify>)
 }
 
 async fn open_generation(inner: Arc<ManagerInner>) -> Result<Generation, DatabaseError> {
-    let policy = inner.policy.clone();
-    let deadline = Instant::now() + policy.acquire_timeout;
-    let lock = if policy.mode == LeaseMode::ExclusiveLease {
-        Some(
-            acquire_access_lock(&inner.path, &policy, deadline)
-                .await
-                .map_err(|source| DatabaseError::Lock {
-                    path: access_lock_path(&inner.path),
-                    source,
-                })?,
-        )
+    let deadline = Instant::now() + inner.policy.acquire_timeout;
+    let lock = if inner.policy.mode == LeaseMode::ExclusiveLease {
+        let lock_path = database_access_lock(&inner.path);
+        let lock = LockFile::acquire_before(lock_path.clone(), deadline)
+            .await
+            .map_err(|source| DatabaseError::Lock {
+                path: lock_path,
+                source,
+            })?;
+        Some(lock)
     } else {
         None
     };
@@ -234,8 +233,10 @@ async fn open_generation(inner: Arc<ManagerInner>) -> Result<Generation, Databas
         inner.models.clone(),
         lock,
         signal,
-        initialize_schema,
-        inner.schema_kind,
+        initialize_schema.then_some(SchemaInitialization {
+            kind: inner.schema_kind,
+            lock_deadline: deadline,
+        }),
     )
     .await?;
     {

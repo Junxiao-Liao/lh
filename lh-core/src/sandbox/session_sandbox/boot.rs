@@ -1,10 +1,9 @@
 use std::{
-    fs::{self, File, OpenOptions},
+    fs,
     path::{Path, PathBuf},
     time::Duration,
 };
 
-use fs4::fs_std::FileExt;
 use microsandbox::{NetworkPolicy, Sandbox, sandbox::SecurityProfile};
 use tokio_util::sync::CancellationToken;
 
@@ -15,54 +14,26 @@ use crate::sandbox::{
     runtime,
     settings::{GuestConfig, SandboxSettings},
 };
-use crate::store::ACTIVE_SANDBOXES_DIRECTORY;
+use crate::store::{ACTIVE_SANDBOXES_DIRECTORY, LockFile};
 
 use super::directory_masks;
 
 const MASK_SIZE_MB: u32 = 1;
 
-pub(in crate::sandbox) struct SandboxInstanceLock {
-    path: PathBuf,
-    file: Option<File>,
-}
-
-impl SandboxInstanceLock {
-    pub(in crate::sandbox) fn try_acquire(cache_dir: &Path, name: &str) -> Option<Self> {
-        let dir = active_sandboxes_dir(cache_dir);
-        fs::create_dir_all(&dir).ok()?;
-        let path = dir.join(format!("{name}.lock"));
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)
-            .ok()?;
-        match file.try_lock_exclusive() {
-            Ok(true) => Some(Self {
-                path,
-                file: Some(file),
-            }),
-            _ => None,
-        }
-    }
-}
-
-impl Drop for SandboxInstanceLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-        if let Some(file) = self.file.take() {
-            let _ = file.unlock();
-        }
-    }
-}
-
-pub(in crate::sandbox) fn active_sandboxes_dir(cache_dir: &Path) -> PathBuf {
-    cache_dir.join(ACTIVE_SANDBOXES_DIRECTORY)
+pub(in crate::sandbox) fn lock_sandbox(cache_dir: &Path, name: &str) -> Option<LockFile> {
+    let path = sandbox_lock_path(cache_dir, name);
+    fs::create_dir_all(path.parent()?).ok()?;
+    LockFile::try_acquire(path).ok().flatten()
 }
 
 pub(in crate::sandbox) fn remove_sandbox_lock_file(cache_dir: &Path, name: &str) {
-    let _ = fs::remove_file(active_sandboxes_dir(cache_dir).join(format!("{name}.lock")));
+    let _ = fs::remove_file(sandbox_lock_path(cache_dir, name));
+}
+
+fn sandbox_lock_path(cache_dir: &Path, name: &str) -> PathBuf {
+    cache_dir
+        .join(ACTIVE_SANDBOXES_DIRECTORY)
+        .join(format!("{name}.lock"))
 }
 
 pub(in crate::sandbox) fn is_pid_tagged_sandbox_name(name: &str) -> bool {
@@ -82,12 +53,10 @@ pub(super) async fn start_guest(
     settings: &SandboxSettings,
     cancel: &CancellationToken,
     on_progress: &(dyn Fn(&str) + Send + Sync),
-) -> Result<(Sandbox, SandboxInstanceLock), SandboxError> {
+) -> Result<(Sandbox, LockFile), SandboxError> {
     let name = sandbox_name(session_id);
-    let instance_lock = SandboxInstanceLock::try_acquire(cache_dir, &name).ok_or_else(|| {
-        SandboxError::BootFailed {
-            detail: format!("sandbox lock busy for {name}"),
-        }
+    let instance_lock = lock_sandbox(cache_dir, &name).ok_or_else(|| SandboxError::BootFailed {
+        detail: format!("sandbox lock busy for {name}"),
     })?;
     Box::pin(runtime::ensure_backend(cache_dir, cancel, &|progress| {
         on_progress(&progress.message);

@@ -20,20 +20,20 @@ use crate::{
         settings::{AccessRange, GuestConfig, GuestDirectories, SandboxSettings, guest_config},
     },
     session_debug_log::{DebugEventKind, SessionDebugLog},
+    store::LockFile,
     tools::tasks::current_timestamp,
 };
 
 use self::boot::start_guest;
 pub(in crate::sandbox) use self::boot::{
-    SandboxInstanceLock, create_with_cancellation, is_pid_tagged_sandbox_name,
-    remove_sandbox_lock_file,
+    create_with_cancellation, is_pid_tagged_sandbox_name, lock_sandbox, remove_sandbox_lock_file,
 };
 
 struct GuestState {
     sandbox: Sandbox,
     base: GuestConfig,
     full: GuestConfig,
-    _lock: SandboxInstanceLock,
+    _lock: LockFile,
 }
 
 pub(crate) struct SessionSandbox {

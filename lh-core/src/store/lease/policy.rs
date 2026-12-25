@@ -19,8 +19,6 @@ pub(crate) struct LeasePolicy {
     pub(crate) max_generation_lifetime: Option<Duration>,
     pub(crate) post_drain_cooldown: Option<Duration>,
     pub(crate) acquire_timeout: Duration,
-    pub(crate) lock_poll_min: Duration,
-    pub(crate) lock_poll_max: Duration,
 }
 
 impl LeasePolicy {
@@ -48,8 +46,6 @@ impl LeasePolicy {
                 max_generation_lifetime: None,
                 post_drain_cooldown: None,
                 acquire_timeout: Duration::from_secs(8),
-                lock_poll_min: Duration::from_millis(2),
-                lock_poll_max: Duration::from_millis(25),
             },
             LeaseMode::ExclusiveLease => {
                 let (idle_close, max_generation_lifetime) = match kind {
@@ -62,19 +58,8 @@ impl LeasePolicy {
                     max_generation_lifetime: Some(max_generation_lifetime),
                     post_drain_cooldown: Some(Duration::from_millis(20)),
                     acquire_timeout: Duration::from_secs(8),
-                    lock_poll_min: Duration::from_millis(2),
-                    lock_poll_max: Duration::from_millis(25),
                 }
             }
         }
     }
-}
-
-pub(crate) fn jittered_delay(base: Duration, cap: Duration) -> Duration {
-    let base_ms = base.as_millis() as u64;
-    let cap_ms = cap.as_millis() as u64;
-    let floor = (base_ms / 2).max(1);
-    let span = base_ms.saturating_sub(floor).max(1);
-    let jitter = u64::from(rand::random::<u8>()) % span;
-    Duration::from_millis((floor + jitter).min(cap_ms))
 }

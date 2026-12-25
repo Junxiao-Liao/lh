@@ -5,7 +5,7 @@ use crate::{
     configuration::{Configuration, ConfigurationKey},
     provider::{Provider, ThinkingKey, ThinkingValue},
     session_events::DeepResearchRunState,
-    store::DatabaseUseLock,
+    store::LockFile,
     tools::ToolRole,
 };
 
@@ -39,7 +39,7 @@ pub(in crate::deep_research) struct BootstrappedRun {
 pub(in crate::deep_research) enum LaunchResolution {
     AlreadyCompleted(DeepResearchOutcome),
     Ready {
-        run_lock: DatabaseUseLock,
+        run_lock: LockFile,
         run: Box<BootstrappedRun>,
     },
 }
