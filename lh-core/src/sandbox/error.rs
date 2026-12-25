@@ -11,7 +11,7 @@ pub enum SandboxError {
     RuntimeUnavailable { detail: String },
     BootFailed { detail: String },
     WorkspaceInsideState { workspace: PathBuf },
-    StateNotHidden { directory: PathBuf, detail: String },
+    StateNotHidden { detail: String },
     Interrupted,
 }
 
@@ -27,15 +27,9 @@ impl fmt::Display for SandboxError {
                 "{}",
                 t!(WORKSPACE_INSIDE_STATE, workspace = workspace.display())
             ),
-            Self::StateNotHidden { directory, detail } => write!(
-                f,
-                "{}",
-                t!(
-                    STATE_NOT_HIDDEN,
-                    directory = directory.display(),
-                    detail = detail
-                )
-            ),
+            Self::StateNotHidden { detail } => {
+                write!(f, "{}", t!(STATE_NOT_HIDDEN, detail = detail))
+            }
             Self::Interrupted => write!(f, "{}", t!(INTERRUPTED)),
         }
     }
