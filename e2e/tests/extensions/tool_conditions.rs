@@ -1,19 +1,7 @@
 use lh_e2e::fixtures::{MockWebBackendServer, TestFixture, WebReply};
-use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, request_tool_names};
 use serde_json::json;
 
-use super::backend_support::{call_tools, enable_backend, parse_output};
-
-fn offered_tools(fixture: &TestFixture) -> Vec<String> {
-    let server = MockLlmServer::start_texts(vec![MockTurnReply::Text {
-        text: "ready".to_owned(),
-        delay_ms: 0,
-    }]);
-    fixture.install_mock_provider(&server.base_url());
-    fixture.configure_model_blocking("mock/m1");
-    fixture.run_exec(&["--json", "list the tools"]);
-    request_tool_names(&server.captured_json_requests()[0])
-}
+use super::backend_support::{call_tools, enable_backend, offered_tools, parse_output};
 
 fn configure(fixture: &TestFixture, setting: &str) {
     let output = fixture.run_lh(&["ext", "config", "fetch_firecrawl", "--set", setting]);

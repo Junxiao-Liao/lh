@@ -1,5 +1,5 @@
 use lh_e2e::fixtures::TestFixture;
-use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, tool_output};
+use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, request_tool_names, tool_output};
 use serde_json::Value;
 
 pub(crate) fn enable_backend(fixture: &TestFixture, name: &str, settings: &[&str]) {
@@ -56,6 +56,17 @@ pub(crate) fn call_tools_with_environment(
     (0..calls.len())
         .map(|index| tool_output(&server, &call_id(index)))
         .collect()
+}
+
+pub(crate) fn offered_tools(fixture: &TestFixture) -> Vec<String> {
+    let server = MockLlmServer::start_texts(vec![MockTurnReply::Text {
+        text: "ready".to_owned(),
+        delay_ms: 0,
+    }]);
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model_blocking("mock/m1");
+    fixture.run_exec(&["--json", "list the tools"]);
+    request_tool_names(&server.captured_json_requests()[0])
 }
 
 pub(crate) fn parse_output(output: &str) -> Value {

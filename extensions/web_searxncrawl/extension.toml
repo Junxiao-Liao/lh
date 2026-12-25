@@ -1,6 +1,6 @@
 name = "web_searxncrawl"
 version = "0.1.0"
-description = "Self-hosted searxNcrawl/SearCrawl unified search and JS-rendered markdown fetch"
+description = "Self-hosted searxNcrawl search and JS-rendered markdown fetch, or SearCrawl search with page text"
 entry = "main.lua"
 default_enabled = false
 role_priority = 55
@@ -8,12 +8,20 @@ primitives = ["fetch"]
 kinds = ["tool"]
 
 [[config]]
+name = "server"
+label = "Server"
+type = "enum"
+options = ["searxncrawl", "searcrawl"]
+default = "searxncrawl"
+description = "searxncrawl speaks MCP over HTTP and offers search and fetch; searcrawl speaks REST and offers search only"
+
+[[config]]
 name = "base_url"
-label = "searxNcrawl base URL"
+label = "Server base URL"
 type = "url"
 required = true
-placeholder = "http://localhost:8000"
-description = "Base URL of your self-hosted searxNcrawl or SearCrawl server"
+placeholder = "http://localhost:9555"
+description = "Base URL of the server: searxNcrawl listens on port 9555 in Docker and 8000 otherwise, SearCrawl on port 3000"
 
 [[config]]
 name = "default_limit"
@@ -38,4 +46,4 @@ name = "api_key"
 label = "API key"
 required = false
 hosts = ["localhost", "127.0.0.1", "::1", "$base_url"]
-description = "Optional bearer API key for searxNcrawl"
+description = "Optional bearer token for an authenticating proxy in front of the server"
