@@ -1,4 +1,7 @@
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use tokio_util::sync::CancellationToken;
 
@@ -65,15 +68,32 @@ async fn run_with_retry(
     streamed: bool,
     control: &StreamControl<'_>,
 ) -> Result<ModelResponse, ProviderError> {
+    let answer_started = AtomicBool::new(false);
+    let earlier_answer_shown = AtomicBool::new(false);
+    let events = |event: ModelStreamEvent| {
+        if event.is_answer_part() {
+            if earlier_answer_shown.swap(false, Ordering::Relaxed) {
+                (control.events)(ModelStreamEvent::AnswerRestarted);
+            }
+            answer_started.store(true, Ordering::Relaxed);
+        }
+        (control.events)(event);
+    };
+    let attempt_control = StreamControl {
+        events: &events,
+        cancel: control.cancel,
+    };
     let mut attempt = 0;
     loop {
         attempt += 1;
         if control.cancel.is_cancelled() {
             return Err(ProviderError::cancelled(spec.provider));
         }
-        match run_once(spec, streamed, control).await {
+        match run_once(spec, streamed, &attempt_control).await {
             Ok(response) => return Ok(response),
             Err(failure) if failure.error.is_retryable() && spec.policy.allows(attempt) => {
+                earlier_answer_shown
+                    .store(answer_started.load(Ordering::Relaxed), Ordering::Relaxed);
                 let delay_ms = failure.retry_after_ms.map_or_else(
                     || spec.policy.delay_ms(attempt),
                     |ms| ms.min(MAX_RETRY_AFTER_MS),

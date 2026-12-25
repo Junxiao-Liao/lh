@@ -147,6 +147,10 @@ impl DomainEventSink {
 impl EventSink for DomainEventSink {
     fn emit(&self, event: SessionEvent) {
         match event {
+            SessionEvent::AssistantAnswerRestarted => {
+                self.take_or_alloc_id(&self.current_assistant_id, "agent-msg");
+                self.take_or_alloc_id(&self.current_thought_id, "agent-thought");
+            }
             SessionEvent::AssistantTextDelta { delta } => {
                 let message_id = self.active_id(&self.current_assistant_id, "agent-msg");
                 self.send(DomainUpdate::AgentMessageChunk { message_id, delta });

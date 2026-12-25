@@ -133,6 +133,10 @@ fn spawn_stream_relay(
                             arguments_delta,
                         });
                     }
+                    Some(ModelStreamEvent::AnswerRestarted) => {
+                        draft.restart();
+                        sink.emit(SessionEvent::AssistantAnswerRestarted);
+                    }
                     Some(ModelStreamEvent::Usage(_)) => {}
                     None => break,
                 },

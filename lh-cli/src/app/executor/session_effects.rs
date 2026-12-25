@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use lh_core::api::models::ModelStreamEvent;
 use lh_core::api::session::{ChildSummary, SessionEvent, SessionRunner, TurnLoopError};
 use rust_i18n::t;
 use tokio::sync::mpsc;
@@ -9,7 +10,7 @@ use crate::{
     app::{
         background,
         effect::Effect,
-        event::RewoundTranscript,
+        event::{BtwReply, RewoundTranscript},
         session_open::{open_loaded_session, spawn_open_read_only, spawn_session_open},
         state::{AppState, EngineMessage, PendingSessionAction, SessionState, ToastKind},
     },
@@ -221,9 +222,9 @@ fn side_request(
             PendingSessionAction::SideRequest { question, cancel },
             handles,
         ) {
-            let _ = handles.engine_tx.send(EngineMessage::BtwFinished {
+            let _ = handles.engine_tx.send(EngineMessage::BtwReplied {
                 session,
-                result: Err(error),
+                reply: BtwReply::Finished(Err(error)),
             });
         }
         return;
@@ -233,18 +234,20 @@ fn side_request(
     };
     let runner = std::sync::Arc::clone(bridge.runner());
     let engine_tx = handles.engine_tx.clone();
-    let (delta_tx, mut delta_rx) =
-        mpsc::unbounded_channel::<lh_core::api::models::ModelStreamEvent>();
+    let (delta_tx, mut delta_rx) = mpsc::unbounded_channel::<ModelStreamEvent>();
     let forward_session = session.clone();
     let forward_tx = engine_tx.clone();
     tokio::spawn(async move {
         while let Some(event) = delta_rx.recv().await {
-            if let lh_core::api::models::ModelStreamEvent::TextDelta(text) = event {
-                let _ = forward_tx.send(EngineMessage::BtwDelta {
-                    session: forward_session.clone(),
-                    text,
-                });
-            }
+            let reply = match event {
+                ModelStreamEvent::TextDelta(text) => BtwReply::Text(text),
+                ModelStreamEvent::AnswerRestarted => BtwReply::Restarted,
+                _ => continue,
+            };
+            let _ = forward_tx.send(EngineMessage::BtwReplied {
+                session: forward_session.clone(),
+                reply,
+            });
         }
     });
     tokio::spawn(async move {
@@ -253,7 +256,10 @@ fn side_request(
             .side_request(&question, delta_tx, cancel, &mut clock)
             .await
             .map_err(|error| error.to_string());
-        let _ = engine_tx.send(EngineMessage::BtwFinished { session, result });
+        let _ = engine_tx.send(EngineMessage::BtwReplied {
+            session,
+            reply: BtwReply::Finished(result),
+        });
     });
 }
 

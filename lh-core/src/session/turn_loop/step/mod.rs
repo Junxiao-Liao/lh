@@ -4,14 +4,20 @@ mod model_step;
 mod tool_batch;
 mod usage;
 
+use rust_i18n::t;
+
 use crate::{
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry, text_payload},
     input_admission::ClaimedInput,
-    provider::ModelResponse,
+    provider::{FinishReason, ModelResponse},
     session::{
         ensure_title,
         turn_loop::{
-            completed_turn::CompletedTurn, engine::SessionEngine, error::TurnLoopError, subtask,
+            completed_turn::CompletedTurn,
+            engine::SessionEngine,
+            error::TurnLoopError,
+            strings::{ANSWER_HIT_OUTPUT_LIMIT, ANSWER_STOPPED_BY_PROVIDER},
+            subtask,
         },
     },
     session_debug_log::DebugEventKind,
@@ -104,6 +110,7 @@ async fn complete_final_turn(
         text,
         usage,
         reasoning,
+        finish_reason,
         ..
     } = response;
     let text = text.unwrap_or_default();
@@ -112,6 +119,9 @@ async fn complete_final_turn(
     let Some(assistant_entry) = assistant_entry else {
         return Ok(None);
     };
+    if let Some(message) = finish_reason.as_ref().and_then(early_end_message) {
+        engine.events.emit(SessionEvent::SystemNotice { message });
+    }
     record_turn_usage_best_effort(
         engine,
         &request_model,
@@ -146,6 +156,14 @@ async fn complete_final_turn(
         assistant_entry,
         boundary_entry,
     }))
+}
+
+fn early_end_message(reason: &FinishReason) -> Option<String> {
+    match reason {
+        FinishReason::Length => Some(t!(ANSWER_HIT_OUTPUT_LIMIT).to_string()),
+        FinishReason::ContentFilter => Some(t!(ANSWER_STOPPED_BY_PROVIDER).to_string()),
+        FinishReason::Stop | FinishReason::ToolCalls | FinishReason::Other(_) => None,
+    }
 }
 
 async fn run_tool_step(

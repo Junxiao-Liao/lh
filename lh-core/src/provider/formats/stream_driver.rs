@@ -1,9 +1,11 @@
+use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
 
 use crate::provider::{
     ModelResponse, ModelStreamEvent, ProviderError,
     formats::StreamDecoder,
     http::{HttpError, SseStream},
+    strings::ANSWER_CUT_OFF,
 };
 
 pub(crate) async fn drive_stream(
@@ -22,8 +24,13 @@ pub(crate) async fn drive_stream(
             HttpError::Transport(detail) => ProviderError::network(provider, detail),
         })?;
         if decoder.on_event(&event, events)? {
-            break;
+            return decoder.finish();
         }
     }
-    decoder.finish()
+    let response = decoder.finish()?;
+    if response.finish_reason.is_none() {
+        let cut_off = t!(ANSWER_CUT_OFF).to_string();
+        return Err(ProviderError::network(provider, cut_off));
+    }
+    Ok(response)
 }

@@ -5,6 +5,8 @@
     clippy::indexing_slicing
 )]
 
+#[path = "tui_conversation/cut_answers.rs"]
+mod cut_answers;
 #[path = "tui_conversation/tool_rows.rs"]
 mod tool_rows;
 

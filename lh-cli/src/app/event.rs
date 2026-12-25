@@ -129,13 +129,9 @@ pub enum EngineMessage {
         entries: Vec<lh_core::api::session::PlanEntry>,
     },
     PlanWritten(Result<(), String>),
-    BtwDelta {
+    BtwReplied {
         session: String,
-        text: String,
-    },
-    BtwFinished {
-        session: String,
-        result: Result<lh_core::api::session::SideAnswer, String>,
+        reply: BtwReply,
     },
     ContextLoaded {
         session: String,
@@ -210,6 +206,12 @@ pub struct RewoundTranscript {
     pub blocks: Vec<crate::transcript::Block>,
     pub rewound_to_start: bool,
     pub plan: Vec<lh_core::api::session::PlanEntry>,
+}
+
+pub enum BtwReply {
+    Text(String),
+    Restarted,
+    Finished(Result<lh_core::api::session::SideAnswer, String>),
 }
 
 pub struct SessionOpened {

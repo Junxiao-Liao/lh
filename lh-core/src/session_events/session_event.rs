@@ -20,6 +20,7 @@ pub enum SessionEvent {
     CompactionFailed {
         message: String,
     },
+    AssistantAnswerRestarted,
     AssistantTextDelta {
         delta: String,
     },

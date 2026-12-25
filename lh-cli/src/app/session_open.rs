@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use super::{
     background,
     effect::Effect,
+    event::BtwReply,
     executor::execute_one,
     state::{
         AppState, EngineMessage, GenerationStats, Overlay, PendingSessionAction, SessionOpened,
@@ -148,9 +149,9 @@ pub(super) async fn finish_session_open(
                 spawn_open_read_only(handles, id, Some(error), false, 0);
             }
             PendingSessionAction::SideRequest { .. } => {
-                let _ = handles.engine_tx.send(EngineMessage::BtwFinished {
+                let _ = handles.engine_tx.send(EngineMessage::BtwReplied {
                     session: id,
-                    result: Err(error),
+                    reply: BtwReply::Finished(Err(error)),
                 });
             }
             PendingSessionAction::Submit { text } => {

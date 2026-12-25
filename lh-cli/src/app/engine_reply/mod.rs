@@ -28,8 +28,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         | EngineMessage::Rewound { .. }
         | EngineMessage::PlanLoaded { .. }
         | EngineMessage::PlanWritten(_)
-        | EngineMessage::BtwDelta { .. }
-        | EngineMessage::BtwFinished { .. }
+        | EngineMessage::BtwReplied { .. }
         | EngineMessage::ContextLoaded { .. }
         | EngineMessage::TaskOutputLoaded { .. }
         | EngineMessage::CompactionRequested { .. }

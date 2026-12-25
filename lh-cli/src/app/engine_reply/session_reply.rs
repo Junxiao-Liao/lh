@@ -4,6 +4,7 @@ use super::first_user_title;
 use crate::{
     app::{
         effect::Effect,
+        event::BtwReply,
         session_open::populate_transcript,
         state::{AppState, EngineMessage, Overlay, SessionState, ToastKind, TurnOutcome},
     },
@@ -83,15 +84,7 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             Vec::new()
         }
         EngineMessage::PlanWritten(result) => plan_written(state, result),
-        EngineMessage::BtwDelta { session, text } => {
-            if state.active_id == session
-                && let Some(Overlay::Btw(overlay)) = state.active_overlay_mut()
-            {
-                overlay.delta(&text);
-            }
-            Vec::new()
-        }
-        EngineMessage::BtwFinished { session, result } => btw_finished(state, &session, result),
+        EngineMessage::BtwReplied { session, reply } => btw_replied(state, &session, reply),
         EngineMessage::ContextLoaded { report, totals, .. } => {
             context_loaded(state, report, totals)
         }
@@ -230,13 +223,9 @@ fn read_only_loaded(state: &mut AppState, load: ReadOnlyLoad) -> Vec<Effect> {
     Vec::new()
 }
 
-fn btw_finished(
-    state: &mut AppState,
-    session: &str,
-    result: Result<lh_core::api::session::SideAnswer, String>,
-) -> Vec<Effect> {
+fn btw_replied(state: &mut AppState, session: &str, reply: BtwReply) -> Vec<Effect> {
     if let Some(session_state) = state.sessions.get_mut(session)
-        && let Ok(answer) = &result
+        && let BtwReply::Finished(Ok(answer)) = &reply
         && let Some(usage) = answer.usage
     {
         session_state
@@ -246,9 +235,11 @@ fn btw_finished(
     if state.active_id == session
         && let Some(Overlay::Btw(overlay)) = state.active_overlay_mut()
     {
-        match result {
-            Ok(answer) => overlay.finish(answer.text, None),
-            Err(error) => overlay.finish(None, Some(error)),
+        match reply {
+            BtwReply::Text(text) => overlay.delta(&text),
+            BtwReply::Restarted => overlay.answer.clear(),
+            BtwReply::Finished(Ok(answer)) => overlay.finish(answer.text, None),
+            BtwReply::Finished(Err(error)) => overlay.finish(None, Some(error)),
         }
     }
     Vec::new()

@@ -22,6 +22,8 @@
 "turn_loop.session_lock_io" = "lock session %{lock_file}: %{source}"
 "turn_loop.empty_input" = "submitted input must not be empty"
 "turn_loop.interrupted" = "turn interrupted by the user; the session can resume"
+"turn_loop.answer_hit_output_limit" = "the answer stopped at the output limit of the model"
+"turn_loop.answer_stopped_by_provider" = "the provider stopped the answer (content filter)"
 "turn_loop.payload_encode" = "encode tool result payload: %{source}"
 "turn_loop.unknown_entry" = "transcript entry %{ordinal} does not exist"
 "turn_loop.context_not_open" = "live context %{sequence} is not open: unknown or already completed"

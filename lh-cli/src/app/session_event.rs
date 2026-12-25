@@ -40,6 +40,7 @@ pub(super) fn apply_session_event(
                 t!("app.compaction_failed", message = message.as_str()).to_string(),
             );
         }
+        SessionEvent::AssistantAnswerRestarted => session_state.transcript.clear_streaming(),
         SessionEvent::AssistantTextDelta { delta } => {
             session_state.transcript.assistant_text_delta(&delta);
         }

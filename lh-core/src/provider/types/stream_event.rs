@@ -11,4 +11,14 @@ pub enum ModelStreamEvent {
         arguments_delta: String,
     },
     Usage(Usage),
+    AnswerRestarted,
+}
+
+impl ModelStreamEvent {
+    pub(crate) fn is_answer_part(&self) -> bool {
+        matches!(
+            self,
+            Self::TextDelta(_) | Self::ThinkingDelta(_) | Self::ToolCallDelta { .. }
+        )
+    }
 }

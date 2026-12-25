@@ -35,6 +35,7 @@
 "provider.expected_provider_model" = "expected provider/model"
 "provider.unknown_provider" = "unknown provider %{provider}"
 "provider.http_transport_failed" = "http transport failed: %{detail}"
+"provider.answer_cut_off" = "the connection closed before the answer was complete"
 "provider.http_request_cancelled" = "http request cancelled"
 "provider.login_callback_timeout" = "login callback timed out"
 "provider.login_callback_malformed" = "malformed callback request"
