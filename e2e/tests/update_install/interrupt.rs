@@ -7,14 +7,18 @@ use std::{
     time::Duration,
 };
 
-use lh_e2e::pty::Pty;
+use lh_e2e::fixtures::{isolated_env_pairs, isolated_env_removals};
+use lh_e2e::pty::{Pty, SpawnOptions};
 
-use super::UpdateFixture;
+use super::{UpdateFixture, target_binary_name};
 
 const CTRL_C: &str = "\x03";
+#[cfg(target_os = "linux")]
 const SHELL_SETTLE_TIME: Duration = Duration::from_millis(200);
+const UNINSTALL_FILE_COUNT: usize = 40_000;
 const STALLED_ARCHIVE_BYTES: usize = 1_000_000;
-const SENT_ARCHIVE_BYTES: usize = 400_000;
+const CHUNK_BYTES: usize = 100_000;
+const SENT_CHUNKS: usize = 4;
 
 fn answer_release_request(mut stream: TcpStream) {
     let mut head = Vec::new();
@@ -33,7 +37,10 @@ fn answer_release_request(mut stream: TcpStream) {
                 .as_bytes(),
         );
         if head.starts_with("GET ") {
-            let _ = stream.write_all(&vec![0u8; SENT_ARCHIVE_BYTES]);
+            for _ in 0..SENT_CHUNKS {
+                let _ = stream.write_all(&[0u8; CHUNK_BYTES]);
+                thread::sleep(Duration::from_millis(100));
+            }
         }
         let _ = stream.read(&mut byte);
         return;
@@ -137,4 +144,137 @@ fn ctrl_c_stops_the_shell_installer_at_its_prompt_and_during_the_download() {
             );
         }
     }
+}
+
+fn spawn_lh(
+    fixture: &UpdateFixture,
+    cols: u16,
+    args: &[&str],
+    environment: &[(&str, &str)],
+) -> Pty {
+    let isolated = isolated_env_pairs(&fixture.home);
+    let mut variables: Vec<(&str, &str)> = isolated
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    variables.push(("TERM", "xterm-256color"));
+    variables.extend(environment);
+    Pty::spawn_with_options(
+        lh_e2e::lh_bin(),
+        args,
+        &variables,
+        &fixture.base,
+        SpawnOptions {
+            cols,
+            rows: 24,
+            remove_envs: isolated_env_removals(),
+            crash_log_path: Some(fixture.roots().crash_log()),
+        },
+    )
+    .unwrap()
+}
+
+fn press_ctrl_c_and_expect_a_clean_exit(pty: &mut Pty, message: &str) -> String {
+    pty.write(CTRL_C).unwrap();
+    let status = pty.wait_for_exit(Duration::from_secs(10)).unwrap();
+    let screen = pty.screen_text();
+    assert_eq!(status.exit_code(), 130, "{screen}");
+    assert!(screen.contains(message), "{screen}");
+    let is_live_line = |line: &str| {
+        line.contains('%') || line.contains(|glyph| ('\u{2800}'..='\u{28ff}').contains(&glyph))
+    };
+    assert!(!screen.lines().any(is_live_line), "{screen}");
+    screen
+}
+
+#[test]
+fn ctrl_c_during_the_update_download_removes_the_live_line_and_the_staging_files() {
+    let server = start_release_server_with_stalling_download();
+    for cols in [120, 60] {
+        let fixture = UpdateFixture::new("update-interrupt");
+        let target = fixture.bin_dir.join(target_binary_name());
+        fs::write(&target, b"original-lh-binary").unwrap();
+        let mut pty = spawn_lh(
+            &fixture,
+            cols,
+            &["update"],
+            &[
+                ("LH_RELEASE_API_URL", &format!("{server}/api")),
+                ("LH_RELEASE_DOWNLOAD_URL", &format!("{server}/dl")),
+                ("LH_UPDATE_TARGET_BIN", target.to_str().unwrap()),
+            ],
+        );
+        pty.read_until("%", Duration::from_secs(10)).unwrap();
+        let staging = fixture.roots().staging_dir();
+        assert_eq!(directory_entries(&staging).len(), 1);
+
+        let screen = press_ctrl_c_and_expect_a_clean_exit(&mut pty, "lh: update cancelled");
+        assert!(directory_entries(&staging).is_empty(), "{screen}");
+        assert_eq!(fs::read(&target).unwrap(), b"original-lh-binary");
+    }
+}
+
+#[test]
+fn ctrl_c_stops_an_extension_install_that_waits_for_its_git_server() {
+    let fixture = UpdateFixture::new("install-interrupt");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let source = format!(
+        "http://127.0.0.1:{}/user/extension",
+        listener.local_addr().unwrap().port()
+    );
+    let mut pty = spawn_lh(&fixture, 60, &["install", &source], &[]);
+    let (_connection, _) = listener.accept().unwrap();
+    pty.read_until("Installing", Duration::from_secs(10))
+        .unwrap();
+    let staging = fixture.roots().staging_dir();
+    assert_eq!(directory_entries(&staging).len(), 1);
+
+    let screen = press_ctrl_c_and_expect_a_clean_exit(&mut pty, "lh: cancelled");
+    assert!(!screen.contains("git clone"), "{screen}");
+    assert!(directory_entries(&staging).is_empty(), "{screen}");
+}
+
+#[test]
+fn ctrl_c_stops_an_official_sync_that_waits_for_another_lh() {
+    let fixture = UpdateFixture::new("sync-interrupt");
+    let lock_path = fixture.roots().official_extensions_lock_file();
+    fs::create_dir_all(lock_path.parent().unwrap()).unwrap();
+    let lock = fs::File::create(&lock_path).unwrap();
+    lock.lock().unwrap();
+    let mut pty = spawn_lh(&fixture, 60, &["ext", "sync", "--official"], &[]);
+    pty.read_until("0%", Duration::from_secs(10)).unwrap();
+
+    press_ctrl_c_and_expect_a_clean_exit(&mut pty, "lh: cancelled");
+}
+
+#[test]
+fn ctrl_c_during_uninstall_stops_deleting_and_names_what_is_left() {
+    let fixture = UpdateFixture::new("uninstall-interrupt");
+    let target = fixture.bin_dir.join(target_binary_name());
+    fs::write(&target, b"original-lh-binary").unwrap();
+    let data_directory = fixture.roots().data_dir().to_path_buf();
+    let crowded = data_directory.join("crowded");
+    fs::create_dir_all(&crowded).unwrap();
+    for index in 0..UNINSTALL_FILE_COUNT {
+        fs::File::create(crowded.join(index.to_string())).unwrap();
+    }
+    let mut pty = spawn_lh(
+        &fixture,
+        60,
+        &["uninstall", "--yes", "--remove-data"],
+        &[("LH_UPDATE_TARGET_BIN", target.to_str().unwrap())],
+    );
+    pty.read_until("Removing data", Duration::from_secs(30))
+        .unwrap();
+
+    let screen = press_ctrl_c_and_expect_a_clean_exit(&mut pty, "lh: uninstall cancelled");
+    assert!(!screen.contains("Uninstall complete"), "{screen}");
+    assert!(
+        screen
+            .replace('\n', "")
+            .contains(data_directory.to_str().unwrap()),
+        "{screen}"
+    );
+    assert!(!target.exists());
+    assert!(data_directory.exists());
 }

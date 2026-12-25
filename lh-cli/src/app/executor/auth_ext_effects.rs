@@ -1,3 +1,5 @@
+use tokio_util::sync::CancellationToken;
+
 use crate::{
     app::{effect::Effect, state::EngineMessage},
     engine::now_ms,
@@ -86,6 +88,7 @@ fn install_extension(
                 user: &user,
                 project: &project,
                 now: now_ms(),
+                cancel: &CancellationToken::new(),
             })
             .await
             .map(|record| format!("{} at {}", record.extension_name, record.source_spec))

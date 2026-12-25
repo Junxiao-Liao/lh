@@ -6,6 +6,7 @@ use std::{
 use lh_cli::{
     acp, app,
     cli::{CliCommand, HelpTopic, ResumeTarget, error_help_topic, format_help, parse_args},
+    command_failure::CommandFailure,
     exec,
     ext::{run_cli_command, try_run_sync_cli_command},
     login, paths, sandbox_setup, startup, storage_cmd, terminal, update,
@@ -21,16 +22,18 @@ fn write_stderr(text: &str) {
     let _ = writeln!(io::stderr().lock(), "{text}");
 }
 
-fn finish_text_command(result: Result<String, String>) -> i32 {
+fn report_failure(failure: &CommandFailure) -> i32 {
+    write_stderr(&format!("lh: {failure}"));
+    failure.exit_code()
+}
+
+fn finish_text_command(result: Result<String, impl Into<CommandFailure>>) -> i32 {
     match result {
         Ok(output) => {
             write_stdout(&output);
             0
         }
-        Err(error) => {
-            write_stderr(&format!("lh: {error}"));
-            1
-        }
+        Err(error) => report_failure(&error.into()),
     }
 }
 
@@ -65,15 +68,11 @@ fn dispatch_command(command: CliCommand) -> i32 {
         CliCommand::Login { provider } => run_login(provider.as_deref()),
         CliCommand::Update(options) => {
             let home = paths::home();
-            finish_text_command(
-                update::run_update(&options, &home).map_err(|error| error.to_string()),
-            )
+            finish_text_command(update::run_update(&options, &home))
         }
         CliCommand::Uninstall(options) => {
             let home = paths::home();
-            finish_text_command(
-                update::run_uninstall(&options, &home).map_err(|error| error.to_string()),
-            )
+            finish_text_command(update::run_uninstall(&options, &home))
         }
         CliCommand::Exec(options) => run_exec(options),
         CliCommand::Acp => run_acp(),
@@ -119,10 +118,7 @@ fn dispatch_command(command: CliCommand) -> i32 {
         | CliCommand::ExtVerify { .. }
         | CliCommand::ExtInspect { .. } => match run_ext(command) {
             Ok(()) => 0,
-            Err(error) => {
-                write_stderr(&format!("lh: {error}"));
-                1
-            }
+            Err(failure) => report_failure(&failure),
         },
         CliCommand::Tui {
             explicit_extensions,
@@ -178,7 +174,7 @@ fn run_storage_prune(caches: bool, all_projects: bool, dry_run: bool) -> Result<
     Ok(())
 }
 
-fn run_ext(command: CliCommand) -> Result<(), String> {
+fn run_ext(command: CliCommand) -> Result<(), CommandFailure> {
     let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
     let home = paths::home();
     if let Some(sync_result) = try_run_sync_cli_command(&command, &cwd, &home) {

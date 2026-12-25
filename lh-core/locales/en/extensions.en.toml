@@ -16,6 +16,7 @@
 "extensions.discovery_read" = "cannot read extension %{name}: %{detail}"
 "extensions.load_failed" = "extension %{name} failed to load: %{detail}"
 "extensions.registration_undeclared" = "extension %{name} registered undeclared %{kind}"
+"extensions.install.interrupted" = "cancelled before the extension was changed"
 "extensions.install.invalid_name" = "invalid extension name %{name}: expected 1-128 ASCII letters, digits, hyphens or underscores without a leading dot or hyphen"
 "extensions.install.invalid_source" = "invalid extension source %{source}"
 "extensions.install.target_exists" = "cannot scaffold extension: %{path} already exists"

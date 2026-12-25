@@ -8,11 +8,11 @@ use crate::{
         strings::{
             INSTALL_ALREADY_INSTALLED, INSTALL_DATABASE, INSTALL_ENTRY_ESCAPES,
             INSTALL_ENTRY_MISSING, INSTALL_EXTENSION_NOT_FOUND, INSTALL_GIT_FAILED,
-            INSTALL_INVALID_MANIFEST, INSTALL_INVALID_NAME, INSTALL_INVALID_SOURCE, INSTALL_IO,
-            INSTALL_NO_PROVENANCE, INSTALL_NOT_A_DIRECTORY, INSTALL_NOT_INSTALLED,
-            INSTALL_OVERRIDE_EXISTS, INSTALL_OVERRIDE_NOT_FOUND, INSTALL_PROJECT_PROVIDER,
-            INSTALL_SOURCE_NOT_FOUND, INSTALL_SYMLINK_FORBIDDEN, INSTALL_TARGET_EXISTS,
-            INSTALL_TRUST, INSTALL_VERIFY_FAILED,
+            INSTALL_INTERRUPTED, INSTALL_INVALID_MANIFEST, INSTALL_INVALID_NAME,
+            INSTALL_INVALID_SOURCE, INSTALL_IO, INSTALL_NO_PROVENANCE, INSTALL_NOT_A_DIRECTORY,
+            INSTALL_NOT_INSTALLED, INSTALL_OVERRIDE_EXISTS, INSTALL_OVERRIDE_NOT_FOUND,
+            INSTALL_PROJECT_PROVIDER, INSTALL_SOURCE_NOT_FOUND, INSTALL_SYMLINK_FORBIDDEN,
+            INSTALL_TARGET_EXISTS, INSTALL_TRUST, INSTALL_VERIFY_FAILED,
         },
     },
     store::{DatabaseError, TimestampMs},
@@ -224,6 +224,7 @@ pub enum InstallError {
     },
     Database(DatabaseError),
     Trust(TrustError),
+    Interrupted,
 }
 
 impl From<DatabaseError> for InstallError {
@@ -287,6 +288,7 @@ impl InstallError {
                 scope = scope.as_str()
             )
             .to_string(),
+            Self::Interrupted => t!(INSTALL_INTERRUPTED).to_string(),
             _ => return None,
         })
     }

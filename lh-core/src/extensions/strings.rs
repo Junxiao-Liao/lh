@@ -28,6 +28,7 @@ pub(super) const INSTALL_PROJECT_PROVIDER: &str = "extensions.install.project_pr
 pub(super) const INSTALL_ENTRY_MISSING: &str = "extensions.install.entry_missing";
 pub(super) const INSTALL_ENTRY_ESCAPES: &str = "extensions.install.entry_escapes";
 pub(super) const INSTALL_GIT_FAILED: &str = "extensions.install.git_failed";
+pub(super) const INSTALL_INTERRUPTED: &str = "extensions.install.interrupted";
 pub(super) const INSTALL_NOT_INSTALLED: &str = "extensions.install.not_installed";
 pub(super) const INSTALL_OVERRIDE_EXISTS: &str = "extensions.install.override_exists";
 pub(super) const INSTALL_OVERRIDE_NOT_FOUND: &str = "extensions.install.override_not_found";

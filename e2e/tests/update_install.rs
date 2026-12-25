@@ -9,6 +9,7 @@
 mod cli_progress;
 #[path = "update_install/install_sh.rs"]
 mod install_sh;
+#[cfg(unix)]
 #[path = "update_install/interrupt.rs"]
 mod interrupt;
 #[path = "update_install/official_refresh.rs"]

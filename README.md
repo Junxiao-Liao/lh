@@ -111,6 +111,8 @@ At most once a day `lh` removes old data from the current project: by default se
 | `lh ext <list\|enable\|disable\|config\|mcp\|new\|copy\|sync\|diff\|revert\|verify\|inspect>` | Manage extension enablement, validated config, MCP servers (`add`/`remove`/`enable`/`disable`/`import`/`list`), starter scaffolds, overrides, sync (`--official`), diff, revert, verify, or inspect |
 | `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |
 
+`Ctrl+C` during `lh update`, `lh uninstall`, `lh install`, `lh ext sync` or `lh sandbox setup` stops at the next safe point and exits with code 130; downloaded and staged files of an update or an extension are removed. Once the new binary or an extension is being put in place, that step is finished first, and an update that has already replaced the binary ends successfully.
+
 ## ACP system instructions
 
 ACP clients may send `systemPrompt` in `append` mode when creating, loading, resuming, or forking a session. `lh` accepts text blocks, places them before its own dynamic context in parent requests, and never turns them into user messages or passes them to child agents. They stay in memory for the running ACP host: a later lifecycle request that omits the field keeps them, one that supplies a prompt replaces them, and an empty list clears them. A new ACP host or client should send them again.

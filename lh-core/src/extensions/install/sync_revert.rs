@@ -3,6 +3,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     extensions::manifest::TrustStore,
@@ -21,29 +22,33 @@ use super::{
     types::{InstallError, InstallRecord, InstallScope, SyncEntry},
 };
 
+pub(crate) struct SyncExtensionsParams<'a> {
+    pub workspace_root: &'a Path,
+    pub home: &'a Path,
+    pub scope: InstallScope,
+    pub target_name: Option<&'a str>,
+    pub store: &'a InstallStore,
+    pub now: TimestampMs,
+    pub cancel: &'a CancellationToken,
+}
+
 pub(crate) async fn sync_extensions(
-    workspace_root: &Path,
-    home: &Path,
-    scope: InstallScope,
-    target_name: Option<&str>,
-    store: &InstallStore,
-    now: TimestampMs,
+    params: SyncExtensionsParams<'_>,
 ) -> Result<Vec<SyncEntry>, InstallError> {
-    let records = match target_name {
+    let records = match params.target_name {
         Some(target) => {
-            let Some(record) = store.find_by_name_or_source(target).await? else {
+            let Some(record) = params.store.find_by_name_or_source(target).await? else {
                 return Err(InstallError::NoProvenance {
                     name: target.trim().to_owned(),
-                    scope,
+                    scope: params.scope,
                 });
             };
             vec![record]
         }
-        None => store.list().await?,
+        None => params.store.list().await?,
     };
 
-    let target_root = scope_directory(workspace_root, home, scope);
-    let overrides_root = scope_overrides_directory(workspace_root, home, scope);
+    let target_root = scope_directory(params.workspace_root, params.home, params.scope);
     let create_root = target_root.clone();
     tokio::task::spawn_blocking(move || {
         fs::create_dir_all(&create_root).map_err(|error| InstallError::Io {
@@ -61,56 +66,70 @@ pub(crate) async fn sync_extensions(
 
     let mut results = Vec::with_capacity(records.len());
     for record in records {
-        let parsed = parse_install_source(&record.source_spec)?;
-        let (_staging, staging_path) = create_extension_staging(home)?;
-
-        let staged =
-            stage_source(parsed, &record.source_spec, workspace_root, &staging_path).await?;
-
-        let swap_spec = SyncSwapSpec {
-            staging: staging_path.clone(),
-            target_directory: target_root.join(&record.extension_name),
-            backup_path: next_backup_path(&target_root),
-            overrides_root: overrides_root.clone(),
-            record_name: record.extension_name.clone(),
-            scope,
-            old_commit: record.git_commit.clone(),
-            new_commit: staged.git_commit.clone(),
-        };
-        let err_target = swap_spec.target_directory.clone();
-        let (changed, has_override) =
-            tokio::task::spawn_blocking(move || apply_staged_sync(swap_spec))
-                .await
-                .map_err(|error| InstallError::Io {
-                    operation: t!(crate::extensions::strings::INSTALL_OP_SWAP_SYNCED_DIRECTORY),
-                    path: err_target,
-                    detail: error.to_string(),
-                })??;
-        drop(_staging);
-
-        let updated = InstallRecord {
-            extension_name: record.extension_name.clone(),
-            scope,
-            source_kind: staged.source_kind,
-            source_spec: staged.source_spec.clone(),
-            git_repo: staged.git_repo,
-            git_ref: staged.git_ref,
-            git_commit: staged.git_commit.clone(),
-            installed_at_ms: now,
-        };
-        store.record(&updated).await?;
-
-        results.push(SyncEntry {
-            name: record.extension_name,
-            scope,
-            source_spec: staged.source_spec,
-            previous_commit: record.git_commit,
-            current_commit: staged.git_commit,
-            has_override,
-            changed,
-        });
+        results.push(sync_installed_extension(&params, record, &target_root).await?);
     }
     Ok(results)
+}
+
+async fn sync_installed_extension(
+    params: &SyncExtensionsParams<'_>,
+    record: InstallRecord,
+    target_root: &Path,
+) -> Result<SyncEntry, InstallError> {
+    let scope = params.scope;
+    let parsed = parse_install_source(&record.source_spec)?;
+    let (_staging, staging_path) = create_extension_staging(params.home)?;
+
+    let staged = stage_source(
+        parsed,
+        &record.source_spec,
+        params.workspace_root,
+        &staging_path,
+        params.cancel,
+    )
+    .await?;
+
+    let swap_spec = SyncSwapSpec {
+        staging: staging_path.clone(),
+        target_directory: target_root.join(&record.extension_name),
+        backup_path: next_backup_path(target_root),
+        overrides_root: scope_overrides_directory(params.workspace_root, params.home, scope),
+        record_name: record.extension_name.clone(),
+        scope,
+        old_commit: record.git_commit.clone(),
+        new_commit: staged.git_commit.clone(),
+    };
+    let err_target = swap_spec.target_directory.clone();
+    let (changed, has_override) = tokio::task::spawn_blocking(move || apply_staged_sync(swap_spec))
+        .await
+        .map_err(|error| InstallError::Io {
+            operation: t!(crate::extensions::strings::INSTALL_OP_SWAP_SYNCED_DIRECTORY),
+            path: err_target,
+            detail: error.to_string(),
+        })??;
+    drop(_staging);
+
+    let updated = InstallRecord {
+        extension_name: record.extension_name.clone(),
+        scope,
+        source_kind: staged.source_kind,
+        source_spec: staged.source_spec.clone(),
+        git_repo: staged.git_repo,
+        git_ref: staged.git_ref,
+        git_commit: staged.git_commit.clone(),
+        installed_at_ms: params.now,
+    };
+    params.store.record(&updated).await?;
+
+    Ok(SyncEntry {
+        name: record.extension_name,
+        scope,
+        source_spec: staged.source_spec,
+        previous_commit: record.git_commit,
+        current_commit: staged.git_commit,
+        has_override,
+        changed,
+    })
 }
 
 struct SyncSwapSpec {

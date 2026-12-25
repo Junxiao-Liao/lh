@@ -61,7 +61,7 @@ Options:
   -h, --help       Show this help message
 
 Behavior:
-  Downloads the release archive matching this binary's compiled variant (bundled or slim) and platform, verifies its SHA256 digest against SHA256SUMS.txt, replaces the executable atomically, refreshes unmodified official extensions, and on bundled Linux builds ensures the microVM sandbox runtime and default image are installed (even when already up to date, unless --check is passed). Sessions, credentials, configuration, custom or locally edited extensions and the sandbox cache are preserved; a failed download or checksum mismatch leaves the current binary untouched without switching variants."""
+  Downloads the release archive matching this binary's compiled variant (bundled or slim) and platform, verifies its SHA256 digest against SHA256SUMS.txt, replaces the executable atomically, refreshes unmodified official extensions, and on bundled Linux builds ensures the microVM sandbox runtime and default image are installed (even when already up to date, unless --check is passed). Sessions, credentials, configuration, custom or locally edited extensions and the sandbox cache are preserved; a failed download or checksum mismatch leaves the current binary untouched without switching variants. Ctrl+C before the binary is replaced cancels the update, removes the downloaded files and exits with code 130."""
 "cli.uninstall_usage" = """
 lh uninstall - remove the installed lh binary (and optionally user-space files)
 
@@ -74,7 +74,7 @@ Options:
   -h, --help               Show this help message
 
 Behavior:
-  Removes the current lh executable and evictable cache directory (LH_CACHE_DIR). Interactively asks whether to also delete persistent data, config and state directories (preserving them by default); workspaces and any user-authored .agents/ files are always left untouched."""
+  Removes the current lh executable and evictable cache directory (LH_CACHE_DIR). Interactively asks whether to also delete persistent data, config and state directories (preserving them by default); workspaces and any user-authored .agents/ files are always left untouched. Ctrl+C stops the deletion, lists the directories that still hold files and exits with code 130."""
 "update.check_up_to_date" = "lh %{current} (%{variant}) is up to date"
 "update.check_available" = "update available for %{variant}: %{current} -> %{target}"
 "update.up_to_date" = "lh %{current} (%{variant}) is already up to date"
@@ -90,6 +90,8 @@ Behavior:
 "update.error.archive" = "failed to extract release archive: %{detail}"
 "update.error.replace" = "failed to replace executable: %{detail}"
 "update.error.uninstall" = "failed to remove executable: %{detail}"
+"update.error.update_interrupted" = "update cancelled; the installed lh was not changed"
+"update.error.uninstall_interrupted" = "uninstall cancelled after the binary was removed; files remain in %{paths}"
 "cli.help_usage" = """
 lh help - show detailed command help
 

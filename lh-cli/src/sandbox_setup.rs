@@ -6,11 +6,12 @@ use std::io::{IsTerminal, Write};
 #[cfg(feature = "bundled")]
 use lh_core::api::config::ConfigurationKey;
 
+use crate::command_failure::CommandFailure;
 #[cfg(feature = "bundled")]
-use crate::cli_ui;
+use crate::{cli_ui, interrupt::cancel_on_ctrl_c};
 
 #[cfg(feature = "bundled")]
-pub fn run_sandbox_setup(image: Option<&str>, home: &Path) -> Result<String, String> {
+pub fn run_sandbox_setup(image: Option<&str>, home: &Path) -> Result<String, CommandFailure> {
     let resolved_image = match image {
         Some(raw) => lh_core::api::sandbox::SandboxImageKey::parse(raw)
             .ok_or_else(|| rust_i18n::t!("cli.sandbox_invalid_image", image = raw).to_string())?,
@@ -24,11 +25,10 @@ pub fn run_sandbox_setup(image: Option<&str>, home: &Path) -> Result<String, Str
 }
 
 #[cfg(feature = "bundled")]
-async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, String> {
+async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, CommandFailure> {
     use lh_core::api::project_state::sandbox_cache_directory;
     use lh_core::api::sandbox::{SandboxProgress, kvm_accessible, setup_sandbox};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use tokio_util::sync::CancellationToken;
 
     let stderr_styled = cli_ui::colors_enabled(std::io::stderr().is_terminal());
     let stdout_styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
@@ -45,17 +45,10 @@ async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, Str
         );
     }
 
+    let cancel = cancel_on_ctrl_c();
     let status = cli_ui::CliStatusBar::stderr();
     let current_step = AtomicUsize::new(1);
     status.start_spinner(1, 3, rust_i18n::t!("cli.sandbox_ensuring").as_ref());
-
-    let cancel = CancellationToken::new();
-    let signal_cancel = cancel.clone();
-    let signal_task = tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            signal_cancel.cancel();
-        }
-    });
 
     let report = Box::pin(setup_sandbox(
         &cache_dir,
@@ -66,13 +59,16 @@ async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, Str
         },
     ))
     .await;
-    signal_task.abort();
     let report = match report {
         Ok(report) => report,
         Err(error) => {
             let step = current_step.load(Ordering::Relaxed);
             status.finish_err(step, 3, rust_i18n::t!("cli.sandbox_stage_failed").as_ref());
-            return Err(error.to_string());
+            return Err(if cancel.is_cancelled() {
+                CommandFailure::Interrupted(error.to_string())
+            } else {
+                CommandFailure::Failed(error.to_string())
+            });
         }
     };
 
@@ -186,6 +182,6 @@ fn handle_sandbox_progress(
 }
 
 #[cfg(not(feature = "bundled"))]
-pub fn run_sandbox_setup(_image: Option<&str>, _home: &Path) -> Result<String, String> {
+pub fn run_sandbox_setup(_image: Option<&str>, _home: &Path) -> Result<String, CommandFailure> {
     Ok(rust_i18n::t!("cli.sandbox_slim_variant").to_string())
 }

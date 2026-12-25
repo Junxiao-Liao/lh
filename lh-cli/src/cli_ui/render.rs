@@ -5,6 +5,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::format::{ansi_wrap, format_bytes, format_elapsed, format_rate, render_bar_glyphs};
 
 const DEFAULT_TERMINAL_WIDTH: usize = 80;
+const ECHOED_CTRL_C_WIDTH: usize = 2;
 const MAX_BAR_WIDTH: usize = 20;
 const MIN_BAR_WIDTH: usize = 6;
 const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -15,7 +16,7 @@ pub(super) fn max_line_columns() -> usize {
         .ok()
         .filter(|&cols| cols > 0)
         .unwrap_or(DEFAULT_TERMINAL_WIDTH)
-        .saturating_sub(1)
+        .saturating_sub(ECHOED_CTRL_C_WIDTH)
         .max(1)
 }
 

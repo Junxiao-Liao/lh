@@ -2,6 +2,7 @@ use std::{fs, io::IsTerminal, path::Path};
 
 use lh_core::api::extensions::InstallScope;
 use rust_i18n::t;
+use tokio_util::sync::CancellationToken;
 
 use super::{
     hash::official_content_hash,
@@ -9,12 +10,13 @@ use super::{
 };
 use crate::{
     cli_ui,
+    command_failure::CommandFailure,
     ext::{
         official_catalog::{OFFICIAL_EXTENSIONS, OfficialExtension},
         strings::{
-            ERROR_NO_PARENT, OFFICIAL_INSTALLED_ONE, OFFICIAL_UNKNOWN, PROGRESS_INSTALLED_OFFICIAL,
-            PROGRESS_INSTALLED_OFFICIAL_ONE, PROGRESS_INSTALLING_OFFICIAL,
-            PROGRESS_INSTALLING_OFFICIAL_ONE, PROGRESS_OFFICIAL_ITEM,
+            ERROR_NO_PARENT, OFFICIAL_INSTALLED_ONE, OFFICIAL_INTERRUPTED, OFFICIAL_UNKNOWN,
+            PROGRESS_INSTALLED_OFFICIAL, PROGRESS_INSTALLED_OFFICIAL_ONE,
+            PROGRESS_INSTALLING_OFFICIAL, PROGRESS_INSTALLING_OFFICIAL_ONE, PROGRESS_OFFICIAL_ITEM,
         },
     },
 };
@@ -24,7 +26,8 @@ pub fn install_official(
     home: &Path,
     scope: InstallScope,
     name: Option<&str>,
-) -> Result<String, String> {
+    cancel: &CancellationToken,
+) -> Result<String, CommandFailure> {
     let target_root = match scope {
         InstallScope::User => lh_core::api::project_state::user_extensions_directory(home),
         InstallScope::Project => {
@@ -42,7 +45,8 @@ pub fn install_official(
                     name = wanted,
                     available = available.join(", ").as_str()
                 )
-                .to_string());
+                .to_string()
+                .into());
             };
             vec![found]
         }
@@ -64,7 +68,7 @@ pub fn install_official(
             total as u64,
         );
     }
-    let lines = install_selected_extensions(&selected, &target_root, styled, &status)?;
+    let lines = install_selected_extensions(&selected, &target_root, styled, &status, cancel)?;
     if scope == InstallScope::User {
         record_user_install_state(home, &selected, name.is_none(), single_name, &status)?;
     }
@@ -83,10 +87,14 @@ fn install_selected_extensions(
     target_root: &Path,
     styled: bool,
     status: &cli_ui::CliStatusBar,
-) -> Result<Vec<String>, String> {
+    cancel: &CancellationToken,
+) -> Result<Vec<String>, CommandFailure> {
     let total = selected.len();
     let mut lines = Vec::new();
     for (index, extension) in selected.iter().enumerate() {
+        if cancel.is_cancelled() {
+            return Err(official_interrupted());
+        }
         if total > 1 {
             let detail = t!(
                 PROGRESS_OFFICIAL_ITEM,
@@ -105,7 +113,7 @@ fn install_selected_extensions(
                 t!(PROGRESS_INSTALLING_OFFICIAL).to_string()
             };
             status.finish_err(1, 1, &fail_label);
-            return Err(error);
+            return Err(error.into());
         }
         let line = t!(
             OFFICIAL_INSTALLED_ONE,
@@ -152,6 +160,10 @@ fn record_user_install_state(
         return Err(error);
     }
     Ok(())
+}
+
+pub(super) fn official_interrupted() -> CommandFailure {
+    CommandFailure::Interrupted(t!(OFFICIAL_INTERRUPTED).to_string())
 }
 
 fn remove_path_any(path: &Path) {

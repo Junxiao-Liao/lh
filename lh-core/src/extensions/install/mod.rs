@@ -19,7 +19,9 @@ pub(crate) use scaffold_plan::{plan_scaffold, plan_starter_scaffold};
 pub(crate) use scaffold_write::write_scaffold;
 pub(crate) use staging::scope_directory;
 pub use store::InstallStore;
-pub(crate) use sync_revert::{diff_extension, revert_extension, sync_extensions};
+pub(crate) use sync_revert::{
+    SyncExtensionsParams, diff_extension, revert_extension, sync_extensions,
+};
 pub use types::{
     CopyResult, GitSource, InstallError, InstallRecord, InstallScope, InstallSource,
     InstallSourceKind, ListedExtension, ScaffoldFile, ScaffoldPlan, StarterExtensionSpec,
