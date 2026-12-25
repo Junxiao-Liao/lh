@@ -311,11 +311,18 @@ pub async fn run_storage_reports(
         .await
         .map_err(|error| error.to_string())?;
     if let Some(run_id) = run_id {
+        let unreadable = stored
+            .unreadable_databases
+            .iter()
+            .find(|database| database.file_stem().is_some_and(|name| name == run_id));
         let run = stored
             .newest_first
-            .into_iter()
+            .iter()
             .find(|run| run.run_id == run_id)
-            .ok_or_else(|| t!(strings::STORAGE_REPORTS_RUN_NOT_FOUND, run_id = run_id))?;
+            .ok_or_else(|| match unreadable {
+                Some(database) => unreadable_line(database),
+                None => t!(strings::STORAGE_REPORTS_RUN_NOT_FOUND, run_id = run_id).to_string(),
+            })?;
         return run
             .report_markdown
             .as_deref()
@@ -324,24 +331,30 @@ pub async fn run_storage_reports(
                 t!(strings::STORAGE_REPORTS_RUN_WITHOUT_REPORT, run_id = run_id).to_string()
             });
     }
-    let unreadable = stored.unreadable_databases.iter().map(|database| {
-        t!(
-            strings::STORAGE_REPORTS_UNREADABLE,
-            path = database.display().to_string()
-        )
-        .to_string()
-    });
     let lines: Vec<String> = stored
         .newest_first
         .iter()
         .map(report_row)
-        .chain(unreadable)
+        .chain(
+            stored
+                .unreadable_databases
+                .iter()
+                .map(|database| unreadable_line(database)),
+        )
         .collect();
     Ok(if lines.is_empty() {
         t!(strings::STORAGE_REPORTS_NONE).to_string()
     } else {
         without_control_characters(&lines.join("\n"))
     })
+}
+
+fn unreadable_line(database: &Path) -> String {
+    t!(
+        strings::STORAGE_REPORTS_UNREADABLE,
+        path = database.display().to_string()
+    )
+    .to_string()
 }
 
 fn without_control_characters(text: &str) -> String {

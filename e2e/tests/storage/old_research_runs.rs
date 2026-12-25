@@ -335,6 +335,7 @@ async fn reports_of_every_earlier_version_can_be_listed_and_printed() {
             "deep-research-2-b",
             "the deep research run deep-research-2-b has no report",
         ),
+        ("deep-research-4-d", rows[3]),
         ("nothing", "no deep research run nothing in this project"),
     ] {
         let refused = fixture.run_lh(&["storage", "reports", id]);
