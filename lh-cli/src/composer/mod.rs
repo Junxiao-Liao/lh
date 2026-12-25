@@ -3,6 +3,7 @@ mod editor;
 mod editor_motion;
 mod file_completion;
 mod hit_test;
+mod input_history;
 mod menu_render;
 mod paste_chips;
 mod render;

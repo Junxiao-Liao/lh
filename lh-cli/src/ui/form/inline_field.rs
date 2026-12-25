@@ -122,15 +122,17 @@ pub fn render_input_line(
             .fg(theme.accent)
             .add_modifier(Modifier::BOLD),
     )];
+    let reversed = Style::default()
+        .fg(theme.text_strong)
+        .add_modifier(Modifier::REVERSED);
+    if editor.whole_text_is_selected() {
+        spans.push(Span::styled(before, reversed));
+        return Line::from(spans);
+    }
     if !before.is_empty() {
         spans.push(Span::styled(before, Style::default().fg(theme.text_strong)));
     }
-    spans.push(Span::styled(
-        cursor_ch.to_string(),
-        Style::default()
-            .fg(theme.text_strong)
-            .add_modifier(Modifier::REVERSED),
-    ));
+    spans.push(Span::styled(cursor_ch.to_string(), reversed));
     if !after.is_empty() {
         spans.push(Span::styled(after, Style::default().fg(theme.text_strong)));
     }
@@ -142,7 +144,7 @@ pub fn render_input_line(
             Style::default().fg(theme.text_faint),
         ));
     }
-    if masked {
+    if masked && !display_chars.is_empty() {
         spans.push(Span::styled(
             format!(
                 "  {}",
