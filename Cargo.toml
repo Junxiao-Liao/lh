@@ -116,5 +116,14 @@ opt-level = 3
 [profile.ci.package.zstd-sys]
 opt-level = 2
 
+[profile.ci.package.sha2]
+opt-level = 3
+
+[profile.ci.package.flate2]
+opt-level = 3
+
+[profile.ci.package.miniz_oxide]
+opt-level = 3
+
 [profile.ci.package.libmimalloc-sys]
 opt-level = 2
