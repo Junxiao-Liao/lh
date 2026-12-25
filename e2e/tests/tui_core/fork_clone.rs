@@ -218,12 +218,15 @@ fn verify_clone_isolates_grants() {
         (0, 1)
     );
     wait_for(&mut pty, "you are now in the copy");
+    let header = pty.screen_text().lines().next().unwrap().to_owned();
+    assert!(header.contains("copy: "), "{header}");
     pty.write("/resume\r").unwrap();
-    wait_for(&mut pty, "copy: ");
+    let list = wait_for(&mut pty, "showing 1-2 of 2");
+    assert_eq!(list.matches("copy: ").count(), 1, "{list}");
     pty.write("\x1b").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| !screen.contains("copy: "),
+        |screen| !screen.contains("showing 1-2 of 2"),
         "the list of sessions is closed",
     );
     submit_prompt(&mut pty, "CLONE_FOLLOWUP", "CLONE_FOLLOWUP_REPLY");

@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use super::{
     background,
+    composer_input::make_session_title,
     effect::Effect,
+    engine_reply::first_user_title,
     event::BtwReply,
     executor::execute_one,
     state::{
@@ -206,23 +208,16 @@ pub(super) async fn open_loaded_session(id: String, state: &mut AppState, handle
             rewound_to_start: false,
         },
     };
-    let title = branch
-        .blocks
-        .iter()
-        .find_map(|block| match block {
-            Block::User { text } => {
-                let display = crate::skills::display_text(text);
-                let first = display.lines().next().unwrap_or("").trim();
-                if first.chars().count() <= 32 {
-                    Some(first.to_owned())
-                } else {
-                    let prefix: String = first.chars().take(31).collect();
-                    Some(format!("{prefix}…"))
-                }
-            }
-            _ => None,
-        })
-        .unwrap_or_default();
+    let stored_title = match handles.bridges.get(&id) {
+        Some(bridge) => bridge.runner().metadata().await.ok(),
+        None => None,
+    }
+    .and_then(|metadata| metadata.title)
+    .filter(|title| !title.trim().is_empty());
+    let title = stored_title.map_or_else(
+        || first_user_title(&branch.blocks),
+        |title| make_session_title(&title),
+    );
     let model = handles
         .default_model
         .clone()
