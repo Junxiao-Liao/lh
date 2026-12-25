@@ -14,6 +14,7 @@ mod user_state_upgrade;
 mod workspace_root;
 
 pub use atomic_write::write_atomic;
+pub(crate) use database_files::{database_sidecars, path_with_suffix};
 pub use legacy_read_only::read_only_project_themes_directory;
 pub(crate) use legacy_read_only::{
     legacy_deep_research_prefix, legacy_project_dynamic_workflows_directory,

@@ -7,7 +7,7 @@ use std::{
 
 use crate::{
     extensions, mcp,
-    project_state::sessions_directory,
+    project_state::{database_sidecars, sessions_directory},
     provider::CredentialStore,
     session::{
         self, ReadOnlySession, SessionError, SessionOwnership, SessionOwnershipError,
@@ -99,10 +99,11 @@ pub async fn fork_session(
 }
 
 fn remove_session_files(path: &Path) {
-    for suffix in ["", "-wal", "-shm"] {
-        let mut name = path.as_os_str().to_os_string();
-        name.push(suffix);
-        let _ = fs::remove_file(Path::new(&name));
+    for file in database_sidecars(path)
+        .into_iter()
+        .chain([path.to_path_buf()])
+    {
+        let _ = fs::remove_file(file);
     }
 }
 
