@@ -4,6 +4,7 @@ use crate::{keymap::Action, terminal::Key};
 const PAGE_ROWS: usize = 6;
 
 pub fn handle_question_paste(view: &mut QuestionView, text: &str) -> bool {
+    view.keep_answers();
     if view.is_in_review() {
         return false;
     }
@@ -30,6 +31,7 @@ pub fn handle_question_click(
     index: usize,
     ready: bool,
 ) -> QuestionInputOutcome {
+    view.keep_answers();
     view.focus = QuestionFocus::Options;
     if ready {
         return view.activate_row(index);

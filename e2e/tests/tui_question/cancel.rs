@@ -124,8 +124,22 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
         },
         "paste question dock renders options",
     );
-    pty.write("\x1b[200~ship after green ci\x1b[201~").unwrap();
-    wait_for(&mut pty, "ship after green ci");
+    pty.write("\x1b[200~ship after\x1b[201~").unwrap();
+    wait_for(&mut pty, "ship after");
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |text| text.contains("Use default notes") && !text.contains("Your Answer"),
+        "esc closes the text field",
+    );
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "esc again discards your answers");
+    pty.write("\x1b[200~ green ci\x1b[201~").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |text| text.contains("ship after green ci") && !text.contains("esc again discards"),
+        "a paste keeps the answers",
+    );
     pty.write("\r").unwrap();
 
     wait_for_screen(
