@@ -97,12 +97,9 @@ local search_schema = {
 
 register_tool(
     "firecrawl_search",
-    "Search the web via a self-hosted Firecrawl-compatible /v1/search endpoint when enable_search is true.",
+    "Search the web via a self-hosted Firecrawl-compatible /v1/search endpoint.",
     search_schema,
     function(args)
-        if get_config("enable_search") ~= true then
-            error("firecrawl_search is disabled; enable ext.fetch_firecrawl.enable_search in /config or lh ext config fetch_firecrawl --set enable_search=true")
-        end
         local query = type(args) == "table" and args.query or nil
         if type(query) ~= "string" or query:match("^%s*$") then
             error("firecrawl_search requires a non-empty query string")
@@ -148,5 +145,5 @@ register_tool(
             results = results,
         }
     end,
-    "web_search"
+    { role = "web_search", enabled_when = { enable_search = true } }
 )

@@ -129,6 +129,9 @@ pub(super) const EFFECT_DISPATCH_CLOSED: &str = "extensions.effect_dispatch_clos
 pub(super) const UNKNOWN_HOOK: &str = "extensions.unknown_hook";
 pub(super) const REGISTER_TOOL_ROLE_TYPE: &str = "extensions.register_tool_role_type";
 pub(super) const UNKNOWN_TOOL_ROLE: &str = "extensions.unknown_tool_role";
+pub(super) const REGISTER_TOOL_ENABLED_WHEN_TYPE: &str =
+    "extensions.register_tool_enabled_when_type";
+pub(super) const REGISTER_TOOL_ENABLED_WHEN_KEY: &str = "extensions.register_tool_enabled_when_key";
 pub(super) const UNKNOWN_EVENT: &str = "extensions.unknown_event";
 pub(super) const NO_HANDLER: &str = "extensions.no_handler";
 pub(super) const SCAFFOLD_INVALID_KIND: &str = "extensions.scaffold_invalid_kind";

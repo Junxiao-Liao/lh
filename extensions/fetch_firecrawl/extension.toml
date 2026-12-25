@@ -27,7 +27,7 @@ name = "enable_search"
 label = "Enable search tool"
 type = "boolean"
 default = "false"
-description = "Allow firecrawl_search calls against /v1/search"
+description = "Offer the firecrawl_search tool, which calls /v1/search on the same server"
 
 [[config]]
 name = "timeout_secs"

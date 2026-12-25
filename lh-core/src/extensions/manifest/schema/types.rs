@@ -24,6 +24,15 @@ pub struct Manifest {
     pub secrets: Vec<SecretDecl>,
 }
 
+impl Manifest {
+    pub(crate) fn config_key_names(&self) -> Vec<String> {
+        self.config_keys
+            .iter()
+            .map(|decl| decl.name.clone())
+            .collect()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Primitive {
     Exec,

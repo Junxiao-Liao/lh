@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    configuration::KeyEntry,
+    configuration::{Configuration, KeyEntry},
     extensions::{
         LoadedExtensions,
         manifest::{ConfigKeyDecl, SecretDecl},
@@ -232,7 +232,42 @@ fn invalid_float(value: &str) -> String {
     .to_string()
 }
 
-pub(crate) fn parse_config_json(value_type: &str, text: &str) -> serde_json::Value {
+pub(crate) fn resolve_config_json(
+    configuration: Option<&Configuration>,
+    extension_name: &str,
+    decl: &ConfigKeyDecl,
+) -> serde_json::Value {
+    let full_name = extension_config_key_name(extension_name, &decl.name);
+    configuration
+        .and_then(|configuration| configuration.resolved_text(&full_name))
+        .or(decl.default.as_deref())
+        .map_or(serde_json::Value::Null, |text| {
+            parse_config_json(&decl.value_type, text)
+        })
+}
+
+pub(crate) fn remove_tools_disabled_by_config(
+    loaded: &mut LoadedExtensions,
+    configuration: &Configuration,
+) {
+    for extension in &mut loaded.extensions {
+        let config_keys = &extension.config_keys;
+        let extension_name = extension.name.as_str();
+        if let Some(scripted) = &mut extension.scripted {
+            scripted.tools.retain(|tool| {
+                tool.enabled_when.iter().all(|(key, required)| {
+                    config_keys.iter().any(|decl| {
+                        decl.name == *key
+                            && resolve_config_json(Some(configuration), extension_name, decl)
+                                == *required
+                    })
+                })
+            });
+        }
+    }
+}
+
+fn parse_config_json(value_type: &str, text: &str) -> serde_json::Value {
     match value_type {
         "bool" | "boolean" => serde_json::Value::Bool(matches!(
             text.trim().to_ascii_lowercase().as_str(),

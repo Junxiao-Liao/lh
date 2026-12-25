@@ -18,3 +18,5 @@ mod fetch_search;
 mod mcp_lazy;
 #[path = "extensions/mcp_lua_codemode.rs"]
 mod mcp_lua_codemode;
+#[path = "extensions/tool_conditions.rs"]
+mod tool_conditions;

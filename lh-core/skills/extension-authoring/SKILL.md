@@ -68,7 +68,7 @@ description = "API key for Example service"
 - `"time"`: read current epoch milliseconds
 
 ### Valid `kinds`
-- `"tool"`: `register_tool(name, description, json_schema, handler[, role])`
+- `"tool"`: `register_tool(name, description, json_schema, handler[, options])`
 - `"command"`: `register_command(name, description, handler)`
 - `"hook"`: `register_hook(event_name, handler)`
 - `"catalog-reader"`: `register_catalog_reader(name, handler)`
@@ -122,8 +122,10 @@ input_image = false
 - Effects only work inside active tool handlers (hooks and catalog readers fail closed if they call effects).
 
 ### Registration calls (run once at load)
-- `register_tool(name, description, schema_table, function(args) ... end[, role])`
-  - Optional `role`: `"general"` (default), `"web_search"`, `"web_fetch"` (or `{ role = "web_search" }`).
+- `register_tool(name, description, schema_table, function(args) ... end[, options])`
+  - Optional `options`: a role string, or a table such as `{ role = "web_search", enabled_when = { enable_search = true } }`.
+  - `role`: `"general"` (default), `"web_search"` or `"web_fetch"`.
+  - `enabled_when`: declared config key names with the value each must have. While any of them differs, the tool is left out of the session, the `/config` pages and Deep Research. Changing the key in `/config` applies at once; after `lh ext config` run `/reload`.
   - Return string -> completed tool output; `nil` -> empty output; table/number/bool -> JSON serialized; `error("msg")` -> failed tool result (extension stays enabled).
 - `register_command(name, description, function(args) ... end)`
 - `register_hook(name, function(payload) ... end)`

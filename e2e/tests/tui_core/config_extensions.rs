@@ -164,3 +164,44 @@ fn config_extensions_single_page_with_inline_keys_and_callout() {
         std::thread::sleep(Duration::from_millis(30));
     }
 }
+
+#[test]
+fn turning_on_a_config_key_adds_the_tool_that_depends_on_it() {
+    let fixture = configured_fixture("config-extension-tool-condition");
+    let source = fixture.write_extension(
+        "switchable-ext",
+        "name = \"switchable\"\nversion = \"0.1.0\"\ndescription = \"Switchable tools\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n\n[[config]]\nname = \"extra\"\ntype = \"bool\"\ndefault = \"false\"\ndescription = \"Offer the extra tool\"\n",
+        "local schema = { type = \"object\" }\nregister_tool(\"steady_tool\", \"Always there\", schema, function() return \"ok\" end)\nregister_tool(\"extra_tool\", \"Only with extra\", schema, function() return \"ok\" end, { enabled_when = { extra = true } })\n",
+    );
+    fixture.install_extension(&source, None);
+    let mut pty = fixture.spawn_tui(120, 35);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    for _ in 0..4 {
+        pty.write("\t").unwrap();
+    }
+    wait_for(&mut pty, "switchable");
+    pty.write("\x1b[C\x1b[F").unwrap();
+    let before = wait_for(&mut pty, "steady_tool");
+    assert!(
+        !before.contains("extra_tool") && !before.contains("2 tools"),
+        "{before}"
+    );
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "▶ Enabled");
+    pty.write("\x1b[B").unwrap();
+    wait_for(&mut pty, "▶ extra");
+    pty.write("\r\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("switchable") && screen.contains("2 tools"),
+        "the dependent tool after its key was turned on",
+    );
+    assert_eq!(
+        fixture
+            .project_config_value("ext.switchable.extra")
+            .as_deref(),
+        Some("true")
+    );
+}

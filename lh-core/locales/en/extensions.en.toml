@@ -102,6 +102,8 @@
 "extensions.unknown_hook" = "unknown hook %{name}"
 "extensions.register_tool_role_type" = "register_tool options must be a role string or table with a role field"
 "extensions.unknown_tool_role" = "unknown tool role %{role}: expected general, web_search or web_fetch"
+"extensions.register_tool_enabled_when_type" = "register_tool enabled_when must be a table of config key names and required values"
+"extensions.register_tool_enabled_when_key" = "register_tool enabled_when names undeclared config key %{key}"
 "extensions.unknown_event" = "unknown event %{hook}"
 "extensions.no_handler" = "no handler is registered for %{event}"
 "extensions.scaffold_invalid_kind" = "starter extension kind must be tool, command, or hook, got %{kind}"

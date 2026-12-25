@@ -86,7 +86,7 @@ impl ExtensionRuntime {
         declared: Vec<Primitive>,
         interrupt: Arc<AtomicBool>,
     ) -> Result<(Self, Vec<Registration>), RuntimeError> {
-        Self::load_named("@main.lua", entry, kinds, declared, false, interrupt).await
+        Self::load_named("@main.lua", entry, kinds, declared, Vec::new(), interrupt).await
     }
 
     pub async fn load_named(
@@ -94,7 +94,7 @@ impl ExtensionRuntime {
         entry: &str,
         kinds: Vec<Kind>,
         declared: Vec<Primitive>,
-        has_config: bool,
+        config_key_names: Vec<String>,
         interrupt: Arc<AtomicBool>,
     ) -> Result<(Self, Vec<Registration>), RuntimeError> {
         let budget = InstructionBudget::new(EXTENSION_INSTRUCTION_BUDGET, interrupt);
@@ -102,7 +102,12 @@ impl ExtensionRuntime {
             .map_err(|error| Self::classify_static(&budget, &error))?;
         bind_json(&lua).map_err(|error| Self::classify_static(&budget, &error))?;
         let handlers = Arc::new(std::sync::Mutex::new(Handlers::default()));
-        let collector = Arc::new(RegistrationCollector::new(kinds, Arc::clone(&handlers)));
+        let has_config = !config_key_names.is_empty();
+        let collector = Arc::new(RegistrationCollector::new(
+            kinds,
+            config_key_names,
+            Arc::clone(&handlers),
+        ));
         registration::bind(&lua, &collector)
             .map_err(|error| Self::classify_static(&budget, &error))?;
         let effect_slot: EffectSlot = Arc::new(std::sync::Mutex::new(None));

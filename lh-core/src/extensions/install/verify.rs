@@ -62,7 +62,7 @@ pub(crate) async fn verify_extension_directory(
             &entry_source,
             manifest.kinds.clone(),
             manifest.primitives.clone(),
-            !manifest.config_keys.is_empty(),
+            manifest.config_key_names(),
             Arc::new(AtomicBool::new(false)),
         )
         .await

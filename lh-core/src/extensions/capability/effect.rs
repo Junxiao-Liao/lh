@@ -14,7 +14,7 @@ use crate::{
     configuration::SharedConfiguration,
     entry_tree::EntryOrdinal,
     extensions::{
-        config_keys::{extension_config_key_name, parse_config_json},
+        config_keys::{extension_config_key_name, resolve_config_json},
         lua::EffectHandler,
         manifest::{ConfigKeyDecl, Primitive, SecretDecl},
         strings::{EFFECT_DENIED, EFFECT_FAILED, EFFECT_UNAVAILABLE, EFFECT_UNDECLARED},
@@ -195,18 +195,17 @@ impl EffectDispatcher<'_> {
                 )
                 .to_string()
             })?;
-        let full_name = extension_config_key_name(&self.extension_name, &decl.name);
-        let value_text = self
+        let configuration = self
             .context
             .as_ref()
-            .and_then(|ctx| ctx.configuration.as_ref())
+            .and_then(|context| context.configuration.as_ref())
             .or(self.hook_configuration.as_ref())
-            .and_then(|shared| shared.get().resolved_text(&full_name).map(str::to_owned))
-            .or_else(|| decl.default.clone());
-        Ok(match value_text {
-            Some(text) => parse_config_json(&decl.value_type, &text),
-            None => Json::Null,
-        })
+            .map(SharedConfiguration::get);
+        Ok(resolve_config_json(
+            configuration.as_ref(),
+            &self.extension_name,
+            decl,
+        ))
     }
 
     async fn mcp(&self, context: &EffectContext<'_>, items: &[Json]) -> Result<Json, String> {
