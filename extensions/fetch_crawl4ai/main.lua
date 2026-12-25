@@ -14,6 +14,14 @@ local schema = {
     additionalProperties = false,
 }
 
+local function page_status(result)
+    local status = math.tointeger(result.redirected_status_code) or math.tointeger(result.status_code)
+    if status and status >= 300 and status < 400 then
+        return nil
+    end
+    return status
+end
+
 register_tool(
     "crawl4ai_fetch",
     "Fetch and render a web page into markdown via a self-hosted Crawl4AI server.",
@@ -52,6 +60,9 @@ register_tool(
         end
         local decoded = json.decode(tostring(response.body or "{}"))
         local first = type(decoded) == "table" and type(decoded.results) == "table" and decoded.results[1] or decoded
+        if type(first) == "table" and first.success == false then
+            error("Crawl4AI could not crawl the page: " .. tostring(first.error_message or "unknown error"))
+        end
         local markdown = ""
         if type(first) == "table" then
             if type(first.markdown) == "string" then
@@ -67,6 +78,7 @@ register_tool(
         return {
             final_url = type(first) == "table" and tostring(first.url or url) or url,
             backend = "crawl4ai",
+            status = type(first) == "table" and page_status(first) or nil,
             text = markdown,
         }
     end,

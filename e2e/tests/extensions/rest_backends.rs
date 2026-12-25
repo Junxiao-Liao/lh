@@ -219,3 +219,72 @@ fn openserp_returns_the_extracted_text_of_the_top_results() {
         json!([{ "title": "Hit 1", "url": "https://example.invalid/1", "snippet": "snippet 1" }])
     );
 }
+
+fn crawl4ai(request: &WebRequest) -> WebReply {
+    if request.method != "POST" || request.path != "/crawl" {
+        return WebReply::raw_json(404, r#"{"detail":"Not Found"}"#);
+    }
+    let url = request.json()["urls"][0].clone();
+    let page = if url == "https://example.invalid/down" {
+        json!({
+            "url": url,
+            "success": false,
+            "status_code": null,
+            "error_message": "net::ERR_CONNECTION_REFUSED",
+            "html": "",
+            "markdown": null
+        })
+    } else {
+        json!({
+            "url": url,
+            "success": true,
+            "status_code": 302,
+            "redirected_status_code": 404,
+            "error_message": null,
+            "html": "<h1>Rendered page</h1>",
+            "markdown": { "raw_markdown": "# Rendered page", "fit_markdown": "" }
+        })
+    };
+    WebReply::json(200, &json!({ "success": true, "results": [page] }))
+}
+
+#[test]
+fn crawl4ai_reports_the_final_page_status_and_a_page_it_could_not_load() {
+    let fixture = TestFixture::new("crawl4ai-status");
+    fixture.suppress_official_extensions();
+    let server = MockWebBackendServer::start(crawl4ai);
+    enable_backend(
+        &fixture,
+        "fetch_crawl4ai",
+        &[&format!("base_url={}", server.base_url())],
+    );
+
+    let outputs = call_tools(
+        &fixture,
+        &[
+            (
+                "crawl4ai_fetch",
+                json!({ "url": "https://example.invalid/moved" }),
+            ),
+            (
+                "crawl4ai_fetch",
+                json!({ "url": "https://example.invalid/down" }),
+            ),
+        ],
+    );
+
+    assert_eq!(
+        parse_output(&outputs[0]),
+        json!({
+            "backend": "crawl4ai",
+            "final_url": "https://example.invalid/moved",
+            "status": 404,
+            "text": "# Rendered page"
+        })
+    );
+    assert!(
+        outputs[1].contains("net::ERR_CONNECTION_REFUSED"),
+        "{}",
+        outputs[1]
+    );
+}
