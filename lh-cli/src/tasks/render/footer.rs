@@ -8,22 +8,27 @@ use ratatui::{
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-use super::status_color;
+use super::{
+    focused_footer::{FooterActionHit, append_focused_footer, detail_rows},
+    status_color,
+};
 use crate::{
     tasks::{
         FooterState,
-        strings::{HEADER, HEADER_MORE, HINT_INSPECT, HINT_RESUME, RESUMABLE_BADGE},
+        child_actions::can_resume,
+        strings::{HEADER, HEADER_MORE, RESUMABLE_BADGE},
     },
     theme::Theme,
     ui::{
-        KeyHint, RenderedActionBar,
         glyphs::{
             BACKGROUND, EMPTY_GUTTER, FAIL, FOCUS_GUTTER, HAIRLINE, INFO, INTERRUPTED, OK, QUEUED,
             SPINNER_FRAMES,
         },
-        render_action_bar_with_hits, truncate_ellipsis,
+        truncate_ellipsis,
     },
 };
+
+const MIN_FOCUSED_HEIGHT: usize = 3;
 
 struct TaskRowSpec<'a> {
     selected: bool,
@@ -125,7 +130,7 @@ pub struct RenderedFooter {
     pub rows: Vec<(usize, usize)>,
     pub offset: usize,
     pub total_items: usize,
-    pub action_bar: Option<RenderedActionBar>,
+    pub action_hits: Vec<FooterActionHit>,
 }
 
 pub struct FooterRenderSpec<'a> {
@@ -145,12 +150,12 @@ pub fn footer_lines(spec: &FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Re
         max_height,
     } = *spec;
     let len = tasks.len() + children.len();
-    let show_detail = footer.focused && max_height >= 4;
-    let chrome_rows = if footer.focused {
-        2 + usize::from(show_detail)
+    let shown_detail_rows = if footer.focused {
+        detail_rows(tasks, children, width).min(max_height.saturating_sub(MIN_FOCUSED_HEIGHT))
     } else {
-        1
+        0
     };
+    let chrome_rows = 1 + usize::from(footer.focused) + shown_detail_rows;
     let item_budget = max_height.saturating_sub(chrome_rows).min(4);
     let follow = if len <= item_budget || item_budget == 0 {
         0
@@ -180,22 +185,17 @@ pub fn footer_lines(spec: &FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Re
     for row in &mut rows {
         row.0 += 1;
     }
-    let action_bar = if footer.focused {
-        Some(append_focused_footer(
-            &mut visible,
-            spec,
-            show_detail,
-            theme,
-        ))
+    let action_hits = if footer.focused {
+        append_focused_footer(&mut visible, spec, shown_detail_rows, theme)
     } else {
-        None
+        Vec::new()
     };
     RenderedFooter {
         lines: visible,
         rows,
         offset: start,
         total_items: len,
-        action_bar,
+        action_hits,
     }
 }
 
@@ -252,9 +252,7 @@ fn render_visible_items(
         } else {
             child.agent.clone()
         };
-        let state_label = if child.resumable
-            && matches!(child.state, TaskState::Interrupted | TaskState::Failed)
-        {
+        let state_label = if can_resume(child) {
             format!("{} ({})", child.state.as_str(), t!(RESUMABLE_BADGE))
         } else {
             child.state.as_str().to_owned()
@@ -334,95 +332,4 @@ fn footer_header_line(
         header.push(Span::styled(cue, Style::default().fg(theme.text_faint)));
     }
     Line::from(header)
-}
-
-fn append_focused_footer(
-    visible: &mut Vec<Line<'static>>,
-    spec: &FooterRenderSpec<'_>,
-    show_detail: bool,
-    theme: &Theme,
-) -> RenderedActionBar {
-    let FooterRenderSpec {
-        tasks,
-        children,
-        footer,
-        width,
-        ..
-    } = *spec;
-    let selection = footer.selection;
-    let selected_task = tasks.get(selection);
-    let selected_child = selection
-        .checked_sub(tasks.len())
-        .and_then(|idx| children.get(idx));
-    if show_detail {
-        let detail = match (selected_task, selected_child) {
-            (Some(task), _) => Some(task.label.clone()),
-            (None, Some(child)) => {
-                let mut text = if child.attempt > 1 {
-                    format!("{} #{}  {}", child.agent, child.attempt, child.label)
-                } else {
-                    format!("{}  {}", child.agent, child.label)
-                };
-                if let Some(reason) = child.failure_reason.as_deref()
-                    && !reason.trim().is_empty()
-                {
-                    text.push_str(" — ");
-                    text.push_str(reason.trim());
-                }
-                Some(text)
-            }
-            _ => None,
-        };
-        if let Some(detail) = detail {
-            let first_line = crate::ui::wrap_line(&detail, width.saturating_sub(2).max(1))
-                .into_iter()
-                .next()
-                .unwrap_or_default();
-            visible.push(Line::from(vec![
-                Span::raw(EMPTY_GUTTER),
-                Span::styled(first_line, Style::default().fg(theme.text_muted)),
-            ]));
-        }
-    }
-    let enter_label = if selected_child.is_some() {
-        t!(HINT_INSPECT).to_string()
-    } else {
-        t!("tasks.hint_expand").to_string()
-    };
-    let resume_label = t!(HINT_RESUME).to_string();
-    let return_label = t!("tasks.hint_return").to_string();
-    let can_resume = selected_child.is_some_and(|child| {
-        child.resumable && matches!(child.state, TaskState::Interrupted | TaskState::Failed)
-    });
-    let action_bar = if can_resume {
-        let hints = [
-            KeyHint {
-                key: "enter",
-                label: &enter_label,
-            },
-            KeyHint {
-                key: "r",
-                label: &resume_label,
-            },
-            KeyHint {
-                key: "esc",
-                label: &return_label,
-            },
-        ];
-        render_action_bar_with_hits(&hints, width, theme)
-    } else {
-        let hints = [
-            KeyHint {
-                key: "enter",
-                label: &enter_label,
-            },
-            KeyHint {
-                key: "esc",
-                label: &return_label,
-            },
-        ];
-        render_action_bar_with_hits(&hints, width, theme)
-    };
-    visible.push(action_bar.line.clone());
-    action_bar
 }

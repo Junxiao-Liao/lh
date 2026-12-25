@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use ratatui::{Terminal, backend::Backend};
 use tokio::sync::mpsc;
 
@@ -12,6 +14,7 @@ use super::{
 };
 use crate::{
     render::{self, RenderMetrics},
+    shutdown_signal::shutdown_requested,
     startup::Handles,
     terminal::{Input, MouseAction},
     transcript::RenderCache,
@@ -19,6 +22,7 @@ use crate::{
 };
 
 const MAX_EVENT_BATCH: usize = 64;
+const SESSION_CLOSE_LIMIT: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
 struct EventOutcome {
@@ -34,13 +38,37 @@ pub struct RunOptions {
 
 pub async fn run<B: Backend>(
     terminal: &mut Terminal<B>,
-    mut state: AppState,
+    state: AppState,
     mut handles: Handles,
+    input_rx: mpsc::UnboundedReceiver<Input>,
+    engine_rx: mpsc::UnboundedReceiver<EngineMessage>,
+    options: RunOptions,
+) -> Result<(), String> {
+    let events = run_events(terminal, state, &mut handles, input_rx, engine_rx, options);
+    let outcome = tokio::select! {
+        outcome = Box::pin(events) => outcome,
+        () = shutdown_requested() => Ok(()),
+    };
+    close_sessions(&handles).await;
+    outcome
+}
+
+async fn close_sessions(handles: &Handles) {
+    for bridge in handles.bridges.values() {
+        bridge.interrupt();
+        let _ = tokio::time::timeout(SESSION_CLOSE_LIMIT, bridge.close()).await;
+    }
+}
+
+async fn run_events<B: Backend>(
+    terminal: &mut Terminal<B>,
+    mut state: AppState,
+    handles: &mut Handles,
     mut input_rx: mpsc::UnboundedReceiver<Input>,
     mut engine_rx: mpsc::UnboundedReceiver<EngineMessage>,
     options: RunOptions,
 ) -> Result<(), String> {
-    initialize_session(&mut state, &mut handles, options).await;
+    initialize_session(&mut state, handles, options).await;
 
     let mut cache = RenderCache::new();
     let mut scheduler = FrameScheduler::new();
@@ -65,7 +93,7 @@ pub async fn run<B: Backend>(
         let first = Box::pin(process_event(
             event,
             &mut state,
-            &mut handles,
+            handles,
             &last_metrics,
             &mut pointer,
         ))
@@ -92,7 +120,7 @@ pub async fn run<B: Backend>(
             let outcome = Box::pin(process_event(
                 next,
                 &mut state,
-                &mut handles,
+                handles,
                 &last_metrics,
                 &mut pointer,
             ))
@@ -101,10 +129,6 @@ pub async fn run<B: Backend>(
             layout_dirty |= outcome.layout_dirty;
             stop_batch |= outcome.stop_batch;
         }
-    }
-    for bridge in handles.bridges.values() {
-        bridge.interrupt();
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(3), bridge.close()).await;
     }
     Ok(())
 }

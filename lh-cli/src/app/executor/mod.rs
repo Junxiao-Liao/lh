@@ -28,7 +28,8 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         | Effect::WritePlan { .. }
         | Effect::SideRequest { .. }
         | Effect::OpenChildSession { .. }
-        | Effect::ResumeChild { .. } => {
+        | Effect::ResumeChild { .. }
+        | Effect::CancelChild { .. } => {
             Box::pin(session_effects::execute(effect, state, handles)).await;
         }
         Effect::WriteConfig { .. }

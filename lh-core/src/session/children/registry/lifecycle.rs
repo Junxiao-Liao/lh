@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 use crate::{
     agents::{
         BUILTIN_BACKEND, ChildCancelScope, ChildEndUpdate, ChildInspection, ChildRunRecord,
-        ChildRunResult, ChildSpawnError,
+        ChildRunResult, ChildSpawnError, cancelled_by_user_notice,
     },
     project_state::project_state_paths,
     session::children::child_runner,
@@ -165,6 +165,9 @@ impl ChildRegistry {
                     },
                 )
                 .await;
+            self.inner
+                .report_interruption_by_session_close(&summary, entry.notify_parent, now)
+                .await;
             self.inner.events.emit(SessionEvent::ChildCompleted {
                 child: summary.clone(),
                 notification: String::new(),
@@ -224,6 +227,24 @@ impl ChildRegistry {
             }
             None => false,
         }
+    }
+
+    pub(crate) async fn cancel_child_for_user(
+        &self,
+        child_id: &SessionId,
+        now: TimestampMs,
+    ) -> Result<ChildSummary, ChildSpawnError> {
+        let notifies_parent = self.inner.notifies_parent(child_id);
+        let child = self.cancel_child_impl(child_id, now).await?.summary();
+        if notifies_parent
+            && child.state == TaskState::Interrupted
+            && child.disposition == ChildDisposition::Background
+        {
+            self.inner
+                .admit_notice(&cancelled_by_user_notice(&child), now)
+                .await;
+        }
+        Ok(child)
     }
 
     pub(super) async fn cancel_child_impl(

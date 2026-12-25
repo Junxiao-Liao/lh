@@ -144,9 +144,12 @@ impl ConnectionPool {
             .drain()
             .map(|(_, connection)| connection)
             .collect();
-        for connection in removed {
-            connection.server.transport.close().await;
-        }
+        futures_util::future::join_all(
+            removed
+                .iter()
+                .map(|connection| connection.server.transport.close()),
+        )
+        .await;
     }
 
     fn watch_until_idle(self: &Arc<Self>, server_name: &str) -> DropGuard {

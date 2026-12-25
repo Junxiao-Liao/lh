@@ -1,3 +1,6 @@
+use std::sync::Arc;
+
+use lh_core::api::session::{ChildSummary, SessionEvent, SessionRunner, TurnLoopError};
 use rust_i18n::t;
 use tokio::sync::mpsc;
 
@@ -40,7 +43,14 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
         } => side_request(session, question, cancel, handles),
         Effect::OpenChildSession { id } => open_child_session_effect(state, handles, id),
         Effect::ResumeChild { session, child_id } => {
-            resume_child(session, &child_id, state, handles);
+            act_on_child(session, state, handles, |runner| async move {
+                runner.resume_child(&child_id, None, true, now_ms()).await
+            });
+        }
+        Effect::CancelChild { session, child_id } => {
+            act_on_child(session, state, handles, |runner| async move {
+                runner.cancel_child(&child_id, now_ms()).await
+            });
         }
         _ => {}
     }
@@ -245,24 +255,26 @@ fn side_request(
     });
 }
 
-fn resume_child(
+fn act_on_child<Action, Outcome>(
     session: String,
-    child_id: &lh_core::api::storage::SessionId,
     state: &mut AppState,
     handles: &Handles,
-) {
+    action: Action,
+) where
+    Action: FnOnce(Arc<SessionRunner>) -> Outcome,
+    Outcome: Future<Output = Result<ChildSummary, TurnLoopError>> + Send + 'static,
+{
     let Some(bridge) = handles.bridges.get(&session) else {
         state.set_toast(t!("app.no_active_session"), ToastKind::Warning);
         return;
     };
-    let runner = std::sync::Arc::clone(bridge.runner());
+    let outcome = action(Arc::clone(bridge.runner()));
     let tx = handles.engine_tx.clone();
-    let child_id = child_id.clone();
     tokio::spawn(async move {
-        if let Err(error) = runner.resume_child(&child_id, None, true, now_ms()).await {
+        if let Err(error) = outcome.await {
             let _ = tx.send(EngineMessage::Session {
                 session,
-                event: lh_core::api::session::SessionEvent::SystemNotice {
+                event: SessionEvent::SystemNotice {
                     message: error.to_string(),
                 },
             });

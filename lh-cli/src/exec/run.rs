@@ -11,7 +11,7 @@ use lh_core::api::project_state::ProjectStatePaths;
 use lh_core::api::session::{EntryKind, EntryPayload, MessageEntry, TurnLoopError, decode_entry};
 use lh_core::api::tools::ExecutionOutcome;
 
-use crate::engine::now_ms;
+use crate::{engine::now_ms, shutdown_signal::shutdown_requested};
 
 use super::{
     args::{ExecOptions, ExecOutputMode, exit_code},
@@ -61,10 +61,9 @@ pub async fn run(options: ExecOptions) -> i32 {
     let sig_done = Arc::new(AtomicBool::new(false));
     let sig_flag = Arc::clone(&sig_done);
     let signal_task = tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            sig_flag.store(true, Ordering::Relaxed);
-            interrupt.request();
-        }
+        shutdown_requested().await;
+        sig_flag.store(true, Ordering::Relaxed);
+        interrupt.request();
     });
 
     let turn_result = Box::pin(runner.run_turns(&mut now_ms)).await;

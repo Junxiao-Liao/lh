@@ -41,6 +41,7 @@ pub mod render;
 pub mod sandbox_setup;
 pub mod selection;
 pub mod sessions;
+mod shutdown_signal;
 pub mod skills;
 pub mod startup;
 pub mod status_line;

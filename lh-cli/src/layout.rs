@@ -24,7 +24,7 @@ pub struct LayoutSpec {
     pub height: u16,
     pub composer_lines: u16,
     pub task_count: usize,
-    pub footer_focused: bool,
+    pub footer_focus_rows: u16,
     pub has_toast: bool,
     pub dock_lines: u16,
 }
@@ -35,7 +35,7 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
         height,
         composer_lines,
         task_count,
-        footer_focused,
+        footer_focus_rows,
         has_toast,
         dock_lines,
     } = *spec;
@@ -51,8 +51,7 @@ pub fn compute(spec: &LayoutSpec) -> Layout {
     };
     let toast_h = if has_toast && height >= 6 { 1 } else { 0 };
     let raw_footer = if task_count > 0 {
-        let base = (task_count as u16).min(MAX_FOOTER_LINES) + 1;
-        if footer_focused { base + 2 } else { base }
+        (task_count as u16).min(MAX_FOOTER_LINES) + 1 + footer_focus_rows
     } else {
         0
     };

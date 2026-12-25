@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     agents::{
         BUILTIN_BACKEND, ChildCancelScope, ChildRunResult, ChildSpawnError, ChildSpawnOutcome,
-        ChildSpawnRequest, SpawnApprovalRequest, SpawnApprover, resolve_agent,
+        ChildSpawnRequest, SpawnApprovalRequest, SpawnApprover, resolve_agent, resume_hint,
         strings::{
             ARG_TASK_REQUIRED_COMPLETED_RESUME, FULL_REPORT_LINE, LEGACY_EXTERNAL_CHILD_REMOVED,
             SUBAGENT_CANCELLED, SUBAGENT_NONE, SUBAGENT_STARTED,
@@ -399,6 +399,12 @@ impl SubagentTool {
                 .clone()
                 .resolved_in(&project_state_paths(&self.workspace_root));
             output.push_str(&t!(FULL_REPORT_LINE, path = readable.path.as_str()));
+        }
+        if result.status != TaskState::Completed && result.summary.resumable {
+            if !output.is_empty() {
+                output.push('\n');
+            }
+            output.push_str(&resume_hint(result.summary.child_id.as_str()));
         }
         let outcome = match result.status {
             TaskState::Completed => ExecutionOutcome::Completed,

@@ -108,8 +108,7 @@ async fn complete_final_turn(
     } = response;
     let text = text.unwrap_or_default();
     let assistant_entry =
-        persist_assistant_completion(engine, draft_ordinal, &reasoning, Some(&text), true, now)
-            .await?;
+        persist_assistant_completion(engine, draft_ordinal, &reasoning, Some(&text), now()).await?;
     let Some(assistant_entry) = assistant_entry else {
         return Ok(None);
     };
@@ -175,8 +174,7 @@ async fn run_tool_step(
         draft_ordinal,
         &reasoning,
         text.as_deref().filter(|value| !value.is_empty()),
-        false,
-        now,
+        now(),
     )
     .await?;
     if let Some(entry) = assistant_entry {
@@ -260,60 +258,36 @@ async fn persist_assistant_completion(
     draft_ordinal: Option<EntryOrdinal>,
     reasoning: &[crate::provider::ReasoningBlock],
     text: Option<&str>,
-    always_emit_message: bool,
-    now: &mut (dyn FnMut() -> TimestampMs + Send),
+    now: TimestampMs,
 ) -> Result<Option<MessageEntry>, TurnLoopError> {
-    let can_promote_in_place = draft_ordinal.is_some()
-        && reasoning.is_empty()
-        && text.is_some_and(|value| !value.is_empty());
-    if can_promote_in_place && let (Some(ordinal), Some(text)) = (draft_ordinal, text) {
-        let payload = text_payload(text).map_err(TurnLoopError::EntryTree)?;
-        if let Some(entry) = engine
-            .entry_tree
-            .promote_partial(ordinal, EntryKind::AssistantMessage, &payload, now())
-            .await
-            .map_err(TurnLoopError::EntryTree)?
-        {
-            engine.context_cache.push_entry(entry.clone());
-            engine.events.emit(SessionEvent::AssistantMessage {
-                ordinal: entry.ordinal,
-                text: text.to_owned(),
-            });
-            return Ok(Some(entry));
-        }
+    let reasoning_entry = (!reasoning.is_empty())
+        .then(|| serde_json::to_string(reasoning))
+        .transpose()
+        .map_err(|source| TurnLoopError::PayloadEncode { source })?
+        .map(|payload| (EntryKind::AssistantReasoning, payload));
+    let message_entry = text
+        .map(text_payload)
+        .transpose()
+        .map_err(TurnLoopError::EntryTree)?
+        .map(|payload| (EntryKind::AssistantMessage, payload));
+    let entries: Vec<(EntryKind, String)> =
+        reasoning_entry.into_iter().chain(message_entry).collect();
+    let stored = engine
+        .entry_tree
+        .replace_draft(draft_ordinal, &entries, now)
+        .await
+        .map_err(TurnLoopError::EntryTree)?;
+    for entry in &stored {
+        engine.context_cache.push_entry(entry.clone());
     }
-    if let Some(ordinal) = draft_ordinal {
-        engine
-            .entry_tree
-            .discard_partial_leaf(ordinal, now())
-            .await
-            .map_err(TurnLoopError::EntryTree)?;
-    }
-    if !reasoning.is_empty() {
-        let reasoning_payload = serde_json::to_string(reasoning)
-            .map_err(|source| TurnLoopError::PayloadEncode { source })?;
-        append_entry(
-            engine,
-            EntryKind::AssistantReasoning,
-            &reasoning_payload,
-            now(),
-        )
-        .await?;
-    }
-    if always_emit_message || text.is_some() {
-        let value = text.unwrap_or_default();
-        let entry = append_entry(
-            engine,
-            EntryKind::AssistantMessage,
-            &text_payload(value).map_err(TurnLoopError::EntryTree)?,
-            now(),
-        )
-        .await?;
+    let message = stored
+        .into_iter()
+        .find(|entry| entry.kind == EntryKind::AssistantMessage);
+    if let Some(entry) = &message {
         engine.events.emit(SessionEvent::AssistantMessage {
             ordinal: entry.ordinal,
-            text: value.to_owned(),
+            text: text.unwrap_or_default().to_owned(),
         });
-        return Ok(Some(entry));
     }
-    Ok(None)
+    Ok(message)
 }

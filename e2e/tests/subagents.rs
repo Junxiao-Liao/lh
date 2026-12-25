@@ -8,3 +8,5 @@ mod durable_resume;
 mod interrupt_isolation;
 #[path = "subagents/spawn_inspect.rs"]
 mod spawn_inspect;
+#[path = "subagents/task_dock.rs"]
+mod task_dock;

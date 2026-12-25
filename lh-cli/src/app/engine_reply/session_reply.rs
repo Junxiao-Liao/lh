@@ -166,10 +166,36 @@ struct ReadOnlyLoad {
     generation: u64,
 }
 
+fn unfinished_child_note(state: &AppState, child_id: &str) -> Option<String> {
+    let child = state
+        .sessions
+        .values()
+        .flat_map(|session| &session.children)
+        .find(|child| child.child_id.as_str() == child_id)?;
+    let reason = child
+        .failure_reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty())?;
+    Some(
+        t!(
+            "app.child_unfinished",
+            agent = child.agent.as_str(),
+            state = child.state.as_str(),
+            reason = reason
+        )
+        .to_string(),
+    )
+}
+
 fn read_only_loaded(state: &mut AppState, load: ReadOnlyLoad) -> Vec<Effect> {
     if load.as_child_view && load.generation != state.child_view_generation {
         return Vec::new();
     }
+    let unfinished_note = load
+        .as_child_view
+        .then(|| unfinished_child_note(state, &load.session))
+        .flatten();
     let refreshing = load.as_child_view && state.active_id == load.session;
     let title = first_user_title(&load.blocks);
     if load.as_child_view && !refreshing {
@@ -193,6 +219,9 @@ fn read_only_loaded(state: &mut AppState, load: ReadOnlyLoad) -> Vec<Effect> {
         load.rewound_to_start,
         Vec::new(),
     );
+    if let Some(note) = unfinished_note {
+        session_state.transcript.push_local_system(note);
+    }
     state.active_id = load.session;
     if !refreshing {
         state.clear_overlays();

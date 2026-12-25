@@ -8,7 +8,7 @@
 - **Lua extensions ([mlua](https://github.com/mlua-rs/mlua))**: model providers (Anthropic, OpenAI, Gemini, OpenRouter, or custom), MCP, web fetch, and web search are inspectable, overridable extensions with schema-validated config and secrets that toggle individually and hot-reload with `/reload`
 - **MCP client**: the `mcp` extension connects stdio and Streamable HTTP servers and adds nothing to a request until a server is enabled. The model then sees a short catalog, looks up tool schemas with `mcp_search` (a server that cannot be reached is named in the result and does not hide the others), calls tools with `mcp_call`, and can combine several calls in a sandboxed Lua script with `mcp_run`; every call passes the approval gate. A server that stopped is started again on the next call, with growing pauses while it keeps failing; a call that was lost on the way is repeated only when the server marks the tool as read-only
 - **Web tools**: `web_fetch` and `web_search` (DuckDuckGo) are on by default. Alternative backends are off until enabled: search (`search_searxng`, `search_openserp`, `search_ddgs`), fetch (`fetch_trafilatura`, `fetch_scrapling`, `fetch_crawl4ai`, `fetch_firecrawl`), and both (`web_searxncrawl`, `web_searcharvester`)
-- **Durable subagents**: child agents can be spawned, resumed, cancelled and inspected; a resumed child continues its own stored conversation, and background children keep running when the parent turn is interrupted
+- **Durable subagents**: child agents can be spawned, resumed, cancelled and inspected; a resumed child continues its own stored conversation, background children keep running when the parent turn is interrupted, and the model learns how to resume a child that failed or was stopped, including by closing the session
 - **Optional Linux microVM sandbox**: isolate shell commands inside a [microsandbox](https://github.com/microsandbox/microsandbox) microVM (`bundled` build) with `lh` state kept outside the guest, no host credentials, and mediated egress
 - **[ACP](https://agentclientprotocol.com/) server mode**: serve Agent Client Protocol (v1 and v2) over stdio via `lh acp` so editors and multi-harness clients can drive `lh`
 - **Built in [Rust](https://www.rust-lang.org/)**: [Ratatui](https://ratatui.rs/) TUI + [Turso](https://turso.tech/) embedded SQLite ([Toasty](https://github.com/tokio-rs/toasty)) with branching history (`/tree`), Lua dynamic workflows (`/dynamic-workflow`), and deep research (`/deep-research`)
@@ -61,7 +61,7 @@ lh uninstall
 | `/context` | Show the next request's sections and free space |
 | `/copy` | Copy the last assistant message |
 | `/export` | Export the session transcript as a Markdown file under `<LH_DATA_DIR>/exports/` by default |
-| `/subtask` | Delegate, resume, cancel, or inspect durable child subagents in a read-only in-window view (`Esc` returns) |
+| `/subtask` | Delegate a task to a subagent |
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/deep-research` | Run or resume a standalone deep research run with retained evidence |
 | `/reload` | Reload extensions, providers, skills, and extension config keys live |
@@ -71,9 +71,11 @@ lh uninstall
 
 There is no `/setup` command: an unconfigured interactive launch opens onboarding automatically, and later changes belong in `/config`, `/login`, `/model`, and `/effort`.
 
+Running background commands and subagents are listed below the composer. Press `Down` there, or click `tasks`, to select one. Up to two lines show its full title and why it failed; `Enter` shows a command's output or opens a subagent's conversation read-only, with the whole reason (`Esc` returns), `x` cancels a running subagent, and `r` resumes a failed or interrupted one.
+
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
-In `/config`, project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
+In `/config`, project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. Leaving an extension's settings saves the valid edits and reports the others; only an extension you are just turning on stays off while a required field is missing or invalid. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
 
 ## State and storage
 
@@ -84,7 +86,7 @@ In `/config`, project values override global values; `subagents.general.enabled`
 | `<LH_DATA_DIR>/projects/<slug>-<hash16>/` | One project's configuration, memory, sessions and their output, deep research runs, and project-scoped extensions, skills, workflows and themes |
 | `<LH_DATA_DIR>/exports/` | Exported transcripts |
 | `<LH_CACHE_DIR>` | Sandbox runtime, MCP tool catalogs, and staging files |
-| `<LH_STATE_DIR>` | Crash log |
+| `<LH_STATE_DIR>` | Crash log, and a record of each command or MCP server process while it runs on the host |
 
 The directories default to the platform's own locations (XDG on Linux, `~/Library` on macOS, `%LOCALAPPDATA%\lh` on Windows) and the environment variables above override them.
 
@@ -93,6 +95,8 @@ Long tool output and subagent reports are shortened in the conversation and save
 Up to version 0.6 all user data lived directly in `~/.local/share/lh`. The first command after an upgrade moves it to the places above: settings, login, extensions, skills, dynamic workflows, themes and the sandbox cache. Nothing that already exists at the new place is overwritten. Extensions, skills, workflows and themes that exist in both places stay behind in a folder ending in `.replaced` next to the old one. If something cannot be moved, `lh` names it, stops, and tries again on the next run. On macOS and Windows this only happens when `LH_DATA_DIR` keeps its default.
 
 An existing `<workspace>/.agents/` is only read: its skills, extensions, dynamic workflows and themes are still discovered. The first time a project is opened, `lh` copies its old `.agents/config.db` (with changes that were still in its write-ahead log) and `.agents/memory/`, and refuses to start with empty settings when that copy fails, so the next start can try again; sessions and deep research runs stored there by earlier versions are not imported. Older database schemas upgrade in place on open, and a database written by a newer version is refused.
+
+Commands and MCP servers that `lh` started on the host stop when it exits, including when its terminal is closed or it is asked to terminate. On Linux and macOS a command that is cancelled, times out or outlives `lh` is first asked to exit and is killed after two seconds. If `lh` is killed or crashes instead, the next start of `lh` finds the recorded processes and stops the ones still running.
 
 At most once a day `lh` removes old data from the current project: by default sessions beyond the newest 100 and deep research runs beyond the newest 20, either of them after 90 days, and then output and the oldest entries while the project exceeds 512 MiB. Sessions in use are skipped. `lh storage prune` runs the same cleanup on demand, and `lh storage status` shows what is using space.
 

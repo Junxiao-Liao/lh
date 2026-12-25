@@ -22,6 +22,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 similar = "2"
+sysinfo.workspace = true
 toasty = { version = "0.11", default-features = false, features = ["turso"] }
 toasty-core = "0.11.0"
 toasty-driver-turso = "0.11"
@@ -34,6 +35,9 @@ uuid.workspace = true
 
 [features]
 sandbox = ["dep:microsandbox"]
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["process", "signal"] }
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true

@@ -62,6 +62,7 @@
 "config.ext_options_label" = "options: %{options}"
 "config.ext_kept_disabled_note" = "%{name} kept disabled: %{issues}"
 "config.ext_validation_note" = "%{name}: %{issues}"
+"config.ext_value_not_saved" = "%{name}.%{key} not saved: %{reason}"
 "config.ext_applied" = "applied %{name} (%{scope})"
 "config.ext_applied_with_warning" = "saved %{name} (%{scope}) — %{warning}"
 "config.ext_apply_failed" = "could not apply %{name}: %{detail}"

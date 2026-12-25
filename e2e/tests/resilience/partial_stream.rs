@@ -2,11 +2,12 @@ use std::{collections::BTreeSet, process::Stdio, time::Duration};
 
 use lh_core::api::session::EntryKind;
 use lh_e2e::fixtures::{
-    TestFixture, query_strings, wait_for_new_session_id, wait_for_session_snapshot,
+    TestFixture, execute_statements, query_strings, wait_for_new_session_id,
+    wait_for_session_snapshot,
 };
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use lh_e2e::process::ChildGuard;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[test]
 fn sigkill_mid_stream_checkpoints_partial_assistant_entry() {
@@ -66,4 +67,54 @@ fn sigkill_mid_stream_checkpoints_partial_assistant_entry() {
         serde_json::from_slice::<Value>(&resumed.stdout).unwrap()["final_text"],
         "resumed cleanly"
     );
+}
+
+fn reasoning_reply(thinking: &str, answer: &str) -> MockTurnReply {
+    let thought = json!({ "choices": [{ "delta": { "reasoning_details": [{ "type": "reasoning.text", "index": 0, "id": "thought", "text": thinking }] }, "finish_reason": Value::Null }] });
+    let text = json!({ "choices": [{ "delta": { "content": answer }, "finish_reason": "stop" }], "usage": { "prompt_tokens": 20, "completion_tokens": 9 } });
+    MockTurnReply::Raw {
+        content_type: "text/event-stream",
+        payload: format!("data: {thought}\n\ndata: {text}\n\ndata: [DONE]\n\n"),
+    }
+}
+
+#[test]
+fn checkpointed_draft_survives_when_the_final_answer_cannot_be_stored() {
+    let fixture = TestFixture::new("partial-stream-store-failure");
+    fixture.suppress_official_extensions();
+    let server = MockLlmServer::start_texts(vec![
+        MockTurnReply::Text {
+            text: "same answer".to_owned(),
+            delay_ms: 0,
+        },
+        reasoning_reply(&"CHECKPOINTED_THOUGHT ".repeat(400), "same answer"),
+    ]);
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model_blocking("mock/m1");
+    fixture.run_exec(&["--json", "first question"]);
+    let session_id = fixture.only_session_id();
+    let session_db = fixture.sessions_dir().join(format!("{session_id}.db"));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(execute_statements(
+        &session_db,
+        &["CREATE UNIQUE INDEX refuse_repeated_payload ON message_entry (payload)"],
+    ));
+
+    let failed = fixture
+        .command(&[
+            "exec",
+            "--json",
+            "--session",
+            &session_id,
+            "second question",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!failed.status.success(), "{failed:?}");
+    let kinds = runtime.block_on(query_strings(
+        &session_db,
+        "SELECT kind FROM message_entry WHERE payload LIKE '%CHECKPOINTED_THOUGHT%' ORDER BY ordinal",
+    ));
+    assert_eq!(kinds, ["partial_assistant"]);
 }

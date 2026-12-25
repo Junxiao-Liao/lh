@@ -1,36 +1,59 @@
-#[cfg(unix)]
-use std::{process::Stdio, time::Duration};
+use std::{
+    path::PathBuf,
+    process::{Command, Stdio},
+    time::Duration,
+};
 
-#[cfg(unix)]
+use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::TestFixture;
-#[cfg(unix)]
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
-#[cfg(unix)]
-use lh_e2e::process::{ChildGuard, descendant_pids, wait_for_descendants, wait_for_pids_gone};
-#[cfg(unix)]
+use lh_e2e::process::{ChildGuard, pid_exists, wait_for_pid_file, wait_for_pids_gone};
+use lh_e2e::pty::wait_for;
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
 use serde_json::{Value, json};
 
-#[cfg(unix)]
-#[test]
-fn sigkill_mid_tool_reconciles_session_and_leaves_no_orphan_bash_children() {
-    let fixture = TestFixture::new("orphan-bash-cleanup");
-    fixture.suppress_official_extensions();
-    let server = MockLlmServer::start(
+const NESTED_SLEEP_COMMAND: &str = "sleep 300 & echo $! > sleeper.pid; wait";
+
+fn start_server(final_text: &str) -> MockLlmServer {
+    MockLlmServer::start(
         vec![
             MockTurnReply::ToolCall {
                 call_id: "orphan-call".to_owned(),
                 name: "bash".to_owned(),
-                args: json!({ "command": "sh -c 'sleep 30 & wait'" }),
+                args: json!({ "command": NESTED_SLEEP_COMMAND }),
             },
             MockTurnReply::Text {
-                text: "recovered after orphan kill".to_owned(),
+                text: final_text.to_owned(),
                 delay_ms: 0,
             },
         ],
         "ALLOW",
+    )
+}
+
+fn sleeper_pid(fixture: &TestFixture) -> u32 {
+    let pid = wait_for_pid_file(&fixture.root.join("sleeper.pid"), Duration::from_secs(10));
+    assert!(
+        pid_exists(pid),
+        "the command's sleep process is not running"
     );
-    fixture.install_mock_provider(&server.base_url());
-    fixture.configure_model_blocking("mock/m1");
+    pid
+}
+
+fn records_directory(fixture: &TestFixture) -> PathBuf {
+    fixture.roots().state_dir().join("host-processes")
+}
+
+fn record_count(fixture: &TestFixture) -> usize {
+    std::fs::read_dir(records_directory(fixture)).map_or(0, |entries| entries.count())
+}
+
+#[test]
+fn next_start_stops_commands_left_behind_by_a_killed_process() {
+    let fixture = TestFixture::new("orphan-bash-cleanup");
+    let server = start_server("recovered after orphan kill");
+    fixture.configured_mock_server(&server.base_url());
 
     let mut command = fixture.command(&["exec", "--json", "--allow-mutations", "spawn sleep tool"]);
     command
@@ -38,19 +61,116 @@ fn sigkill_mid_tool_reconciles_session_and_leaves_no_orphan_bash_children() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = ChildGuard::spawn(command).unwrap();
-    server.wait_for_requests(1, Duration::from_secs(5));
-    let descendants = wait_for_descendants(child.id(), Duration::from_secs(8));
-    assert!(!descendants.is_empty(), "bash descendant never spawned");
+    let sleeper = sleeper_pid(&fixture);
     child.kill().unwrap();
     let _ = child.wait().unwrap();
-    wait_for_pids_gone(&descendants, Duration::from_secs(5));
-    assert!(descendant_pids(child.id()).is_empty());
+    assert!(
+        pid_exists(sleeper),
+        "the sleep process is expected to outlive SIGKILL until the next start"
+    );
 
     let session_id = fixture.only_session_id();
     let recovered =
         fixture.run_exec(&["--json", "--session", &session_id, "recover dangling tool"]);
+    wait_for_pids_gone(&[sleeper], Duration::from_secs(1));
     assert_eq!(
         serde_json::from_slice::<Value>(&recovered.stdout).unwrap()["final_text"],
         "recovered after orphan kill"
+    );
+    assert_eq!(
+        record_count(&fixture),
+        0,
+        "process records were left behind"
+    );
+}
+
+#[test]
+fn next_start_leaves_alone_a_process_that_reused_a_recorded_id() {
+    let fixture = TestFixture::new("orphan-reused-id");
+    let server = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "started".to_owned(),
+            delay_ms: 0,
+        }],
+        "ALLOW",
+    );
+    fixture.configured_mock_server(&server.base_url());
+    let mut unrelated = Command::new("sleep");
+    unrelated.arg("300");
+    let mut unrelated = ChildGuard::spawn(unrelated).unwrap();
+    let directory = records_directory(&fixture);
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(
+        directory.join("stale.json"),
+        json!({ "leader": unrelated.id(), "started_at_seconds": 1000, "session": null })
+            .to_string(),
+    )
+    .unwrap();
+
+    fixture.run_exec(&["--json", "start again"]);
+    assert!(
+        unrelated.try_wait().unwrap().is_none(),
+        "an unrelated process was stopped because its id matched an old record"
+    );
+    assert_eq!(record_count(&fixture), 0, "the outdated record was kept");
+}
+
+fn assert_tui_signal_stops_running_command(tag: &str, signal: Signal) {
+    let fixture = TestFixture::new(tag);
+    let server = start_server("unreachable after the signal");
+    fixture.configured_mock_server(&server.base_url());
+    fixture.configure_scoped_value("approval.mode", "yolo", WriteScope::Project);
+    let mut pty = fixture.spawn_tui(100, 32);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("spawn sleep tool\r").unwrap();
+    let sleeper = sleeper_pid(&fixture);
+    let lh = i32::try_from(pty.process_id().unwrap()).unwrap();
+    kill(Pid::from_raw(lh), signal).unwrap();
+    pty.wait_for_exit(Duration::from_secs(8)).unwrap();
+    wait_for_pids_gone(&[sleeper], Duration::from_secs(1));
+    assert_eq!(
+        record_count(&fixture),
+        0,
+        "process records were left behind"
+    );
+}
+
+#[test]
+fn closing_the_terminal_or_terminating_the_tui_stops_running_commands() {
+    assert_tui_signal_stops_running_command("orphan-tui-sighup", Signal::SIGHUP);
+    assert_tui_signal_stops_running_command("orphan-tui-sigterm", Signal::SIGTERM);
+}
+
+#[tokio::test]
+async fn terminating_the_acp_server_stops_running_commands() {
+    let fixture = TestFixture::new("orphan-acp-sigterm");
+    fixture.suppress_official_extensions();
+    let server = start_server("unreachable after the signal");
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+    fixture
+        .configure_scoped_async("approval.mode", "yolo", WriteScope::Project)
+        .await;
+    let mut client = fixture.spawn_acp().await;
+    client.initialize_v1().await;
+    let session_id = client.new_session(&fixture.root).await;
+    client
+        .begin_call(
+            "session/prompt",
+            json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "spawn sleep" }] }),
+        )
+        .await;
+    let sleeper = sleeper_pid(&fixture);
+    let lh = i32::try_from(client.child.id().unwrap()).unwrap();
+    kill(Pid::from_raw(lh), Signal::SIGTERM).unwrap();
+    tokio::time::timeout(Duration::from_secs(8), client.child.wait())
+        .await
+        .expect("lh acp did not stop after SIGTERM")
+        .unwrap();
+    wait_for_pids_gone(&[sleeper], Duration::from_secs(1));
+    assert_eq!(
+        record_count(&fixture),
+        0,
+        "process records were left behind"
     );
 }

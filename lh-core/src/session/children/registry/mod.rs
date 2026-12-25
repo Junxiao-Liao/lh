@@ -19,6 +19,7 @@ use crate::{
     agents::{
         BUILTIN_BACKEND, ChildCancelScope, ChildInspection, ChildRunRecord, ChildRunResult,
         ChildRuns, ChildSpawnError, ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner,
+        interrupted_by_session_close_notice,
     },
     input_admission::InputAdmission,
     session::turn_loop::InterruptSignal,
@@ -41,6 +42,7 @@ pub(in crate::session::children) struct LiveChild {
     pub interrupt: Arc<InterruptSignal>,
     pub detach: Arc<AtomicBool>,
     pub cancel_scope: ChildCancelScope,
+    pub notify_parent: bool,
     pub terminating: bool,
     pub completion: tokio::sync::watch::Sender<Option<ChildRunResult>>,
     pub completion_rx: tokio::sync::watch::Receiver<Option<ChildRunResult>>,
@@ -90,6 +92,36 @@ impl Inner {
             return None;
         }
         live.remove(child_id)
+    }
+
+    pub(in crate::session::children) async fn admit_notice(&self, text: &str, now: TimestampMs) {
+        if let Ok(payload) = serde_json::to_string(text) {
+            let _ = self.admission.admit(&payload, now).await;
+        }
+    }
+
+    pub(in crate::session::children) async fn report_interruption_by_session_close(
+        &self,
+        child: &ChildSummary,
+        notify_parent: bool,
+        now: TimestampMs,
+    ) {
+        if notify_parent
+            && self.session_cancel.is_cancelled()
+            && child.state == TaskState::Interrupted
+            && child.disposition == ChildDisposition::Background
+        {
+            self.admit_notice(&interrupted_by_session_close_notice(child), now)
+                .await;
+        }
+    }
+
+    fn notifies_parent(&self, child_id: &SessionId) -> bool {
+        self.live
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(child_id)
+            .is_some_and(|entry| entry.notify_parent)
     }
 
     fn live_database(&self, child_id: &SessionId) -> Option<SessionDatabase> {
@@ -165,9 +197,7 @@ impl ChildRegistry {
                     child_id = record.child_id.as_str()
                 )
                 .to_string();
-                if let Ok(payload) = serde_json::to_string(&notice) {
-                    let _ = self.inner.admission.admit(&payload, now).await;
-                }
+                self.inner.admit_notice(&notice, now).await;
             }
             self.inner.events.emit(SessionEvent::ChildUpdated {
                 child: record.summary(),
