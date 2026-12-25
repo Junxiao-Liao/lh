@@ -102,7 +102,7 @@ pub fn render_action_bar_with_hits(
 }
 
 fn moves_only(key: &str) -> bool {
-    matches!(key, "↑↓" | "←→" | "←→/↑↓")
+    matches!(key, "↑↓" | "←→" | "←→/↑↓" | "pgup/pgdn")
 }
 
 fn order_of_need(key: &str) -> usize {

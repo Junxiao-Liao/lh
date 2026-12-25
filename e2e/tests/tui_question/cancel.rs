@@ -55,7 +55,7 @@ fn tui_ask_supports_mouse_click_digit_choice_and_esc_cancel() {
         |text| text.contains("Beta choice") && text.contains("enter confirm"),
         "first question can be answered",
     );
-    assert!(!first.contains("Other (type custom answer)"));
+    assert!(!first.contains("Other answer"));
     let (click_x, click_y) = text_position(&first, "Beta choice").expect("Beta choice coordinates");
     mouse_click(&mut pty, click_x, click_y);
 
@@ -129,7 +129,7 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
     pty.write("\x1b").unwrap();
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Use default notes") && !text.contains("Your Answer"),
+        |text| text.contains("Use default notes") && !text.contains("Your answer"),
         "esc closes the text field",
     );
     pty.write("\x1b").unwrap();
@@ -144,10 +144,7 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
 
     wait_for_screen(
         &mut pty,
-        |text| {
-            text.contains("Interrupt this prompt with Ctrl+C?")
-                && text.contains("type your answer...")
-        },
+        |text| text.contains("Interrupt this prompt with Ctrl+C?") && text.contains("Your answer"),
         "ctrl+c question dock opens in input mode",
     );
     pty.write("\x03").unwrap();

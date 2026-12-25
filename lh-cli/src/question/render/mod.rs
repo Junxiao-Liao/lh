@@ -6,14 +6,16 @@ use ratatui::{Frame, layout::Rect, style::Style, text::Span};
 use rust_i18n::t;
 
 use self::{
-    body::{RenderedBody, question_lines, question_style, render_scrollable_body},
+    body::{
+        RenderedBody, TabHit, question_lines, question_style, render_scrollable_body,
+        render_tab_bar,
+    },
     footer::render_pinned_footer,
 };
 use super::{
     strings::{
         HINT_BACK, HINT_CANCEL, HINT_CHOOSE, HINT_CONFIRM, HINT_DONE, HINT_EDIT_NOTE, HINT_NOTE,
-        HINT_QUESTIONS, HINT_SCROLL, HINT_SUBMIT, HINT_TOGGLE, NEXT_BUTTON, QUESTION_POSITION,
-        REVIEW_TITLE, SELECT_MULTIPLE, SELECTED_COUNT,
+        HINT_QUESTIONS, HINT_SCROLL, HINT_SUBMIT, HINT_TOGGLE, NEXT_BUTTON, SELECTED_COUNT,
     },
     view::{QuestionEntryState, QuestionFocus, QuestionView},
 };
@@ -101,11 +103,12 @@ fn custom_answer_hints(view: &QuestionView, entry: &QuestionEntryState) -> Vec<(
 }
 
 fn options_hints(view: &QuestionView, entry: &QuestionEntryState) -> Vec<(String, String)> {
-    let choose = match entry.choice_count().min(9) {
-        _ if entry.is_next_focused() => hint("enter", NEXT_BUTTON),
-        _ if entry.item.allow_multiple => hint("space/enter", HINT_TOGGLE),
-        0 => hint("↑↓", HINT_CHOOSE),
-        count => hint(&format!("↑↓/1-{count}"), HINT_CHOOSE),
+    let choose = if entry.is_next_focused() {
+        hint("enter", NEXT_BUTTON)
+    } else if entry.item.allow_multiple {
+        hint("space/enter", HINT_TOGGLE)
+    } else {
+        hint("↑↓", HINT_CHOOSE)
     };
     let note = if entry.trimmed_note().is_some() {
         HINT_EDIT_NOTE
@@ -139,14 +142,34 @@ pub fn question_dock_height(
 
 fn question_width(view: &QuestionView, waiting: usize, width: usize, theme: &Theme) -> usize {
     let beside_question = if view.hide_submit_tab() {
-        position_label(waiting, theme)
-            .iter()
-            .map(|span| display_width(&span.content) + 2)
-            .sum()
+        columns_of(&title_right(view, waiting, theme))
     } else {
         0
     };
     width.saturating_sub(beside_question + 3).max(8)
+}
+
+fn columns_of(title_right: &[Span<'_>]) -> usize {
+    match title_right {
+        [] => 0,
+        spans => 2 + spans.iter().map(Span::width).sum::<usize>(),
+    }
+}
+
+fn title_right(view: &QuestionView, waiting: usize, theme: &Theme) -> Vec<Span<'static>> {
+    let muted = Style::default().fg(theme.text_muted);
+    let position = position_label(waiting, theme);
+    let selected = view
+        .current_entry()
+        .filter(|entry| entry.item.allow_multiple)
+        .map(|entry| t!(SELECTED_COUNT, count = entry.checked_count()).to_string());
+    let separator = (selected.is_some() && !position.is_empty()).then(|| " · ".to_owned());
+    selected
+        .into_iter()
+        .chain(separator)
+        .map(|text| Span::styled(text, muted))
+        .chain(position)
+        .collect()
 }
 
 pub fn draw_question_dock(
@@ -168,6 +191,9 @@ pub fn draw_question_dock(
     let question_width = question_width(view, waiting, width, theme);
     let body = render_scrollable_body(view, ready, body_width, question_width, theme);
     let mut pinned = render_pinned_footer(view, ready, width, theme);
+    let title_right = title_right(view, waiting, theme);
+    let tab_room = body_width.saturating_sub(columns_of(&title_right) + 1);
+    let tabs = (!view.hide_submit_tab()).then(|| render_tab_bar(view, tab_room, theme));
 
     let middle_rows = (area.height as usize).saturating_sub(FRAME_ROWS);
     let body_rows = middle_rows.saturating_sub(pinned.lines.len());
@@ -188,8 +214,11 @@ pub fn draw_question_dock(
         frame,
         area,
         PinnedDockFrame {
-            title_left: build_title_left(view, question_width, theme),
-            title_right: position_label(waiting, theme),
+            title_left: tabs.as_ref().map_or_else(
+                || first_question_line(view, question_width, theme),
+                |tabs| tabs.spans.clone(),
+            ),
+            title_right,
             body: body.lines,
             pinned_footer: std::mem::take(&mut pinned.lines),
             bottom_line: action_bar.line.clone(),
@@ -208,13 +237,10 @@ pub fn draw_question_dock(
             metrics.body_area.height as usize,
         );
     }
-    register_body_hits(
-        hit_map,
-        &body.tab_hits,
-        &body.row_spans,
-        &metrics,
-        effective_scroll,
-    );
+    if let Some(tabs) = &tabs {
+        register_tab_hits(hit_map, &tabs.hits, area.x, metrics.title_row_y);
+    }
+    register_option_hits(hit_map, &body.row_spans, &metrics, effective_scroll);
     register_pinned_hits(&pinned, &metrics, hit_map);
     register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
     pinned_input_metrics(&pinned, &metrics, width, hit_map)
@@ -285,32 +311,28 @@ fn pinned_input_metrics(
     })
 }
 
-fn register_body_hits(
+fn register_tab_hits(hit_map: &mut HitMap, tab_hits: &[TabHit], left: u16, row: u16) {
+    for tab in tab_hits {
+        hit_map.push_target(
+            Rect::new(
+                left.saturating_add(tab.start_col + 1),
+                row,
+                tab.end_col.saturating_sub(tab.start_col),
+                1,
+            ),
+            HitTarget::QuestionTab(tab.tab_index),
+        );
+    }
+}
+
+fn register_option_hits(
     hit_map: &mut HitMap,
-    tab_hits: &[body::TabHit],
     row_spans: &[options::RowSpan],
     metrics: &crate::ui::PinnedDockMetrics,
     effective_scroll: usize,
 ) {
     let visible_start = effective_scroll;
     let visible_end = visible_start + metrics.body_area.height as usize;
-    for tab in tab_hits {
-        if tab.line >= visible_start && tab.line < visible_end {
-            let row = metrics
-                .body_area
-                .y
-                .saturating_add((tab.line - visible_start) as u16);
-            hit_map.push_target(
-                Rect::new(
-                    metrics.body_area.x.saturating_add(tab.start_col),
-                    row,
-                    tab.end_col.saturating_sub(tab.start_col),
-                    1,
-                ),
-                HitTarget::QuestionTab(tab.tab_index),
-            );
-        }
-    }
     let click_width = metrics.body_area.width.saturating_sub(1).max(1);
     for span in row_spans {
         let from = span.start_line.max(visible_start);
@@ -328,49 +350,16 @@ fn register_body_hits(
     }
 }
 
-fn build_title_left(
+fn first_question_line(
     view: &QuestionView,
     question_width: usize,
     theme: &Theme,
 ) -> Vec<Span<'static>> {
-    if view.hide_submit_tab() {
-        return question_lines(view, question_width)
-            .into_iter()
-            .take(1)
-            .map(|segment| Span::styled(segment, question_style(theme)))
-            .collect();
-    }
-    if view.is_in_review() {
-        return vec![Span::styled(
-            t!(REVIEW_TITLE).to_string(),
-            question_style(theme),
-        )];
-    }
-    let Some(entry) = view.current_entry() else {
-        return Vec::new();
-    };
-    let position = (view.items.len() > 1).then(|| {
-        t!(
-            QUESTION_POSITION,
-            current = view.current + 1,
-            total = view.items.len()
-        )
-        .to_string()
-    });
-    let selection = entry.item.allow_multiple.then(|| {
-        [
-            t!(SELECT_MULTIPLE).to_string(),
-            t!(SELECTED_COUNT, count = entry.checked_count()).to_string(),
-        ]
-    });
-    let parts = position
+    question_lines(view, question_width)
         .into_iter()
-        .chain(selection.into_iter().flatten())
-        .collect::<Vec<_>>();
-    vec![Span::styled(
-        parts.join(" · "),
-        Style::default().fg(theme.text_muted),
-    )]
+        .take(1)
+        .map(|segment| Span::styled(segment, question_style(theme)))
+        .collect()
 }
 
 fn compute_effective_scroll(
