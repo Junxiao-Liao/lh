@@ -1,17 +1,11 @@
-use std::{
-    thread,
-    time::{Duration, Instant},
-};
-
 use sysinfo::{Process, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use super::{
+    exit_grace::happens_within_exit_grace,
     platform::{belongs_to_tree, is_running, kill_tree, request_exit},
     process_record::{ProcessRecord, RecordedTree},
 };
 
-const EXIT_GRACE: Duration = Duration::from_secs(2);
-const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(25);
 const CLOCK_TOLERANCE_SECONDS: u64 = 5;
 
 struct LeftoverTree<'a> {
@@ -67,10 +61,7 @@ fn stop_trees(trees: &[LeftoverTree<'_>]) {
     for tree in trees {
         request_exit(tree.leader, &tree.members);
     }
-    let deadline = Instant::now() + EXIT_GRACE;
-    while trees.iter().any(|tree| is_running(tree.leader)) && Instant::now() < deadline {
-        thread::sleep(EXIT_POLL_INTERVAL);
-    }
+    happens_within_exit_grace(|| !trees.iter().any(|tree| is_running(tree.leader)));
     for tree in trees.iter().filter(|tree| is_running(tree.leader)) {
         kill_tree(tree.leader, &tree.members);
     }

@@ -15,7 +15,7 @@ use crate::{
 
 use super::append_entry;
 
-const TOOL_CANCEL_GRACE: Duration = Duration::from_secs(2);
+const TOOL_CANCEL_GRACE: Duration = Duration::from_millis(2500);
 
 pub(super) async fn execute_tool_batch(
     engine: &SessionEngine,

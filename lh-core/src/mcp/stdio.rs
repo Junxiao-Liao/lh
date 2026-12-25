@@ -130,19 +130,17 @@ impl StdioMcpTransport {
         })
     }
 
-    fn shutdown_child(&self) {
+    fn disconnect(&self) -> Option<ProcessTree> {
         self.alive.store(false, Ordering::Release);
         *self
             .writer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         fail_all_pending(&self.pending, &self.server_name);
-        let processes = self
-            .processes
+        self.processes
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        drop(processes);
+            .take()
     }
 }
 
@@ -223,13 +221,14 @@ impl McpTransport for StdioMcpTransport {
     }
 
     async fn close(&self) {
-        self.shutdown_child();
+        let processes = self.disconnect();
+        let _ = tokio::task::spawn_blocking(move || drop(processes)).await;
     }
 }
 
 impl Drop for StdioMcpTransport {
     fn drop(&mut self) {
-        self.shutdown_child();
+        drop(self.disconnect());
     }
 }
 

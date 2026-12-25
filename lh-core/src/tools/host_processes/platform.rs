@@ -1,5 +1,8 @@
-use process_wrap::std::CommandWrap;
+use process_wrap::std::{ChildWrapper, CommandWrap};
 use sysinfo::{Process, System};
+
+#[cfg(unix)]
+use super::exit_grace::happens_within_exit_grace;
 
 #[cfg(unix)]
 pub(super) fn lead_own_process_tree(wrapped: &mut CommandWrap) {
@@ -45,6 +48,21 @@ pub(super) fn belongs_to_tree(process: &Process, leader: u32, system: &System) -
     })
     .take(MAX_ANCESTORS)
     .any(|pid| pid.as_u32() == leader)
+}
+
+#[cfg(unix)]
+pub(super) fn stops_on_request(child: &mut dyn ChildWrapper) -> bool {
+    let leader = child.id();
+    request_exit(leader, &[]);
+    happens_within_exit_grace(|| {
+        let _ = child.try_wait();
+        !is_running(leader)
+    })
+}
+
+#[cfg(windows)]
+pub(super) fn stops_on_request(_child: &mut dyn ChildWrapper) -> bool {
+    false
 }
 
 #[cfg(unix)]

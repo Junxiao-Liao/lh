@@ -5,7 +5,10 @@ use std::{
 
 use process_wrap::std::{ChildWrapper, CommandWrap};
 
-use super::{platform::lead_own_process_tree, process_record::ProcessRecord};
+use super::{
+    platform::{lead_own_process_tree, stops_on_request},
+    process_record::ProcessRecord,
+};
 
 pub(crate) struct ProcessTree {
     child: Box<dyn ChildWrapper>,
@@ -50,7 +53,9 @@ impl ProcessTree {
         if self.ended {
             return;
         }
-        let _ = self.child.start_kill();
+        if !stops_on_request(self.child.as_mut()) {
+            let _ = self.child.start_kill();
+        }
         let _ = self.child.wait();
         self.mark_ended();
     }

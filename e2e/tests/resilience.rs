@@ -1,6 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 #[cfg(unix)]
+#[path = "resilience/graceful_stop.rs"]
+mod graceful_stop;
+#[cfg(unix)]
 #[path = "resilience/orphan_cleanup.rs"]
 mod orphan_cleanup;
 #[path = "resilience/partial_stream.rs"]

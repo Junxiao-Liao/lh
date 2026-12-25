@@ -46,9 +46,7 @@ impl McpClientManager {
             let mut active = self.connections.lock().await;
             active.drain().map(|(_, conn)| conn.transport).collect()
         };
-        for transport in drained {
-            transport.close().await;
-        }
+        futures_util::future::join_all(drained.iter().map(|transport| transport.close())).await;
     }
 
     pub(super) async fn drop_connection(&self, server_name: &str) {
