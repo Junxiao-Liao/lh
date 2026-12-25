@@ -3,10 +3,11 @@ use std::time::Duration;
 use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::pty::{
-    compact_screen, line_containing, mouse_click, text_position, wait_for, wait_for_screen,
+    compact_screen, focused_pane_column, line_containing, mouse_click, text_position, wait_for,
+    wait_for_screen,
 };
 
-use super::{active_x, configured_fixture, open_config};
+use super::{configured_fixture, focused_x, open_config};
 
 #[test]
 fn config_extensions_are_inline_and_diagnostics_only_show_orphans_when_present() {
@@ -21,7 +22,7 @@ fn config_extensions_are_inline_and_diagnostics_only_show_orphans_when_present()
         "startup with an orphaned extension key",
     );
     assert!(startup.contains("Quick Start"));
-    assert!(active_x(&open_config(&mut pty)) < 24);
+    assert!(focused_x(&open_config(&mut pty)) < 20);
     for _ in 0..4 {
         pty.write("\x1b[B").unwrap();
     }
@@ -42,7 +43,7 @@ fn config_extensions_are_inline_and_diagnostics_only_show_orphans_when_present()
     pty.write("\x1b[C").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24),
+        |s| focused_pane_column(s).is_some_and(|x| x > 20),
         "extensions body",
     );
     for _ in 0..6 {
@@ -56,15 +57,12 @@ fn config_extensions_are_inline_and_diagnostics_only_show_orphans_when_present()
     pty.write("\x1b[D").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| text_position(s, "● active").is_some_and(|(x, _)| x < 24),
+        |s| focused_pane_column(s).is_some_and(|x| x < 20),
         "sidebar active",
     );
     pty.write("\x1b[F").unwrap();
-    let diagnostics = wait_for(&mut pty, "Debug Log");
-    assert!(
-        diagnostics.contains("Orphaned Extension Settings")
-            && diagnostics.contains("ext.ghost.flag")
-    );
+    let diagnostics = wait_for(&mut pty, "Debug log of each session");
+    assert!(diagnostics.contains("Unused settings") && diagnostics.contains("ext.ghost.flag"));
     assert!(!diagnostics.contains("Custom Keys"));
 }
 
@@ -75,21 +73,23 @@ fn config_diagnostics_orphaned_extension_keys_appear_only_when_present() {
     let mut pty = fixture.spawn_tui(120, 35);
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
-    wait_for(&mut pty, "Model + effort cascade");
+    wait_for(&mut pty, "› config");
     pty.write("\x1b[F").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| s.contains("Orphaned Extension Settings") && s.contains("ext.ghost.flag"),
+        |s| s.contains("Unused settings") && s.contains("ext.ghost.flag"),
         "orphaned key shown",
     );
     pty.write("\x1b[C").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24),
+        |s| focused_pane_column(s).is_some_and(|x| x > 20),
         "diagnostics body",
     );
     pty.write("\x1b[F").unwrap();
-    assert!(wait_for(&mut pty, "not declared by any loaded extension").contains("ext.ghost.flag"));
+    assert!(
+        wait_for(&mut pty, "No installed extension has this setting.").contains("ext.ghost.flag")
+    );
     pty.write("\x12").unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
     loop {
@@ -104,10 +104,10 @@ fn config_diagnostics_orphaned_extension_keys_appear_only_when_present() {
     }
     let cleaned = wait_for_screen(
         &mut pty,
-        |s| s.contains("Debug Log") && !s.contains("Orphaned Extension Settings"),
+        |s| s.contains("Debug log of each session") && !s.contains("Unused settings"),
         "orphan section hidden",
     );
-    assert!(cleaned.contains("Max bytes"));
+    assert!(cleaned.contains("Older files kept"));
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn config_extensions_single_page_with_inline_keys_and_callout() {
     let mut pty = fixture.spawn_tui(120, 35);
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
-    wait_for(&mut pty, "Model + effort cascade");
+    wait_for(&mut pty, "› config");
     for _ in 0..4 {
         pty.write("\t").unwrap();
     }
@@ -131,19 +131,19 @@ fn config_extensions_single_page_with_inline_keys_and_callout() {
         |s| s.contains("Core & Providers") && s.contains("mockconf"),
         "extensions page",
     );
-    assert!(page.contains("provider (mock)") && page.contains("mockprov"));
+    assert!(page.contains("mockprov"));
     pty.write("\x1b[C").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24),
+        |s| focused_pane_column(s).is_some_and(|x| x > 20),
         "extensions body",
     );
     pty.write("\x1b[B").unwrap();
     assert!(
         wait_for_screen(
             &mut pty,
-            |s| compact_screen(s).contains("Provider:mock(chat-completions)"),
-            "provider callout"
+            |s| s.contains("provider mock · chat-completions"),
+            "what the provider is"
         )
         .contains("mockprov")
     );
@@ -180,18 +180,16 @@ fn an_invalid_value_is_not_saved_and_leaves_the_extension_on() {
     let mut pty = fixture.spawn_tui(80, 34);
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
-    wait_for(&mut pty, "Model + effort cascade");
+    wait_for(&mut pty, "› config");
     pty.write("\t\t\t\t").unwrap();
     wait_for(&mut pty, "Add your own extension");
     pty.write("\x1b[F\r").unwrap();
     wait_for(&mut pty, "Max bytes");
 
     pty.write("\x1b[B\x1b[B\r").unwrap();
-    pty.write(&"\x7f".repeat(8)).unwrap();
     pty.write("99\r").unwrap();
     wait_for(&mut pty, "value 99 is below minimum 1024");
     pty.write("\x1b[B\r").unwrap();
-    pty.write(&"\x7f".repeat(8)).unwrap();
     pty.write("30\r").unwrap();
     wait_for_screen(
         &mut pty,
@@ -209,7 +207,7 @@ fn an_invalid_value_is_not_saved_and_leaves_the_extension_on() {
         "{page}"
     );
     let row = line_containing(&page, "▶ web_fetch").unwrap();
-    assert!(row.contains("[on]"), "{page}");
+    assert!(row.contains("✓ on"), "{page}");
     assert_eq!(
         fixture.project_config_value("ext.web_fetch.timeout_secs"),
         Some("30".to_owned())
@@ -236,16 +234,16 @@ fn clicking_a_scope_decides_where_the_open_extension_settings_are_saved() {
     let mut pty = fixture.spawn_tui(80, 34);
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
-    wait_for(&mut pty, "Model + effort cascade");
+    wait_for(&mut pty, "› config");
     pty.write("\t\t\t\t").unwrap();
     wait_for(&mut pty, "Add your own extension");
     pty.write("\x1b[F\r").unwrap();
     let settings = wait_for(&mut pty, "Timeout (s)");
 
-    let (x, y) = text_position(&settings, "[global]").unwrap();
+    let (x, y) = text_position(&settings, " global ").unwrap();
     mouse_click(&mut pty, x + 1, y);
     pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
-    pty.write("\x7f\x7f45\r").unwrap();
+    pty.write("45\r").unwrap();
     wait_for_screen(
         &mut pty,
         |s| line_containing(s, "Timeout (s)").is_some_and(|line| line.contains("45")),
@@ -275,7 +273,7 @@ fn turning_on_a_config_key_adds_the_tool_that_depends_on_it() {
     let mut pty = fixture.spawn_tui(120, 35);
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
-    wait_for(&mut pty, "Model + effort cascade");
+    wait_for(&mut pty, "› config");
     for _ in 0..4 {
         pty.write("\t").unwrap();
     }
@@ -283,7 +281,7 @@ fn turning_on_a_config_key_adds_the_tool_that_depends_on_it() {
     pty.write("\x1b[C\x1b[F").unwrap();
     let before = wait_for(&mut pty, "steady_tool");
     assert!(
-        !before.contains("extra_tool") && !before.contains("2 tools"),
+        before.contains("tools: steady_tool") && !before.contains("extra_tool"),
         "{before}"
     );
     pty.write("\r").unwrap();
@@ -291,9 +289,11 @@ fn turning_on_a_config_key_adds_the_tool_that_depends_on_it() {
     pty.write("\x1b[B").unwrap();
     wait_for(&mut pty, "▶ extra");
     pty.write("\r\x1b").unwrap();
+    wait_for(&mut pty, "applied switchable (project)");
+    pty.write("\x1b[F").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("switchable") && screen.contains("2 tools"),
+        |screen| screen.contains("tools: steady_tool, extra_tool"),
         "the dependent tool after its key was turned on",
     );
     assert_eq!(

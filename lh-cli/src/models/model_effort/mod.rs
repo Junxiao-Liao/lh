@@ -7,10 +7,11 @@ use rust_i18n::t;
 use crate::{
     composer::Editor,
     models::{
-        cascade::{ModelSlot, short_model_name},
+        cascade::ModelSlot,
+        catalog::ModelCatalog,
         effort::{clamp_effort, format_effort},
         picker::PickerContinuation,
-        strings::{ACTIVE_TAG, INHERIT_ITEM, SKIP_AUTO_ROW, SLOT_PRIMARY, UNSET},
+        strings::{INHERIT_ROW, SKIP_AUTO_ROW, SLOT_PRIMARY, UNSET},
     },
     selection::Selection,
 };
@@ -34,6 +35,15 @@ pub enum ModelEffortCommit {
     },
 }
 
+pub enum PickerRow<'a> {
+    SkipAutoMode,
+    Inherit,
+    Model {
+        provider: &'a str,
+        entry: &'a ModelEntry,
+    },
+}
+
 #[derive(Clone, Debug)]
 pub struct ModelEffortPicker {
     pub slot: ModelSlot,
@@ -41,6 +51,7 @@ pub struct ModelEffortPicker {
     pub scope: WriteScope,
     pub loading: bool,
     pub stage: ModelEffortStage,
+    pub first_stage: ModelEffortStage,
     pub providers: Vec<String>,
     pub warnings: Vec<String>,
     pub models: Vec<(String, ModelEntry)>,
@@ -53,7 +64,6 @@ pub struct ModelEffortPicker {
     pub effort: f64,
     pub effort_editor: Editor,
     pub numeric_mode: bool,
-    pub auto_mode_skip: bool,
 }
 
 pub struct ModelPickerInit {
@@ -67,126 +77,90 @@ pub struct ModelPickerInit {
     pub continuation: PickerContinuation,
 }
 
-pub struct ModelCatalog {
-    pub providers: Vec<String>,
-    pub warnings: Vec<String>,
-    pub entries: Vec<(String, ModelEntry)>,
-}
-
 impl ModelEffortPicker {
     pub fn loading(init: ModelPickerInit) -> Self {
-        let clamped = clamp_effort(init.initial_effort);
+        let effort = clamp_effort(init.initial_effort);
         let mut effort_editor = Editor::new();
-        effort_editor.set_text(&format_effort(clamped));
-        let has_inherit_row = init.slot != ModelSlot::Primary;
-        let items = build_selection_items(
-            init.slot,
-            false,
-            has_inherit_row,
-            init.inherited_summary.as_deref(),
-            &[],
-            init.active_model.as_deref(),
-        );
-        Self {
+        effort_editor.set_text(&format_effort(effort));
+        let mut picker = Self {
             slot: init.slot,
             continuation: init.continuation,
             scope: init.scope,
             loading: true,
             stage: init.stage,
+            first_stage: init.stage,
             providers: init.providers,
             warnings: Vec::new(),
             models: Vec::new(),
-            selection: Selection::new(items),
+            selection: Selection::new(Vec::new()),
             list_scroll: None,
             search_editor: Editor::new(),
             active_model: init.active_model,
             inherited_summary: init.inherited_summary,
-            has_inherit_row,
-            effort: clamped,
+            has_inherit_row: init.slot != ModelSlot::Primary,
+            effort,
             effort_editor,
             numeric_mode: false,
-            auto_mode_skip: false,
-        }
-    }
-
-    pub fn new(init: ModelPickerInit, catalog: ModelCatalog) -> Self {
-        let mut picker = Self::loading(init);
-        picker.set_catalog(catalog.providers, catalog.warnings, catalog.entries);
+        };
+        picker.selection = Selection::new(picker.searchable_rows());
         picker
     }
 
-    pub fn set_catalog(
-        &mut self,
-        providers: Vec<String>,
-        warnings: Vec<String>,
-        models: Vec<(String, ModelEntry)>,
-    ) {
+    pub fn set_catalog(&mut self, catalog: ModelCatalog) {
         self.loading = false;
-        self.providers = providers;
-        self.warnings = warnings;
-        self.models = models;
-        let items = build_selection_items(
-            self.slot,
-            self.auto_mode_skip,
-            self.has_inherit_row,
-            self.inherited_summary.as_deref(),
-            &self.models,
-            self.active_model.as_deref(),
-        );
-        let filter = self.search_editor.text();
-        let mut selection = Selection::new(items);
-        if !filter.trim().is_empty() {
-            selection.set_filter(&filter);
-        } else if let Some(active) = &self.active_model
-            && let Some(pos) = self
-                .models
+        self.providers = catalog.providers;
+        self.warnings = catalog.warnings;
+        self.models = catalog.entries;
+        self.selection = Selection::new(self.searchable_rows());
+        self.list_scroll = None;
+        let search = self.search_editor.text();
+        if !search.trim().is_empty() {
+            self.selection.set_filter(&search);
+        } else if let Some(position) = self.active_model.as_ref().and_then(|active| {
+            self.models
                 .iter()
                 .position(|(provider, entry)| format!("{provider}/{}", entry.id) == *active)
-        {
-            let offset = usize::from(self.has_inherit_row);
-            selection.select_position(pos + offset);
+        }) {
+            self.selection
+                .select_position(position + self.leading_rows());
         }
-        self.selection = selection;
-        self.list_scroll = None;
     }
-}
 
-pub(super) fn build_selection_items(
-    slot: ModelSlot,
-    skip_row: bool,
-    has_inherit_row: bool,
-    inherited_summary: Option<&str>,
-    models: &[(String, ModelEntry)],
-    active_model: Option<&str>,
-) -> Vec<String> {
-    let mut items =
-        Vec::with_capacity(models.len() + usize::from(has_inherit_row) + usize::from(skip_row));
-    if skip_row {
-        items.push(t!(SKIP_AUTO_ROW).to_string());
+    pub fn row_at(&self, index: usize) -> Option<PickerRow<'_>> {
+        if self.offers_skip() && index == 0 {
+            return Some(PickerRow::SkipAutoMode);
+        }
+        if self.has_inherit_row && index + 1 == self.leading_rows() {
+            return Some(PickerRow::Inherit);
+        }
+        self.models
+            .get(index.checked_sub(self.leading_rows())?)
+            .map(|(provider, entry)| PickerRow::Model { provider, entry })
     }
-    if has_inherit_row {
-        let parent_name = slot.parent().map_or_else(
-            || t!(SLOT_PRIMARY).to_ascii_lowercase(),
-            |parent| parent.label().to_ascii_lowercase(),
-        );
-        let unset = t!(UNSET).to_string();
-        let summary = inherited_summary.unwrap_or(&unset);
-        items.push(t!(INHERIT_ITEM, parent = parent_name, summary = summary).to_string());
+
+    pub fn inherit_label(&self) -> String {
+        let parent = self
+            .slot
+            .parent()
+            .map_or_else(|| t!(SLOT_PRIMARY).to_string(), ModelSlot::label);
+        t!(INHERIT_ROW, parent = parent).to_string()
     }
-    for (provider, entry) in models {
-        let reference = format!("{provider}/{}", entry.id);
-        let short = short_model_name(&reference);
-        let active_tag = if active_model == Some(reference.as_str()) {
-            format!("{} ", t!(ACTIVE_TAG))
-        } else {
-            String::new()
-        };
-        let display = entry
-            .display_name
-            .as_deref()
-            .filter(|name| !name.is_empty() && *name != entry.id)
-            .unwrap_or("");
-        items.push(format!("{active_tag}{reference} {short} {display}"));
+
+    fn searchable_rows(&self) -> Vec<String> {
+        let skip = self.offers_skip().then(|| t!(SKIP_AUTO_ROW).to_string());
+        let inherit = self.has_inherit_row.then(|| {
+            let summary = self
+                .inherited_summary
+                .clone()
+                .unwrap_or_else(|| t!(UNSET).to_string());
+            format!("{} {summary}", self.inherit_label())
+        });
+        skip.into_iter()
+            .chain(inherit)
+            .chain(self.models.iter().map(|(provider, entry)| {
+                let display_name = entry.display_name.as_deref().unwrap_or_default();
+                format!("{provider}/{} {display_name}", entry.id)
+            }))
+            .collect()
     }
-    items
 }

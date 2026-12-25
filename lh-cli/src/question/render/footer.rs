@@ -7,10 +7,7 @@ use rust_i18n::t;
 use super::INPUT_PREFIX;
 use crate::{
     question::{
-        strings::{
-            ANSWER_PLACEHOLDER, ANSWER_TITLE, NOTE_PLACEHOLDER, NOTE_PREVIEW, NOTE_TITLE,
-            REVIEW_CANCEL, REVIEW_SUBMIT,
-        },
+        strings::{ANSWER_TITLE, NOTE_DISPLAY, NOTE_TITLE, REVIEW_CANCEL, REVIEW_SUBMIT},
         view::{QuestionFocus, QuestionView},
     },
     theme::Theme,
@@ -63,52 +60,41 @@ pub(super) fn render_pinned_footer(
             choice_hits: Vec::new(),
         };
     };
+    let note = entry
+        .trimmed_note()
+        .filter(|_| !matches!(view.focus, QuestionFocus::Note));
+    if let Some(note) = note {
+        note_preview_row_offset = Some(lines.len() as u16);
+        let preview = t!(NOTE_DISPLAY, note = note.as_str());
+        lines.push(Line::from(Span::styled(
+            truncate_ellipsis(&format!("  {preview}"), width.saturating_sub(1)),
+            Style::default().fg(theme.accent_secondary),
+        )));
+    }
     match view.focus {
-        QuestionFocus::Options => {
-            if let Some(note) = entry.trimmed_note() {
-                note_preview_row_offset = Some(lines.len() as u16);
-                let preview = t!(NOTE_PREVIEW, text = note.as_str()).to_string();
-                lines.push(Line::from(Span::styled(
-                    format!("  {preview}"),
-                    Style::default().fg(theme.accent_secondary),
-                )));
-            }
-            PinnedFooter {
-                lines,
-                input_row_offset: None,
+        QuestionFocus::Options => PinnedFooter {
+            lines,
+            input_row_offset: None,
+            note_preview_row_offset,
+            choice_hits: Vec::new(),
+        },
+        QuestionFocus::CustomAnswer => push_input_box_footer(
+            lines,
+            &InputBoxFooterSpec {
+                editor: &entry.custom_editor,
+                title_key: ANSWER_TITLE,
+                width,
+                inner,
                 note_preview_row_offset,
-                choice_hits: Vec::new(),
-            }
-        }
-        QuestionFocus::CustomAnswer => {
-            if let Some(note) = entry.trimmed_note() {
-                note_preview_row_offset = Some(lines.len() as u16);
-                let preview = t!(NOTE_PREVIEW, text = note.as_str()).to_string();
-                lines.push(Line::from(Span::styled(
-                    format!("  {preview}"),
-                    Style::default().fg(theme.accent_secondary),
-                )));
-            }
-            push_input_box_footer(
-                lines,
-                &InputBoxFooterSpec {
-                    editor: &entry.custom_editor,
-                    title_key: ANSWER_TITLE,
-                    placeholder_key: ANSWER_PLACEHOLDER,
-                    width,
-                    inner,
-                    note_preview_row_offset,
-                    ready,
-                },
-                theme,
-            )
-        }
+                ready,
+            },
+            theme,
+        ),
         QuestionFocus::Note => push_input_box_footer(
             lines,
             &InputBoxFooterSpec {
                 editor: &entry.note_editor,
                 title_key: NOTE_TITLE,
-                placeholder_key: NOTE_PLACEHOLDER,
                 width,
                 inner,
                 note_preview_row_offset: None,
@@ -122,7 +108,6 @@ pub(super) fn render_pinned_footer(
 struct InputBoxFooterSpec<'a> {
     editor: &'a crate::composer::Editor,
     title_key: &'a str,
-    placeholder_key: &'a str,
     width: usize,
     inner: usize,
     note_preview_row_offset: Option<u16>,
@@ -135,18 +120,10 @@ fn push_input_box_footer(
     theme: &Theme,
 ) -> PinnedFooter {
     let input_row_offset = Some(lines.len() as u16 + 1);
-    let placeholder = t!(spec.placeholder_key).to_string();
     let input_line = if spec.ready {
-        render_input_line(
-            INPUT_PREFIX,
-            Some(&placeholder),
-            spec.editor,
-            false,
-            spec.inner,
-            theme,
-        )
+        render_input_line(INPUT_PREFIX, None, spec.editor, false, spec.inner, theme)
     } else {
-        waiting_input_line(spec.editor.text(), placeholder, spec.inner, theme)
+        waiting_input_line(&spec.editor.text(), spec.inner, theme)
     };
     let title = t!(spec.title_key).to_string();
     lines.extend(box_lines(
@@ -166,20 +143,10 @@ fn push_input_box_footer(
     }
 }
 
-fn waiting_input_line(
-    text: String,
-    placeholder: String,
-    width: usize,
-    theme: &Theme,
-) -> Line<'static> {
-    let (shown, color) = if text.is_empty() {
-        (placeholder, theme.text_faint)
-    } else {
-        (text, theme.text)
-    };
+fn waiting_input_line(text: &str, width: usize, theme: &Theme) -> Line<'static> {
     Line::from(Span::styled(
-        truncate_ellipsis(&format!("{INPUT_PREFIX}{shown}"), width),
-        Style::default().fg(color),
+        truncate_ellipsis(&format!("{INPUT_PREFIX}{text}"), width),
+        Style::default().fg(theme.text),
     ))
 }
 

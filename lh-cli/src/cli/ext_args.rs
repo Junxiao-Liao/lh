@@ -199,7 +199,7 @@ impl ExtArgs {
             }
             ExtSubcommand::List => Ok(CliCommand::ExtList),
             ExtSubcommand::Enable(args) => {
-                let name = require_name(args.name, t!("cli.usage_ext_enable").as_ref())?;
+                let name = require_name(args.name, t!("cli.argument_name").as_ref())?;
                 let sets = parse_assignments(&args.sets)?;
                 Ok(CliCommand::ExtEnable {
                     name,
@@ -208,14 +208,14 @@ impl ExtArgs {
                 })
             }
             ExtSubcommand::Disable(args) => {
-                let name = require_name(args.name, t!("cli.usage_ext_disable").as_ref())?;
+                let name = require_name(args.name, t!("cli.argument_name").as_ref())?;
                 Ok(CliCommand::ExtDisable {
                     name,
                     scope: args.scope.write_scope(),
                 })
             }
             ExtSubcommand::Config(args) => {
-                let name = require_name(args.name, t!("cli.usage_ext_config").as_ref())?;
+                let name = require_name(args.name, t!("cli.argument_name").as_ref())?;
                 let sets = parse_assignments(&args.sets)?;
                 Ok(CliCommand::ExtConfig {
                     name,
@@ -226,11 +226,11 @@ impl ExtArgs {
             }
             ExtSubcommand::Mcp(args) => args.into_command(),
             ExtSubcommand::New(args) => {
-                let (name, scope) = args.into_parts(t!("cli.usage_ext_new").as_ref())?;
+                let (name, scope) = args.into_parts(t!("cli.argument_name").as_ref())?;
                 Ok(CliCommand::ExtNew { name, scope })
             }
             ExtSubcommand::Copy(args) => {
-                let name = require_name(args.name, t!("cli.usage_ext_copy").as_ref())?;
+                let name = require_name(args.name, t!("cli.argument_name").as_ref())?;
                 Ok(CliCommand::ExtCopy {
                     name,
                     scope: install_scope(args.local),
@@ -250,19 +250,19 @@ impl ExtArgs {
                 })
             }
             ExtSubcommand::Diff(args) => {
-                let (name, scope) = args.into_parts(t!("cli.usage_ext_diff").as_ref())?;
+                let (name, scope) = args.into_parts(t!("cli.argument_name").as_ref())?;
                 Ok(CliCommand::ExtDiff { name, scope })
             }
             ExtSubcommand::Revert(args) => {
-                let (name, scope) = args.into_parts(t!("cli.usage_ext_revert").as_ref())?;
+                let (name, scope) = args.into_parts(t!("cli.argument_name").as_ref())?;
                 Ok(CliCommand::ExtRevert { name, scope })
             }
             ExtSubcommand::Verify(args) => {
-                let (target, scope) = args.into_parts(t!("cli.usage_ext_verify").as_ref())?;
+                let (target, scope) = args.into_parts(t!("cli.argument_name_or_path").as_ref())?;
                 Ok(CliCommand::ExtVerify { target, scope })
             }
             ExtSubcommand::Inspect(args) => {
-                let (name, scope) = args.into_parts(t!("cli.usage_ext_inspect").as_ref())?;
+                let (name, scope) = args.into_parts(t!("cli.argument_name").as_ref())?;
                 Ok(CliCommand::ExtInspect { name, scope })
             }
         }
@@ -278,19 +278,19 @@ impl ExtMcpArgs {
             ExtMcpSubcommand::List => McpSubcommand::List,
             ExtMcpSubcommand::Add(args) => args.into_subcommand()?,
             ExtMcpSubcommand::Remove(args) => McpSubcommand::Remove {
-                name: require_name(args.target, t!("cli.usage_ext_mcp").as_ref())?,
+                name: require_name(args.target, t!("cli.argument_name").as_ref())?,
                 scope: args.scope.write_scope(),
             },
             ExtMcpSubcommand::Enable(args) => McpSubcommand::Enable {
-                name: require_name(args.target, t!("cli.usage_ext_mcp").as_ref())?,
+                name: require_name(args.target, t!("cli.argument_name").as_ref())?,
                 scope: args.scope.write_scope(),
             },
             ExtMcpSubcommand::Disable(args) => McpSubcommand::Disable {
-                name: require_name(args.target, t!("cli.usage_ext_mcp").as_ref())?,
+                name: require_name(args.target, t!("cli.argument_name").as_ref())?,
                 scope: args.scope.write_scope(),
             },
             ExtMcpSubcommand::Import(args) => McpSubcommand::Import {
-                path: require_name(args.target, t!("cli.usage_ext_mcp").as_ref())?,
+                path: require_name(args.target, t!("cli.argument_path").as_ref())?,
                 scope: args.scope.write_scope(),
             },
             ExtMcpSubcommand::Secret(args) => args.into_subcommand()?,
@@ -301,8 +301,8 @@ impl ExtMcpArgs {
 
 impl ExtMcpSecretArgs {
     fn into_subcommand(self) -> Result<McpSubcommand, CliParseError> {
-        let server = require_name(self.server, t!("cli.usage_ext_mcp_secret").as_ref())?;
-        let secret = require_name(self.secret, t!("cli.usage_ext_mcp_secret").as_ref())?;
+        let server = require_name(self.server, t!("cli.argument_name").as_ref())?;
+        let secret = require_name(self.secret, t!("cli.argument_secret").as_ref())?;
         Ok(if self.remove {
             McpSubcommand::RemoveSecret { server, secret }
         } else {
@@ -313,7 +313,7 @@ impl ExtMcpSecretArgs {
 
 impl ExtMcpAddArgs {
     fn into_subcommand(self) -> Result<McpSubcommand, CliParseError> {
-        let name = require_name(self.name, t!("cli.usage_ext_mcp").as_ref())?;
+        let name = require_name(self.name, t!("cli.argument_name").as_ref())?;
         let transport = match self.transport {
             Some(raw) => {
                 Some(McpTransportKind::parse(&raw).ok_or(CliParseError::UnexpectedArgument(raw))?)

@@ -19,18 +19,22 @@ fn the_list_of_sessions_shows_each_title_once_and_in_full() {
     pty.write("/resume\r").unwrap();
     let list = wait_for_screen(
         &mut pty,
-        |screen| screen.contains("showing 1-2 of 2") && screen.contains(" open "),
+        |screen| screen.contains("lh › resume") && screen.contains("short one"),
         "the list of sessions",
     );
     assert_eq!(list.matches(long).count(), 1, "{list}");
     assert_eq!(list.matches("short one").count(), 1, "{list}");
-    let age_column = |title: &str| {
+    let detail_column = |title: &str, detail: &str| {
         let row = line_containing(&list, title).unwrap();
-        row.split_once("now ·")
+        row.split_once(detail)
             .map(|(before, _)| before.chars().count())
     };
-    assert!(age_column(long).is_some(), "{list}");
-    assert_eq!(age_column(long), age_column("short one"), "{list}");
+    assert!(detail_column(long, "now ·").is_some(), "{list}");
+    assert_eq!(
+        detail_column(long, "now ·"),
+        detail_column("short one", "● open"),
+        "{list}"
+    );
 }
 
 #[test]
@@ -63,7 +67,7 @@ fn the_header_keeps_the_stored_title_in_every_view_of_a_session() {
     wait_for_end_of_turn(&mut pty, "SECOND_DONE");
 
     pty.write("/tree\r").unwrap();
-    wait_for(&mut pty, "Conversation Tree");
+    wait_for(&mut pty, "lh › tree");
     pty.write("\x1b[H\r").unwrap();
     let rewound = wait_for(&mut pty, "rewound to the start of the conversation");
     assert!(is_titled(&rewound, &copy_title), "{rewound}");

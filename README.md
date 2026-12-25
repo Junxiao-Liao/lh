@@ -46,11 +46,11 @@ lh uninstall
 
 | Command | Description |
 |---|---|
-| `/login`, `/connect` | Connect providers, add custom API providers interactively, or manage keys |
-| `/logout` | Remove a stored credential |
-| `/model` | Search and select the session model |
-| `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
-| `/config` | Browse grouped settings pages (models, wire protocols, approvals, editing, deep research, extensions, theme, diagnostics) at project or global scope; toggles apply immediately and multi-field edits apply on exit |
+| `/login [text]`, `/connect` | Connect providers, add custom API providers interactively, or manage keys; the text is what to search for |
+| `/logout [text]` | Remove a saved API key or sign-in |
+| `/model [text]` | Choose the model and its effort for this project or globally (`Ctrl+S`); the text is a provider or what to search for |
+| `/effort`, `/thinking` | Choose the effort: how much the model reasons before it answers |
+| `/config` | Settings by page: models and API format, approvals, editing, deep research, extensions, theme, storage limits. `Ctrl+S` chooses whether changes apply to this project or to all of them; the settings of an extension are saved when you leave them |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id; resumes replace the active session in place (single-session TUI, no tabs) |
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit without touching workspace files |
@@ -61,23 +61,23 @@ lh uninstall
 | `/context` | Show how full the context window is and what fills it |
 | `/copy` | Copy the last assistant message |
 | `/export` | Export the session transcript as a Markdown file under `<LH_DATA_DIR>/exports/` by default |
-| `/subtask` | Delegate a task to a subagent |
+| `/subtask [agent] [task]` | Delegate a task to a subagent |
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/deep-research` | Run or resume a standalone deep research run with retained evidence |
 | `/reload` | Reload extensions, providers, skills, and extension config keys live; waits for a running turn, background command, subagent, side question or compaction to finish |
-| `/skills` | Browse project, user, and built-in skills and prefill an invocation with Enter |
+| `/skills` | Search the skills of the project, your own and the built-in ones; `Enter` puts one into the input line |
 | `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt (`Tab` prefills) |
 | `/help` | Show the read-only command and keybinding reference |
 
-There is no `/setup` command: an unconfigured interactive launch opens onboarding automatically, and later changes belong in `/config`, `/login`, `/model`, and `/effort`.
+There is no `/setup` command: an unconfigured interactive launch opens the setup automatically, and later changes belong in `/config`, `/login`, `/model`, and `/effort`.
 
 Approvals and questions open above the composer. The arrow keys or a digit choose, and only `Enter` or a click answers; anything else you type goes to the composer, and `Esc` leaves the draft to answer. An approval shows the whole command, diff, task or arguments, and names what an `always` choice remembers; `/config` (Approvals) lists what is remembered and revokes it. The `manual` mode asks every time and remembers nothing.
 
-Running background commands and subagents are listed below the composer. Press `Down` there, or click `tasks`, to select one. A title that is cut off, and why a subagent failed, stands in up to two lines below; `Enter` shows a command's output or opens a subagent's conversation read-only, with the whole reason (`Esc` goes back), `x` stops a running command or subagent, and the model is told, and `r` resumes a failed or interrupted one.
+Running background commands and subagents are listed below the composer, and finished subagents are counted there. Press `Down`, or click `tasks`, to see and select all of them. A title that is cut off, and why a subagent failed, stands in up to two lines below; `Enter` shows a command's output, which follows its end while the command runs, or opens a subagent's conversation read-only, with the whole reason (`Esc` goes back), `x` stops a running command or subagent, and the model is told, and `r` resumes a failed or interrupted one. Quitting stops what is still running, so the first `Ctrl+C` says how many there are.
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
-In `/config`, extension changes made while work is running are saved at once and take effect when that work finishes, so nothing is interrupted. The `mcp` extension's settings also list the MCP servers, where servers can be added, edited, switched off and removed; changing a global server while the scope is `project` saves a copy for that project. Leaving an extension's settings saves the valid edits and reports the others; only an extension you are just turning on stays off while a required field is missing or invalid. Project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
+In `/config`, extension changes made while work is running are saved at once and take effect when that work finishes, so nothing is interrupted. The `mcp` extension's settings also list the MCP servers, where servers can be added, edited, switched off and removed; changing a global server while the scope is `project` saves a copy for that project. Leaving an extension's settings, also with `Ctrl+C`, saves the valid edits and reports the others; only an extension you are just turning on stays off while a required field is missing or invalid. Project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
 
 ## State and storage
 
@@ -100,7 +100,7 @@ An existing `<workspace>/.agents/` is only read: its skills, extensions, dynamic
 
 Commands and MCP servers that `lh` started on the host stop when it exits, including when the terminal it prints to is closed or it is asked to terminate. A run started with `nohup` keeps going after its terminal is closed. A process that a finished command left behind with `&` is no longer under the control of `lh`: it keeps running after `lh` exits, unless it still writes to the output of that command. On Linux and macOS a command that is cancelled, times out or outlives `lh` is first asked to exit and is killed after two seconds. If `lh` is killed or crashes instead, the next start of `lh` finds the recorded processes and stops the ones still running.
 
-At most once a day, after it has opened a session, `lh` removes old data from the current project: by default sessions beyond the newest 100 and deep research runs beyond the newest 20, either of them after 90 days, and then output and the oldest entries while the project exceeds 512 MiB. Subagent and workflow sessions do not count toward the limit: they are kept and removed together with the session that started them, whose age is that of its most recent activity. Sessions and research runs in use are skipped, also when they are opened while the cleanup runs. The limits can be changed in `/config` under Diagnostics, for one project or globally; their keys are `storage.max_sessions_per_project`, `storage.max_deep_research_runs_per_project`, `storage.max_session_age_days` and `storage.max_project_bytes`. `lh storage prune` runs the same cleanup on demand; with `--all-projects` it does so for every project, each with its own configured limits, and it leaves a project alone when its settings cannot be read. `lh storage status` shows what is using space.
+At most once a day, after it has opened a session, `lh` removes old data from the current project: by default sessions beyond the newest 100 and deep research runs beyond the newest 20, either of them after 90 days, and then output and the oldest entries while the project exceeds 512 MiB. Subagent and workflow sessions do not count toward the limit: they are kept and removed together with the session that started them, whose age is that of its most recent activity. Sessions and research runs in use are skipped, also when they are opened while the cleanup runs. The limits can be changed in `/config` under Storage, for one project or globally; their keys are `storage.max_sessions_per_project`, `storage.max_deep_research_runs_per_project`, `storage.max_session_age_days` and `storage.max_project_bytes`. `lh storage prune` runs the same cleanup on demand; with `--all-projects` it does so for every project, each with its own configured limits, and it leaves a project alone when its settings cannot be read. `lh storage status` shows what is using space, and both commands name only what is not zero.
 
 ## CLI commands
 
@@ -112,16 +112,16 @@ At most once a day, after it has opened a session, `lh` removes old data from th
 | `lh login [provider]` | Sign in to a configured provider interactively from the terminal |
 | `lh acp [--login]` | Serve the [Agent Client Protocol](https://agentclientprotocol.com/) (v1 and v2) over stdio (or run terminal login with `--login`) |
 | `lh sandbox setup [--image <ref>]` | Install the Linux microVM sandbox runtime and cache the guest image (`bundled`; invoked automatically by `install.sh` and `lh update`) |
-| `lh storage [status [--all-projects] \| prune [--caches] [--all-projects] [--dry-run]]` | Show disk usage, or remove expired sessions, research runs, output and staging files (`--caches` adds the MCP catalog cache and, unless a running `lh` uses it, the sandbox cache) |
+| `lh storage <status [--all-projects] \| prune [--caches] [--all-projects] [--dry-run]>` | Show disk use, or remove expired sessions, research runs, output and staging files (`--caches` adds the MCP catalog cache and, unless a running `lh` uses it, the sandbox cache) |
 | `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant, refresh unmodified official extensions, and ensure sandbox setup on `bundled` |
 | `lh uninstall [-y\|--yes] [--purge]` | Remove the `lh` binary (asks whether to also remove user-space files; `--purge`, alias `--remove-data`, removes them) |
 | `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |
 | `lh list` | List installed extensions with their state and source (same as `lh ext list`) |
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
 | `lh ext <list\|enable\|disable\|config\|mcp\|new\|copy\|sync\|diff\|revert\|verify\|inspect>` | Manage extension enablement, validated config, MCP servers (`add`/`remove`/`enable`/`disable`/`import`/`list`, and `secret` for tokens that HTTP headers refer to as `{{secret:name}}`), starter scaffolds, overrides, sync (`--official`), diff, revert, verify, or inspect |
-| `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |
+| `lh help [command]` | Show the full help of a command, the same as `--help`; a wrong option shows only the usage lines |
 
-`Ctrl+C` during `lh update`, `lh uninstall`, `lh install`, `lh ext sync` or `lh sandbox setup` stops at the next safe point and exits with code 130; downloaded and staged files of an update or an extension are removed. Once the new binary or an extension is being put in place, that step is finished first, and an update that has already replaced the binary ends successfully.
+`Ctrl+C` during `lh update`, `lh uninstall`, `lh install`, `lh ext sync` or `lh sandbox setup` stops at the next safe point, says that it was cancelled and exits with code 130; downloaded and staged files of an update or an extension are removed. Once the new binary or an extension is being put in place, that step is finished first, and an update that has already replaced the binary ends successfully.
 
 ## ACP system instructions
 

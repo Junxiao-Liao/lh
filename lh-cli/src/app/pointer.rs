@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use super::{
     effect::Effect,
     event::Event,
-    state::{AppState, Overlay, ToastKind},
+    state::{AppState, ToastKind},
 };
 use crate::{
     render::RenderMetrics,
@@ -71,21 +71,19 @@ fn pointer_down(
 
     match metrics.hit_map.hit_test(mouse.column, mouse.row) {
         Some(HitTarget::InlineInput(input)) => {
-            if mouse.row == input.row && mouse.column >= input.start_col {
-                if let Some(Overlay::Tree(tree)) = state.active_overlay_mut() {
-                    tree.search_active = true;
-                }
-                if let Some(editor) = super::overlay_input::active_input_mut(state) {
-                    let rel_col = (mouse.column - input.start_col) as usize;
-                    let offset = crate::composer::inline_cursor_at(
-                        editor,
-                        input.masked,
-                        input.inner_width,
-                        input.prefix_cols,
-                        rel_col,
-                    );
-                    editor.set_cursor(0, offset);
-                }
+            if mouse.row == input.row
+                && mouse.column >= input.start_col
+                && let Some(editor) = super::overlay_input::active_input_mut(state)
+            {
+                let rel_col = (mouse.column - input.start_col) as usize;
+                let offset = crate::composer::inline_cursor_at(
+                    editor,
+                    input.masked,
+                    input.inner_width,
+                    input.prefix_cols,
+                    rel_col,
+                );
+                editor.set_cursor(0, offset);
             }
             state.drag_selection = None;
             state.screen_selection = None;
@@ -274,10 +272,9 @@ fn pointer_up(
 }
 
 fn copy_selection_effect(state: &mut AppState, text: String) -> Effect {
-    let lines = text.lines().count().max(1);
     let chars = text.chars().count();
     state.set_toast(
-        rust_i18n::t!("app.copied_selection", lines = lines, chars = chars).to_string(),
+        rust_i18n::t!("app.copied_selection", chars = chars).to_string(),
         ToastKind::Success,
     );
     Effect::Copy { text }

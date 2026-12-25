@@ -74,7 +74,7 @@ fn legacy_word_delete_fallbacks_and_config_popup_keep_full_labels() {
     let mut pty = fixture.spawn_tui(120, 34);
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
-    let config_screen = wait_for(&mut pty, "Model & Effort Cascade");
+    let config_screen = wait_for(&mut pty, "API format");
     for line in config_screen.lines() {
         assert!(
             !line.contains("…"),

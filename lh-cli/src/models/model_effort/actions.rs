@@ -1,49 +1,34 @@
 use lh_core::api::config::WriteScope;
 use lh_core::api::models::{ModelEntry, ThinkingValue, infer_thinking, select_level};
 
-use super::{ModelEffortCommit, ModelEffortPicker, ModelEffortStage, build_selection_items};
+use super::{ModelEffortCommit, ModelEffortPicker, ModelEffortStage};
 use crate::{
-    models::effort::{clamp_effort, effort_label, format_effort, index_to_effort_value},
-    selection::Selection,
+    composer::Editor,
+    models::{
+        effort::{clamp_effort, effort_label, format_effort, index_to_effort_value},
+        picker::PickerContinuation,
+    },
 };
 
 impl ModelEffortPicker {
+    pub fn offers_skip(&self) -> bool {
+        self.continuation == PickerContinuation::EnterAutoMode
+    }
+
     pub fn is_skip_selected(&self) -> bool {
-        self.auto_mode_skip && self.selection.selected_index() == Some(0)
+        self.offers_skip() && self.selection.selected_index() == Some(0)
     }
 
     pub fn is_inherit_selected(&self) -> bool {
-        self.has_inherit_row && self.selection.selected_index() == Some(self.leading_skip_rows())
+        self.has_inherit_row && self.selection.selected_index() == Some(self.leading_rows() - 1)
     }
 
-    fn leading_skip_rows(&self) -> usize {
-        usize::from(self.auto_mode_skip)
+    pub(super) fn leading_rows(&self) -> usize {
+        usize::from(self.offers_skip()) + usize::from(self.has_inherit_row)
     }
 
-    fn leading_rows(&self) -> usize {
-        usize::from(self.auto_mode_skip) + usize::from(self.has_inherit_row)
-    }
-
-    pub fn enable_auto_mode_skip(&mut self) {
-        if self.auto_mode_skip {
-            return;
-        }
-        self.auto_mode_skip = true;
-        let items = build_selection_items(
-            self.slot,
-            self.auto_mode_skip,
-            self.has_inherit_row,
-            self.inherited_summary.as_deref(),
-            &self.models,
-            self.active_model.as_deref(),
-        );
-        let filter = self.search_editor.text();
-        let mut selection = Selection::new(items);
-        if !filter.trim().is_empty() {
-            selection.set_filter(&filter);
-        }
-        self.selection = selection;
-        self.list_scroll = None;
+    pub fn effort_is_number(&self) -> bool {
+        self.numeric_mode || self.highlighted_levels().is_empty()
     }
 
     pub fn highlighted_model(&self) -> Option<(&str, &ModelEntry)> {
@@ -101,6 +86,18 @@ impl ModelEffortPicker {
 
     pub fn in_effort_stage(&self) -> bool {
         self.stage == ModelEffortStage::ChooseEffort
+    }
+
+    pub fn active_editor_mut(&mut self) -> &mut Editor {
+        if self.in_effort_stage() {
+            &mut self.effort_editor
+        } else {
+            &mut self.search_editor
+        }
+    }
+
+    pub fn can_go_back_to_models(&self) -> bool {
+        self.in_effort_stage() && self.first_stage == ModelEffortStage::ChooseModel
     }
 
     pub fn back_to_models(&mut self) {
@@ -167,6 +164,7 @@ impl ModelEffortPicker {
             if self.effort_editor.text().trim().is_empty() {
                 self.effort_editor.set_text(&format_effort(self.effort));
             }
+            self.effort_editor.select_whole_text();
         }
     }
 

@@ -1,5 +1,5 @@
 use lh_e2e::fixtures::{TestFixture, wait_for_project_config_value};
-use lh_e2e::pty::{Pty, text_position, wait_for, wait_for_screen};
+use lh_e2e::pty::{Pty, focused_pane_column, wait_for, wait_for_screen};
 
 use super::configured_fixture;
 
@@ -57,7 +57,7 @@ fn open_extension_rows(fixture: &TestFixture) -> Pty {
     let mut pty = fixture.spawn_tui(120, 35);
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
-    wait_for(&mut pty, "Model + effort cascade");
+    wait_for(&mut pty, "API format");
     for _ in 0..4 {
         pty.write("\t").unwrap();
     }
@@ -65,7 +65,7 @@ fn open_extension_rows(fixture: &TestFixture) -> Pty {
     pty.write("\x1b[C").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x > 24),
+        |screen| focused_pane_column(screen).is_some_and(|x| x > 20),
         "extensions body",
     );
     pty.write("\x1b[B").unwrap();
@@ -75,7 +75,7 @@ fn open_extension_rows(fixture: &TestFixture) -> Pty {
 
 fn open_drawer(pty: &mut Pty) {
     pty.write("\r").unwrap();
-    wait_for(pty, "required field endpoint is not configured");
+    wait_for(pty, "! required");
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn leaving_extension_settings_unchanged_keeps_the_extension_enabled() {
     pty.write("\x1b").unwrap();
     wait_for_project_config_value(&fixture, "ext.mockconf.flag", Some("true"));
     let applied = wait_for(&mut pty, "applied mockconf");
-    assert!(!applied.contains("kept disabled"), "{applied}");
+    assert!(!applied.contains("stays off"), "{applied}");
     drop(pty);
     assert_eq!(status_line(&fixture), "[on] [needs-config]");
 }
@@ -105,7 +105,7 @@ fn rejected_number_is_reported_and_keeps_the_extension_enabled() {
     pty.write("99\r").unwrap();
     wait_for(&mut pty, "above maximum 10");
     pty.write("\x1b").unwrap();
-    wait_for(&mut pty, "limit not saved: value 599 is above maximum 10");
+    wait_for(&mut pty, "limit not saved: value 99 is above maximum 10");
     drop(pty);
     assert_eq!(status_line(&fixture), "[on] [needs-config]");
     assert_eq!(fixture.project_config_value("ext.mockconf.limit"), None);

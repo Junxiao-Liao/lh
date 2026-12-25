@@ -1,11 +1,9 @@
 pub(super) const SUMMARY: &str = "plans.summary";
-pub(super) const EMPTY: &str = "plans.empty";
+pub(super) const PROGRESS: &str = "plans.progress";
 pub(super) const EMPTY_CONTENT: &str = "plans.empty_content";
 pub(super) const CRUMB: &str = "plans.crumb";
-pub(super) const LIST_TITLE: &str = "plans.list_title";
 pub(super) const EDIT_TITLE: &str = "plans.edit_title";
 pub(super) const EMPTY_BODY: &str = "plans.empty_body";
-pub(super) const SHOWING: &str = "ui.showing_range";
 pub(super) const HINT_EDIT: &str = "plans.hint_edit";
 pub(super) const HINT_STATUS: &str = "plans.hint_status";
 pub(super) const HINT_PRIORITY: &str = "plans.hint_priority";

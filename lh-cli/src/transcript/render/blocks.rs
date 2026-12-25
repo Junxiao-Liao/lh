@@ -412,7 +412,7 @@ fn render_plan(
 ) -> Vec<RenderedLine> {
     let box_width = width.max(12);
     let inner_width = box_width.saturating_sub(4).max(1);
-    let header_text = crate::plans::header(entries);
+    let header_text = crate::plans::summary(entries);
     let mut content = Vec::new();
     for (segment, join) in wrap_with_joins(&header_text, inner_width) {
         content.push((

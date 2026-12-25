@@ -181,14 +181,11 @@ fn form_fields_use_standard_editing_keys_and_ctrl_u_is_unbound() {
     fixture.suppress_official_extensions();
     fixture.install_mock_provider("http://127.0.0.1:9");
     let mut pty = fixture.spawn_tui(100, 32);
-    wait_for(&mut pty, "Setup Checklist");
-    for _ in 0..5 {
-        pty.write("\x1b[B").unwrap();
-    }
-    pty.write("\r").unwrap();
-    wait_for(&mut pty, "Add your own extension");
+    wait_for(&mut pty, "Start chatting");
+    pty.write("\x1b[F\x1b[A\r").unwrap();
+    wait_for(&mut pty, "› add an extension");
     pty.write("\x1b[B\r").unwrap();
-    wait_for(&mut pty, "Create Starter Lua Extension");
+    wait_for(&mut pty, "[ Create ]");
 
     pty.write("alpha").unwrap();
     wait_for(&mut pty, "alpha");
@@ -269,21 +266,21 @@ fn typing_brief_mode_and_setup_removal_contracts_hold() {
     pty.write("mod").unwrap();
     let model_completion = wait_for_screen(
         &mut pty,
-        |s| s.contains("/model") && s.contains("search and select the session model"),
+        |s| s.contains("/model") && s.contains("choose the model"),
         "model completion",
     );
     assert!(model_completion.contains("enter run"));
     pty.write("\x1b\x7f\x7f\x7f\x7f/help\r").unwrap();
     let help = wait_for_screen(
         &mut pty,
-        |screen| screen.contains("keys & commands") && screen.contains("/login"),
+        |screen| screen.contains("lh › help") && screen.contains("/login"),
         "help overlay opens",
     );
     assert!(!help.contains("/setup"));
     pty.write("\x1b").unwrap();
     let closed = wait_for_screen(
         &mut pty,
-        |screen| !screen.contains("keys & commands"),
+        |screen| !screen.contains("lh › help"),
         "Esc closes help overlay",
     );
     assert!(status_line(&closed).contains("brief"));
@@ -297,13 +294,13 @@ fn typing_brief_mode_and_setup_removal_contracts_hold() {
     );
 
     pty.write("/model\r").unwrap();
-    wait_for(&mut pty, "type to filter");
+    wait_for(&mut pty, "model · Primary");
     pty.write("sonnet").unwrap();
     wait_for(&mut pty, "sonnet");
     pty.write("\x1b").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| !screen.contains("step 1 of 2"),
+        |screen| !screen.contains("model · Primary"),
         "Esc closes model picker",
     );
     pty.write("ok").unwrap();
@@ -311,7 +308,7 @@ fn typing_brief_mode_and_setup_removal_contracts_hold() {
 
     let empty = TestFixture::new("resume-esc");
     let mut resume_pty = empty.spawn_tui_with_args(&["resume", "--last"], &[], 80, 24);
-    wait_for(&mut resume_pty, "no previous sessions to resume");
+    wait_for(&mut resume_pty, "no earlier sessions");
     resume_pty.write("abc\x1b").unwrap();
     resume_pty.read_for(Duration::from_millis(120));
     resume_pty.write("\x1b").unwrap();
@@ -325,6 +322,6 @@ fn typing_brief_mode_and_setup_removal_contracts_hold() {
     unconfigured.suppress_official_extensions();
     unconfigured.install_mock_provider("http://127.0.0.1:9");
     let mut auto = unconfigured.spawn_tui(100, 32);
-    assert!(wait_for(&mut auto, "Setup Checklist").contains("1. Provider"));
+    assert!(wait_for(&mut auto, "Start chatting").contains("needs a model"));
     dismiss_setup(&mut auto);
 }

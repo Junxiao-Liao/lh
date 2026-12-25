@@ -19,7 +19,7 @@ fn wait_for_file_command(go: &str, finished: &str) -> String {
 
 fn open_extensions_page(pty: &mut Pty) {
     pty.write("/config\r").unwrap();
-    wait_for(pty, "Model & Effort Cascade");
+    wait_for(pty, "› config");
     pty.write("\t\t\t\t").unwrap();
     wait_for(pty, "Add your own extension");
 }
@@ -32,7 +32,7 @@ fn turn_off_last_extension(pty: &mut Pty) -> String {
         |s| {
             s.contains("(project)")
                 && s.lines()
-                    .any(|line| line.contains("mockweb") && line.contains("[off]"))
+                    .any(|line| line.contains("mockweb") && line.contains("○ off"))
         },
         "the switched off extension",
     )
@@ -40,7 +40,7 @@ fn turn_off_last_extension(pty: &mut Pty) -> String {
 
 fn close_config(pty: &mut Pty) {
     pty.write("\x1b").unwrap();
-    wait_for(pty, "enter open");
+    wait_for(pty, "▶ Extensions");
     pty.write("\x1b").unwrap();
     wait_for_screen(pty, |s| !s.contains("› config"), "config closes");
 }
@@ -125,7 +125,7 @@ fn a_background_command_survives_extension_changes_and_reload() {
     pty.write("START_COMMAND\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| s.contains("COMMAND_STARTED") && s.contains("Tasks (1)") && !turn_is_running(s),
+        |s| s.contains("COMMAND_STARTED") && s.contains("Tasks · 1 running") && !turn_is_running(s),
         "the command runs in the background",
     );
 
@@ -152,6 +152,8 @@ fn a_background_command_survives_extension_changes_and_reload() {
     wait_for(&mut pty, "reloaded");
 }
 
+const SPINNER: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
 #[test]
 fn a_reload_waits_for_a_side_question_that_outlives_the_turn() {
     let fixture = TestFixture::new("config-reload-side");
@@ -175,7 +177,11 @@ fn a_reload_waits_for_a_side_question_that_outlives_the_turn() {
     wait_for(&mut pty, "SIDE_ANSWER");
     pty.read_for(Duration::from_secs(3));
     server.release_holds();
-    wait_for(&mut pty, "Answer · done");
+    wait_for_screen(
+        &mut pty,
+        |s| s.contains("SIDE_ANSWER") && !s.contains(SPINNER),
+        "the side question is answered",
+    );
     pty.write("\x1b").unwrap();
     let transcript = wait_for(&mut pty, "FIRST_REPLY");
     assert!(transcript.contains("reloaded"), "{transcript}");

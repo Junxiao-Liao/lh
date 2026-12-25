@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use lh_e2e::fixtures::{OFFICIAL_EXTENSION_NAMES, TestFixture};
+use lh_e2e::fixtures::{OFFICIAL_EXTENSION_NAMES, TestFixture, wait_for_project_config_value};
 use lh_e2e::mock_llm::MockChatServer;
 use lh_e2e::pty::{
     line_containing, status_line, visible, wait_for, wait_for_screen, wait_for_visible,
@@ -12,19 +12,10 @@ use super::{configured_fixture, dismiss_setup, wait_for_exported_transcript};
 fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
     let fixture = TestFixture::new("start");
     let mut pty = fixture.spawn_tui(80, 24);
-    let onboarding_output = wait_for(&mut pty, "Setup Checklist");
-    assert!(onboarding_output.contains("lh") && onboarding_output.contains("setup"));
-    assert!(
-        onboarding_output.contains("1. Provider") && onboarding_output.contains("Start chatting")
-    );
+    let onboarding_output = wait_for(&mut pty, "Start chatting");
+    assert!(onboarding_output.contains("lh › setup"));
+    assert!(onboarding_output.contains("needs a provider and a model"));
     assert!(!onboarding_output.contains("Quick Start"));
-
-    pty.write("\t").unwrap();
-    assert!(wait_for(&mut pty, "Choose your primary model").contains("tab steps"));
-    pty.write("\x1b[Z").unwrap();
-    assert!(wait_for(&mut pty, "Connect a provider").contains("tab steps"));
-    pty.write("\x1b").unwrap();
-    wait_for(&mut pty, "Setup Checklist");
     let output = dismiss_setup(&mut pty);
     assert!(output.contains("▶") && output.contains("/model"));
     assert!(!output.contains("f1 help"));
@@ -41,7 +32,7 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
 }
 
 #[test]
-fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
+fn setup_opens_every_step_and_saves_only_what_is_chosen() {
     let fixture = TestFixture::new("setup-traversal");
     fixture.suppress_official_extensions();
     fixture.install_no_auth_provider_with_model_count_and_url_thinking(
@@ -50,65 +41,65 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
         false,
     );
     let mut pty = fixture.spawn_tui(80, 24);
-    let hub = wait_for(&mut pty, "Setup Checklist");
+    let hub = wait_for(&mut pty, "Start chatting");
     assert!(
-        hub.contains("mock (connected)")
-            && !hub.contains("/setup")
-            && hub.contains("Start chatting")
+        line_containing(&hub, "Provider").is_some_and(|row| row.contains("mock"))
+            && !hub.contains("/setup"),
+        "{hub}"
     );
 
-    pty.write("\r").unwrap();
-    let provider = wait_for(&mut pty, "Connect a provider");
-    assert!(provider.contains("Sign in to an installed provider") && provider.contains("ctrl+s"));
+    pty.write("\x1b[A\r").unwrap();
+    wait_for(&mut pty, "+ Add custom provider");
     pty.write("\x1b").unwrap();
-    wait_for(&mut pty, "Setup Checklist");
+    wait_for(&mut pty, "Start chatting");
 
     pty.write("\x1b[B\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| s.contains("Choose your primary model") && s.contains("m1"),
-        "model sub-page catalog",
+        |s| s.contains("model · Primary") && s.contains("m1  mock"),
+        "the models of the provider",
     );
     pty.write("\x1b").unwrap();
-    wait_for(&mut pty, "Setup Checklist");
+    wait_for(&mut pty, "Start chatting");
 
     pty.write("\x1b[B\r").unwrap();
-    assert!(wait_for(&mut pty, "Review permission mode").contains("manual"));
+    wait_for(&mut pty, "● manual");
     pty.write("\x1b[B\x1b").unwrap();
-    assert!(!wait_for(&mut pty, "Setup Checklist").contains("Saved: permission mode updated"));
+    let kept = wait_for(&mut pty, "Start chatting");
+    assert!(
+        line_containing(&kept, "Approval mode").is_some_and(|row| row.contains("manual")),
+        "Esc keeps the mode: {kept}"
+    );
     pty.write("\r").unwrap();
-    wait_for(&mut pty, "Review permission mode");
-    pty.write("\r").unwrap();
-    wait_for(&mut pty, "Saved: permission mode updated");
+    wait_for(&mut pty, "● manual");
+    pty.write("\x1b[B\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |s| line_containing(s, "Approval mode").is_some_and(|row| row.contains("allow_edits")),
+        "Enter saves the mode",
+    );
+    wait_for_project_config_value(&fixture, "approval.mode", Some("allow_edits"));
 
     pty.write("\x1b[B\r").unwrap();
-    assert!(wait_for(&mut pty, "Choose file editing mode").contains("exact"));
+    wait_for(&mut pty, "● exact");
     pty.write("\x1b").unwrap();
-    wait_for(&mut pty, "Setup Checklist");
+    wait_for(&mut pty, "Start chatting");
 
     pty.write("\x1b[B\r").unwrap();
-    let subagents = wait_for(&mut pty, "Subagent availability");
-    assert!(subagents.contains("General subagent") && !subagents.contains("external ACP"));
-    pty.write("\x1b").unwrap();
-    wait_for(&mut pty, "Setup Checklist");
-
-    pty.write("\x1b[B\r").unwrap();
-    let extensions = wait_for(&mut pty, "Add your own extension");
+    let extensions = wait_for(&mut pty, "› add an extension");
     for label in [
-        "Custom LLM Provider",
-        "Starter Lua Extension",
-        "Install existing extension",
+        "Model provider",
+        "New Lua extension",
+        "Install",
         "Build with lh",
     ] {
         assert!(extensions.contains(label), "missing {label}");
     }
     pty.write("\t").unwrap();
     pty.read_for(Duration::from_millis(120));
-    assert!(
-        line_containing(&pty.screen_text(), "Custom LLM Provider").is_some_and(|l| l.contains('▶'))
-    );
+    assert!(line_containing(&pty.screen_text(), "Model provider").is_some_and(|l| l.contains('▶')));
     pty.write("\x1b").unwrap();
-    wait_for(&mut pty, "Setup Checklist");
+    wait_for(&mut pty, "Start chatting");
 }
 
 #[test]
@@ -121,21 +112,18 @@ fn setup_extension_hub_creates_starter_lua_extension_from_form() {
         false,
     );
     let mut pty = fixture.spawn_tui(80, 24);
-    wait_for(&mut pty, "Setup Checklist");
-    for _ in 0..5 {
-        pty.write("\x1b[B").unwrap();
-    }
-    pty.write("\r").unwrap();
-    wait_for(&mut pty, "Add your own extension");
+    wait_for(&mut pty, "Start chatting");
+    pty.write("\x1b[F\x1b[A\r").unwrap();
+    wait_for(&mut pty, "› add an extension");
     pty.write("\x1b[B\r").unwrap();
-    let form = wait_for(&mut pty, "Create Starter Lua Extension");
+    let form = wait_for(&mut pty, "[ Create ]");
     assert!(form.contains("↑↓") && !form.contains("ctrl+enter"));
     pty.write("pty_tool").unwrap();
     for _ in 0..6 {
         pty.write("\x1b[B").unwrap();
     }
     pty.write("\r").unwrap();
-    assert!(wait_for(&mut pty, "extension pty_tool ready").contains("Add your own extension"));
+    assert!(wait_for(&mut pty, "extension pty_tool ready").contains("› add an extension"));
     let manifest = fixture
         .roots()
         .global_extensions_dir()
@@ -158,7 +146,7 @@ fn setup_extension_hub_creates_starter_lua_extension_from_form() {
 fn slash_help_opens_the_help_view_and_esc_closes_it() {
     let fixture = TestFixture::new("help");
     let mut pty = fixture.spawn_tui(80, 24);
-    wait_for(&mut pty, "Setup Checklist");
+    wait_for(&mut pty, "Start chatting");
     dismiss_setup(&mut pty);
     pty.write("/help\r").unwrap();
     let output = visible(&wait_for_screen(
@@ -166,31 +154,22 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
         |s| visible(s).contains("/login(/connect)"),
         "help login alias",
     ));
-    assert!(
-        output.contains("/effort(/thinking)")
-            && output.contains("/resume(/session)")
-            && output.contains("/skills")
-    );
-    pty.write("\x1b[6~\x1b[6~").unwrap();
-    let scrolled = wait_for_visible(&mut pty, "cycle approval mode");
+    assert!(output.contains("/effort(/thinking)") && output.contains("nextapprovalmode"));
+    pty.write("\x1b[F").unwrap();
+    let scrolled = wait_for_visible(&mut pty, "/reload");
+    assert!(scrolled.contains("/resume(/session)") && scrolled.contains("/skills"));
     assert!(!scrolled.contains("wordleft") && !scrolled.contains("deletebackward"));
     pty.write("\x1b").unwrap();
-    wait_for_screen(
-        &mut pty,
-        |s| !s.contains("keys & commands"),
-        "Esc closes help",
-    );
+    wait_for_screen(&mut pty, |s| !s.contains("lh › help"), "Esc closes help");
     pty.write("z").unwrap();
     wait_for_visible(&mut pty, "z");
     pty.write("?").unwrap();
     assert!(
         !wait_for_screen(&mut pty, |s| s.contains("z?"), "? inserted as text")
-            .contains("keys & commands")
+            .contains("lh › help")
     );
     pty.write("\x1bOP!").unwrap();
-    assert!(
-        !wait_for_screen(&mut pty, |s| s.contains("z?!"), "F1 ignored").contains("keys & commands")
-    );
+    assert!(!wait_for_screen(&mut pty, |s| s.contains("z?!"), "F1 ignored").contains("lh › help"));
 }
 
 #[test]
@@ -225,19 +204,19 @@ fn btw_login_resume_and_export_work() {
     pty.write("/btw hello\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("Answer ·") && screen.contains("BTW_REPLY"),
+        |screen| screen.contains("lh › btw") && screen.contains("BTW_REPLY"),
         "side question answer",
     );
     pty.write("\r").unwrap();
     pty.read_for(Duration::from_millis(250));
-    assert!(pty.screen_text().contains("Answer ·"));
+    assert!(pty.screen_text().contains("lh › btw"));
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Quick Start");
 
     pty.write("/login\r").unwrap();
-    assert_eq!(wait_for(&mut pty, "mock").matches("● active").count(), 1);
+    assert_eq!(wait_for(&mut pty, "mock").matches('┏').count(), 1);
     pty.write("\r").unwrap();
-    assert!(wait_for(&mut pty, "ready to use").contains("press Esc to close"));
+    wait_for(&mut pty, "mock needs no key");
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Quick Start");
 
@@ -260,16 +239,12 @@ fn btw_login_resume_and_export_work() {
     pty.write("/resume\r").unwrap();
     let resume = wait_for_screen(
         &mut pty,
-        |s| visible(s).contains("msgs") && visible(s).contains("open"),
+        |s| visible(s).contains("messages") && visible(s).contains("lh›resume"),
         "resume metadata",
     );
-    assert!(visible(&resume).contains("now") || visible(&resume).contains("mago"));
+    assert!(resume.contains("● open"), "{resume}");
     pty.write("\x1b").unwrap();
-    wait_for_screen(
-        &mut pty,
-        |s| !s.contains("type to filter sessions"),
-        "close resume",
-    );
+    wait_for_screen(&mut pty, |s| !s.contains("lh › resume"), "close resume");
     pty.write("/export\r").unwrap();
     let exported = wait_for_exported_transcript(&mut pty, &fixture.exports_dir());
     let markdown = std::fs::read_to_string(exported).unwrap();

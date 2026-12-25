@@ -43,14 +43,14 @@ async fn subagent_sessions_never_push_user_sessions_out_of_the_limit() {
 
     let preview = lh_stdout(&fixture, &["storage", "prune", "--dry-run"]);
     assert!(
-        preview.contains("would remove 1 sessions, 2 child sessions"),
+        preview.contains("would free ") && preview.contains(": sessions 1, subagent sessions 2"),
         "preview:\n{preview}"
     );
     assert_eq!(fixture.session_ids(), stored, "a dry run removes nothing");
 
     let pruned = lh_stdout(&fixture, &["storage", "prune"]);
     assert!(
-        pruned.contains(": 1 sessions, 2 child sessions"),
+        pruned.contains(": sessions 1, subagent sessions 2"),
         "pruned:\n{pruned}"
     );
     assert_eq!(
@@ -84,7 +84,7 @@ async fn recent_subagent_work_keeps_the_whole_old_conversation() {
 
     let pruned = lh_stdout(&fixture, &["storage", "prune"]);
     assert!(
-        pruned.contains(": 1 sessions, 1 child sessions"),
+        pruned.contains(": sessions 1, subagent sessions 1"),
         "pruned:\n{pruned}"
     );
     assert_eq!(
@@ -107,7 +107,7 @@ async fn storage_status_counts_subagent_sessions_apart_from_user_sessions() {
 
     let status = lh_stdout(&fixture, &["storage", "status"]);
     assert!(
-        status.contains("sessions 2, child sessions 3"),
+        status.contains("sessions 2, subagent sessions 3"),
         "status:\n{status}"
     );
 }

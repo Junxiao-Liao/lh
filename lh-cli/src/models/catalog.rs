@@ -1,13 +1,13 @@
 use lh_core::api::models::{
     CatalogFetcher, Credential, CredentialStore, ModelEntry, ProviderDeclaration, ProviderSet,
-    auth_headers,
+    Secret, auth_headers,
 };
 use lh_core::api::storage::TimestampMs;
 use rust_i18n::t;
 use tokio::task::JoinSet;
 
 #[derive(Clone, Debug)]
-pub struct LoadedModelCatalog {
+pub struct ModelCatalog {
     pub entries: Vec<(String, ModelEntry)>,
     pub providers: Vec<String>,
     pub warnings: Vec<String>,
@@ -19,7 +19,20 @@ pub async fn load_models(
     credentials: &CredentialStore,
     now: TimestampMs,
 ) -> Result<Vec<ModelEntry>, String> {
-    let headers = resolve_catalog_headers(declaration, credentials).await;
+    let credential = saved_credential(declaration, credentials).await;
+    fetch_models(fetcher, declaration, credential.as_ref(), now).await
+}
+
+async fn fetch_models(
+    fetcher: &CatalogFetcher,
+    declaration: &ProviderDeclaration,
+    credential: Option<&Credential>,
+    now: TimestampMs,
+) -> Result<Vec<ModelEntry>, String> {
+    let headers = credential.map_or_else(
+        || declaration.extra_headers.clone(),
+        |credential| auth_headers(declaration, credential),
+    );
     fetcher
         .fetch(declaration, headers, now)
         .await
@@ -32,7 +45,7 @@ pub async fn load_all_models(
     credentials: &CredentialStore,
     provider_filter: Option<&str>,
     now: TimestampMs,
-) -> LoadedModelCatalog {
+) -> ModelCatalog {
     let mut declarations: Vec<ProviderDeclaration> = providers
         .declarations()
         .filter(|decl| provider_filter.is_none_or(|wanted| decl.id.eq_ignore_ascii_case(wanted)))
@@ -47,29 +60,30 @@ pub async fn load_all_models(
         let credentials = credentials.clone();
         set.spawn(async move {
             let id = declaration.id.clone();
-            let result = load_models(&fetcher, &declaration, &credentials, now).await;
-            (index, id, result)
+            let credential = saved_credential(&declaration, &credentials).await;
+            let result = fetch_models(&fetcher, &declaration, credential.as_ref(), now).await;
+            (index, id, credential.is_some(), result)
         });
     }
 
-    let mut ordered: Vec<(usize, String, Result<Vec<ModelEntry>, String>)> = Vec::new();
+    let mut ordered = Vec::new();
     while let Some(joined) = set.join_next().await {
         if let Ok(item) = joined {
             ordered.push(item);
         }
     }
-    ordered.sort_by_key(|(index, _, _)| *index);
+    ordered.sort_by_key(|(index, ..)| *index);
 
     let mut entries = Vec::new();
     let mut warnings = Vec::new();
-    for (_, provider_id, result) in ordered {
+    for (_, provider_id, is_connected, result) in ordered {
         match result {
             Ok(models) => {
                 for model in models {
                     entries.push((provider_id.clone(), model));
                 }
             }
-            Err(error) => {
+            Err(error) if is_connected => {
                 warnings.push(
                     t!(
                         super::strings::CATALOG_WARNING,
@@ -79,39 +93,35 @@ pub async fn load_all_models(
                     .to_string(),
                 );
             }
+            Err(_) => {}
         }
     }
 
-    LoadedModelCatalog {
+    ModelCatalog {
         entries,
         providers: loaded_providers,
         warnings,
     }
 }
 
-async fn resolve_catalog_headers(
+async fn saved_credential(
     declaration: &ProviderDeclaration,
     credentials: &CredentialStore,
-) -> Vec<(String, String)> {
+) -> Option<Credential> {
     if declaration.auth.is_none() {
-        return auth_headers(declaration, &Credential::None);
+        return Some(Credential::None);
     }
     if let Ok(Some(credential)) = credentials
         .get(&declaration.id, declaration.auth.method_name())
         .await
     {
-        return auth_headers(declaration, &credential);
+        return Some(credential);
     }
-    if let Some(env_name) = declaration.auth.env_var_name(&declaration.id)
-        && let Ok(env_val) = std::env::var(&env_name)
-        && !env_val.trim().is_empty()
-    {
-        return auth_headers(
-            declaration,
-            &Credential::ApiKey {
-                api_key: lh_core::api::models::Secret::new(env_val),
-            },
-        );
-    }
-    declaration.extra_headers.clone()
+    let variable = declaration.auth.env_var_name(&declaration.id)?;
+    std::env::var(variable)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| Credential::ApiKey {
+            api_key: Secret::new(value),
+        })
 }

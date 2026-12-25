@@ -1,255 +1,113 @@
 use lh_core::api::models::WireProtocol;
 
-use super::smallest_allowed_number;
 use crate::{
     composer::Editor,
     config::{
-        key_catalog::wire_protocol_options,
-        model::{ConfigEdit, ConfigOutcome, ConfigPane, ConfigRoute},
+        extension_drawer::ExtensionConfigApply,
+        model::{ConfigEdit, ConfigOutcome, ConfigPane},
+        number_settings::NumberSetting,
         strings,
         surface::ConfigSurface,
     },
-    models::{ModelEffortCommit, format_effort},
-    selection::Selection,
+    ui::tr,
 };
 
 impl ConfigSurface {
     pub fn edit_input(&mut self, text: &str) {
         self.editor_scroll = None;
         let cleaned = text.replace(['\r', '\n'], "");
-        match &mut self.edit {
-            Some(ConfigEdit::Value { editor, .. })
-            | Some(ConfigEdit::NewModelProtocol { editor }) => {
-                editor.insert(&cleaned);
-            }
-            Some(ConfigEdit::ModelProtocolChoice {
-                selection,
-                filter_editor,
-                ..
-            }) => {
-                filter_editor.insert(&cleaned);
-                selection.set_filter(&filter_editor.text());
-            }
-            Some(ConfigEdit::ModelEffort(picker)) => {
-                crate::models::handle_model_effort_paste(picker, &cleaned);
-                if picker.in_model_stage() {
-                    self.model_list_scroll = None;
-                }
-            }
-            Some(ConfigEdit::ExtensionDrawer(drawer)) => {
-                if let Some(editor) = &mut drawer.editor {
-                    editor.insert(&cleaned);
-                }
-            }
-            _ => {}
+        if let Some(ConfigEdit::ModelEffort(picker)) = &mut self.edit {
+            crate::models::handle_model_effort_paste(picker, &cleaned);
+            self.model_list_scroll = None;
+        } else if let Some(editor) = self.active_editor_mut() {
+            editor.insert(&cleaned);
         }
     }
 
     pub fn edit_backspace(&mut self) {
         self.editor_scroll = None;
-        match &mut self.edit {
-            Some(ConfigEdit::Value { editor, .. })
-            | Some(ConfigEdit::NewModelProtocol { editor }) => {
-                editor.backspace();
-            }
-            Some(ConfigEdit::ModelProtocolChoice {
-                selection,
-                filter_editor,
-                ..
-            }) => {
-                filter_editor.backspace();
-                selection.set_filter(&filter_editor.text());
-            }
-            Some(ConfigEdit::ModelEffort(picker)) => {
-                if picker.in_effort_stage() {
-                    picker.effort_backspace();
-                } else {
-                    picker.filter_backspace();
-                    self.model_list_scroll = None;
-                }
-            }
-            Some(ConfigEdit::ExtensionDrawer(drawer)) => {
-                if let Some(editor) = &mut drawer.editor {
-                    editor.backspace();
-                }
-            }
-            _ => {}
-        }
-    }
-
-    pub fn active_editor(&self) -> Option<&Editor> {
-        match &self.edit {
-            Some(ConfigEdit::Value { editor, .. })
-            | Some(ConfigEdit::NewModelProtocol { editor }) => Some(editor),
-            Some(ConfigEdit::ModelProtocolChoice { filter_editor, .. }) => Some(filter_editor),
-            Some(ConfigEdit::ModelEffort(picker)) => {
-                if picker.in_effort_stage() {
-                    Some(&picker.effort_editor)
-                } else {
-                    Some(&picker.search_editor)
-                }
-            }
-            Some(ConfigEdit::ExtensionDrawer(drawer)) => drawer.editor.as_ref(),
-            Some(ConfigEdit::ConfirmRevoke(_)) => None,
-            None => None,
+        if let Some(editor) = self.active_editor_mut() {
+            editor.backspace();
         }
     }
 
     pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
-        match &mut self.edit {
-            Some(ConfigEdit::Value { editor, .. })
-            | Some(ConfigEdit::NewModelProtocol { editor }) => Some(editor),
-            Some(ConfigEdit::ModelProtocolChoice { filter_editor, .. }) => Some(filter_editor),
-            Some(ConfigEdit::ModelEffort(picker)) => {
-                if picker.in_effort_stage() {
-                    Some(&mut picker.effort_editor)
-                } else {
-                    Some(&mut picker.search_editor)
-                }
+        match self.edit.as_mut()? {
+            ConfigEdit::Value { editor, .. } | ConfigEdit::NewModelProtocol { editor } => {
+                Some(editor)
             }
-            Some(ConfigEdit::ExtensionDrawer(drawer)) => drawer.editor.as_mut(),
-            Some(ConfigEdit::ConfirmRevoke(_)) => None,
-            None => None,
+            ConfigEdit::ModelEffort(picker) => Some(picker.active_editor_mut()),
+            ConfigEdit::ExtensionDrawer(drawer) => drawer.editor.as_mut(),
+            ConfigEdit::ConfirmRevoke(_) => None,
         }
     }
 
     pub fn confirm_edit(&mut self) -> ConfigOutcome {
-        if matches!(self.edit, Some(ConfigEdit::ModelEffort(_))) {
-            self.model_list_scroll = None;
-        }
         match self.edit.take() {
             Some(ConfigEdit::NewModelProtocol { editor }) => {
-                let model_ref = editor.text().trim().to_owned();
-                if model_ref.is_empty() {
-                    return ConfigOutcome::None;
-                }
-                let options = wire_protocol_options();
-                let mut selection = Selection::new(options);
-                selection.select_position(1);
-                self.edit = Some(ConfigEdit::ModelProtocolChoice {
-                    model_ref,
-                    selection,
-                    filter_editor: Editor::new(),
-                });
+                self.choose_format_for_model(editor);
                 ConfigOutcome::None
             }
-            Some(ConfigEdit::ModelProtocolChoice {
-                model_ref,
-                selection,
-                filter_editor,
-            }) => {
-                let Some(value) = selection.selected_item().and_then(WireProtocol::parse) else {
-                    self.edit = Some(ConfigEdit::ModelProtocolChoice {
-                        model_ref,
-                        selection,
-                        filter_editor,
-                    });
-                    return ConfigOutcome::None;
-                };
-                if value == WireProtocol::Auto {
-                    ConfigOutcome::ClearModelProtocol {
-                        model_ref,
-                        scope: self.target_scope,
-                    }
-                } else {
-                    ConfigOutcome::SetModelProtocol {
-                        model_ref,
-                        protocol: value,
-                        scope: self.target_scope,
-                    }
-                }
-            }
-            Some(ConfigEdit::Value { key, label, editor }) => {
-                if let Some(smallest) = smallest_allowed_number(&key) {
-                    let trimmed = editor.text().trim().to_owned();
-                    if trimmed.is_empty() {
-                        return ConfigOutcome::Reset {
-                            key,
-                            scope: self.target_scope,
-                        };
-                    }
-                    if !trimmed
-                        .parse::<u64>()
-                        .is_ok_and(|number| number >= smallest)
-                    {
-                        self.message = Some(crate::ui::tr_replace(
-                            strings::MESSAGE_EXPECTED_NUMBER,
-                            &[("{smallest}", &smallest.to_string())],
-                        ));
-                        self.message_is_error = true;
-                        self.edit = Some(ConfigEdit::Value { key, label, editor });
-                        return ConfigOutcome::None;
-                    }
-                    return ConfigOutcome::Write {
-                        key,
-                        value: trimmed,
-                        scope: self.target_scope,
-                    };
-                }
-                ConfigOutcome::Write {
-                    key,
-                    value: editor.text(),
-                    scope: self.target_scope,
-                }
-            }
-            Some(ConfigEdit::ModelEffort(picker)) => self.confirm_model_effort(*picker),
+            Some(ConfigEdit::Value { key, editor }) => self.confirm_value(key, editor),
             Some(ConfigEdit::ExtensionDrawer(mut drawer)) => {
                 drawer.activate_field();
                 self.edit = Some(ConfigEdit::ExtensionDrawer(drawer));
                 ConfigOutcome::None
             }
             Some(ConfigEdit::ConfirmRevoke(entry)) => ConfigOutcome::Revoke(entry),
-            None => ConfigOutcome::None,
+            Some(ConfigEdit::ModelEffort(_)) | None => ConfigOutcome::None,
         }
     }
 
-    fn confirm_model_effort(
-        &mut self,
-        mut picker: crate::models::ModelEffortPicker,
-    ) -> ConfigOutcome {
-        if picker.advance_to_effort_for_commit() {
-            self.edit = Some(ConfigEdit::ModelEffort(Box::new(picker)));
-            return ConfigOutcome::None;
+    fn choose_format_for_model(&mut self, editor: Editor) {
+        let model_ref = editor.text().trim().to_owned();
+        let names_a_model = model_ref
+            .split_once('/')
+            .is_some_and(|(provider, model)| !provider.is_empty() && !model.is_empty());
+        if names_a_model {
+            self.open_inline_model_protocol_choice(model_ref, WireProtocol::Auto);
+        } else {
+            self.show_error(tr(strings::MESSAGE_EXPECTED_MODEL));
+            self.edit = Some(ConfigEdit::NewModelProtocol { editor });
         }
-        match picker.commit() {
-            Some(ModelEffortCommit::Inherit { slot }) => ConfigOutcome::ResetSlot {
-                slot,
-                scope: picker.scope,
-            },
-            Some(ModelEffortCommit::Set {
-                slot,
-                model,
-                effort,
-                ..
-            }) => ConfigOutcome::WriteMany {
-                entries: vec![
-                    (slot.model_key().to_owned(), model),
-                    (slot.effort_key().to_owned(), format_effort(effort)),
-                ],
-                scope: picker.scope,
+    }
+
+    fn confirm_value(&mut self, key: String, editor: Editor) -> ConfigOutcome {
+        let scope = self.target_scope;
+        let text = editor.text();
+        let Some(setting) = NumberSetting::of(&key) else {
+            return ConfigOutcome::Write {
+                key,
+                value: text,
+                scope,
+            };
+        };
+        if text.trim().is_empty() {
+            return ConfigOutcome::Reset { key, scope };
+        }
+        match setting.parse(&text) {
+            Some(number) => ConfigOutcome::Write {
+                key,
+                value: number.to_string(),
+                scope,
             },
             None => {
-                self.edit = Some(ConfigEdit::ModelEffort(Box::new(picker)));
+                self.show_error(setting.expected());
+                self.edit = Some(ConfigEdit::Value { key, editor });
                 ConfigOutcome::None
             }
         }
     }
 
-    pub fn cancel(&mut self) -> ConfigOutcome {
-        self.cancel_with_split(false)
-    }
-
-    pub fn cancel_with_split(&mut self, is_split: bool) -> ConfigOutcome {
-        if matches!(self.edit, Some(ConfigEdit::ModelEffort(_))) {
-            self.model_list_scroll = None;
-        }
+    pub fn cancel(&mut self, is_split: bool) -> ConfigOutcome {
+        self.model_list_scroll = None;
+        self.editor_scroll = None;
         match self.edit.take() {
             Some(ConfigEdit::ExtensionDrawer(mut drawer)) => {
                 if drawer.close_inner_layer() {
                     self.edit = Some(ConfigEdit::ExtensionDrawer(drawer));
                     return ConfigOutcome::None;
                 }
-                self.editor_scroll = None;
                 return drawer
                     .finish_on_exit()
                     .map_or(ConfigOutcome::None, ConfigOutcome::ApplyExtensionConfig);
@@ -257,28 +115,18 @@ impl ConfigSurface {
             Some(_) => return ConfigOutcome::None,
             None => {}
         }
-        match &self.route {
-            ConfigRoute::Page(page) => {
-                if self.onboarding_entry_page == Some(*page) {
-                    return ConfigOutcome::Close;
-                }
-                if is_split {
-                    if self.pane == ConfigPane::Body {
-                        self.pane = ConfigPane::Rail;
-                        ConfigOutcome::None
-                    } else {
-                        ConfigOutcome::Close
-                    }
-                } else {
-                    self.route = ConfigRoute::Hub;
-                    self.pane = ConfigPane::Rail;
-                    self.reset_scroll_offsets();
-                    self.rebuild_items(0);
-                    self.sync_hub_selection_to_rail();
-                    ConfigOutcome::None
-                }
-            }
-            ConfigRoute::Hub => ConfigOutcome::Close,
+        if self.pane == ConfigPane::Rail {
+            return ConfigOutcome::Close;
         }
+        self.leave_page(is_split);
+        ConfigOutcome::None
+    }
+
+    pub fn finish_open_edits(self) -> Option<ExtensionConfigApply> {
+        let Some(ConfigEdit::ExtensionDrawer(mut drawer)) = self.edit else {
+            return None;
+        };
+        while drawer.close_inner_layer() {}
+        drawer.finish_on_exit()
     }
 }

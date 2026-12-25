@@ -122,10 +122,10 @@ fn cancelling_a_background_child_in_the_dock_stops_it_and_tells_the_parent() {
     );
 
     pty.write("\x1b[B").unwrap();
-    let dock = wait_for(&mut pty, "x cancel");
+    let dock = wait_for(&mut pty, "x stop");
     assert!(dock.contains("running"), "{dock}");
     pty.write("x").unwrap();
-    wait_for(&mut pty, "interrupted (resumable)");
+    wait_for(&mut pty, "dock child  interrupted");
     wait_for(&mut pty, "r resume");
     assert_eq!(child_state(&fixture), "interrupted|1");
 
@@ -171,7 +171,7 @@ fn long_failure_reason_wraps_in_the_dock_and_is_complete_in_the_child_view() {
     let dock = wait_for(&mut pty, "r resume");
     let rows: Vec<&str> = dock
         .lines()
-        .skip_while(|row| !row.contains("Tasks (1)"))
+        .skip_while(|row| !row.contains("Tasks · 1 failed"))
         .collect();
     let first = rows
         .iter()
@@ -201,7 +201,7 @@ fn a_running_subagent_is_shown_as_running_and_not_as_interrupted() {
     pty.write("delegate\r").unwrap();
     server.wait_for_requests(3, Duration::from_secs(8));
     pty.write("\x1b[B").unwrap();
-    wait_for(&mut pty, "enter inspect");
+    wait_for(&mut pty, "enter open");
     pty.write("\r").unwrap();
     let child = wait_for_screen(
         &mut pty,
@@ -248,18 +248,20 @@ fn background_commands_are_stopped_in_the_dock_and_the_model_is_told() {
         "the turn ended",
     );
     pty.write("/fork\r").unwrap();
-    wait_for(&mut pty, "cannot copy the conversation while tasks run");
+    wait_for(&mut pty, "stop the running tasks or wait for them first");
     pty.write("/new\r").unwrap();
-    wait_for(&mut pty, "cancel the running tasks before switching");
+    pty.read_for(Duration::from_millis(300));
+    wait_for(&mut pty, "stop the running tasks or wait for them first");
+    assert_eq!(fixture.session_ids().len(), 1);
 
     pty.write("\x1b[B").unwrap();
-    wait_for(&mut pty, "x cancel");
+    wait_for(&mut pty, "x stop");
     pty.write("\x1b[Bx").unwrap();
     wait_for(&mut pty, "FIRST_GONE");
     let told = server.captured_requests().pop().unwrap();
     assert!(told.contains("was stopped by the user: wait 302"), "{told}");
 
-    click_text(&mut pty, "x cancel");
+    click_text(&mut pty, "x stop");
     let ended = wait_for_screen(
         &mut pty,
         |screen| screen.contains("SECOND_GONE") && !screen.contains("Tasks ("),

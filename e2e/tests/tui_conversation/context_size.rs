@@ -86,7 +86,7 @@ fn the_size_of_the_context_follows_a_stopped_answer_and_a_step_back() {
     );
 
     pty.write("/tree\r").unwrap();
-    wait_for(&mut pty, "Conversation Tree");
+    wait_for(&mut pty, "lh › tree");
     pty.write("\x1b[A\x1b[A\r").unwrap();
     wait_for(&mut pty, "conversation rewound");
     wait_for(&mut pty, "ctx 25%");
@@ -133,8 +133,16 @@ fn the_window_of_a_model_from_another_provider_is_shown_at_once() {
     pty.write("first question\r").unwrap();
     wait_for_end_of_turn(&mut pty, "FIRST_ANSWER");
     wait_for(&mut pty, "ctx 25% 8.1k/33k");
-    pty.write("/model\r").unwrap();
-    wait_for(&mut pty, "type to filter");
-    pty.write("wide\r").unwrap();
+    pty.write("/model wide\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen
+                .lines()
+                .any(|line| line.contains('▶') && line.contains("wide") && !line.contains("/model"))
+        },
+        "the model of the other provider is selected",
+    );
+    pty.write("\r").unwrap();
     wait_for(&mut pty, "ctx 12% 8.1k/66k");
 }

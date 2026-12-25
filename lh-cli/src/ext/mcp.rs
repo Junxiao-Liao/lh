@@ -258,7 +258,6 @@ async fn run_mcp_import(
     }
     Ok(t!(
         MCP_IMPORTED,
-        count = names.len().to_string(),
         scope = scope.as_str(),
         names = names.join(", ").as_str()
     )

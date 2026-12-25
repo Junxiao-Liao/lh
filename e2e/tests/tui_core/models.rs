@@ -4,8 +4,8 @@ use lh_e2e::fixtures::{
     TestFixture, wait_for_project_config_condition, wait_for_project_config_value,
 };
 use lh_e2e::pty::{
-    line_containing, mouse_click, mouse_drag, mouse_wheel_down, status_line, text_position,
-    thumb_position, wait_for, wait_for_screen,
+    Pty, focused_pane_column, line_containing, mouse_click, mouse_drag, mouse_wheel_down,
+    status_line, text_position, thumb_position, wait_for, wait_for_screen,
 };
 
 use super::configured_fixture;
@@ -27,17 +27,17 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
         &mut pty,
         |s| {
             s.lines()
-                .any(|l| l.contains("m1") && l.contains("reasoning"))
+                .any(|l| l.contains("m1") && l.contains("low/medium/high"))
         },
         "model picker",
     );
     pty.write("\r").unwrap();
-    let effort = wait_for(&mut pty, "step 2 of 2");
+    let effort = wait_for(&mut pty, "esc back to models");
     assert!(effort.contains("←→") && !effort.contains("←→/↑↓"));
     pty.write("\x1b[B\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| !s.contains("step 2 of 2") && !s.contains("type to filter"),
+        |s| !s.contains("model · Primary"),
         "effort commit",
     );
     wait_for_project_config_value(&fixture, "thinking", Some("0"));
@@ -51,16 +51,16 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
         &mut pty,
         |s| {
             s.lines()
-                .any(|l| l.contains("m1") && l.contains("reasoning"))
+                .any(|l| l.contains("m1") && l.contains("low/medium/high"))
         },
         "model picker 2",
     );
     pty.write("\r").unwrap();
-    wait_for(&mut pty, "step 2 of 2");
+    wait_for(&mut pty, "esc back to models");
     pty.write("\x1b[C\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| !s.contains("step 2 of 2") && !s.contains("type to filter"),
+        |s| !s.contains("model · Primary"),
         "right arrow commit",
     );
     wait_for_project_config_condition(
@@ -74,6 +74,26 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
     );
 }
 
+fn wait_for_top_model(pty: &mut Pty, model: &str) -> String {
+    wait_for_screen(
+        pty,
+        |screen| {
+            let (_, picker) = screen.split_once("model · Primary").unwrap_or_default();
+            picker
+                .lines()
+                .filter(|line| line.contains("mock"))
+                .find_map(|line| line.split_whitespace().find(|word| is_model_name(word)))
+                == Some(model)
+        },
+        &format!("{model} at the top of the list"),
+    )
+}
+
+fn is_model_name(word: &str) -> bool {
+    word.strip_prefix('m')
+        .is_some_and(|number| number.parse::<u8>().is_ok())
+}
+
 #[test]
 fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     let setup_fixture = TestFixture::new("model-mouse-scroll-setup");
@@ -84,12 +104,12 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
         false,
     );
     let mut sp = setup_fixture.spawn_tui(80, 24);
-    wait_for(&mut sp, "Setup Checklist");
-    sp.write("\x1b[B\r").unwrap();
-    let setup_model = wait_for(&mut sp, "showing 1-");
+    wait_for(&mut sp, "Start chatting");
+    sp.write("\r").unwrap();
+    let setup_model = wait_for_top_model(&mut sp, "m1");
     let (sx, sy) = text_position(&setup_model, "m1").unwrap();
     mouse_wheel_down(&mut sp, sx, sy);
-    let setup_scrolled = wait_for(&mut sp, "showing 4-");
+    let setup_scrolled = wait_for_top_model(&mut sp, "m4");
     assert!(!line_containing(&setup_scrolled, "m4").is_some_and(|l| l.contains('▶')));
     drop(sp);
     drop(setup_fixture);
@@ -105,33 +125,33 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     let mut pty = fixture.spawn_tui(80, 24);
     wait_for(&mut pty, "Quick Start");
     pty.write("/model\r").unwrap();
-    let initial = wait_for(&mut pty, "showing 1-");
-    assert!(line_containing(&initial, "m1").is_some_and(|l| l.contains('▶') && l.contains('✓')));
+    let initial = wait_for_top_model(&mut pty, "m1");
+    assert!(initial.contains("▶ ● m1"), "{initial}");
     assert!(status_line(&initial).contains("m1"));
     pty.write("\t").unwrap();
     pty.read_for(Duration::from_millis(120));
     assert!(line_containing(&pty.screen_text(), "m1").is_some_and(|l| l.contains('▶')));
     let (m1_x, m1_y) = text_position(&initial, "m1").unwrap();
     mouse_wheel_down(&mut pty, m1_x, m1_y);
-    let scrolled = wait_for(&mut pty, "showing 4-");
+    let scrolled = wait_for_top_model(&mut pty, "m4");
     assert!(!line_containing(&scrolled, "m4").is_some_and(|l| l.contains('▶')));
     pty.write("\r").unwrap();
-    wait_for_screen(&mut pty, |s| !s.contains("type to filter"), "close picker");
+    wait_for_screen(&mut pty, |s| !s.contains("model · Primary"), "close picker");
     pty.write("/model\r").unwrap();
     let reopened = wait_for_screen(
         &mut pty,
-        |s| line_containing(s, "m1").is_some_and(|l| l.contains('▶') && l.contains('✓')),
+        |s| line_containing(s, "m1").is_some_and(|l| l.contains("▶ ● m1")),
         "reopen m1",
     );
     let (m1_x, m1_y) = text_position(&reopened, "m1").unwrap();
     mouse_wheel_down(&mut pty, m1_x, m1_y);
-    let scrolled_again = wait_for(&mut pty, "showing 4-");
+    let scrolled_again = wait_for_top_model(&mut pty, "m4");
     let (track_x, _) = thumb_position(&scrolled_again).unwrap();
-    let (_, bottom_y) = text_position(&scrolled_again, "m5").unwrap();
+    let (_, bottom_y) = text_position(&scrolled_again, "m11").unwrap();
     mouse_click(&mut pty, track_x, bottom_y);
-    let paged = wait_for(&mut pty, "showing 9-");
+    let paged = wait_for_top_model(&mut pty, "m12");
     let (thumb_x, thumb_y) = thumb_position(&paged).unwrap();
-    let (_, drag_bottom_y) = text_position(&paged, "m13").unwrap();
+    let (_, drag_bottom_y) = text_position(&paged, "m19").unwrap();
     mouse_drag(&mut pty, thumb_x, thumb_y, thumb_x, drag_bottom_y);
     let dragged = wait_for(&mut pty, "m29");
     let (m29_x, m29_y) = text_position(&dragged, "m29").unwrap();
@@ -144,7 +164,7 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     pty.write("\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| !s.contains("type to filter") && status_line(s).contains("m29"),
+        |s| !s.contains("model · Primary") && status_line(s).contains("m29"),
         "commit m29",
     );
 }
@@ -156,11 +176,11 @@ fn config_model_protocol_override_steps_and_picks_inline() {
     let mut pty = fixture.spawn_tui(120, 35);
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
-    wait_for(&mut pty, "Model + effort cascade");
+    wait_for(&mut pty, "API format");
     pty.write("\x1b[C").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24),
+        |s| focused_pane_column(s).is_some_and(|x| x > 20),
         "models body",
     );
     pty.write("\x1b[F\x1b[A").unwrap();
@@ -176,7 +196,7 @@ fn config_model_protocol_override_steps_and_picks_inline() {
     assert!(
         wait_for_screen(
             &mut pty,
-            |s| s.contains("✓ responses") && s.contains("gemini"),
+            |s| s.contains("● responses") && s.contains("gemini"),
             "protocol dropdown"
         )
         .contains("auto")
@@ -195,7 +215,7 @@ fn config_model_protocol_override_steps_and_picks_inline() {
     pty.write("\x1b[D").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| s.contains("+ Add model protocol override") && !s.contains("‹ chat-completions ▾ ›"),
+        |s| s.contains("+ Set for one model") && !s.contains("‹ chat-completions ▾ ›"),
         "override removed",
     );
     assert_eq!(fixture.read_model_protocol("mock/m1"), None);

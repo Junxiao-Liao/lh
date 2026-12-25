@@ -37,12 +37,7 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
             Box::pin(session_effects::execute(effect, state, handles)).await;
         }
         Effect::WriteConfig { .. }
-        | Effect::WriteConfigMany { .. }
-        | Effect::WriteSetting { .. }
-        | Effect::WriteSettingMany { .. }
-        | Effect::ResetSettingMany { .. }
         | Effect::ResetConfig { .. }
-        | Effect::ResetConfigMany { .. }
         | Effect::SetModelProtocol { .. }
         | Effect::ClearModelProtocol { .. }
         | Effect::RevokeGrant(_)
@@ -81,24 +76,13 @@ fn execute_background_or_ui(effect: Effect, state: &mut AppState, handles: &mut 
             background::spawn_remove_credential(handles, provider, method);
         }
         Effect::RefreshProviders => background::spawn_refresh_providers(handles),
-        Effect::LoadModels {
-            target,
-            provider_filter,
-            scope,
-            focus_effort,
-        } => {
-            background::spawn_load_models(handles, target, provider_filter, scope, focus_effort);
-        }
-        Effect::LoadConfigModelSlot { slot, scope } => {
-            background::spawn_load_config_model_slot(handles, slot, scope);
-        }
-        Effect::LoadOnboardingModels { scope } => {
-            background::spawn_load_onboarding_models(handles, scope);
+        Effect::LoadModels { provider_filter } => {
+            background::spawn_load_models(handles, provider_filter);
         }
         Effect::LoadSessions => background::spawn_load_sessions(handles),
         Effect::LoadConfig(target) => background::spawn_load_config(handles, state, target),
         Effect::LoadTree { session } => background::spawn_load_tree(handles, session),
-        Effect::LoadPlan { session } => background::spawn_load_plan(handles, session),
+        Effect::LoadPlan { session } => background::spawn_load_plan(handles, &session),
         Effect::MeasureContext { session } => {
             if let Some(session_state) = state.sessions.get(&session) {
                 let model = session_state.model.clone();
@@ -138,6 +122,9 @@ fn execute_background_or_ui(effect: Effect, state: &mut AppState, handles: &mut 
         }
         Effect::LoadTaskOutput { session, task_id } => {
             background::spawn_load_task_output(handles, session, task_id);
+        }
+        Effect::RefreshTaskOutput { session, task_id } => {
+            background::spawn_refresh_task_output(handles, &session, task_id);
         }
         Effect::Copy { text } => {
             let _ = terminal::copy_text(&text);

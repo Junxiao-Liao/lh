@@ -1,36 +1,30 @@
 use rust_i18n::t;
 
-use super::set_onboarding_status_message;
+use super::show_setup_error;
 use crate::{
     app::{
         effect::Effect,
         state::{AppState, EngineMessage, Overlay, ToastKind},
     },
-    config::{ConfigPageId, ConfigPane, ConfigRoute, ConfigSurface},
+    config::{ConfigPageId, ConfigPane, ConfigRoute, ConfigSurface, has_two_panes},
 };
 
 pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
     match message {
         EngineMessage::ConfigLoaded { snapshot, target } => {
             if let Some(target) = target {
-                let focus_rail = state.width >= 100 && matches!(target.route, ConfigRoute::Hub);
+                let focus_rail = has_two_panes(state.width) && target.route == ConfigRoute::Hub;
                 let route = if focus_rail {
                     ConfigRoute::Page(ConfigPageId::Models)
                 } else {
                     target.route
                 };
-                let mut surface = ConfigSurface::at_route(
-                    *snapshot,
-                    target.scope,
-                    route,
-                    target.onboarding_entry_page,
-                );
+                let mut surface = ConfigSurface::at_route(*snapshot, target.scope, route);
                 if focus_rail {
                     surface.pane = ConfigPane::Rail;
                 }
                 if let Some(message) = target.status_message {
-                    surface.message = Some(message);
-                    surface.message_is_error = false;
+                    surface.show_message(message);
                 }
                 if matches!(state.active_overlay(), Some(Overlay::Config(_))) {
                     state.replace_overlay(Overlay::Config(Box::new(surface)));
@@ -43,22 +37,21 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             Vec::new()
         }
         EngineMessage::ConfigWritten(result) => {
-            show_config_write_result(state, result);
+            match result {
+                Ok(None) => {}
+                Ok(Some(note)) => show_config_message(state, note, ToastKind::Info),
+                Err(error) => {
+                    let message = t!("config.write_failed", detail = error).to_string();
+                    show_config_message(state, message.clone(), ToastKind::Error);
+                    show_setup_error(state, message);
+                }
+            }
             vec![Effect::LoadConfig(None)]
         }
         EngineMessage::GrantRevoked(result) => {
-            if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
-                match result {
-                    Ok(()) => {
-                        surface.message = Some(t!("config.revoked").to_string());
-                        surface.message_is_error = false;
-                    }
-                    Err(error) => {
-                        surface.message =
-                            Some(t!("config.revoke_failed", detail = error).to_string());
-                        surface.message_is_error = true;
-                    }
-                }
+            if let Err(error) = result {
+                let message = t!("config.revoke_failed", detail = error).to_string();
+                show_config_message(state, message, ToastKind::Error);
             }
             vec![Effect::LoadConfig(None)]
         }
@@ -66,18 +59,12 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
     }
 }
 
-pub(in crate::app) fn show_config_write_result(
-    state: &mut AppState,
-    result: Result<String, String>,
-) {
-    let is_error = result.is_err();
-    let message = result
-        .unwrap_or_else(|error| t!("config.write_failed", detail = error.as_str()).to_string());
-    if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
-        surface.message = Some(message.clone());
-        surface.message_is_error = is_error;
-    } else if is_error {
-        state.set_toast(message.clone(), ToastKind::Error);
+pub(in crate::app) fn show_config_message(state: &mut AppState, message: String, kind: ToastKind) {
+    match state.active_overlay_mut() {
+        Some(Overlay::Config(surface)) if matches!(kind, ToastKind::Error | ToastKind::Warning) => {
+            surface.show_error(message);
+        }
+        Some(Overlay::Config(surface)) => surface.show_message(message),
+        _ => state.set_toast(message, kind),
     }
-    set_onboarding_status_message(state, message, is_error);
 }

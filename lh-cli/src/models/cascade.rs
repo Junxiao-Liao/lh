@@ -4,11 +4,9 @@ use rust_i18n::t;
 use super::{
     effort::clamp_effort,
     strings::{
-        SLOT_DEEP_RESEARCH, SLOT_DEEP_RESEARCH_DESCRIPTION, SLOT_DYNAMIC_WORKFLOWS,
-        SLOT_DYNAMIC_WORKFLOWS_DESCRIPTION, SLOT_EDIT_APPLY, SLOT_EDIT_APPLY_DESCRIPTION,
+        SLOT_DEEP_RESEARCH, SLOT_DYNAMIC_WORKFLOWS, SLOT_EDIT_APPLY, SLOT_EDIT_APPLY_DESCRIPTION,
         SLOT_EXPLORE, SLOT_EXPLORE_DESCRIPTION, SLOT_GENERAL, SLOT_GENERAL_DESCRIPTION,
-        SLOT_PRIMARY, SLOT_PRIMARY_DESCRIPTION, SLOT_REVIEWER, SLOT_REVIEWER_DESCRIPTION,
-        SLOT_SUBAGENTS, SLOT_SUBAGENTS_DESCRIPTION,
+        SLOT_PRIMARY, SLOT_REVIEWER, SLOT_REVIEWER_DESCRIPTION, SLOT_SUBAGENTS,
     },
 };
 use crate::config::KeyRow;
@@ -110,14 +108,14 @@ impl ModelSlot {
 
     pub fn description(self) -> String {
         match self {
-            Self::Primary => t!(SLOT_PRIMARY_DESCRIPTION).to_string(),
             Self::Reviewer => t!(SLOT_REVIEWER_DESCRIPTION).to_string(),
             Self::EditApply => t!(SLOT_EDIT_APPLY_DESCRIPTION).to_string(),
-            Self::SubagentsDefault => t!(SLOT_SUBAGENTS_DESCRIPTION).to_string(),
             Self::SubagentsExplore => t!(SLOT_EXPLORE_DESCRIPTION).to_string(),
             Self::SubagentsGeneral => t!(SLOT_GENERAL_DESCRIPTION).to_string(),
-            Self::DynamicWorkflows => t!(SLOT_DYNAMIC_WORKFLOWS_DESCRIPTION).to_string(),
-            Self::DeepResearch => t!(SLOT_DEEP_RESEARCH_DESCRIPTION).to_string(),
+            Self::Primary
+            | Self::SubagentsDefault
+            | Self::DynamicWorkflows
+            | Self::DeepResearch => String::new(),
         }
     }
 

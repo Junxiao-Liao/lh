@@ -72,20 +72,14 @@ pub fn render_panel(
             tone_color(spec.tone, theme).unwrap_or(theme.text_muted)
         };
         block = block.title(Line::from(Span::styled(
-            title.to_owned(),
+            format!(" {title} "),
             Style::default().fg(color).add_modifier(Modifier::BOLD),
         )));
     }
-    let default_active_badge = super::tr(super::strings::ACTIVE_BADGE);
-    let active_badge = if spec.focused && spec.badge.is_none() {
-        Some(default_active_badge.as_str())
-    } else {
-        spec.badge
-    };
-    if let Some(badge) = active_badge.filter(|badge| !badge.is_empty()) {
+    if let Some(badge) = spec.badge.filter(|badge| !badge.is_empty()) {
         block = block.title(
             Line::from(Span::styled(
-                badge.to_owned(),
+                format!(" {badge} "),
                 Style::default().fg(theme.accent_secondary),
             ))
             .right_aligned(),
@@ -277,7 +271,6 @@ pub fn box_lines(
         title,
         badge,
         width,
-        focused,
         (top_left, top_right, horizontal),
         border_style,
         title_color,
@@ -313,7 +306,6 @@ fn build_box_top_line(
     title: Option<&str>,
     badge: Option<&str>,
     width: usize,
-    focused: bool,
     glyphs: (&str, &str, &str),
     border_style: Style,
     title_color: Color,
@@ -324,13 +316,7 @@ fn build_box_top_line(
     let title_text = title
         .filter(|title| !title.is_empty())
         .map(|title| format!(" {title} "));
-    let default_active_badge = super::tr(super::strings::ACTIVE_BADGE);
-    let active_badge = if focused && badge.is_none() {
-        Some(default_active_badge.as_str())
-    } else {
-        badge
-    };
-    let badge_text = active_badge
+    let badge_text = badge
         .filter(|badge| !badge.is_empty())
         .map(|badge| format!(" {badge} "));
     let (title_text, badge_text) = fit_top_labels(title_text, badge_text, inner_width);

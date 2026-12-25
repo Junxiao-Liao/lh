@@ -5,15 +5,17 @@ use lh_core::{
         config::ConfigurationError,
         project_state::resolve_workspace_root,
         storage::{
-            ProjectLimits, PruneOptions, PruneReport, StoragePolicy, StoredProject, prune_storage,
-            resolve_storage_policy, storage_status, stored_projects,
+            ProjectLimits, ProjectStorageStatus, PruneOptions, PruneReport, StoragePolicy,
+            StoredProject, prune_storage, resolve_storage_policy, storage_status, stored_projects,
         },
     },
     bootstrap,
 };
 use rust_i18n::t;
 
-use crate::{cli_ui, engine::now_ms, startup::frontend_config_keys, strings};
+use crate::{
+    cli_ui, engine::now_ms, sessions::relative_age, startup::frontend_config_keys, strings,
+};
 
 pub struct StoragePruneRequest {
     pub caches: bool,
@@ -33,60 +35,100 @@ pub async fn run_storage_status(
     };
     let status = Box::pin(storage_status(home, workspace_root.as_deref())).await;
     let styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
-    let mut lines = Vec::new();
-    lines.push(cli_ui::format_heading(
-        t!(
-            strings::STORAGE_STATUS_HEADER,
+    let caches = amounts([
+        (strings::STORAGE_SANDBOX, status.caches.sandbox_bytes),
+        (
+            strings::STORAGE_MCP_CATALOG,
+            status.caches.mcp_catalog_bytes,
+        ),
+        (strings::STORAGE_STAGING, status.caches.staging_bytes),
+        (strings::STORAGE_EXPORTS, status.caches.exports_bytes),
+    ]);
+    let heading = |text: &str| cli_ui::format_heading(text, styled);
+    let user_lines = [
+        heading(&t!(
+            strings::STORAGE_STATUS_TOTAL,
             total = cli_ui::format_bytes(status.total_bytes)
-        )
-        .as_ref(),
-        styled,
-    ));
-    lines.push(
+        )),
         t!(
-            strings::STORAGE_STATUS_DIRS,
-            data_dir = status.data_dir.display().to_string(),
-            cache_dir = status.cache_dir.display().to_string()
+            strings::STORAGE_STATUS_DATA,
+            path = status.data_dir.display().to_string()
         )
         .to_string(),
-    );
-    lines.push(
         t!(
-            strings::STORAGE_STATUS_CACHES,
-            sandbox = cli_ui::format_bytes(status.caches.sandbox_bytes),
-            mcp_catalog = cli_ui::format_bytes(status.caches.mcp_catalog_bytes),
-            staging = cli_ui::format_bytes(status.caches.staging_bytes),
-            exports = cli_ui::format_bytes(status.caches.exports_bytes)
+            strings::STORAGE_STATUS_CACHE,
+            path = status.cache_dir.display().to_string()
         )
         .to_string(),
-    );
-    if status.projects.is_empty() {
-        lines.push(t!(strings::STORAGE_STATUS_NO_PROJECTS).to_string());
-    } else {
-        for project in &status.projects {
-            let last_gc = project.last_gc_ms.map_or_else(
-                || t!(strings::STORAGE_STATUS_NEVER).to_string(),
-                |ms| ms.to_string(),
-            );
-            lines.push(
-                t!(
-                    strings::STORAGE_STATUS_PROJECT,
-                    key = project.workspace_key.as_str(),
-                    total = cli_ui::format_bytes(project.total_bytes),
-                    sessions = project.sessions.to_string(),
-                    children = project.child_sessions.to_string(),
-                    session_db = cli_ui::format_bytes(project.session_db_bytes),
-                    spools = cli_ui::format_bytes(project.spool_bytes),
-                    logs = cli_ui::format_bytes(project.debug_log_bytes),
-                    runs = project.deep_research_runs.to_string(),
-                    research = cli_ui::format_bytes(project.deep_research_bytes),
-                    last_gc = last_gc
-                )
-                .to_string(),
-            );
-        }
-    }
-    Ok(lines.join("\n"))
+    ];
+    let project_lines = status.projects.iter().flat_map(|project| {
+        [
+            String::new(),
+            heading(&t!(
+                strings::STORAGE_STATUS_PROJECT,
+                key = project.workspace_key.as_str(),
+                total = cli_ui::format_bytes(project.total_bytes)
+            )),
+        ]
+        .into_iter()
+        .chain(project_details(project).map(|details| format!("  {details}")))
+    });
+    Ok(user_lines
+        .into_iter()
+        .chain((!caches.is_empty()).then(|| format!("  {caches}")))
+        .chain(project_lines)
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+fn project_details(project: &ProjectStorageStatus) -> impl Iterator<Item = String> {
+    let counts = counted([
+        (strings::STORAGE_SESSIONS, project.sessions),
+        (strings::STORAGE_SUBAGENT_SESSIONS, project.child_sessions),
+        (strings::STORAGE_RESEARCH_RUNS, project.deep_research_runs),
+    ]);
+    let sizes = amounts([
+        (strings::STORAGE_DATABASES, project.session_db_bytes),
+        (strings::STORAGE_COMMAND_OUTPUT, project.spool_bytes),
+        (strings::STORAGE_DEBUG_LOGS, project.debug_log_bytes),
+        (strings::STORAGE_RESEARCH, project.deep_research_bytes),
+    ]);
+    let last_cleanup = project.last_gc_ms.map(|cleaned_at_ms| {
+        t!(
+            strings::STORAGE_LAST_CLEANUP,
+            age = relative_age(cleaned_at_ms)
+        )
+        .to_string()
+    });
+    [counts, sizes]
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .chain(last_cleanup)
+}
+
+fn counted<const N: usize>(parts: [(&str, usize); N]) -> String {
+    joined(
+        parts
+            .into_iter()
+            .filter(|(_, count)| *count > 0)
+            .map(|(name, count)| (name, count.to_string())),
+    )
+}
+
+fn amounts<const N: usize>(parts: [(&str, u64); N]) -> String {
+    joined(
+        parts
+            .into_iter()
+            .filter(|(_, bytes)| *bytes > 0)
+            .map(|(name, bytes)| (name, cli_ui::format_bytes(bytes))),
+    )
+}
+
+fn joined<'a>(parts: impl Iterator<Item = (&'a str, String)>) -> String {
+    parts
+        .map(|(name, value)| format!("{} {value}", t!(name)))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub async fn run_storage_prune(
@@ -139,6 +181,34 @@ pub async fn run_storage_prune(
 }
 
 fn prune_summary(report: &PruneReport) -> String {
+    let removed = [
+        counted([
+            (strings::STORAGE_SESSIONS, report.sessions_removed),
+            (
+                strings::STORAGE_SUBAGENT_SESSIONS,
+                report.child_sessions_removed,
+            ),
+            (
+                strings::STORAGE_COMMAND_OUTPUT_FILES,
+                report.spool_files_removed,
+            ),
+            (
+                strings::STORAGE_RESEARCH_RUNS,
+                report.deep_research_runs_removed,
+            ),
+        ]),
+        amounts([
+            (strings::STORAGE_STAGING, report.staging_bytes_removed),
+            (strings::STORAGE_CACHES, report.cache_bytes_removed),
+        ]),
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(", ");
+    if removed.is_empty() {
+        return t!(strings::STORAGE_PRUNE_NOTHING).to_string();
+    }
     let key = if report.dry_run {
         strings::STORAGE_PRUNE_DRY_RUN
     } else {
@@ -146,14 +216,8 @@ fn prune_summary(report: &PruneReport) -> String {
     };
     t!(
         key,
-        projects = report.projects_scanned.to_string(),
-        sessions = report.sessions_removed.to_string(),
-        children = report.child_sessions_removed.to_string(),
-        spools = report.spool_files_removed.to_string(),
-        runs = report.deep_research_runs_removed.to_string(),
-        staging = cli_ui::format_bytes(report.staging_bytes_removed),
-        caches = cli_ui::format_bytes(report.cache_bytes_removed),
-        reclaimed = cli_ui::format_bytes(report.bytes_reclaimed)
+        removed = removed,
+        freed = cli_ui::format_bytes(report.bytes_reclaimed)
     )
     .to_string()
 }

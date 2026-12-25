@@ -17,13 +17,6 @@ const BAR_WIDTH: usize = 10;
 const BAR_AND_PERCENT_WIDTH: usize = BAR_WIDTH + 5;
 const COLUMN_GAP: usize = 2;
 
-pub fn action_hints() -> Vec<(String, String)> {
-    vec![
-        ("↑↓".to_owned(), t!("context.hint_scroll").to_string()),
-        ("esc".to_owned(), t!("context.hint_close").to_string()),
-    ]
-}
-
 pub fn render(
     report: &ContextReport,
     totals: Option<&UsageTotals>,

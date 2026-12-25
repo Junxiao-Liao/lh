@@ -27,7 +27,7 @@ pub enum InstallScope {
 impl InstallScope {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::User => "user",
+            Self::User => "global",
             Self::Project => "project",
         }
     }

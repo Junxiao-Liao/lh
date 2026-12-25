@@ -19,8 +19,7 @@ use crate::{
         HitMap, HitTarget, InlineFieldSpec, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone,
         ScreenFrame, ScreenRenderMetrics, ScrollZone, ScrollbarZone, draw_inline_field,
         fill_focused_row, filled_style, glyphs, register_action_bar_keys,
-        render_action_bar_with_hits, render_screen_with_metrics_hits, render_section_box,
-        truncate_ellipsis,
+        render_action_bar_with_hits, render_screen, render_section_box, truncate_ellipsis,
     },
 };
 
@@ -69,18 +68,18 @@ pub fn draw_deep_research_screen(
         .map_or_default(|depth| vec![Span::styled(format!(" {depth} "), filled_style(theme))]);
     let title = tr(strings::DEEP_RESEARCH_TITLE);
     let no_web_tools = tr(strings::NO_WEB_TOOLS);
-    let metrics = render_screen_with_metrics_hits(
+    let metrics = render_screen(
         frame,
         area,
         ScreenFrame {
             breadcrumbs: &[title.as_str(), step.as_str()],
             right_chips,
             body: Vec::new(),
-            callout: None,
             bottom_line: action_bar.line.clone(),
             scroll: 0,
         },
         theme,
+        false,
         hit_map,
     );
     register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);

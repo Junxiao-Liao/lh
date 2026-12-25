@@ -70,8 +70,8 @@ async fn a_dry_run_reports_exactly_what_the_real_run_removes() {
         let preview = prune(&fixture, &[args.as_slice(), &["--dry-run"]].concat());
         assert!(abandoned.is_dir(), "a dry run removes nothing");
         assert!(
-            preview.contains("1 sessions, 1 child sessions")
-                && preview.contains("staging 293.0 KB"),
+            preview.contains("sessions 1, subagent sessions 1")
+                && preview.contains("leftover downloads 293.0 KB"),
             "{preview}"
         );
 

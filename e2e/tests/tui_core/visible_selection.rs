@@ -10,7 +10,7 @@ fn the_selected_row_and_value_are_reversed_without_colors() {
     let mut pty = fixture.spawn_tui_with_args(&[], &[("NO_COLOR", "1")], 100, 32);
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();
-    wait_for(&mut pty, "Wire Protocol");
+    wait_for(&mut pty, "API format");
     pty.read_for(Duration::from_millis(200));
     let reversed = pty.reversed_text();
     assert_eq!(reversed.len(), 2, "{reversed:?}");

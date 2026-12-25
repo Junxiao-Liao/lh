@@ -8,7 +8,9 @@ use crate::{
     },
     approval::ApprovalView,
     composer::MenuKind,
+    dynamic_workflows::DynamicWorkflowFlow,
     question::QuestionView,
+    subtask::SubtaskFlow,
     user_requests::UserRequest,
 };
 
@@ -39,9 +41,9 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         EngineMessage::AgentsLoaded {
             agents,
             direct_args,
-        } => agents_loaded(state, agents, direct_args),
+        } => agents_loaded(state, agents, direct_args.as_deref()),
         EngineMessage::DynamicWorkflowsLoaded { files, direct_args } => {
-            dynamic_workflows_loaded(state, files, direct_args)
+            dynamic_workflows_loaded(state, files, direct_args.as_deref())
         }
         EngineMessage::SkillsLoaded(catalog) => skills_loaded(state, catalog),
         EngineMessage::SkillLoaded {
@@ -75,56 +77,63 @@ fn open_request(state: &mut AppState, request: UserRequest) -> Vec<Effect> {
 fn agents_loaded(
     state: &mut AppState,
     agents: Vec<lh_core::api::agents::CatalogEntry>,
-    direct_args: Option<String>,
+    direct_args: Option<&str>,
 ) -> Vec<Effect> {
-    if let Some(args) = direct_args
-        && let Some((agent_name, task)) = split_first_token(&args)
-        && !task.is_empty()
-        && let Some(found) = agents
+    let mut flow = SubtaskFlow::new(agents);
+    if let Some((name, task)) = direct_args.and_then(split_first_token) {
+        let agent = flow
+            .agents
             .iter()
-            .find(|entry| entry.name.eq_ignore_ascii_case(agent_name))
-    {
-        if !found.enabled {
-            state.set_toast(
-                t!("subtask.disabled", agent = found.name.as_str()),
-                ToastKind::Warning,
-            );
-            return Vec::new();
+            .find(|agent| agent.name.eq_ignore_ascii_case(name))
+            .cloned();
+        match agent {
+            None => flow.list.search_for(name),
+            Some(agent) if !agent.enabled => {
+                state.set_toast(
+                    t!("subtask.disabled", agent = agent.name.as_str()),
+                    ToastKind::Warning,
+                );
+                return Vec::new();
+            }
+            Some(agent) if task.is_empty() => flow.choose(&agent.name),
+            Some(agent) => {
+                return vec![Effect::RunSubtask {
+                    session: state.active_id.clone(),
+                    agent: agent.name,
+                    task: task.to_owned(),
+                }];
+            }
         }
-        let session = state.active_id.clone();
-        return vec![Effect::RunSubtask {
-            session,
-            agent: found.name.clone(),
-            task: task.to_owned(),
-        }];
     }
-    state.push_overlay(Overlay::Subtask(crate::subtask::SubtaskFlow::new(agents)));
+    state.push_overlay(Overlay::Subtask(flow));
     Vec::new()
 }
 
 fn dynamic_workflows_loaded(
     state: &mut AppState,
     files: Vec<lh_core::api::dynamic_workflows::DynamicWorkflowFile>,
-    direct_args: Option<String>,
+    direct_args: Option<&str>,
 ) -> Vec<Effect> {
-    if let Some(args) = direct_args
-        && let Some((name, rest)) = split_first_token(&args)
-        && let Some(found) = files
+    let mut flow = DynamicWorkflowFlow::new(files);
+    if let Some((name, arguments)) = direct_args.and_then(split_first_token) {
+        match flow
+            .files
             .iter()
             .find(|file| file.name.eq_ignore_ascii_case(name))
-    {
-        let session = state.active_id.clone();
-        return vec![Effect::RunDynamicWorkflow {
-            session,
-            name: found.name.clone(),
-            path: found.path.clone(),
-            origin: found.origin,
-            arguments: rest.to_owned(),
-        }];
+        {
+            Some(file) => {
+                return vec![Effect::RunDynamicWorkflow {
+                    session: state.active_id.clone(),
+                    name: file.name.clone(),
+                    path: file.path.clone(),
+                    origin: file.origin,
+                    arguments: arguments.to_owned(),
+                }];
+            }
+            None => flow.list.search_for(name),
+        }
     }
-    state.push_overlay(Overlay::DynamicWorkflow(
-        crate::dynamic_workflows::DynamicWorkflowFlow::new(files),
-    ));
+    state.push_overlay(Overlay::DynamicWorkflow(flow));
     Vec::new()
 }
 
@@ -159,11 +168,8 @@ fn subtask_finished(
         Ok(lh_core::api::session::SubtaskOutcome::Recorded(_)) => {
             state.set_toast(t!("app.subtask_done"), ToastKind::Success);
         }
-        Ok(lh_core::api::session::SubtaskOutcome::Detached(child)) => {
-            state.set_toast(
-                t!("app.subtask_detached", child_id = child.child_id.as_str()),
-                ToastKind::Info,
-            );
+        Ok(lh_core::api::session::SubtaskOutcome::Detached(_)) => {
+            state.set_toast(t!("app.subtask_detached"), ToastKind::Info);
         }
         Ok(lh_core::api::session::SubtaskOutcome::Refused(reason)) => {
             state.set_toast(reason, ToastKind::Warning);

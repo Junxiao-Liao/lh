@@ -4,12 +4,14 @@ use super::{
     effect::Effect,
     engine_reply::handle_engine,
     pointer_dispatch::{handle_mouse_click, handle_mouse_scroll, handle_scrollbar_set},
-    state::AppState,
+    state::{AppState, Overlay},
 };
 pub use super::{
-    composer_input::submit_composer, engine_reply::provider_choices, event::Event,
-    session_event::footer_count, slash_command::execute_command,
+    composer_input::submit_composer, event::Event, session_event::footer_count,
+    slash_command::execute_command,
 };
+
+const REFRESH_INTERVAL_MS: u64 = 1_000;
 
 pub fn update(state: &mut AppState, event: Event) -> Vec<Effect> {
     let now = crate::engine::unix_ms();
@@ -36,30 +38,39 @@ fn handle_event(state: &mut AppState, event: Event) -> Vec<Effect> {
         Event::Tick => {
             state.tick = state.tick.wrapping_add(1);
             state.clear_expired_toast();
-            child_view_refresh(state)
+            refresh_running_view(state)
         }
     }
 }
 
-fn child_view_refresh(state: &mut AppState) -> Vec<Effect> {
-    if !state.viewing_child() {
+fn refresh_running_view(state: &mut AppState) -> Vec<Effect> {
+    let Some(refresh) = running_view(state) else {
         return Vec::new();
-    }
+    };
     let now = crate::engine::now_ms().0.max(0) as u64;
-    if now.saturating_sub(state.child_view_refreshed_ms) < 1_000 {
+    if now.saturating_sub(state.refreshed_ms) < REFRESH_INTERVAL_MS {
         return Vec::new();
     }
-    if !state.is_running_child(&state.active_id) {
-        return Vec::new();
+    state.refreshed_ms = now;
+    vec![refresh]
+}
+
+fn running_view(state: &AppState) -> Option<Effect> {
+    if let Some(Overlay::TaskOutput { task, .. }) = state.active_overlay() {
+        return task
+            .summary
+            .state
+            .is_active()
+            .then(|| Effect::RefreshTaskOutput {
+                session: state.active_id.clone(),
+                task_id: task.summary.task_id.clone(),
+            });
     }
-    let following = state
+    let follows_the_end = state
         .active_session()
         .is_some_and(|session| session.transcript.following_bottom());
-    if !following {
-        return Vec::new();
-    }
-    state.child_view_refreshed_ms = now;
-    vec![Effect::OpenChildSession {
+    let is_running_child = state.viewing_child() && state.is_running_child(&state.active_id);
+    (is_running_child && follows_the_end).then(|| Effect::OpenChildSession {
         id: state.active_id.clone(),
-    }]
+    })
 }

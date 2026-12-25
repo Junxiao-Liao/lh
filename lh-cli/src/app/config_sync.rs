@@ -1,7 +1,5 @@
 use std::path::Path;
 
-use lh_core::api::config::WriteScope;
-
 use super::state::{AppState, ToastKind};
 use crate::{engine::now_ms, startup::Handles, theme};
 
@@ -13,24 +11,6 @@ fn is_bundled_variant() -> bool {
 #[cfg(not(feature = "bundled"))]
 fn is_bundled_variant() -> bool {
     false
-}
-
-pub(super) async fn write_config_key(
-    writer: &mut lh_core::api::config::ConfigurationWriter,
-    workspace_root: &Path,
-    key: &str,
-    value: &str,
-    scope: WriteScope,
-    now: lh_core::api::storage::TimestampMs,
-) -> Result<String, String> {
-    if key == "theme" {
-        theme::load_theme(workspace_root, value)?;
-    }
-    writer
-        .set(key, value, scope, now)
-        .await
-        .map(|_| rust_i18n::t!("config.saved", key = key, scope = scope.as_str()).to_string())
-        .map_err(|error| error.to_string())
 }
 
 pub(super) fn refresh_theme_from_config(

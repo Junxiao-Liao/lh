@@ -36,7 +36,7 @@ fn the_tree_shows_local_time_and_how_each_step_ended() {
     pty.write("/tree\r").unwrap();
     let tree = wait_for_screen(
         &mut pty,
-        |screen| screen.contains("Conversation Tree") && screen.contains("REPORT_READ"),
+        |screen| screen.contains("lh › tree") && screen.contains("REPORT_READ"),
         "the tree",
     );
 

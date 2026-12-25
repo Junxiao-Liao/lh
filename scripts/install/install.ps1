@@ -304,7 +304,7 @@ if ($arch -ne [System.Runtime.InteropServices.Architecture]::X64) {
 $variant = "slim"
 $target = "x86_64-pc-windows-msvc"
 
-Write-StageLine -Step 1 -Total 4 -Label "Resolving release version..."
+Write-StageLine -Step 1 -Total 4 -Label "Finding the release..."
 $tag = Resolve-ReleaseTag -Requested $Version
 $asset = "lh-$variant-$target.zip"
 
@@ -329,10 +329,10 @@ try {
     $showProgress = (-not [Console]::IsErrorRedirected) -and (-not $isNonInteractive) -and (-not $noColor)
     Download-ArchiveWithProgress -Url $assetUrl -OutFile $archivePath -Tag $tag -Variant $variant -ShowProgress $showProgress
 
-    Write-StageLine -Step 3 -Total 4 -Label "Verifying SHA-256 checksum..."
+    Write-StageLine -Step 3 -Total 4 -Label "Checking the download..."
     Assert-Checksum -SumsPath $sumsPath -AssetName $asset -ArchivePath $archivePath
 
-    Write-StageLine -Step 4 -Total 4 -Label "Installing binary and official extensions..."
+    Write-StageLine -Step 4 -Total 4 -Label "Installing lh and the official extensions..."
     Expand-Archive -LiteralPath $archivePath -DestinationPath $extractDir -Force
 
     $extractedExe = Join-Path $extractDir "lh.exe"
@@ -369,19 +369,17 @@ try {
         throw
     }
 
-    Write-Host "Installed binary: $dest"
-    Write-Host "Release: $tag ($variant)"
+    Write-Host "Installed lh $tag ($variant): $dest"
     $dataDir = if ($env:LH_DATA_DIR) { $env:LH_DATA_DIR } elseif ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'lh\data' } else { Join-Path $env:USERPROFILE 'AppData\Local\lh\data' }
-    Write-Host "Preserved user state: $dataDir"
-    Write-Host "Initializing official extensions..."
+    Write-Host "Data directory: $dataDir"
     try {
         $global:LASTEXITCODE = 0
         & $dest install official
         if ($LASTEXITCODE -ne 0) {
-            Write-Warning "lh install official exited with code $LASTEXITCODE (non-fatal)."
+            Write-Warning "The official extensions are not installed; run 'lh install official' later."
         }
     } catch {
-        Write-Warning "lh install official failed (non-fatal): $($_.Exception.Message)"
+        Write-Warning "The official extensions are not installed ($($_.Exception.Message)); run 'lh install official' later."
     }
 
     if (-not (Test-DirInUserPath -TargetDir $InstallDir)) {
@@ -398,13 +396,13 @@ try {
 
         if ($shouldModifyPath) {
             Update-UserPathRegistry -TargetDir $InstallDir
-            Write-Host "Updated user PATH with $InstallDir (restart your terminal to use it)."
+            Write-Host "Added $InstallDir to PATH; open a new terminal to use it."
         } else {
-            Write-Host "Add $InstallDir to PATH to run lh directly (or re-run with -ModifyPath)."
+            Write-Host "Add $InstallDir to PATH to run lh directly, or run this again with -ModifyPath."
         }
     }
 
-    Write-Host "Update later with 'lh update'; remove binary with 'lh uninstall'."
+    Write-Host "Update later with 'lh update'; remove with 'lh uninstall'."
 } finally {
     if (Test-Path -LiteralPath $tempDir) {
         Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue

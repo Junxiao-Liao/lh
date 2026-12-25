@@ -8,14 +8,13 @@ pub const CALLOUT_BAR: &str = "│ ";
 pub const ERROR_GUTTER: &str = "✗ ";
 pub const CONTENT_GUTTER: &str = "╎ ";
 pub const CONTENT_GUTTER_RIGHT: &str = " ╎";
-pub const INHERIT: &str = "↳ ";
 
 pub const ON: &str = "✓";
-pub const OFF: &str = "✗";
+pub const OFF: &str = "○";
 pub const CHOSEN: &str = "●";
 pub const NOT_CHOSEN: &str = "○";
 pub const TOGGLE_ON: &str = "✓";
-pub const TOGGLE_OFF: &str = "✗";
+pub const TOGGLE_OFF: &str = "○";
 pub const CHECK_TODO: &str = "[ ]";
 pub const CHECK_PROGRESS: &str = "[~]";
 pub const CHECK_DONE: &str = "[✓]";

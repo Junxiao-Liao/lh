@@ -76,57 +76,21 @@ fn segment(option: &str, selected: bool, focused: bool, theme: &Theme) -> Span<'
             Span::styled(format!("[{option}]"), raised.bg(theme.surface_raised))
         }
         (true, false) => Span::styled(format!("[{option}]"), raised),
-        (false, true) => Span::styled(option.to_owned(), Style::default().fg(theme.text_muted)),
-        (false, false) => {
-            Span::styled(format!("[{option}]"), Style::default().fg(theme.text_muted))
-        }
+        (false, _) => Span::styled(format!(" {option} "), Style::default().fg(theme.text_muted)),
     }
-}
-
-pub fn render_chip_group(
-    label: &str,
-    options: &[&str],
-    selected: usize,
-    toggle_key: Option<&str>,
-    theme: &Theme,
-) -> Vec<Span<'static>> {
-    render_chip_group_with_hits(label, options, selected, toggle_key, theme).spans
 }
 
 pub fn render_chip_group_with_hits(
-    label: &str,
     options: &[&str],
     selected: usize,
-    toggle_key: Option<&str>,
+    toggle_key: &str,
     theme: &Theme,
 ) -> RenderedSegmented {
-    let mut spans = Vec::new();
-    let mut column = 0usize;
-    if !label.is_empty() {
-        spans.push(Span::styled(
-            label.to_owned(),
-            Style::default().fg(theme.text_muted),
-        ));
-        column += display_width(label);
-        if !options.is_empty() {
-            spans.push(Span::raw("  "));
-            column += 2;
-        }
-    }
-    let segmented = render_segmented_with_hits(options, selected, true, theme);
-    let offset = column;
-    spans.extend(segmented.spans);
-    let ranges: Vec<(usize, usize, usize)> = segmented
-        .ranges
-        .into_iter()
-        .map(|(start, end, index)| (start + offset, end + offset, index))
-        .collect();
-    if let Some(key) = toggle_key.filter(|text| !text.is_empty()) {
-        spans.push(Span::raw("   "));
-        spans.push(Span::styled(
-            key.to_owned(),
-            Style::default().fg(theme.text_faint),
-        ));
-    }
-    RenderedSegmented { spans, ranges }
+    let mut segmented = render_segmented_with_hits(options, selected, true, theme);
+    segmented.spans.push(Span::raw("   "));
+    segmented.spans.push(Span::styled(
+        toggle_key.to_owned(),
+        Style::default().fg(theme.text_faint),
+    ));
+    segmented
 }

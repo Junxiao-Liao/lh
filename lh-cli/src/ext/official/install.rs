@@ -15,8 +15,8 @@ use crate::{
         official_catalog::{OFFICIAL_EXTENSIONS, OfficialExtension},
         strings::{
             ERROR_NO_PARENT, OFFICIAL_INSTALL_INTERRUPTED, OFFICIAL_INSTALLED_ONE,
-            OFFICIAL_UNKNOWN, PROGRESS_INSTALLED_OFFICIAL, PROGRESS_INSTALLED_OFFICIAL_ONE,
-            PROGRESS_INSTALLING_OFFICIAL, PROGRESS_INSTALLING_OFFICIAL_ONE, PROGRESS_OFFICIAL_ITEM,
+            OFFICIAL_UNKNOWN, PROGRESS_INSTALLING_OFFICIAL, PROGRESS_INSTALLING_OFFICIAL_ONE,
+            PROGRESS_OFFICIAL_ITEM,
         },
     },
 };
@@ -72,25 +72,12 @@ pub fn install_official(
     let is_complete = lines.len() == total;
     if scope == InstallScope::User {
         selected.truncate(lines.len());
-        record_user_install_state(
-            home,
-            &selected,
-            is_complete && name.is_none(),
-            single_name,
-            &status,
-        )?;
+        record_user_install_state(home, &selected, is_complete && name.is_none())?;
     }
     if !is_complete {
         return Err(CommandFailure::Interrupted(
             t!(OFFICIAL_INSTALL_INTERRUPTED).to_string(),
         ));
-    }
-    if let Some(ext_name) = single_name {
-        let done_label = t!(PROGRESS_INSTALLED_OFFICIAL_ONE, name = ext_name).to_string();
-        status.finish_ok(1, 1, &done_label);
-    } else {
-        let done_label = t!(PROGRESS_INSTALLED_OFFICIAL, count = total.to_string()).to_string();
-        status.finish_ok(1, 1, &done_label);
     }
     Ok(lines.join("\n"))
 }
@@ -119,15 +106,7 @@ fn install_selected_extensions(
             status.set_item_progress((index + 1) as u64, total as u64, &detail);
         }
         let dir = target_root.join(extension.name);
-        if let Err(error) = replace_extension_directory(&dir, extension) {
-            let fail_label = if total == 1 {
-                t!(PROGRESS_INSTALLING_OFFICIAL_ONE, name = extension.name).to_string()
-            } else {
-                t!(PROGRESS_INSTALLING_OFFICIAL).to_string()
-            };
-            status.finish_err(1, 1, &fail_label);
-            return Err(error);
-        }
+        replace_extension_directory(&dir, extension)?;
         let line = t!(
             OFFICIAL_INSTALLED_ONE,
             name = extension.name,
@@ -143,8 +122,6 @@ fn record_user_install_state(
     home: &Path,
     selected: &[&OfficialExtension],
     mark_all_synced: bool,
-    single_name: Option<&str>,
-    status: &cli_ui::CliStatusBar,
 ) -> Result<(), String> {
     let roots = lh_core::api::project_state::user_state_roots(home);
     let global_dir = roots.global_dir();
@@ -164,15 +141,7 @@ fn record_user_install_state(
     if mark_all_synced {
         state.synced_version = Some(version);
     }
-    if let Err(error) = write_official_state(&global_dir, &sentinel, &state) {
-        let fail_label = match single_name {
-            Some(ext_name) => t!(PROGRESS_INSTALLING_OFFICIAL_ONE, name = ext_name).to_string(),
-            None => t!(PROGRESS_INSTALLING_OFFICIAL).to_string(),
-        };
-        status.finish_err(1, 1, &fail_label);
-        return Err(error);
-    }
-    Ok(())
+    write_official_state(&global_dir, &sentinel, &state)
 }
 
 fn remove_path_any(path: &Path) {

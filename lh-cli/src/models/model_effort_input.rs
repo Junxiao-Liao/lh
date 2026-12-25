@@ -18,7 +18,7 @@ pub fn handle_model_effort_key(
     action: Option<Action>,
 ) -> ModelEffortKeyOutcome {
     if key == Key::Esc {
-        if picker.in_effort_stage() {
+        if picker.can_go_back_to_models() {
             picker.back_to_models();
             return ModelEffortKeyOutcome::Consumed;
         }

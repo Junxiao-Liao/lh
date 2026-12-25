@@ -117,7 +117,7 @@ fn bounded_mouse_selection_config_welcome_and_completion_stay_in_bounds() {
         "Tab accept /config",
     );
     pty.write("\r").unwrap();
-    let screen = wait_for(&mut pty, "Model & Effort Cascade");
+    let screen = wait_for(&mut pty, "API format");
     let (models_y, models_line) = screen
         .lines()
         .enumerate()

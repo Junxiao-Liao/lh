@@ -34,10 +34,10 @@ fn tui_ask_single_select_supports_note_via_n_key() {
         "single-select question dock renders action bar",
     );
     pty.write("n").unwrap();
-    let note_open = wait_for(&mut pty, "Note (optional)");
-    assert!(note_open.contains("add a note for the agent...") && note_open.contains("enter done"));
+    let note_open = wait_for(&mut pty, "Note ━");
+    assert!(note_open.contains("enter done"));
     pty.write("keep public API stable\r").unwrap();
-    let with_note = wait_for(&mut pty, "Note: keep public API stable (n to edit)");
+    let with_note = wait_for(&mut pty, "Note: keep public API stable");
     assert!(with_note.contains("n edit note"));
     wait_for_screen(
         &mut pty,
@@ -89,7 +89,7 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
     let mut pty = spawn_with_prompt(&fixture, "Configure release checks", 100, 32);
     wait_for_screen(
         &mut pty,
-        |text| text.contains("select multiple · 0 selected") && text.contains("enter toggle"),
+        |text| text.contains("0 selected") && text.contains("enter toggle"),
         "multi-select question can be answered",
     );
     pty.write("\r").unwrap();
@@ -99,10 +99,7 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
     pty.write("\x1b[B\x1b[B\x1b[B\x1b[B").unwrap();
     wait_for(&mut pty, "▶ [ Next → ]");
     pty.write("\r").unwrap();
-    wait_for(
-        &mut pty,
-        "select at least one option (space or enter to toggle)",
-    );
+    wait_for(&mut pty, "select at least one with space");
 
     pty.write("\x1b[B ").unwrap();
     let one_selected = wait_for(&mut pty, "1 selected");
@@ -112,21 +109,21 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
     assert!(wait_for(&mut pty, "2 selected").contains("[x] [3] Docs sync"));
 
     pty.write("\x1b[B\r").unwrap();
-    wait_for(&mut pty, "Your Answer");
+    wait_for(&mut pty, "Your answer");
     pty.write("Release notes\r").unwrap();
     assert!(wait_for(&mut pty, "Other: Release notes").contains("3 selected"));
 
     pty.write("n").unwrap();
-    wait_for(&mut pty, "Note (optional)");
+    wait_for(&mut pty, "Note ━");
     pty.write("run in CI only\r").unwrap();
-    assert!(wait_for(&mut pty, "Note: run in CI only (n to edit)").contains("n edit note"));
+    assert!(wait_for(&mut pty, "Note: run in CI only").contains("n edit note"));
 
     pty.write("\x1b[B").unwrap();
     wait_for(&mut pty, "▶ [ Next → ]");
     pty.write("\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Review your answers") && text.contains("enter confirm"),
+        |text| text.contains("▶ [1] Submit"),
         "review can be answered",
     );
     pty.write("\r").unwrap();
@@ -189,21 +186,21 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
         },
         "multi-question dock renders tab bar",
     );
-    assert!(q1.contains("question 1 of 2") && q1.contains("□ Checks   Submit"));
+    assert!(q1.contains("□ Auth   □ Checks   Submit"), "{q1}");
     pty.write("\t").unwrap();
     wait_for(&mut pty, "Which checks to enable?");
     pty.write("\x1b[Z").unwrap();
     wait_for(&mut pty, "Which auth method?");
     pty.write("\x1b[Cn").unwrap();
-    wait_for(&mut pty, "Note (optional)");
+    wait_for(&mut pty, "Note ━");
     pty.write("\tprefer PKCE").unwrap();
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Note (optional)") && text.contains("prefer PKCE"),
+        |text| text.contains("Note ━") && text.contains("prefer PKCE"),
         "Tab keeps note editor active",
     );
     pty.write("\r").unwrap();
-    wait_for(&mut pty, "Note: prefer PKCE (n to edit)");
+    wait_for(&mut pty, "Note: prefer PKCE");
     pty.write("\r").unwrap();
     assert!(wait_for(&mut pty, "Which checks to enable?").contains("✓ Auth"));
     pty.write("\r").unwrap();
@@ -215,13 +212,13 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
     pty.write("\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Review your answers") && text.contains("enter confirm"),
+        |text| text.contains("▶ [1] Submit"),
         "multi-question review can be answered",
     );
     pty.write("\x1b[C").unwrap();
     wait_for(&mut pty, "▶ [2] Cancel");
     pty.write("\x1b[D").unwrap();
-    wait_for(&mut pty, "▶ [1] Submit answers");
+    wait_for(&mut pty, "▶ [1] Submit");
     pty.write("\r").unwrap();
     wait_for(&mut pty, "Batch configuration saved.");
 
@@ -285,7 +282,7 @@ fn tui_ask_text_question_can_be_left_with_tab_and_keeps_the_text() {
     pty.write("\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Review your answers") && text.contains("enter confirm"),
+        |text| text.contains("▶ [1] Submit"),
         "enter goes on after a single esc",
     );
     pty.write("\r").unwrap();

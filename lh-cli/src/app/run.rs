@@ -9,7 +9,7 @@ use super::{
     frame_scheduler::FrameScheduler,
     pointer::{PointerState, handle_pointer},
     session_open::{apply_startup_resume, finish_session_open},
-    state::{AppState, Overlay},
+    state::AppState,
     update::update,
 };
 use crate::{
@@ -155,15 +155,7 @@ async fn initialize_session(state: &mut AppState, handles: &mut Handles, options
         Box::pin(execute(effects, state, handles)).await;
     }
     if !has_resume && !has_prompt {
-        let has_connected_provider = state.providers.iter().any(|provider| provider.configured);
-        let has_model = handles.default_model.is_some();
-        if crate::onboarding::needs_initial_setup(has_connected_provider, has_model) {
-            let mut flow =
-                crate::onboarding::OnboardingFlow::first_run(has_connected_provider, has_model);
-            let effects = super::overlay_input::maybe_load_onboarding_step_models(state, &mut flow);
-            state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-            Box::pin(execute(effects, state, handles)).await;
-        }
+        super::overlay_input::open_setup_if_needed(state);
     }
 }
 

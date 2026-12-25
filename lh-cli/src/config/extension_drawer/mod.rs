@@ -11,8 +11,9 @@ pub use self::exit::ExtensionConfigApply;
 use super::{
     extension_view::{ExtensionSecretSummary, ExtensionSummary},
     mcp_servers::McpServerList,
+    pages_extensions::extension_about,
 };
-use crate::composer::Editor;
+use crate::{composer::Editor, ui::RowMove};
 
 #[derive(Clone, Debug)]
 pub enum ExtensionDrawerField {
@@ -28,9 +29,7 @@ pub enum ExtensionDrawerField {
 #[derive(Clone, Debug)]
 pub struct ExtensionDrawerState {
     pub extension_name: String,
-    pub version: String,
-    pub description: Option<String>,
-    pub source_label: String,
+    pub about: String,
     pub source_kind: ExtensionActivationSource,
     pub scope: WriteScope,
     pub initial_enabled: bool,
@@ -43,7 +42,6 @@ pub struct ExtensionDrawerState {
     pub fields: Vec<ExtensionDrawerField>,
     pub focused_field: usize,
     pub editor: Option<Editor>,
-    pub validation_note: Option<String>,
     pub mcp_servers: Option<McpServerList>,
 }
 
@@ -82,9 +80,7 @@ impl ExtensionDrawerState {
 
         let mut drawer = Self {
             extension_name: ext.name.clone(),
-            version: ext.version.clone(),
-            description: ext.description.clone(),
-            source_label: ext.source_label.clone(),
+            about: extension_about(ext),
             source_kind: ext.activation_source(),
             scope,
             initial_enabled: ext.enabled,
@@ -97,13 +93,11 @@ impl ExtensionDrawerState {
             fields,
             focused_field: 0,
             editor: None,
-            validation_note: None,
             mcp_servers: ext
                 .manages_mcp_servers()
                 .then(|| McpServerList::from_saved(saved_servers)),
         };
         drawer.refresh_server_rows();
-        drawer.refresh_validation_note();
         drawer
     }
 
@@ -134,33 +128,9 @@ impl ExtensionDrawerState {
         })
     }
 
-    pub fn move_up(&mut self) {
+    pub fn move_rows(&mut self, movement: RowMove) {
         if let Some((focused, count)) = self.focused_row_and_count() {
-            *focused = focused
-                .checked_sub(1)
-                .unwrap_or_else(|| count.saturating_sub(1));
-        }
-    }
-
-    pub fn move_down(&mut self) {
-        if let Some((focused, count)) = self.focused_row_and_count() {
-            *focused = if *focused + 1 < count {
-                *focused + 1
-            } else {
-                0
-            };
-        }
-    }
-
-    pub fn move_home(&mut self) {
-        if let Some((focused, _)) = self.focused_row_and_count() {
-            *focused = 0;
-        }
-    }
-
-    pub fn move_end(&mut self) {
-        if let Some((focused, count)) = self.focused_row_and_count() {
-            *focused = count.saturating_sub(1);
+            *focused = movement.applied(*focused, count);
         }
     }
 
@@ -186,14 +156,12 @@ impl ExtensionDrawerState {
         match field {
             ExtensionDrawerField::Enabled => {
                 self.enabled = !self.enabled;
-                self.refresh_validation_note();
                 true
             }
             ExtensionDrawerField::ConfigBool { decl } => {
                 let current = self.is_bool_on(&decl.name);
                 self.config_values
                     .insert(decl.name, if current { "false" } else { "true" }.to_owned());
-                self.refresh_validation_note();
                 true
             }
             ExtensionDrawerField::ConfigEnum { decl } => {
@@ -217,7 +185,6 @@ impl ExtensionDrawerState {
                 if let Some(value) = decl.options.get(next) {
                     self.config_values.insert(decl.name, value.clone());
                 }
-                self.refresh_validation_note();
                 true
             }
             ExtensionDrawerField::McpServer { index } => {
@@ -228,10 +195,6 @@ impl ExtensionDrawerState {
             | ExtensionDrawerField::Secret { .. }
             | ExtensionDrawerField::AddMcpServer => false,
         }
-    }
-
-    pub fn toggle_space(&mut self) {
-        let _ = self.step_value(true);
     }
 
     pub fn activate_field(&mut self) {
@@ -250,12 +213,15 @@ impl ExtensionDrawerState {
             ExtensionDrawerField::Enabled
             | ExtensionDrawerField::ConfigBool { .. }
             | ExtensionDrawerField::ConfigEnum { .. } => {
-                let _ = self.step_value(true);
+                self.step_value(true);
             }
             ExtensionDrawerField::ConfigText { decl } => {
                 let mut editor = Editor::new();
                 if let Some(current) = self.config_values.get(&decl.name) {
                     editor.set_text(current);
+                }
+                if is_number(&decl) {
+                    editor.select_whole_text();
                 }
                 self.editor = Some(editor);
             }
@@ -291,7 +257,6 @@ impl ExtensionDrawerState {
             }
             _ => {}
         }
-        self.refresh_validation_note();
     }
 
     pub fn close_inner_layer(&mut self) -> bool {
@@ -306,4 +271,8 @@ impl ExtensionDrawerState {
             )
         })
     }
+}
+
+fn is_number(decl: &ConfigKeyDecl) -> bool {
+    matches!(decl.value_type.as_str(), "integer" | "int")
 }

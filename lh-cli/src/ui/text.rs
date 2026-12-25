@@ -153,6 +153,25 @@ pub fn truncate_ellipsis(text: &str, max_width: usize) -> String {
     out
 }
 
+pub fn truncate_start(text: &str, max_width: usize) -> String {
+    if display_width(text) <= max_width {
+        return text.to_owned();
+    }
+    let mut room = max_width.saturating_sub(display_width(ELLIPSIS));
+    let mut kept: Vec<&str> = text
+        .graphemes(true)
+        .rev()
+        .take_while(|grapheme| {
+            let width = grapheme_display_width(grapheme);
+            let fits = width <= room;
+            room = room.saturating_sub(width);
+            fits
+        })
+        .collect();
+    kept.reverse();
+    format!("{ELLIPSIS}{}", kept.concat())
+}
+
 pub fn truncate_spans_ellipsis(spans: Vec<Span<'static>>, max_width: usize) -> Vec<Span<'static>> {
     let total: usize = spans
         .iter()

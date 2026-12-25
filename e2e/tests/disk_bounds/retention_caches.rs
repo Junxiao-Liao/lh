@@ -30,7 +30,7 @@ fn the_sandbox_cache_is_kept_while_a_running_sandbox_uses_it() {
         let report = prune_caches(&fixture, &args);
         assert!(report.contains("caches 2.0 KB"), "{report}");
         assert!(
-            report.contains("sandbox cache kept because a running lh uses it"),
+            report.contains("sandbox kept because a running lh uses it"),
             "{report}"
         );
         assert!(runtime.is_file() && lock_path.is_file(), "{args:?}");
@@ -42,6 +42,6 @@ fn the_sandbox_cache_is_kept_while_a_running_sandbox_uses_it() {
 
     lock.unlock().unwrap();
     let report = prune_caches(&fixture, &[]);
-    assert!(!report.contains("sandbox cache kept"), "{report}");
+    assert!(!report.contains("sandbox kept"), "{report}");
     assert!(!runtime.exists());
 }

@@ -63,7 +63,7 @@ impl ExecFailure {
         let clean = redact_text(&strip_ansi(&self.message), &self.secrets);
         match options.output {
             ExecOutputMode::Text => {
-                let _ = writeln!(io::stderr().lock(), "{clean}");
+                let _ = writeln!(io::stderr().lock(), "lh: {clean}");
             }
             ExecOutputMode::Json => {
                 let result = self.build_json_result(clean, options.allow_mutations);

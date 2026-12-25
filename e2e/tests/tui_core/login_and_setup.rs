@@ -16,16 +16,16 @@ fn fixture_with_keyed_provider(tag: &str) -> TestFixture {
 fn login_in_the_terminal_never_shows_the_key() {
     let fixture = fixture_with_keyed_provider("login-hidden");
     let mut login = fixture.spawn_tui_with_args(&["login", "keyed"], &[], 80, 10);
-    wait_for(&mut login, "Enter API key for keyed:");
+    wait_for(&mut login, "API key for keyed:");
     login.write("made-up-key").unwrap();
     let while_typing = login.read_for(Duration::from_millis(300));
     assert!(!while_typing.contains("made-up-key"), "{while_typing}");
     login.write("\r").unwrap();
-    let saved = wait_for(&mut login, "Saved credentials for keyed.");
+    let saved = wait_for(&mut login, "saved the API key for keyed");
     assert!(!saved.contains("made-up"), "{saved}");
 
     let mut cancelled = fixture.spawn_tui_with_args(&["login", "keyed"], &[], 80, 10);
-    wait_for(&mut cancelled, "Enter API key for keyed:");
+    wait_for(&mut cancelled, "API key for keyed:");
     cancelled.write("half\x1b").unwrap();
     let text = wait_for(&mut cancelled, "login cancelled");
     assert!(!text.contains("half"), "{text}");
@@ -35,17 +35,17 @@ fn login_in_the_terminal_never_shows_the_key() {
 fn the_custom_provider_form_shows_every_choice_and_whole_errors() {
     let fixture = fixture_with_keyed_provider("custom-provider-form");
     let mut pty = fixture.spawn_tui(60, 20);
-    wait_for(&mut pty, "Setup Checklist");
+    wait_for(&mut pty, "Start chatting");
     pty.write("\r").unwrap();
-    wait_for(&mut pty, "Add custom provider");
-    pty.write("\x1b[B\r").unwrap();
-    let form = wait_for(&mut pty, "Create Custom Provider");
+    wait_for(&mut pty, "+ Add custom provider");
+    pty.write("\x1b[A\r").unwrap();
+    let form = wait_for(&mut pty, "Provider ID *");
     for choice in ["Responses", "Chat Completions", "Messages", "Gemini"] {
         assert!(form.contains(choice), "missing {choice}: {form}");
     }
     let required = line_containing(&form, "Provider ID").unwrap();
     assert!(
-        required.contains("deepseek, ollama, my-proxy") && !required.contains("default:"),
+        required.contains("deepseek, ollama, my-proxy"),
         "{required}"
     );
     assert!(form.contains("enter next"), "{form}");
@@ -53,14 +53,15 @@ fn the_custom_provider_form_shows_every_choice_and_whole_errors() {
     pty.write("-wrong").unwrap();
     pty.write(&"\x1b[B".repeat(7)).unwrap();
     let buttons = wait_for(&mut pty, "enter select");
-    assert!(buttons.contains("[ Create & Reload ]"), "{buttons}");
+    assert!(buttons.contains("[ Add ]"), "{buttons}");
     pty.write("\r").unwrap();
     let refused = wait_for_screen(
         &mut pty,
         |text| text.contains("must start with a"),
         "the error of the first wrong field",
     );
-    assert!(refused.contains("'-' or '_'"), "{refused}");
+    assert!(refused.contains("0-9, '-'"), "{refused}");
+    assert!(refused.contains("'_'"), "{refused}");
     assert!(refused.contains("Base URL is required"), "{refused}");
     assert!(refused.contains("▶ Provider ID"), "{refused}");
 }
@@ -68,14 +69,14 @@ fn the_custom_provider_form_shows_every_choice_and_whole_errors() {
 fn selects_provider(pty: &Pty) -> bool {
     pty.reversed_text()
         .iter()
-        .any(|row| row.contains("1. Provider"))
+        .any(|row| row.contains("▶ Provider"))
 }
 
 #[test]
 fn enter_stays_in_setup_and_leaving_it_is_a_choice() {
     let fixture = fixture_with_keyed_provider("quit-setup");
     let mut pty = fixture.spawn_tui(80, 24);
-    wait_for(&mut pty, "Setup Checklist");
+    wait_for(&mut pty, "Start chatting");
     assert!(selects_provider(&pty), "{:?}", pty.reversed_text());
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Quit setup?");
@@ -84,7 +85,7 @@ fn enter_stays_in_setup_and_leaving_it_is_a_choice() {
     pty.write("\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Setup Checklist") && !text.contains("Quit setup?"),
+        |text| text.contains("Start chatting") && !text.contains("Quit setup?"),
         "Enter keeps the setup open",
     );
     assert!(super::dismiss_setup(&mut pty).contains("/model"));

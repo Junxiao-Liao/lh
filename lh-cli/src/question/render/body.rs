@@ -7,7 +7,7 @@ use rust_i18n::t;
 use super::options::{OptionsFocus, RowSpan, render_options};
 use crate::{
     question::{
-        strings::{NOTE_DISPLAY, REVIEW_UNANSWERED, REVIEW_UNANSWERED_WARNING, SUBMIT_TAB},
+        strings::{NOTE_DISPLAY, REVIEW_UNANSWERED, SUBMIT_TAB},
         view::{QuestionFocus, QuestionView},
     },
     theme::Theme,
@@ -15,11 +15,15 @@ use crate::{
     ui::filled_style,
 };
 
-const LEFT_ARROW: &str = "← ";
-const RIGHT_ARROW: &str = "→";
+const MORE_ON_THE_LEFT: &str = "← ";
+const MORE_ON_THE_RIGHT: &str = "→";
+
+pub(super) struct TabBar {
+    pub(super) spans: Vec<Span<'static>>,
+    pub(super) hits: Vec<TabHit>,
+}
 
 pub(super) struct TabHit {
-    pub(super) line: usize,
     pub(super) start_col: u16,
     pub(super) end_col: u16,
     pub(super) tab_index: usize,
@@ -28,7 +32,6 @@ pub(super) struct TabHit {
 pub(super) struct RenderedBody {
     pub(super) lines: Vec<Line<'static>>,
     pub(super) row_spans: Vec<RowSpan>,
-    pub(super) tab_hits: Vec<TabHit>,
     pub(super) selected_row: Option<usize>,
 }
 
@@ -41,20 +44,6 @@ pub(super) fn render_scrollable_body(
 ) -> RenderedBody {
     let inner = width.saturating_sub(2).max(1);
     let mut lines = Vec::new();
-    let mut tab_hits = Vec::new();
-    if !view.hide_submit_tab() {
-        let (tab_line, hits) = render_tab_bar(view, inner, theme);
-        lines.push(tab_line);
-        tab_hits.extend(
-            hits.into_iter()
-                .map(|(start_col, end_col, tab_index)| TabHit {
-                    line: 0,
-                    start_col: start_col + 1,
-                    end_col: end_col + 1,
-                    tab_index,
-                }),
-        );
-    }
     let mut row_spans = Vec::new();
     let mut selected_row = None;
     if view.is_in_review() {
@@ -86,7 +75,6 @@ pub(super) fn render_scrollable_body(
     RenderedBody {
         lines: lines.into_iter().map(indented).collect(),
         row_spans,
-        tab_hits,
         selected_row,
     }
 }
@@ -110,12 +98,7 @@ fn indented(line: Line<'static>) -> Line<'static> {
     Line { spans, ..line }
 }
 
-fn render_tab_bar(
-    view: &QuestionView,
-    width: usize,
-    theme: &Theme,
-) -> (Line<'static>, Vec<(u16, u16, usize)>) {
-    let faint = Style::default().fg(theme.text_faint);
+pub(super) fn render_tab_bar(view: &QuestionView, width: usize, theme: &Theme) -> TabBar {
     let muted = Style::default().fg(theme.text_muted);
     let tabs = view
         .items
@@ -132,7 +115,8 @@ fn render_tab_bar(
         })
         .chain([(format!(" {} ", t!(SUBMIT_TAB)), muted)])
         .collect::<Vec<_>>();
-    let room = width.saturating_sub(display_width(LEFT_ARROW) + display_width(RIGHT_ARROW));
+    let arrows = display_width(MORE_ON_THE_LEFT) + display_width(MORE_ON_THE_RIGHT);
+    let room = width.saturating_sub(arrows);
     let widths = tabs
         .iter()
         .map(|(label, _)| display_width(label) + 1)
@@ -145,12 +129,14 @@ fn render_tab_bar(
         })
         .unwrap_or(view.current);
 
-    let mut spans = vec![Span::styled(
-        LEFT_ARROW,
-        if view.current == 0 { faint } else { muted },
-    )];
-    let mut hits = Vec::new();
-    let mut column = display_width(LEFT_ARROW);
+    let tab_count = tabs.len();
+    let mut spans = Vec::new();
+    let mut hits: Vec<TabHit> = Vec::new();
+    let mut column = 0;
+    if first > 0 {
+        spans.push(Span::styled(MORE_ON_THE_LEFT, muted));
+        column += display_width(MORE_ON_THE_LEFT);
+    }
     let last_column = column + room;
     for (index, (label, style)) in tabs.into_iter().enumerate().skip(first) {
         let label_width = display_width(&label);
@@ -164,26 +150,24 @@ fn render_tab_bar(
         };
         spans.push(Span::styled(label, style));
         spans.push(Span::raw(" "));
-        hits.push((column as u16, (column + label_width) as u16, index));
+        hits.push(TabHit {
+            start_col: column as u16,
+            end_col: (column + label_width) as u16,
+            tab_index: index,
+        });
         column += label_width + 1;
     }
-    spans.push(Span::styled(
-        RIGHT_ARROW,
-        if view.is_in_review() { faint } else { muted },
-    ));
-    (Line::from(spans), hits)
+    if hits
+        .last()
+        .is_some_and(|last| last.tab_index + 1 < tab_count)
+    {
+        spans.push(Span::styled(MORE_ON_THE_RIGHT, muted));
+    }
+    TabBar { spans, hits }
 }
 
 fn render_review_body(view: &QuestionView, inner: usize, theme: &Theme) -> Vec<Line<'static>> {
     let mut summary_lines = Vec::new();
-    if !view.all_answered() {
-        summary_lines.push(Line::from(Span::styled(
-            format!("! {}", t!(REVIEW_UNANSWERED_WARNING)),
-            Style::default()
-                .fg(theme.warning)
-                .add_modifier(Modifier::BOLD),
-        )));
-    }
     let unanswered_label = t!(REVIEW_UNANSWERED).to_string();
     for entry in &view.items {
         for (idx, segment) in wrap_line(&entry.item.question, inner.saturating_sub(2).max(1))
@@ -200,7 +184,7 @@ fn render_review_body(view: &QuestionView, inner: usize, theme: &Theme) -> Vec<L
         if selected.is_empty() {
             summary_lines.push(Line::from(Span::styled(
                 format!("  → {unanswered_label}"),
-                Style::default().fg(theme.text_faint),
+                Style::default().fg(theme.warning),
             )));
         } else {
             let joined = selected.join(", ");

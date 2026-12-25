@@ -1,12 +1,10 @@
-use lh_core::api::config::WriteScope;
-
 use super::handle_overlay;
 use crate::{
     app::{
         effect::Effect,
         state::{AppState, Overlay},
     },
-    config::ConfigEdit,
+    config::{ConfigEdit, ConfigItemAction, ConfigPane, ConfigRoute, ConfigSurface},
     terminal::Key,
     ui::HitTarget,
 };
@@ -14,87 +12,54 @@ use crate::{
 pub(super) fn handle_config_click(
     state: &mut AppState,
     target: &HitTarget,
-    mut activate: bool,
+    is_double: bool,
 ) -> Vec<Effect> {
-    match *target {
-        HitTarget::ConfigRailPage(index) => {
-            let split = state.width >= 100;
-            if let Some(Overlay::Config(surface)) = state.active_overlay_mut()
-                && surface.edit.is_none()
-            {
-                surface.select_rail_page(index, split);
-            }
-            return Vec::new();
+    let Some(Overlay::Config(surface)) = state.active_overlay_mut() else {
+        return Vec::new();
+    };
+    let key = match *target {
+        HitTarget::ConfigRailPage(index) if surface.edit.is_none() => {
+            surface.select_rail_page(index);
+            None
         }
-        HitTarget::ConfigChoiceRow(index) => {
-            let mut confirm_inline = false;
-            if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
-                if surface.inline_choice.is_some() {
-                    if let Some(choice) = &mut surface.inline_choice {
-                        choice.position = index.min(choice.options.len().saturating_sub(1));
-                    }
-                    confirm_inline = true;
-                } else if let Some(ConfigEdit::ModelProtocolChoice { selection, .. }) =
-                    &mut surface.edit
-                {
-                    selection.select_position(index);
-                    activate = true;
-                }
-            }
-            if confirm_inline {
-                return handle_overlay(state, Key::Enter);
-            }
-        }
-        HitTarget::ConfigBodyRow(index) => {
-            let mut toggle = false;
-            let mut in_drawer = false;
-            if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
-                if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut surface.edit {
-                    activate |= drawer.focus_clicked_row(index);
-                    in_drawer = true;
-                } else {
-                    let was_selected = surface.route != crate::config::ConfigRoute::Hub
-                        && surface.selection.selected_position() == index;
-                    if !was_selected {
-                        surface.close_inline_choice();
-                    }
-                    if surface.route == crate::config::ConfigRoute::Hub {
-                        surface.focus_body();
-                    } else {
-                        surface.pane = crate::config::ConfigPane::Body;
-                    }
-                    surface.selection.select_position(index);
-                    toggle = surface.selected_item().is_some_and(|item| {
-                        let action = item.space_action.as_ref().unwrap_or(&item.action);
-                        matches!(
-                            action,
-                            crate::config::ConfigItemAction::ToggleBool { .. }
-                                | crate::config::ConfigItemAction::ToggleToolInList { .. }
-                        )
-                    });
-                    activate |= was_selected && !toggle;
-                }
-            }
-            if !in_drawer && toggle {
-                return handle_overlay(state, Key::Char(' '));
-            }
-        }
-        HitTarget::ConfigScope(index) => {
-            if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
-                surface.set_scope(if index == 0 {
-                    WriteScope::Project
-                } else {
-                    WriteScope::Global
-                });
-            }
-            return Vec::new();
-        }
-        _ => {}
+        HitTarget::ConfigChoiceRow(index) => surface.inline_choice.as_mut().map(|choice| {
+            choice.position = index.min(choice.options.len().saturating_sub(1));
+            Key::Enter
+        }),
+        HitTarget::ConfigBodyRow(index) => click_config_row(surface, index, is_double),
+        _ => None,
+    };
+    key.map_or_default(|key| handle_overlay(state, key))
+}
+
+fn click_config_row(surface: &mut ConfigSurface, index: usize, is_double: bool) -> Option<Key> {
+    if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut surface.edit {
+        return (drawer.focus_clicked_row(index) || is_double).then_some(Key::Enter);
     }
-    if activate {
-        handle_overlay(state, Key::Enter)
+    if surface.edit.is_some() {
+        return None;
+    }
+    if surface.route == ConfigRoute::Hub {
+        surface.select_rail_page(index);
+        return None;
+    }
+    let was_selected =
+        surface.pane == ConfigPane::Body && surface.selection.selected_position() == index;
+    if !was_selected {
+        surface.close_inline_choice();
+    }
+    surface.pane = ConfigPane::Body;
+    surface.selection.select_position(index);
+    let toggles = surface.selected_item().is_some_and(|item| {
+        matches!(
+            item.space_action.as_ref().unwrap_or(&item.action),
+            ConfigItemAction::ToggleBool { .. } | ConfigItemAction::ToggleToolInList { .. }
+        )
+    });
+    if toggles {
+        Some(Key::Char(' '))
     } else {
-        Vec::new()
+        (was_selected || is_double).then_some(Key::Enter)
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::ui::TextScroll;
 use std::{collections::HashMap, path::PathBuf};
 
 pub use super::event::{
@@ -193,7 +194,7 @@ pub enum Overlay {
     ExtensionSetup(Box<crate::extension_setup::ExtensionSetupFlow>),
     Onboarding(Box<crate::onboarding::OnboardingFlow>),
     Help {
-        scroll: usize,
+        scroll: TextScroll,
     },
     Tree(Box<TreeState>),
     Plan(Box<crate::plans::PlanEditor>),
@@ -201,11 +202,11 @@ pub enum Overlay {
     Context {
         report: Box<lh_core::api::session::ContextReport>,
         totals: Option<lh_core::api::session::UsageTotals>,
-        scroll: usize,
+        scroll: TextScroll,
     },
     TaskOutput {
         task: crate::tasks::TaskOutput,
-        scroll: usize,
+        scroll: TextScroll,
     },
     Subtask(crate::subtask::SubtaskFlow),
     DynamicWorkflow(crate::dynamic_workflows::DynamicWorkflowFlow),
@@ -214,7 +215,8 @@ pub enum Overlay {
 
 impl Overlay {
     pub fn is_full_screen(&self) -> bool {
-        !matches!(self, Self::ModelEffort(_))
+        !matches!(self, Self::ModelEffort(picker)
+            if picker.continuation != crate::models::PickerContinuation::ReturnToOnboarding)
     }
 }
 
@@ -282,13 +284,12 @@ pub struct AppState {
     pub extensions: Vec<ExtensionSummary>,
     pub workspace_name: String,
     pub providers: Vec<crate::login::ProviderChoice>,
-    pub current_provider: String,
     pub thinking: f64,
     pub workspace_root: PathBuf,
     pub home: PathBuf,
     pub skills: lh_core::api::skills::SkillCatalog,
     pub file_completion_request_id: u64,
-    pub child_view_refreshed_ms: u64,
+    pub refreshed_ms: u64,
     pub child_view_generation: u64,
 }
 

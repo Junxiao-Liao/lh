@@ -136,13 +136,13 @@ async fn pruning_caches_keeps_the_runtime_of_a_running_guest() {
 
     let pruned = fixture.run_lh(&["storage", "prune", "--caches"]);
     let report = String::from_utf8_lossy(&pruned.stdout).into_owned();
-    assert!(report.contains("sandbox cache kept"), "{report}");
-    assert!(report.contains("caches 0 B"), "{report}");
+    assert!(report.contains("sandbox kept"), "{report}");
+    assert!(!report.contains("caches"), "{report}");
 
     server.release_holds();
     assert!(running.wait().unwrap().success());
     let pruned = fixture.run_lh(&["storage", "prune", "--caches"]);
     let report = String::from_utf8_lossy(&pruned.stdout).into_owned();
-    assert!(!report.contains("sandbox cache kept"), "{report}");
-    assert!(!report.contains("caches 0 B"), "{report}");
+    assert!(!report.contains("sandbox kept"), "{report}");
+    assert!(report.contains("caches "), "{report}");
 }

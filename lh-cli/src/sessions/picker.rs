@@ -1,12 +1,10 @@
 use lh_core::api::session::SessionListing;
 
-use crate::{composer::Editor, selection::Selection};
+use crate::search_list::SearchList;
 
 pub struct SessionPicker {
     pub listings: Vec<SessionListing>,
-    pub selection: Selection,
-    pub search_editor: Editor,
-    pub scroll_offset: Option<usize>,
+    pub list: SearchList,
 }
 
 impl SessionPicker {
@@ -14,49 +12,13 @@ impl SessionPicker {
         let labels = listings.iter().map(picker_label).collect();
         Self {
             listings,
-            selection: Selection::new(labels),
-            search_editor: Editor::new(),
-            scroll_offset: None,
+            list: SearchList::new(labels),
         }
     }
 
-    pub fn set_filter(&mut self, filter: &str) {
-        self.search_editor.set_text(filter);
-        self.selection.set_filter(filter);
-        self.scroll_offset = None;
-    }
-
-    pub fn sync_filter(&mut self) {
-        self.selection.set_filter(&self.search_editor.text());
-        self.scroll_offset = None;
-    }
-
-    pub fn move_up(&mut self) {
-        self.selection.move_up();
-        self.scroll_offset = None;
-    }
-
-    pub fn move_down(&mut self) {
-        self.selection.move_down();
-        self.scroll_offset = None;
-    }
-
-    pub fn move_page_up(&mut self) {
-        self.selection.move_page_up(8);
-        self.scroll_offset = None;
-    }
-
-    pub fn move_page_down(&mut self) {
-        self.selection.move_page_down(8);
-        self.scroll_offset = None;
-    }
-
-    pub fn set_scroll(&mut self, offset: usize) {
-        self.scroll_offset = Some(offset);
-    }
-
     pub fn selected(&self) -> Option<&SessionListing> {
-        self.selection
+        self.list
+            .selection
             .selected_index()
             .and_then(|index| self.listings.get(index))
     }
@@ -67,32 +29,34 @@ pub fn title_line(text: &str) -> String {
 }
 
 pub(super) fn picker_label(listing: &SessionListing) -> String {
-    let title = listing_title(listing);
-    let preview = listing_preview(listing);
-    match preview {
-        Some(preview) => format!("{title}  {}  {preview}", listing.id.as_str()),
-        None => format!("{title}  {}", listing.id.as_str()),
+    [
+        Some(listing_name(listing)),
+        Some(listing.id.as_str().to_owned()),
+        text_beside_name(listing),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("  ")
+}
+
+pub(super) fn listing_name(listing: &SessionListing) -> String {
+    let first_message = first_line(listing);
+    match listing.title.as_deref().map(title_line) {
+        Some(title) if !title.trim().is_empty() => first_message
+            .filter(|message| message.starts_with(&title))
+            .unwrap_or(title),
+        _ => rust_i18n::t!(super::strings::UNTITLED).to_string(),
     }
 }
 
-pub(super) fn listing_title(listing: &SessionListing) -> String {
-    listing
-        .title
-        .as_deref()
-        .filter(|text| !text.trim().is_empty())
-        .map_or_else(
-            || rust_i18n::t!(super::strings::UNTITLED).to_string(),
-            title_line,
-        )
+pub(super) fn text_beside_name(listing: &SessionListing) -> Option<String> {
+    let name = listing_name(listing);
+    first_line(listing).filter(|message| !name.contains(message))
 }
 
-pub(super) fn listing_preview(listing: &SessionListing) -> Option<String> {
-    listing
-        .first_message
-        .as_deref()
-        .map(|text| {
-            let display = crate::skills::display_text(text);
-            display.lines().next().unwrap_or("").trim().to_owned()
-        })
-        .filter(|text| !text.is_empty() && !listing_title(listing).contains(text))
+fn first_line(listing: &SessionListing) -> Option<String> {
+    let text = crate::skills::display_text(listing.first_message.as_deref()?);
+    let line = text.lines().next().unwrap_or("").trim().to_owned();
+    (!line.is_empty()).then_some(line)
 }

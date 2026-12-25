@@ -134,7 +134,7 @@ fn ext_verify_and_inspect_report_extension_details() {
     );
     let inspected = String::from_utf8_lossy(&inspect.stdout);
     assert!(inspected.contains("verify-ext 0.2.0"));
-    assert!(inspected.contains("scope: user"));
+    assert!(inspected.contains("scope: global"));
     assert!(inspected.contains("extension.toml"));
     assert!(inspected.contains("main.lua"));
     assert!(inspected.contains("source:"));
@@ -179,7 +179,7 @@ fn install_list_remove_local_and_project_work_without_sessions() {
     let list = fixture.run_lh(&["list"]);
     assert!(list.status.success());
     let listed = String::from_utf8_lossy(&list.stdout);
-    assert!(listed.contains("User extensions:"));
+    assert!(listed.contains("Global extensions:"));
     assert!(listed.contains("sample-ext 0.1.0"));
     assert!(listed.contains("source:"));
 
@@ -279,7 +279,9 @@ fn git_install_copy_sync_diff_revert_and_fork_work_end_to_end() {
         String::from_utf8_lossy(&sync.stderr)
     );
     let sync_out = String::from_utf8_lossy(&sync.stdout);
-    assert!(sync_out.contains("updated") && sync_out.contains("local override kept"));
+    assert!(
+        sync_out.contains("updated") && sync_out.contains("your copy is used and did not change")
+    );
 
     let diff = fixture.run_lh(&["ext", "diff", "git-tool"]);
     assert!(diff.status.success());
@@ -442,16 +444,18 @@ fn only_project_extensions_in_the_agents_directory_are_listed_as_read_only() {
 
     let listed = fixture.run_lh(&["ext", "list"]);
     let listed = String::from_utf8(listed.stdout).unwrap();
-    let (user, project) = listed.split_once("Project extensions:").unwrap();
+    let (global, project) = listed.split_once("Project extensions:").unwrap();
     for (group, name, badges) in [
-        (user, "both-ext", "[on] user [shadowed by project]"),
-        (user, "web_fetch", "[on] official"),
+        (global, "both-ext", "[on] global [shadowed by project]"),
+        (global, "web_fetch", "[on] official"),
         (project, "both-ext", "[on] project [untrusted]"),
         (project, "agents-ext", "[on] project-ro [untrusted]"),
     ] {
         let row = group.lines().find(|line| line.contains(name)).unwrap();
         assert!(row.trim_end().ends_with(badges), "{name}: {listed}");
     }
+    let rows = global.lines().filter(|line| line.contains("web_fetch"));
+    assert_eq!(rows.count(), 1, "{listed}");
 
     for (name, source) in [
         ("both-ext", "(source: project)"),

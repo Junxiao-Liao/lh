@@ -5,13 +5,14 @@ use crate::{
     ui::{HitMap, HitTarget, ScrollZone, ScrollbarState, ScrollbarZone, render_scrollbar},
 };
 
-pub(super) fn focus_rows(state: &AppState, session: &SessionState, width: u16) -> u16 {
-    if !state.footer.focused {
-        return 0;
-    }
-    let detail_rows =
-        crate::tasks::detail_rows(&session.tasks, &session.children, usize::from(width));
-    u16::try_from(detail_rows + 1).unwrap_or(u16::MAX)
+pub(super) fn tasks_height(state: &AppState, session: &SessionState, width: u16) -> u16 {
+    let height = crate::tasks::footer_height(
+        &session.tasks,
+        &session.children,
+        state.footer.focused,
+        usize::from(width),
+    );
+    u16::try_from(height).unwrap_or(u16::MAX)
 }
 
 pub(super) fn draw_tasks_footer(
@@ -58,7 +59,7 @@ pub(super) fn draw_tasks_footer(
             HitTarget::TaskFooterRow(*absolute_index),
         );
     }
-    if !state.footer.focused && rendered_tasks.total_items > 0 && tasks_area.width >= 10 {
+    if !state.footer.focused && tasks_area.width >= 10 {
         let cue_width = 8u16;
         hit_map.push_target(
             Rect::new(

@@ -13,12 +13,13 @@ struct Snapshot {
 pub struct Editor {
     lines: Vec<String>,
     cursor: (usize, usize),
-    history: Vec<String>,
-    history_index: Option<usize>,
-    draft: Option<String>,
+    pub(super) history: Vec<String>,
+    pub(super) history_index: Option<usize>,
+    pub(super) draft: Option<String>,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     chips: PasteChips,
+    whole_text_selected: bool,
 }
 
 impl Default for Editor {
@@ -38,6 +39,7 @@ impl Editor {
             undo: Vec::new(),
             redo: Vec::new(),
             chips: PasteChips::new(),
+            whole_text_selected: false,
         }
     }
 
@@ -56,6 +58,28 @@ impl Editor {
             .get(clamped_line)
             .map_or(0, |text| text.chars().count());
         self.cursor = (clamped_line, offset.min(max_offset));
+        self.whole_text_selected = false;
+    }
+
+    pub fn select_whole_text(&mut self) {
+        self.move_buffer_end();
+        self.whole_text_selected = !self.is_empty();
+    }
+
+    pub fn whole_text_is_selected(&self) -> bool {
+        self.whole_text_selected
+    }
+
+    pub fn unselect_text(&mut self) {
+        self.whole_text_selected = false;
+    }
+
+    pub fn remove_selected_text(&mut self) -> bool {
+        let removes = std::mem::take(&mut self.whole_text_selected);
+        if removes {
+            self.clear_undoable();
+        }
+        removes
     }
 
     pub fn text(&self) -> String {
@@ -80,9 +104,11 @@ impl Editor {
             self.lines.len() - 1,
             self.lines.last().map_or(0, |l| l.chars().count()),
         );
+        self.whole_text_selected = false;
     }
 
     pub fn clear(&mut self) {
+        self.whole_text_selected = false;
         self.lines = vec![String::new()];
         self.cursor = (0, 0);
         self.history_index = None;
@@ -99,12 +125,6 @@ impl Editor {
         self.cursor = (0, 0);
         self.history_index = None;
         self.draft = None;
-    }
-
-    pub fn record_history(&mut self, text: &str) {
-        if !text.is_empty() && self.history.last().map(String::as_str) != Some(text) {
-            self.history.push(text.to_owned());
-        }
     }
 
     pub fn submit(&mut self) -> String {
@@ -133,7 +153,9 @@ impl Editor {
         if text.is_empty() {
             return;
         }
-        self.snapshot();
+        if !self.remove_selected_text() {
+            self.snapshot();
+        }
         for character in text.chars() {
             if character == '\n' {
                 self.newline_inner();
@@ -144,8 +166,7 @@ impl Editor {
     }
 
     pub fn insert_char(&mut self, character: char) {
-        self.snapshot();
-        self.insert_char_inner(character);
+        self.insert(character.encode_utf8(&mut [0; 4]));
     }
 
     pub fn newline(&mut self) {
@@ -182,6 +203,9 @@ impl Editor {
     }
 
     pub fn backspace(&mut self) {
+        if self.remove_selected_text() {
+            return;
+        }
         let (line, offset) = self.cursor;
         if offset == 0 && line == 0 {
             return;
@@ -373,38 +397,6 @@ impl Editor {
 
     pub fn is_single_line(&self) -> bool {
         self.lines.len() == 1
-    }
-
-    pub fn history_previous(&mut self) {
-        if self.history.is_empty() {
-            return;
-        }
-        let index = match self.history_index {
-            None => {
-                self.draft = Some(self.text());
-                self.history.len() - 1
-            }
-            Some(0) => 0,
-            Some(index) => index - 1,
-        };
-        self.history_index = Some(index);
-        if let Some(text) = self.history.get(index).cloned() {
-            self.set_text(&text);
-        }
-    }
-
-    pub fn history_next(&mut self) {
-        let Some(index) = self.history_index else {
-            return;
-        };
-        if let Some(text) = self.history.get(index + 1).cloned() {
-            self.history_index = Some(index + 1);
-            self.set_text(&text);
-        } else {
-            self.history_index = None;
-            let draft = self.draft.take().unwrap_or_default();
-            self.set_text(&draft);
-        }
     }
 
     pub fn undo(&mut self) {

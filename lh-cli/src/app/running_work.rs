@@ -14,10 +14,18 @@ impl AppState {
         if session.is_working() {
             return Some(RunningWork::Turn);
         }
-        let states = session.tasks.iter().map(|task| task.state);
-        states
-            .chain(session.children.iter().map(|child| child.state))
-            .any(|state| state == TaskState::Running)
-            .then_some(RunningWork::Tasks)
+        (self.running_task_count() > 0).then_some(RunningWork::Tasks)
+    }
+
+    pub fn running_task_count(&self) -> usize {
+        let Some(session) = self.sessions.get(self.root_session_id()) else {
+            return 0;
+        };
+        let tasks = session.tasks.iter().map(|task| task.state);
+        let children = session.children.iter().map(|child| child.state);
+        tasks
+            .chain(children)
+            .filter(|state| *state == TaskState::Running)
+            .count()
     }
 }

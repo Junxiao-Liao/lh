@@ -1,6 +1,3 @@
-pub const TITLE: &str = "extension_setup.title";
-pub const MENU_INTRO: &str = "extension_setup.menu_intro";
-pub const REFERENCE: &str = "extension_setup.reference";
 pub const STARTER_TITLE: &str = "extension_setup.starter_title";
 pub const STARTER_SUBMIT: &str = "extension_setup.starter_submit";
 pub const INSTALL_TITLE: &str = "extension_setup.install_title";
@@ -17,6 +14,10 @@ pub const MENU_CUSTOM_PROVIDER: &str = "extension_setup.menu_custom_provider";
 pub const MENU_STARTER_LUA: &str = "extension_setup.menu_starter_lua";
 pub const MENU_INSTALL: &str = "extension_setup.menu_install";
 pub const MENU_AI_AUTHORING: &str = "extension_setup.menu_ai_authoring";
+pub const ABOUT_CUSTOM_PROVIDER: &str = "extension_setup.about_custom_provider";
+pub const ABOUT_STARTER_LUA: &str = "extension_setup.about_starter_lua";
+pub const ABOUT_INSTALL: &str = "extension_setup.about_install";
+pub const ABOUT_AI_AUTHORING: &str = "extension_setup.about_ai_authoring";
 pub const HINT_BACK: &str = "extension_setup.hint_back";
 pub const HINT_MOVE: &str = "extension_setup.hint_move";
 pub const HINT_OPEN: &str = "extension_setup.hint_open";

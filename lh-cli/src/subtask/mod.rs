@@ -2,5 +2,5 @@ mod flow;
 mod render;
 mod strings;
 
-pub use flow::{SubtaskFlow, SubtaskOutcome, SubtaskStage};
-pub use render::{SubtaskOverlayRender, draw_subtask_screen};
+pub use flow::{SubtaskFlow, SubtaskOutcome};
+pub use render::draw_subtask_screen;

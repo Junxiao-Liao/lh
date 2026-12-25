@@ -35,13 +35,21 @@ const HELP_CASES: &[(&[&str], &[&str])] = &[
     (&["help", "resume"], &["lh resume", "--last", "--extension"]),
     (
         &["resume", "--help"],
-        &["lh resume", "--last", "session picker"],
+        &["lh resume", "--last", "choose from a list"],
     ),
     (
         &["update", "--help"],
         &["lh update", "--version", "--check", "SHA256SUMS.txt"],
     ),
-    (&["uninstall", "-h"], &["lh uninstall", "--yes", "--purge"]),
+    (
+        &["uninstall", "-h"],
+        &[
+            "lh uninstall",
+            "--yes",
+            "--purge",
+            "without a terminal it does not ask",
+        ],
+    ),
     (
         &["install", "--help"],
         &["lh install", "--local", "official", "Examples:"],
@@ -210,4 +218,67 @@ fn ext_check_is_absent_and_resume_rejects_conflicting_selectors() {
     let conflict = fixture.run_lh(&["resume", "--last", "s-123"]);
     assert!(!conflict.status.success());
     assert_eq!(conflict.status.code(), Some(2));
+}
+
+#[test]
+fn a_wrong_call_shows_the_usage_of_its_command_and_not_the_whole_help() {
+    let fixture = TestFixture::new("usage-error");
+    for (args, error, usage) in [
+        (
+            &["ext", "copy"][..],
+            "lh: missing <name>\n",
+            "  lh ext copy <name>",
+        ),
+        (
+            &["exec", "--modell", "x", "hi"][..],
+            "lh: unknown option --modell\n",
+            "  lh exec [options]",
+        ),
+        (
+            &["storage", "clean"][..],
+            "lh: unknown command clean\n",
+            "  lh storage prune",
+        ),
+    ] {
+        let out = fixture.run_lh(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let message = String::from_utf8_lossy(&out.stderr);
+        assert!(message.starts_with(error), "{message}");
+        assert!(message.contains(usage), "{message}");
+        assert!(
+            message
+                .trim_end()
+                .ends_with("Add --help to see every option.")
+        );
+        assert!(message.lines().count() < 12, "{message}");
+    }
+}
+
+#[test]
+fn a_wrong_value_is_named_together_with_what_is_expected() {
+    let fixture = TestFixture::new("wrong-value");
+    fixture.suppress_official_extensions();
+    for (args, error) in [
+        (
+            &["exec"][..],
+            "lh: give a prompt, as an argument or piped\n",
+        ),
+        (
+            &["exec", "--model", "m1", "hi"][..],
+            "lh: m1 is not a model: write <provider>/<model>\n",
+        ),
+        (
+            &["install", "https://example.invalid/tool.git"][..],
+            "lh: https://example.invalid/tool.git is neither a directory nor <host>/<owner>/<repository> in git\n",
+        ),
+        (
+            &["remove", "nothing"][..],
+            "lh: extension nothing is not installed (global)\n",
+        ),
+    ] {
+        let out = fixture.run_lh_with_input(args, "");
+        let message = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(message.ends_with(error), "{args:?}: {message}");
+    }
 }

@@ -1,3 +1,4 @@
+use crate::ui::TextScroll;
 use rust_i18n::t;
 
 use crate::{
@@ -8,6 +9,7 @@ use crate::{
         state::{AppState, EngineMessage, Overlay, SessionState, ToastKind, TurnOutcome},
     },
     composer::{Menu, MenuKind, detect_trigger},
+    paths::short_path,
 };
 
 pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
@@ -34,7 +36,11 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             )));
             Vec::new()
         }
-        EngineMessage::ReadOnlyLoaded(load) => read_only_loaded(state, load),
+        EngineMessage::ReadOnlyLoaded(Ok(load)) => read_only_loaded(state, load),
+        EngineMessage::ReadOnlyLoaded(Err(error)) => {
+            state.set_toast(error, ToastKind::Error);
+            Vec::new()
+        }
         EngineMessage::SessionOpened(_) => Vec::new(),
         EngineMessage::ExportFinished(result) => export_finished(state, result),
         EngineMessage::TreeLoaded {
@@ -58,10 +64,13 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             prefill,
             result,
         } => rewound(state, &session, prefill, result),
-        EngineMessage::PlanLoaded { entries, .. } => {
-            state.push_overlay(Overlay::Plan(Box::new(crate::plans::PlanEditor::new(
-                entries,
-            ))));
+        EngineMessage::PlanLoaded(plan) => {
+            match plan {
+                Ok(entries) => state.push_overlay(Overlay::Plan(Box::new(
+                    crate::plans::PlanEditor::new(entries),
+                ))),
+                Err(error) => state.set_toast(error, ToastKind::Error),
+            }
             Vec::new()
         }
         EngineMessage::PlanWritten(result) => plan_written(state, result),
@@ -89,6 +98,10 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         EngineMessage::TaskOutputLoaded { session, output } => {
             task_output_loaded(state, &session, output)
         }
+        EngineMessage::TaskOutputRefreshed(task) => {
+            task_output_refreshed(state, task);
+            Vec::new()
+        }
         EngineMessage::CompactionRequested { session, result } => {
             compaction_requested(state, &session, result)
         }
@@ -107,10 +120,10 @@ fn export_finished(
     result: Result<std::path::PathBuf, String>,
 ) -> Vec<Effect> {
     match result {
-        Ok(path) => state.set_toast(
-            t!("app.exported", path = path.display().to_string()),
-            ToastKind::Success,
-        ),
+        Ok(path) => {
+            let shown = short_path(&path, &state.workspace_root, &state.home);
+            state.set_toast(t!("app.exported", path = shown), ToastKind::Success);
+        }
         Err(error) => state.set_toast(
             t!("app.export_failed", detail = error.as_str()),
             ToastKind::Error,
@@ -128,7 +141,7 @@ fn context_loaded(
         Ok(report) => state.push_overlay(Overlay::Context {
             report,
             totals: totals.map(|t| *t),
-            scroll: 0,
+            scroll: TextScroll::default(),
         }),
         Err(error) => state.set_toast(error, ToastKind::Error),
     }
@@ -142,11 +155,22 @@ fn task_output_loaded(
 ) -> Vec<Effect> {
     if state.active_id == session {
         match output {
-            Ok(task) => state.push_overlay(Overlay::TaskOutput { task, scroll: 0 }),
+            Ok(task) => state.push_overlay(Overlay::TaskOutput {
+                task,
+                scroll: TextScroll::at_end(),
+            }),
             Err(error) => state.set_toast(error, ToastKind::Error),
         }
     }
     Vec::new()
+}
+
+fn task_output_refreshed(state: &mut AppState, refreshed: crate::tasks::TaskOutput) {
+    if let Some(Overlay::TaskOutput { task, .. }) = state.active_overlay_mut()
+        && task.summary.task_id == refreshed.summary.task_id
+    {
+        *task = refreshed;
+    }
 }
 
 fn unfinished_child_note(state: &AppState, child_id: &str) -> Option<String> {
@@ -366,16 +390,9 @@ fn rewound(
 }
 
 fn plan_written(state: &mut AppState, result: Result<(), String>) -> Vec<Effect> {
-    if result.is_ok()
-        && let Some(Overlay::Plan(editor)) = state.active_overlay_mut()
-    {
-        editor.message = Some(t!("app.plan_saved").to_string());
-        editor.message_is_error = false;
-    }
     if let Err(error) = result {
         if let Some(Overlay::Plan(editor)) = state.active_overlay_mut() {
             editor.message = Some(error);
-            editor.message_is_error = true;
         } else {
             state.set_toast(error, ToastKind::Error);
         }

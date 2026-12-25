@@ -55,12 +55,12 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
         "the question can be answered",
     );
     pty.write("\x1b[B\x1b[B\x1b[B").unwrap();
-    let scrolled = wait_for(&mut pty, "Other (type custom answer)");
+    let scrolled = wait_for(&mut pty, "Other answer");
     assert!(scrolled.contains("Pick a different milestone row."));
     pty.write("\x1b[A\x1b[A\r").unwrap();
 
     let final_screen = wait_for(&mut pty, "Confirmed narrow scope.");
-    assert!(!final_screen.contains("Your Answer"));
+    assert!(!final_screen.contains("Your answer"));
 
     let requests = server.recorded_json_requests();
     assert_eq!(requests.len(), 2);
@@ -122,29 +122,28 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
         &mut pty,
         |text| {
             text.contains("Which rollout strategy?")
-                && text.contains("Other (type custom answer)")
+                && text.contains("Other answer")
                 && text.contains("enter confirm")
         },
         "question dock renders custom other option",
     );
     pty.write("\x1b[F\r").unwrap();
-    let editing = wait_for(&mut pty, "Your Answer");
-    assert!(editing.contains("type your answer..."));
+    wait_for(&mut pty, "Your answer");
     pty.write("\r").unwrap();
-    let empty_warn = wait_for(&mut pty, "enter an answer before submitting");
-    assert!(empty_warn.contains("Your Answer"));
+    let empty_warn = wait_for(&mut pty, "write an answer first");
+    assert!(empty_warn.contains("Your answer"));
     assert_eq!(server.request_count(), 1);
 
     pty.write("\x1b").unwrap();
     let back = wait_for_screen(
         &mut pty,
-        |text| text.contains("Which rollout strategy?") && !text.contains("Your Answer"),
+        |text| text.contains("Which rollout strategy?") && !text.contains("Your answer"),
         "esc returns from custom input to option list",
     );
     assert!(back.contains("Canary"));
 
     pty.write("\x1b[F\r").unwrap();
-    wait_for(&mut pty, "Your Answer");
+    wait_for(&mut pty, "Your answer");
     pty.write("custom staging rollout\r").unwrap();
     wait_for_screen(
         &mut pty,

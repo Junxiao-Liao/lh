@@ -29,7 +29,7 @@ fn appears_in_order(text: &str, parts: &[&str]) -> bool {
 
 fn rewind_to(pty: &mut Pty, entry: &str) {
     pty.write("/tree\r").unwrap();
-    let mut screen = wait_for(pty, "Conversation Tree");
+    let mut screen = wait_for(pty, "lh › tree");
     for _ in 0..20 {
         if line_containing(&screen, entry).is_some_and(|line| line.contains('▶')) {
             break;
@@ -41,7 +41,7 @@ fn rewind_to(pty: &mut Pty, entry: &str) {
     pty.write("\r").unwrap();
     wait_for_screen(
         pty,
-        |screen| !screen.contains("Conversation Tree") && screen.contains("conversation rewound"),
+        |screen| !screen.contains("lh › tree") && screen.contains("conversation rewound"),
         "rewound",
     );
 }

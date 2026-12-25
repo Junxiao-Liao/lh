@@ -2,7 +2,7 @@ use lh_core::api::session::{PlanEntry, PlanEntryPriority, PlanEntryStatus};
 use ratatui::style::Color;
 use rust_i18n::t;
 
-use super::strings::{EMPTY, SUMMARY};
+use super::strings::{PROGRESS, SUMMARY};
 use crate::{theme::Theme, ui::glyphs};
 
 pub fn status_glyph(status: PlanEntryStatus) -> &'static str {
@@ -31,17 +31,13 @@ pub fn entry_line(entry: &PlanEntry) -> String {
 }
 
 pub fn summary(entries: &[PlanEntry]) -> String {
+    t!(SUMMARY, progress = progress(entries)).to_string()
+}
+
+pub(super) fn progress(entries: &[PlanEntry]) -> String {
     let completed = entries
         .iter()
         .filter(|entry| entry.status == PlanEntryStatus::Completed)
         .count();
-    t!(SUMMARY, completed = completed, total = entries.len()).to_string()
-}
-
-pub fn header(entries: &[PlanEntry]) -> String {
-    if entries.is_empty() {
-        t!(EMPTY).to_string()
-    } else {
-        summary(entries)
-    }
+    t!(PROGRESS, completed = completed, total = entries.len()).to_string()
 }

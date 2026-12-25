@@ -25,7 +25,7 @@ use crate::{
 use super::{
     chrome, hover,
     overlay::{self, OverlayRenderResult},
-    tasks_footer::{draw_tasks_footer, focus_rows},
+    tasks_footer::{draw_tasks_footer, tasks_height},
     waiting_prompts, welcome,
 };
 
@@ -155,9 +155,6 @@ pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) ->
     let composer_lines = state.active_session().map_or(1, |session| {
         composer::visual_line_count(&session.composer, area.width as usize)
     });
-    let task_count = state
-        .active_session()
-        .map_or(0, crate::app::update::footer_count);
     let dock_lines = overlay::dock_height(
         state.active_overlay(),
         area.width,
@@ -169,10 +166,9 @@ pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) ->
         width: area.width,
         height: area.height,
         composer_lines,
-        task_count,
-        footer_focus_rows: state
+        task_rows: state
             .active_session()
-            .map_or(0, |session| focus_rows(state, session, area.width)),
+            .map_or(0, |session| tasks_height(state, session, area.width)),
         toast_rows: state
             .toast
             .as_ref()

@@ -2,7 +2,6 @@ use lh_core::api::config::WriteScope;
 
 use super::{
     handle_overlay,
-    onboarding::maybe_load_onboarding_step_models,
     pointer_targets::{handle_config_click, handle_form_click},
 };
 use crate::{
@@ -12,7 +11,6 @@ use crate::{
     },
     config::ConfigEdit,
     models::{select_effort_option, select_model_row},
-    onboarding::{OnboardingStep, SetupFocus},
     terminal::Key,
     ui::HitTarget,
 };
@@ -35,8 +33,7 @@ pub(crate) fn handle_overlay_click(
     match *target {
         HitTarget::ConfigRailPage(_)
         | HitTarget::ConfigChoiceRow(_)
-        | HitTarget::ConfigBodyRow(_)
-        | HitTarget::ConfigScope(_) => {
+        | HitTarget::ConfigBodyRow(_) => {
             return handle_config_click(state, target, activate);
         }
         HitTarget::FormField(_)
@@ -49,12 +46,6 @@ pub(crate) fn handle_overlay_click(
         HitTarget::ModelRow(index) => activate |= click_model_row(state, index),
         HitTarget::ModelEffortOption(index) => {
             click_effort_option(state, index);
-            activate = false;
-        }
-        HitTarget::OnboardingStep(index) => {
-            if let Some(effects) = click_onboarding_step(state, index) {
-                return effects;
-            }
             activate = false;
         }
         HitTarget::OnboardingRow(index) => {
@@ -91,15 +82,10 @@ pub(crate) fn handle_overlay_click(
         | HitTarget::SkillRow(_) => {
             activate |= click_selection_row(state, target);
         }
-        HitTarget::ChipOption { group: 0, index } => {
-            click_scope_chip(state, index);
+        HitTarget::Scope(scope) => {
+            click_scope(state, scope);
             activate = false;
         }
-        HitTarget::ActionHint(index) => return click_action_hint(state, index),
-        HitTarget::ChipOption { .. } => activate = true,
-        HitTarget::SkillPrefill => return handle_overlay(state, Key::Enter),
-        HitTarget::SkillRefresh => return handle_overlay(state, Key::Char('r')),
-        HitTarget::SkillClose => return handle_overlay(state, Key::Esc),
         HitTarget::OverlayKey(key) => return handle_overlay(state, key),
         _ => activate = false,
     }
@@ -110,31 +96,13 @@ pub(crate) fn handle_overlay_click(
     }
 }
 
-fn click_action_hint(state: &mut AppState, index: usize) -> Vec<Effect> {
-    if let Some(Overlay::Config(surface)) = state.active_overlay() {
-        if let Some(key) = crate::config::config_hint_key(surface, state.width >= 100, index)
-            .and_then(config_key_from_hint)
-        {
-            return handle_overlay(state, key);
-        }
-        return Vec::new();
-    }
-    handle_overlay(state, Key::Enter)
-}
-
-fn click_onboarding_row(state: &mut AppState, index: usize) -> bool {
+fn click_onboarding_row(state: &mut AppState, row: usize) -> bool {
     let Some(Overlay::Onboarding(flow)) = state.active_overlay_mut() else {
         return false;
     };
-    let was_selected = matches!(flow.focus, SetupFocus::Content) && flow.content_index == index;
-    flow.focus = SetupFocus::Content;
-    flow.content_index = index;
-    was_selected
-        || flow.in_hub
-        || matches!(
-            flow.current,
-            OnboardingStep::Subagents | OnboardingStep::Extensions
-        )
+    let was_selected = flow.selected_row() == row;
+    flow.select_row(row);
+    was_selected || flow.open_choice.is_none()
 }
 
 fn click_tree_target(state: &mut AppState, target: &HitTarget, index: usize) -> bool {
@@ -166,48 +134,18 @@ fn click_tree_target(state: &mut AppState, target: &HitTarget, index: usize) -> 
     }
 }
 
-fn click_scope_chip(state: &mut AppState, index: usize) {
-    let scope = if index == 0 {
-        WriteScope::Project
-    } else {
-        WriteScope::Global
-    };
+fn click_scope(state: &mut AppState, scope: WriteScope) {
     match state.active_overlay_mut() {
         Some(Overlay::ModelEffort(picker)) => picker.scope = scope,
-        Some(Overlay::Onboarding(flow)) => {
-            flow.scope = scope;
-            if let Some(picker) = &mut flow.model_picker {
-                picker.scope = scope;
-            }
-        }
+        Some(Overlay::Onboarding(flow)) => flow.scope = scope,
+        Some(Overlay::Config(surface)) => surface.set_scope(scope),
         _ => {}
-    }
-}
-
-fn config_key_from_hint(key: &str) -> Option<Key> {
-    match key {
-        "enter" => Some(Key::Enter),
-        "esc" => Some(Key::Esc),
-        "space" => Some(Key::Char(' ')),
-        "ctrl+s" => Some(Key::Ctrl('s')),
-        "ctrl+r" => Some(Key::Ctrl('r')),
-        "tab" => Some(Key::Tab),
-        "left" => Some(Key::Left),
-        "right" => Some(Key::Right),
-        _ => None,
     }
 }
 
 fn click_model_row(state: &mut AppState, index: usize) -> bool {
     match state.active_overlay_mut() {
         Some(Overlay::ModelEffort(picker)) => select_model_row(picker, index),
-        Some(Overlay::Onboarding(flow)) => {
-            let content_focused = matches!(flow.focus, SetupFocus::Content);
-            flow.focus = SetupFocus::Content;
-            flow.model_picker
-                .as_mut()
-                .is_some_and(|picker| content_focused && select_model_row(picker, index))
-        }
         Some(Overlay::Config(surface)) => match &mut surface.edit {
             Some(ConfigEdit::ModelEffort(picker)) => select_model_row(picker, index),
             _ => false,
@@ -219,12 +157,6 @@ fn click_model_row(state: &mut AppState, index: usize) -> bool {
 fn click_effort_option(state: &mut AppState, index: usize) {
     match state.active_overlay_mut() {
         Some(Overlay::ModelEffort(picker)) => select_effort_option(picker, index),
-        Some(Overlay::Onboarding(flow)) => {
-            flow.focus = SetupFocus::Content;
-            if let Some(picker) = &mut flow.model_picker {
-                select_effort_option(picker, index);
-            }
-        }
         Some(Overlay::Config(surface)) => {
             if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
                 select_effort_option(picker, index);
@@ -232,29 +164,6 @@ fn click_effort_option(state: &mut AppState, index: usize) {
         }
         _ => {}
     }
-}
-
-fn click_onboarding_step(state: &mut AppState, index: usize) -> Option<Vec<Effect>> {
-    let step = OnboardingStep::ALL.get(index).copied()?;
-    if !matches!(state.active_overlay(), Some(Overlay::Onboarding(_))) {
-        return None;
-    }
-    let Some(Overlay::Onboarding(mut flow)) = state.pop_overlay() else {
-        return None;
-    };
-    if step == OnboardingStep::Extensions {
-        state.push_overlay(Overlay::Onboarding(flow));
-        state.push_overlay(Overlay::ExtensionSetup(Box::new(
-            crate::extension_setup::ExtensionSetupFlow::new(
-                crate::extension_setup::ExtensionSetupContinuation::ReturnToOnboarding,
-            ),
-        )));
-        return Some(Vec::new());
-    }
-    flow.jump_to(step);
-    let effects = maybe_load_onboarding_step_models(state, &mut flow);
-    state.push_overlay(Overlay::Onboarding(flow));
-    Some(effects)
 }
 
 fn click_selection_row(state: &mut AppState, target: &HitTarget) -> bool {
@@ -265,40 +174,12 @@ fn click_selection_row(state: &mut AppState, target: &HitTarget) -> bool {
             was_selected
         }
         (HitTarget::SessionRow(index), Some(Overlay::SessionPicker(picker))) => {
-            let was_selected = picker.selection.selected_position() == *index;
-            picker.selection.select_position(*index);
-            was_selected
+            picker.list.click(*index)
         }
-        (HitTarget::LoginRow(index), Some(Overlay::Login(flow))) => {
-            if let crate::login::LoginStage::SelectProvider { selection, .. } = &mut flow.stage {
-                let was_selected = selection.selected_position() == *index;
-                selection.select_position(*index);
-                was_selected
-            } else {
-                false
-            }
-        }
-        (HitTarget::SubtaskRow(index), Some(Overlay::Subtask(flow))) => {
-            if let crate::subtask::SubtaskStage::SelectAgent { selection, .. } = &mut flow.stage {
-                let was_selected = selection.selected_position() == *index;
-                selection.select_position(*index);
-                was_selected
-            } else {
-                false
-            }
-        }
+        (HitTarget::LoginRow(index), Some(Overlay::Login(flow))) => flow.list.click(*index),
+        (HitTarget::SubtaskRow(index), Some(Overlay::Subtask(flow))) => flow.list.click(*index),
         (HitTarget::DynamicWorkflowRow(index), Some(Overlay::DynamicWorkflow(flow))) => {
-            if let crate::dynamic_workflows::DynamicWorkflowStage::SelectDynamicWorkflow {
-                selection,
-                ..
-            } = &mut flow.stage
-            {
-                let was_selected = selection.selected_position() == *index;
-                selection.select_position(*index);
-                was_selected
-            } else {
-                false
-            }
+            flow.list.click(*index)
         }
         (HitTarget::DeepResearchRow(index), Some(Overlay::DeepResearch(flow))) => {
             if let crate::deep_research::DeepResearchStage::SelectDepth { selection, .. } =
@@ -311,11 +192,7 @@ fn click_selection_row(state: &mut AppState, target: &HitTarget) -> bool {
                 false
             }
         }
-        (HitTarget::SkillRow(index), Some(Overlay::Skills(view))) => {
-            let was_selected = view.selected == *index;
-            view.select(*index);
-            was_selected
-        }
+        (HitTarget::SkillRow(index), Some(Overlay::Skills(view))) => view.list.click(*index),
         _ => false,
     }
 }

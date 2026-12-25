@@ -48,7 +48,8 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
     let configuration = runtime.shared_configuration().get();
     let model = resolve_exec_model(options, &configuration)?;
     let reference = ModelReference::parse(&model).ok_or_else(|| {
-        ExecFailure::invalid(t!(strings::EXEC_INVALID_MODEL).to_string()).with_model(&model)
+        ExecFailure::invalid(t!(strings::EXEC_INVALID_MODEL, model = model).to_string())
+            .with_model(&model)
     })?;
 
     let (declaration, _) = runtime

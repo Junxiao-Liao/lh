@@ -8,14 +8,11 @@ use ratatui::{
 use crate::theme::Theme;
 
 use super::{
-    Callout, ScrollbarMetrics, ScrollbarState,
+    ScrollbarMetrics, ScrollbarState,
     hit_map::HitMap,
     panel::register_box_line_regions,
     render_scrollbar,
-    screen::{
-        MiddleAreaSpec, ScreenRenderMetrics, clear_surface, compose_title_row, render_hairline_row,
-        render_middle_with_callout,
-    },
+    screen::{clear_surface, compose_title_row, render_hairline},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,16 +24,6 @@ pub struct PinnedDockMetrics {
     pub bottom_row_y: u16,
 }
 
-pub struct DockFrame<'a> {
-    pub title_left: Vec<Span<'static>>,
-    pub title_right: Vec<Span<'static>>,
-    pub body: Vec<Line<'static>>,
-    pub callout: Option<Callout<'a>>,
-    pub bottom_line: Line<'static>,
-    pub scroll: usize,
-    pub dragging_scrollbar: bool,
-}
-
 pub struct PinnedDockFrame {
     pub title_left: Vec<Span<'static>>,
     pub title_right: Vec<Span<'static>>,
@@ -45,89 +32,6 @@ pub struct PinnedDockFrame {
     pub bottom_line: Line<'static>,
     pub scroll: usize,
     pub dragging_scrollbar: bool,
-}
-
-pub fn render_dock_frame(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    dock: DockFrame<'_>,
-    theme: &Theme,
-) -> ScreenRenderMetrics {
-    if area.width == 0 || area.height == 0 {
-        return ScreenRenderMetrics {
-            body_area: Rect::new(area.x, area.y, 0, 0),
-            scrollbar: None,
-            title_row_y: area.y,
-            bottom_row_y: area.y,
-        };
-    }
-    clear_surface(frame, area, theme);
-    render_hairline_row(frame, Rect::new(area.x, area.y, area.width, 1), theme);
-
-    let bottom_row_y = area.y + area.height - 1;
-    if area.height == 1 {
-        return ScreenRenderMetrics {
-            body_area: Rect::new(area.x, area.y + 1, area.width, 0),
-            scrollbar: None,
-            title_row_y: area.y,
-            bottom_row_y,
-        };
-    }
-    let title_line = compose_title_row(dock.title_left, dock.title_right, area.width as usize);
-    frame.render_widget(
-        Paragraph::new(title_line),
-        Rect::new(area.x, area.y + 1, area.width, 1),
-    );
-
-    if area.height == 2 {
-        return ScreenRenderMetrics {
-            body_area: Rect::new(area.x, area.y + 2, area.width, 0),
-            scrollbar: None,
-            title_row_y: area.y + 1,
-            bottom_row_y,
-        };
-    }
-    if area.height == 3 {
-        render_hairline_row(frame, Rect::new(area.x, area.y + 2, area.width, 1), theme);
-        return ScreenRenderMetrics {
-            body_area: Rect::new(area.x, area.y + 2, area.width, 0),
-            scrollbar: None,
-            title_row_y: area.y + 1,
-            bottom_row_y,
-        };
-    }
-
-    let bottom_rule_y = area.y + area.height - 1;
-    let action_y = bottom_rule_y - 1;
-    frame.render_widget(
-        Paragraph::new(dock.bottom_line),
-        Rect::new(area.x, action_y, area.width, 1),
-    );
-    render_hairline_row(
-        frame,
-        Rect::new(area.x, bottom_rule_y, area.width, 1),
-        theme,
-    );
-
-    let middle_area = Rect::new(area.x, area.y + 2, area.width, area.height - 4);
-    let scrollbar = render_middle_with_callout(
-        frame,
-        middle_area,
-        MiddleAreaSpec {
-            body: &dock.body,
-            callout: dock.callout.as_ref(),
-            scroll: dock.scroll,
-            dragging_scrollbar: dock.dragging_scrollbar,
-        },
-        theme,
-        None,
-    );
-    ScreenRenderMetrics {
-        body_area: middle_area,
-        scrollbar,
-        title_row_y: area.y + 1,
-        bottom_row_y: action_y,
-    }
 }
 
 pub fn render_dock_with_pinned(
@@ -150,7 +54,7 @@ pub fn render_dock_with_pinned(
         dragging_scrollbar,
     } = dock;
     clear_surface(frame, area, theme);
-    render_hairline_row(frame, Rect::new(area.x, area.y, area.width, 1), theme);
+    render_hairline(frame, Rect::new(area.x, area.y, area.width, 1), theme);
     let title_row_y = area.y + 1;
     let bottom_row_y = area.y + area.height - 1;
     if area.height >= 2 {
@@ -159,7 +63,7 @@ pub fn render_dock_with_pinned(
             Paragraph::new(title_line),
             Rect::new(area.x, title_row_y, area.width, 1),
         );
-        render_hairline_row(frame, Rect::new(area.x, bottom_row_y, area.width, 1), theme);
+        render_hairline(frame, Rect::new(area.x, bottom_row_y, area.width, 1), theme);
     }
     if area.height >= 3 {
         frame.render_widget(

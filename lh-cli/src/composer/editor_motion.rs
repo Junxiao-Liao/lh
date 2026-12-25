@@ -2,6 +2,9 @@ use super::editor::Editor;
 use crate::{keymap::Action, terminal::Key};
 
 pub fn apply_editing_key(editor: &mut Editor, key: Key, action: Option<Action>) -> bool {
+    if deletes_text(key, action) && editor.remove_selected_text() {
+        return true;
+    }
     match (key, action) {
         (Key::Left, _) | (_, Some(Action::CursorLeft)) => editor.move_left(),
         (Key::Right, _) | (_, Some(Action::CursorRight)) => editor.move_right(),
@@ -20,7 +23,24 @@ pub fn apply_editing_key(editor: &mut Editor, key: Key, action: Option<Action>) 
         (_, Some(Action::Redo)) => editor.redo(),
         _ => return false,
     }
+    editor.unselect_text();
     true
+}
+
+fn deletes_text(key: Key, action: Option<Action>) -> bool {
+    matches!(
+        key,
+        Key::Delete
+            | Key::CtrlBackspace
+            | Key::AltBackspace
+            | Key::CtrlDelete
+            | Key::AltDelete
+            | Key::Ctrl('w' | 'h')
+            | Key::Alt('d' | 'D')
+    ) || matches!(
+        action,
+        Some(Action::DeleteForward | Action::DeleteWordBackward | Action::DeleteWordForward)
+    )
 }
 
 fn is_word_char(ch: char) -> bool {

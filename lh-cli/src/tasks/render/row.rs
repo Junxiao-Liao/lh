@@ -5,11 +5,9 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
-use rust_i18n::t;
 
 use super::status_color;
 use crate::{
-    tasks::{child_actions::can_resume, strings::RESUMABLE_BADGE},
     theme::Theme,
     transcript::display_width,
     ui::{
@@ -60,14 +58,9 @@ impl From<&ChildSummary> for TaskRow {
         } else {
             String::new()
         };
-        let state = child.state.as_str();
         Self {
             state: child.state,
-            state_label: if can_resume(child) {
-                format!("{state} ({})", t!(RESUMABLE_BADGE))
-            } else {
-                state.to_owned()
-            },
+            state_label: child.state.as_str().to_owned(),
             tag: format!("{}{attempt}{COLUMN_GAP}", child.agent),
             label: on_one_line(&child.label),
             failure_reason: child
@@ -82,6 +75,10 @@ impl From<&ChildSummary> for TaskRow {
 }
 
 impl TaskRow {
+    pub(super) fn state(&self) -> TaskState {
+        self.state
+    }
+
     fn label_width(&self, width: usize) -> usize {
         let fixed = display_width(FOCUS_GUTTER)
             + GLYPH_WIDTH

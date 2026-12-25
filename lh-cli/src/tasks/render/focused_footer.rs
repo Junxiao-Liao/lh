@@ -9,7 +9,7 @@ use super::footer::{FooterRenderSpec, dock_rows};
 use crate::{
     tasks::{
         child_actions::{can_cancel, can_resume},
-        strings::{HINT_BACK, HINT_CANCEL, HINT_EXPAND, HINT_INSPECT, HINT_RESUME},
+        strings::{HINT_BACK, HINT_INSPECT, HINT_OUTPUT, HINT_RESUME, HINT_STOP},
     },
     terminal::Key,
     theme::Theme,
@@ -84,7 +84,7 @@ pub(super) fn append_focused_footer(
         .collect()
 }
 
-pub(crate) fn detail_rows(tasks: &[TaskSummary], children: &[ChildSummary], width: usize) -> usize {
+pub(super) fn detail_rows(tasks: &[TaskSummary], children: &[ChildSummary], width: usize) -> usize {
     dock_rows(tasks, children)
         .map(|row| row.text_the_row_cannot_show(row_width(width)))
         .filter(|detail| !detail.is_empty())
@@ -118,16 +118,17 @@ fn footer_actions(task: Option<&TaskSummary>, child: Option<&ChildSummary>) -> V
     let enter_label = if child.is_some() {
         t!(HINT_INSPECT)
     } else {
-        t!(HINT_EXPAND)
+        t!(HINT_OUTPUT)
     };
     let resume = child
         .is_some_and(can_resume)
         .then(|| action(Key::Char('r'), "r", t!(HINT_RESUME).to_string()));
-    let cancel = (task.is_some() || child.is_some_and(can_cancel))
-        .then(|| action(Key::Char('x'), "x", t!(HINT_CANCEL).to_string()));
+    let is_running = task.is_some_and(|task| task.state.is_active());
+    let stop = (is_running || child.is_some_and(can_cancel))
+        .then(|| action(Key::Char('x'), "x", t!(HINT_STOP).to_string()));
     std::iter::once(action(Key::Enter, "enter", enter_label.to_string()))
         .chain(resume)
-        .chain(cancel)
+        .chain(stop)
         .chain(std::iter::once(action(
             Key::Esc,
             "esc",

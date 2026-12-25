@@ -97,7 +97,11 @@ fn the_path_of_an_export_is_readable_in_a_narrow_terminal() {
     let screen = wait_for(&mut pty, ".md");
     let shown = screen.split_whitespace().collect::<String>();
     let exports = fixture.exports_dir();
-    assert!(shown.contains(&exports.display().to_string()), "{screen}");
+    let from_home = exports.strip_prefix(&fixture.home).unwrap();
+    assert!(
+        shown.contains(&format!("~/{}/", from_home.display())),
+        "{screen}"
+    );
     let file = std::fs::read_dir(&exports)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())

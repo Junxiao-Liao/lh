@@ -137,8 +137,8 @@ async fn open_session(id: String, state: &mut AppState, handles: &mut Handles) {
 fn refuse_to_leave_running_work(state: &mut AppState) -> bool {
     let refusal = match state.running_work() {
         None => return false,
-        Some(RunningWork::Turn) => t!("app.session_switch_busy"),
-        Some(RunningWork::Tasks) => t!("app.session_switch_tasks"),
+        Some(RunningWork::Turn) => t!("app.wait_for_turn"),
+        Some(RunningWork::Tasks) => t!("app.wait_for_tasks"),
     };
     state.set_toast(refusal, ToastKind::Warning);
     true

@@ -13,6 +13,30 @@ use crate::{
 
 const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
+const MARGINS: usize = 2;
+const SIDE_GAP: usize = 2;
+const SHORTEST_MODEL: usize = 8;
+const DROPPED_FIRST: [Detail; 7] = [
+    Detail::Rate,
+    Detail::BriefKey,
+    Detail::Cache,
+    Detail::ContextTokens,
+    Detail::Brief,
+    Detail::Effort,
+    Detail::BackgroundKey,
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Detail {
+    Rate,
+    BriefKey,
+    Cache,
+    ContextTokens,
+    Brief,
+    Effort,
+    BackgroundKey,
+}
+
 #[derive(Clone, Debug)]
 pub struct StatusInfo {
     pub mode: String,
@@ -64,92 +88,55 @@ impl Segment {
     }
 }
 
-pub fn status_line(info: &StatusInfo, width: usize, theme: &Theme) -> Line<'static> {
-    status_line_with_hits(info, width, theme).line
+struct Sides {
+    left: Vec<Segment>,
+    right: Vec<Segment>,
+}
+
+impl Sides {
+    fn new(info: &StatusInfo, model_width: usize, shown: &[Detail], theme: &Theme) -> Self {
+        Self {
+            left: build_left_segments(info, model_width, shown, theme),
+            right: build_right_segments(info, shown, theme),
+        }
+    }
+
+    fn width(&self) -> usize {
+        let (left, right) = (side_width(&self.left), side_width(&self.right));
+        let gap = if left > 0 && right > 0 { SIDE_GAP } else { 0 };
+        left + gap + right
+    }
 }
 
 pub fn status_line_with_hits(info: &StatusInfo, width: usize, theme: &Theme) -> RenderedStatusLine {
-    if width == 0 {
-        return RenderedStatusLine {
-            line: Line::default(),
-            hits: Vec::new(),
-        };
+    let room = width.saturating_sub(MARGINS);
+    let model_width = short_model_alias(&info.model).width();
+    let sides = (0..DROPPED_FIRST.len())
+        .filter_map(|dropped| DROPPED_FIRST.get(dropped..))
+        .map(|shown| Sides::new(info, model_width, shown, theme))
+        .find(|sides| sides.width() <= room)
+        .unwrap_or_else(|| shortened(info, model_width, room, theme));
+    assemble_line(&sides.left, &sides.right, width, theme)
+}
+
+fn shortened(info: &StatusInfo, model_width: usize, room: usize, theme: &Theme) -> Sides {
+    let with_model = |width| Sides::new(info, width, &[], theme);
+    let excess = with_model(model_width).width().saturating_sub(room);
+    let shorter = model_width.saturating_sub(excess);
+    let mut sides = with_model(shorter.max(SHORTEST_MODEL.min(model_width)));
+    if sides.width() > room {
+        sides.right.clear();
     }
-
-    let mut show_rate = info.running && info.generation_rate.is_some();
-    let mut show_ctx_abs = true;
-    let mut show_cache = info.cache_hit.is_some() || info.has_request;
-    let mut show_effort = !info.effort.is_empty() && info.effort != "off";
-    let mut show_bg_hint = info.running && info.backgroundable_running;
-
-    let raw_model = short_model_alias(&info.model);
-    let mut model_limit = usize::MAX;
-
-    loop {
-        let left = build_left_segments(
-            info,
-            raw_model,
-            model_limit,
-            show_effort,
-            show_bg_hint,
-            theme,
-        );
-        let right = build_right_segments(info, show_rate, show_ctx_abs, show_cache, theme);
-        let needed = total_line_width(&left, &right);
-        if needed <= width {
-            return assemble_line(&left, &right, width, theme);
-        }
-
-        if show_rate {
-            show_rate = false;
-            continue;
-        }
-        if show_ctx_abs && info.ctx_used.is_some() && info.ctx_window.is_some_and(|w| w > 0) {
-            show_ctx_abs = false;
-            continue;
-        }
-        if show_cache {
-            show_cache = false;
-            continue;
-        }
-        if show_effort {
-            show_effort = false;
-            continue;
-        }
-        if show_bg_hint {
-            show_bg_hint = false;
-            continue;
-        }
-
-        let current_model_w = truncate_to(raw_model, model_limit).width();
-        let excess = needed - width;
-        if current_model_w > 2 {
-            let next_limit = current_model_w.saturating_sub(excess).max(2);
-            if next_limit < model_limit {
-                model_limit = next_limit;
-                continue;
-            }
-        }
-        break;
+    while sides.width() > room && sides.left.len() > 1 {
+        sides.left.pop();
     }
-
-    let mut left = build_left_segments(info, raw_model, model_limit.min(8), false, false, theme);
-    let mut right = build_right_segments(info, false, false, false, theme);
-    while total_line_width(&left, &right) > width && !right.is_empty() {
-        right.pop();
-    }
-    while total_line_width(&left, &right) > width && left.len() > 1 {
-        left.pop();
-    }
-    assemble_line(&left, &right, width, theme)
+    sides
 }
 
 fn build_left_segments(
     info: &StatusInfo,
-    raw_model: &str,
-    model_limit: usize,
-    show_effort: bool,
-    show_bg_hint: bool,
+    model_width: usize,
+    shown: &[Detail],
     theme: &Theme,
 ) -> Vec<Segment> {
     let mut segments = Vec::new();
@@ -166,10 +153,11 @@ fn build_left_segments(
         ));
     }
 
-    let model_text = truncate_to(raw_model, model_limit);
+    let model_text = truncate_to(short_model_alias(&info.model), model_width);
     if !model_text.is_empty() {
         let mut spans = vec![(model_text, Style::default().fg(theme.text))];
-        if show_effort {
+        let has_effort = !info.effort.is_empty() && info.effort != "off";
+        if has_effort && shown.contains(&Detail::Effort) {
             spans.push((
                 format!(" {}", info.effort),
                 Style::default().fg(theme.text_muted),
@@ -202,7 +190,7 @@ fn build_left_segments(
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),
         ));
-        if show_bg_hint {
+        if info.backgroundable_running && shown.contains(&Detail::BackgroundKey) {
             segments.push(Segment::targeted(
                 t!("status.ctrl_b_bg").to_string(),
                 Style::default().fg(theme.text_muted),
@@ -217,18 +205,19 @@ fn build_left_segments(
         }
     }
 
-    if info.brief_mode {
+    if info.brief_mode && shown.contains(&Detail::Brief) {
+        let mut spans = vec![(
+            t!("status.brief").to_string(),
+            Style::default().fg(theme.text_muted),
+        )];
+        if shown.contains(&Detail::BriefKey) {
+            spans.push((
+                format!(" {}", t!("status.brief_key")),
+                Style::default().fg(theme.text_faint),
+            ));
+        }
         segments.push(Segment {
-            spans: vec![
-                (
-                    t!("status.brief").to_string(),
-                    Style::default().fg(theme.text_muted),
-                ),
-                (
-                    format!(" {}", t!("status.brief_key")),
-                    Style::default().fg(theme.text_faint),
-                ),
-            ],
+            spans,
             target: Some(HitTarget::StatusBrief),
         });
     }
@@ -236,13 +225,7 @@ fn build_left_segments(
     segments
 }
 
-fn build_right_segments(
-    info: &StatusInfo,
-    show_rate: bool,
-    show_ctx_abs: bool,
-    show_cache: bool,
-    theme: &Theme,
-) -> Vec<Segment> {
+fn build_right_segments(info: &StatusInfo, shown: &[Detail], theme: &Theme) -> Vec<Segment> {
     let mut segments = Vec::new();
 
     if let Some(used) = info.ctx_used {
@@ -250,7 +233,7 @@ fn build_right_segments(
             Some(window) => {
                 let pct = ((used as f64 / window as f64) * 100.0).round() as u64;
                 let style = ctx_style(pct, theme);
-                let text = if show_ctx_abs {
+                let text = if shown.contains(&Detail::ContextTokens) {
                     format!(
                         "ctx {pct}% {}/{}",
                         format_tokens(used),
@@ -271,7 +254,7 @@ fn build_right_segments(
         }
     }
 
-    if show_cache {
+    if shown.contains(&Detail::Cache) {
         match info.cache_hit {
             Some(ratio) => {
                 let pct = (ratio.clamp(0.0, 1.0) * 100.0).round() as u64;
@@ -290,7 +273,10 @@ fn build_right_segments(
         }
     }
 
-    if show_rate && let Some(rate) = info.generation_rate {
+    if info.running
+        && shown.contains(&Detail::Rate)
+        && let Some(rate) = info.generation_rate
+    {
         segments.push(Segment::single(
             format!("{rate:.0} t/s"),
             Style::default().fg(theme.text_faint),
@@ -298,16 +284,6 @@ fn build_right_segments(
     }
 
     segments
-}
-
-fn total_line_width(left: &[Segment], right: &[Segment]) -> usize {
-    let lw = side_width(left);
-    let rw = side_width(right);
-    if lw > 0 && rw > 0 {
-        lw + 2 + rw
-    } else {
-        lw + rw
-    }
 }
 
 fn side_width(segments: &[Segment]) -> usize {

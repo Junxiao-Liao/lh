@@ -51,28 +51,23 @@ pub(crate) fn accept_menu_item(state: &mut AppState, execute_if_command: bool) -
     let Some(menu) = session.menu.take() else {
         return Vec::new();
     };
-    let Some(selected) = menu.selection.selected_item().map(str::to_owned) else {
+    let Some(selected) = menu.selected_item() else {
         return Vec::new();
     };
     match menu.kind {
         MenuKind::Commands => {
-            let cmd_name = selected
-                .split_whitespace()
-                .next()
-                .unwrap_or("")
-                .trim_start_matches('/')
-                .to_owned();
-            let wants_args =
-                commands::find(&cmd_name).is_some_and(|cmd| cmd.args == commands::ArgShape::Text);
-            if execute_if_command && !wants_args {
+            let command_name = selected.command_name();
+            let needs_text = commands::find(command_name)
+                .is_some_and(|command| command.args == commands::ArgShape::Text);
+            if execute_if_command && !needs_text {
                 session.composer.clear();
-                return execute_command(state, &cmd_name, "");
+                return execute_command(state, command_name, "");
             }
             session.composer.replace_line_range(
                 menu.line_index,
                 menu.start_char,
                 menu.end_char,
-                &format!("/{cmd_name} "),
+                &format!("/{command_name} "),
             );
             Vec::new()
         }
@@ -81,7 +76,7 @@ pub(crate) fn accept_menu_item(state: &mut AppState, execute_if_command: bool) -
                 menu.line_index,
                 menu.start_char,
                 menu.end_char,
-                &format!("@{selected} "),
+                &format!("@{} ", selected.name),
             );
             Vec::new()
         }

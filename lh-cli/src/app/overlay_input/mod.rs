@@ -1,13 +1,15 @@
 mod config;
 mod flows;
 mod login_ext;
+mod model_picker;
 mod onboarding;
 mod pointer;
 mod pointer_click;
 mod pointer_targets;
 mod workflow_flows;
 
-pub(crate) use onboarding::maybe_load_onboarding_step_models;
+pub(crate) use model_picker::{open_reviewer_model, open_session_model};
+pub(crate) use onboarding::open_setup_if_needed;
 pub(crate) use pointer::{
     clamp_overlay_primary_scroll, set_overlay_list_scroll, set_overlay_primary_scroll,
 };
@@ -21,7 +23,6 @@ use crate::{
     composer::Editor,
     keymap::Action,
     models::handle_model_effort_paste,
-    onboarding::{OnboardingStep, SetupFocus},
     terminal::Key,
 };
 
@@ -29,7 +30,7 @@ pub(super) fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effe
     let cleaned = text.replace("\r\n", "\n").replace('\r', "\n");
     let single_line = cleaned.replace('\n', " ");
     match state.active_overlay_mut() {
-        Some(Overlay::Login(flow)) => flow.input(&cleaned.replace('\n', "")),
+        Some(Overlay::Login(flow)) => flow.paste(&cleaned),
         Some(Overlay::ExtensionSetup(flow)) => flow.handle_paste(&cleaned),
         Some(Overlay::Config(surface)) => {
             if surface.edit.is_some() {
@@ -37,28 +38,15 @@ pub(super) fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effe
             }
         }
         Some(Overlay::ModelEffort(picker)) => handle_model_effort_paste(picker, text),
-        Some(Overlay::Onboarding(flow)) => {
-            if flow.current == OnboardingStep::Model
-                && matches!(flow.focus, SetupFocus::Content)
-                && let Some(picker) = &mut flow.model_picker
-            {
-                handle_model_effort_paste(picker, text);
-            }
-        }
-        Some(Overlay::SessionPicker(picker)) => {
-            picker.search_editor.insert(&single_line);
-            picker.sync_filter();
-        }
+        Some(Overlay::SessionPicker(picker)) => picker.list.paste(&single_line),
         Some(Overlay::Tree(tree)) => {
-            if !tree.search_active {
-                tree.start_search();
-            }
             tree.search_editor.insert(&single_line);
             tree.sync_search();
         }
         Some(Overlay::Plan(editor)) => editor.edit_input(&single_line),
-        Some(Overlay::Subtask(flow)) => flow.input(&single_line),
-        Some(Overlay::DynamicWorkflow(flow)) => flow.input(&single_line),
+        Some(Overlay::Skills(view)) => view.list.paste(&single_line),
+        Some(Overlay::Subtask(flow)) => flow.paste(&single_line),
+        Some(Overlay::DynamicWorkflow(flow)) => flow.paste(&single_line),
         Some(Overlay::DeepResearch(flow)) => flow.input(&single_line),
         _ => {}
     }
@@ -79,31 +67,13 @@ fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
     match overlay {
         Overlay::Config(surface) => surface.active_editor_mut(),
         Overlay::Login(flow) => flow.active_editor_mut(),
-        Overlay::ModelEffort(picker) => {
-            if picker.numeric_mode {
-                Some(&mut picker.effort_editor)
-            } else {
-                Some(&mut picker.search_editor)
-            }
-        }
-        Overlay::Onboarding(flow) => {
-            if flow.current == OnboardingStep::Model && matches!(flow.focus, SetupFocus::Content) {
-                flow.model_picker.as_mut().map(|picker| {
-                    if picker.numeric_mode {
-                        &mut picker.effort_editor
-                    } else {
-                        &mut picker.search_editor
-                    }
-                })
-            } else {
-                None
-            }
-        }
-        Overlay::SessionPicker(picker) => Some(&mut picker.search_editor),
-        Overlay::Tree(tree) => tree.search_active.then_some(&mut tree.search_editor),
+        Overlay::ModelEffort(picker) => Some(picker.active_editor_mut()),
+        Overlay::SessionPicker(picker) => Some(&mut picker.list.search),
+        Overlay::Tree(tree) => Some(&mut tree.search_editor),
         Overlay::Plan(editor) => editor.active_editor_mut(),
-        Overlay::Subtask(flow) => flow.active_editor_mut(),
-        Overlay::DynamicWorkflow(flow) => flow.active_editor_mut(),
+        Overlay::Skills(view) => Some(&mut view.list.search),
+        Overlay::Subtask(flow) => Some(flow.active_editor_mut()),
+        Overlay::DynamicWorkflow(flow) => Some(flow.active_editor_mut()),
         Overlay::DeepResearch(flow) => flow.active_editor_mut(),
         _ => None,
     }
@@ -115,7 +85,6 @@ pub(super) fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
 
     match state.pop_overlay() {
         Some(Overlay::Help { scroll }) => flows::handle_help(state, scroll, key, is_interrupt),
-        Some(Overlay::Skills(view)) => flows::handle_skills(state, view, key, is_interrupt),
         Some(Overlay::Context {
             report,
             totals,
@@ -125,31 +94,36 @@ pub(super) fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             flows::handle_task_output(state, task, scroll, key, is_interrupt)
         }
         Some(Overlay::Btw(overlay)) => flows::handle_btw(state, overlay, key, is_interrupt),
+        Some(
+            Overlay::SessionPicker(_)
+            | Overlay::Subtask(_)
+            | Overlay::DynamicWorkflow(_)
+            | Overlay::Skills(_),
+        ) if is_interrupt => Vec::new(),
+        Some(Overlay::Skills(view)) => flows::handle_skills(state, view, key, action),
         Some(Overlay::SessionPicker(picker)) => {
-            flows::handle_session_picker(state, picker, key, action, is_interrupt)
+            flows::handle_session_picker(state, picker, key, action)
         }
         Some(Overlay::ModelEffort(picker)) => {
-            workflow_flows::handle_model_effort(state, picker, key, action, is_interrupt)
+            model_picker::handle_model_effort(state, picker, key, action, is_interrupt)
         }
         Some(Overlay::Tree(tree)) => flows::handle_tree(state, tree, key, action, is_interrupt),
-        Some(Overlay::Subtask(flow)) => {
-            workflow_flows::handle_subtask(state, flow, key, action, is_interrupt)
-        }
+        Some(Overlay::Subtask(flow)) => workflow_flows::handle_subtask(state, flow, key, action),
         Some(Overlay::DynamicWorkflow(flow)) => {
-            workflow_flows::handle_dynamic_workflow(state, flow, key, action, is_interrupt)
+            workflow_flows::handle_dynamic_workflow(state, flow, key, action)
         }
         Some(Overlay::DeepResearch(flow)) => {
             workflow_flows::handle_deep_research(state, flow, key, action, is_interrupt)
         }
         Some(Overlay::Config(surface)) => {
             if is_interrupt {
-                return Vec::new();
+                return config::close_config(*surface);
             }
             config::handle_config(state, *surface, key, action)
         }
         Some(Overlay::Login(flow)) => {
             if is_interrupt {
-                return config::cancel_login_continuation(flow.continuation);
+                return Vec::new();
             }
             config::handle_login(state, flow, key, action)
         }
@@ -164,7 +138,7 @@ pub(super) fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 state.drop_suspended_onboarding();
                 return Vec::new();
             }
-            onboarding::handle_onboarding(state, *flow, key, action)
+            onboarding::handle_onboarding(state, flow, key)
         }
         Some(Overlay::Plan(editor)) => {
             if is_interrupt {

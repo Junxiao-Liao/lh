@@ -1,15 +1,11 @@
 pub(super) const UNTITLED: &str = "sessions.untitled";
 pub(super) const CRUMB: &str = "sessions.crumb";
-pub(super) const SEARCH_TITLE: &str = "sessions.search_title";
-pub(super) const LIST_TITLE: &str = "sessions.list_title";
-pub(super) const SEARCH_PLACEHOLDER: &str = "sessions.search_placeholder";
 pub(super) const EMPTY_WORKSPACE: &str = "sessions.empty_workspace";
-pub(super) const EMPTY_FILTER: &str = "sessions.empty_filter";
-pub(super) const SHOWING: &str = "ui.showing_range";
+pub(super) const HINT_CHOOSE: &str = "sessions.hint_choose";
 pub(super) const HINT_OPEN: &str = "sessions.hint_open";
 pub(super) const HINT_CLOSE: &str = "sessions.hint_close";
 pub(super) const ROW_METADATA: &str = "sessions.row_metadata";
-pub(super) const OPEN_BADGE: &str = "sessions.open_badge";
+pub(super) const OPEN_NOW: &str = "sessions.open_now";
 pub(super) const AGE_NOW: &str = "sessions.age_now";
 pub(super) const AGE_MINUTES: &str = "sessions.age_minutes";
 pub(super) const AGE_HOURS: &str = "sessions.age_hours";

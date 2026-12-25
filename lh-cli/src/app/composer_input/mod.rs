@@ -251,7 +251,13 @@ fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
         return vec![Effect::Quit];
     }
     state.last_ctrl_c_ms = Some(now);
-    state.set_toast(t!("app.ctrl_c_quit_hint"), ToastKind::Info);
+    match state.running_task_count() {
+        0 => state.set_toast(t!("app.ctrl_c_quit_hint"), ToastKind::Info),
+        count => state.set_toast(
+            t!("app.ctrl_c_quit_stops_tasks", count = count),
+            ToastKind::Warning,
+        ),
+    }
     Vec::new()
 }
 

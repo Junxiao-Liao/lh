@@ -58,19 +58,14 @@ async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, Com
             handle_sandbox_progress(&status, &current_step, progress);
         },
     ))
-    .await;
-    let report = match report {
-        Ok(report) => report,
-        Err(error) => {
-            let step = current_step.load(Ordering::Relaxed);
-            status.finish_err(step, 3, rust_i18n::t!("cli.sandbox_stage_failed").as_ref());
-            return Err(if cancel.is_cancelled() {
-                CommandFailure::Interrupted(error.to_string())
-            } else {
-                CommandFailure::Failed(error.to_string())
-            });
+    .await
+    .map_err(|error| {
+        if cancel.is_cancelled() {
+            CommandFailure::Interrupted(rust_i18n::t!("cli.sandbox_setup_cancelled").to_string())
+        } else {
+            CommandFailure::Failed(error.to_string())
         }
-    };
+    })?;
 
     let step = current_step.load(Ordering::Relaxed);
     if step < 2 {

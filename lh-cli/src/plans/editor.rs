@@ -2,7 +2,7 @@ use lh_core::api::session::{PlanEntry, PlanEntryPriority, PlanEntryStatus};
 use rust_i18n::t;
 
 use super::strings::EMPTY_CONTENT;
-use crate::composer::Editor;
+use crate::{composer::Editor, ui::RowMove};
 
 #[derive(Clone, Debug)]
 pub enum PlanOutcome {
@@ -17,7 +17,6 @@ pub struct PlanEditor {
     pub edit: Option<Editor>,
     pub editing_new: bool,
     pub message: Option<String>,
-    pub message_is_error: bool,
     pub scroll_offset: Option<usize>,
 }
 
@@ -29,43 +28,12 @@ impl PlanEditor {
             edit: None,
             editing_new: false,
             message: None,
-            message_is_error: false,
             scroll_offset: None,
         }
     }
 
-    pub fn move_up(&mut self) {
-        self.selected = self
-            .selected
-            .checked_sub(1)
-            .unwrap_or(self.entries.len().saturating_sub(1));
-        self.scroll_offset = None;
-    }
-
-    pub fn move_down(&mut self) {
-        if !self.entries.is_empty() {
-            self.selected = (self.selected + 1) % self.entries.len();
-        }
-        self.scroll_offset = None;
-    }
-
-    pub fn move_page_up(&mut self) {
-        for _ in 0..8 {
-            if self.entries.is_empty() {
-                break;
-            }
-            self.selected = self.selected.saturating_sub(1);
-        }
-        self.scroll_offset = None;
-    }
-
-    pub fn move_page_down(&mut self) {
-        for _ in 0..8 {
-            if self.entries.is_empty() {
-                break;
-            }
-            self.selected = (self.selected + 1).min(self.entries.len().saturating_sub(1));
-        }
+    pub fn move_rows(&mut self, movement: RowMove) {
+        self.selected = movement.applied(self.selected, self.entries.len());
         self.scroll_offset = None;
     }
 
@@ -85,12 +53,6 @@ impl PlanEditor {
         }
     }
 
-    pub fn edit_backspace(&mut self) {
-        if let Some(editor) = &mut self.edit {
-            editor.backspace();
-        }
-    }
-
     pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
         self.edit.as_mut()
     }
@@ -102,7 +64,6 @@ impl PlanEditor {
         let content = editor.text().trim().to_owned();
         if content.is_empty() {
             self.message = Some(t!(EMPTY_CONTENT).to_string());
-            self.message_is_error = true;
             self.edit = Some(editor);
             return PlanOutcome::None;
         }

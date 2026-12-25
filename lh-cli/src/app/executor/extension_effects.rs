@@ -6,7 +6,7 @@ use crate::{
         background,
         config_sync::refresh_config_state,
         effect::Effect,
-        engine_reply::show_config_write_result,
+        engine_reply::show_config_message,
         session_open::spawn_session_open,
         state::{AppState, Overlay, PendingSessionAction, ToastKind},
     },
@@ -20,10 +20,12 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
         Effect::ApplyExtensionConfig(apply) => {
             let has_warning = apply.validation_warning.is_some();
             let result = Box::pin(apply_extension_config(apply, state, handles)).await;
-            show_config_write_result(state, result);
-            if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
-                surface.message_is_error |= has_warning;
-            }
+            let (message, kind) = match result {
+                Ok(message) if has_warning => (message, ToastKind::Warning),
+                Ok(message) => (message, ToastKind::Success),
+                Err(error) => (error, ToastKind::Error),
+            };
+            show_config_message(state, message, kind);
             background::spawn_load_config(handles, state, None);
         }
         Effect::ReloadExtensions if session_work_is_running(state, handles) => {
@@ -207,9 +209,5 @@ async fn reload_and_report(state: &mut AppState, handles: &mut Handles) {
             ToastKind::Error,
         ),
     };
-    if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
-        surface.message = Some(text.to_string());
-        surface.message_is_error = kind == ToastKind::Error;
-    }
-    state.set_toast(text, kind);
+    show_config_message(state, text.to_string(), kind);
 }

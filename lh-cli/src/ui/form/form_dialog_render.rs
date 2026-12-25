@@ -11,8 +11,8 @@ use crate::ui::{
     PanelSpec, PanelTone, RenderedSegmented, ScrollbarState, fill_focused_row, filled_style,
     glyphs::{CHECK_DONE, CHECK_TODO, EMPTY_GUTTER, FOCUS_GUTTER},
     lay_out_segments, render_input_line, render_panel, render_scrollbar, render_segmented_rows,
-    strings::{CHARS_COUNT, FORM_DEFAULT, FORM_OPTIONAL},
-    tr, tr_replace,
+    strings::{CHARS_COUNT, FORM_DEFAULT},
+    tr_replace,
 };
 use crate::{composer::Editor, theme::Theme, transcript::display_width, ui::wrap_line};
 
@@ -44,14 +44,11 @@ pub fn render_form_dialog(
     hit_map.push_selection_region(inner);
 
     let width = inner.width as usize;
-    let optional_marker = tr(FORM_OPTIONAL);
     let label_width = form
         .spec()
         .fields
         .iter()
-        .map(|field| {
-            display_width(&field.label) + display_width(requirement_mark(field, &optional_marker))
-        })
+        .map(|field| display_width(&field.label) + display_width(requirement_mark(field)))
         .max()
         .unwrap_or(12)
         .min((width / 2).max(12));
@@ -61,7 +58,6 @@ pub fn render_form_dialog(
         focus_line: 0,
         width,
         label_width,
-        optional_marker: &optional_marker,
     };
     for (index, field) in form.spec().fields.iter().enumerate() {
         push_form_field(&mut ctx, index, field, form, theme);
@@ -113,25 +109,23 @@ pub fn render_form_dialog(
     );
 }
 
-fn requirement_mark<'a>(field: &FormFieldSpec, optional: &'a str) -> &'a str {
+fn requirement_mark(field: &FormFieldSpec) -> &'static str {
     match field.control {
         FormControl::Text { .. } if field.required => " *",
-        FormControl::Text { .. } => optional,
-        FormControl::Choice { .. } | FormControl::MultiToggle { .. } => "",
+        _ => "",
     }
 }
 
-struct FormRowContext<'a> {
+struct FormRowContext {
     rows: Vec<Line<'static>>,
     targets: Vec<(usize, usize, usize, HitTarget)>,
     focus_line: usize,
     width: usize,
     label_width: usize,
-    optional_marker: &'a str,
 }
 
 fn push_form_field(
-    ctx: &mut FormRowContext<'_>,
+    ctx: &mut FormRowContext,
     index: usize,
     field: &FormFieldSpec,
     form: &FormDialog,
@@ -146,11 +140,7 @@ fn push_form_field(
     } else {
         Style::default()
     };
-    let label = format!(
-        "{}{}",
-        field.label,
-        requirement_mark(field, ctx.optional_marker)
-    );
+    let label = format!("{}{}", field.label, requirement_mark(field));
     let label_style = Style::default()
         .fg(if focused {
             theme.text_strong
@@ -229,7 +219,7 @@ fn push_form_field(
     }
 }
 
-fn push_field_note(ctx: &mut FormRowContext<'_>, note: &str, start: usize, color: Color) {
+fn push_field_note(ctx: &mut FormRowContext, note: &str, start: usize, color: Color) {
     let width = ctx.width.saturating_sub(start + 1).max(1);
     ctx.rows
         .extend(wrap_line(note, width).into_iter().map(|part| {
@@ -352,7 +342,7 @@ fn text_control(
     vec![Span::styled(shown, Style::default().fg(color))]
 }
 
-fn push_form_buttons(ctx: &mut FormRowContext<'_>, form: &FormDialog, theme: &Theme) {
+fn push_form_buttons(ctx: &mut FormRowContext, form: &FormDialog, theme: &Theme) {
     ctx.rows.push(Line::default());
     let footer_line = ctx.rows.len();
     if matches!(form.focus(), FormFocus::Submit | FormFocus::Cancel) {

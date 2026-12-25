@@ -4,6 +4,7 @@ use crate::{
     app::{effect::Effect, state::EngineMessage},
     engine::now_ms,
     login,
+    paths::short_path,
     startup::Handles,
 };
 
@@ -37,6 +38,7 @@ pub(super) async fn execute(effect: Effect, handles: &mut Handles) {
 
 fn create_custom_provider(spec: login::CustomProviderSpec, handles: &Handles) {
     let home = handles.home().to_path_buf();
+    let workspace_root = handles.workspace_root().to_path_buf();
     let credentials = handles.credentials().clone();
     let tx = handles.engine_tx.clone();
     let provider = spec.id.clone();
@@ -44,7 +46,7 @@ fn create_custom_provider(spec: login::CustomProviderSpec, handles: &Handles) {
         let result = match login::plan_custom_provider(&home, &spec) {
             Ok(plan) => match login::write_custom_provider(&plan) {
                 Ok(saved_dir) => {
-                    let saved_path = saved_dir.display().to_string();
+                    let saved_path = short_path(&saved_dir, &workspace_root, &home);
                     let cred_result = match &plan.api_key {
                         Some(key) => {
                             login::store_api_key(&credentials, &plan.id, key, now_ms()).await

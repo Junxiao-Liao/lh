@@ -1,143 +1,109 @@
 use std::path::PathBuf;
 
-use lh_core::api::skills::{SkillDiagnostic, SkillSource};
+use lh_core::api::skills::{SkillCatalog, SkillSource};
 use rust_i18n::t;
 
 use super::{slash_available, strings};
+use crate::search_list::SearchList;
 
-#[derive(Clone, Debug)]
 pub struct SkillRow {
     pub name: String,
-    pub invocation: Option<String>,
+    pub detail: String,
     pub description: String,
-    pub source: SkillSource,
     pub path: Option<PathBuf>,
-    pub unavailable_reason: Option<String>,
+    pub is_usable: bool,
 }
 
 pub struct SkillsView {
     pub rows: Vec<SkillRow>,
-    pub diagnostics: Vec<SkillDiagnostic>,
-    pub selected: usize,
-    pub scroll_offset: Option<usize>,
-    pub notice: Option<(String, bool)>,
+    pub list: SearchList,
 }
 
 impl SkillsView {
-    pub fn new(catalog: &lh_core::api::skills::SkillCatalog) -> Self {
-        let mut rows: Vec<SkillRow> = catalog
-            .summaries
+    pub fn new(catalog: &SkillCatalog) -> Self {
+        let rows = skill_rows(catalog);
+        let labels = rows
             .iter()
-            .map(|summary| {
-                let invocable = slash_available(&summary.name);
-                let unavailable_reason = if invocable {
-                    None
-                } else if crate::commands::find(&summary.name).is_some() {
-                    Some(t!(strings::UNAVAILABLE_COMMAND).to_string())
-                } else {
-                    Some(t!(strings::UNAVAILABLE_INVALID).to_string())
-                };
-                SkillRow {
-                    name: summary.name.clone(),
-                    invocation: invocable.then(|| format!("/{}", summary.name)),
-                    description: summary.description.clone(),
-                    source: summary.source,
-                    path: summary.path.clone(),
-                    unavailable_reason,
-                }
-            })
+            .map(|row| format!("{} {}", row.name, row.description))
             .collect();
-        rows.sort_by(|left, right| {
-            source_rank(left.source)
-                .cmp(&source_rank(right.source))
-                .then_with(|| left.name.cmp(&right.name))
-        });
         Self {
             rows,
-            diagnostics: catalog.diagnostics.clone(),
-            selected: 0,
-            scroll_offset: None,
-            notice: None,
+            list: SearchList::new(labels),
         }
     }
 
-    pub fn refresh(&mut self, catalog: &lh_core::api::skills::SkillCatalog) {
+    pub fn refresh(&mut self, catalog: &SkillCatalog) {
         let selected_name = self.selected_row().map(|row| row.name.clone());
-        let scroll_offset = self.scroll_offset;
-        let refreshing = matches!(&self.notice, Some((_, true)));
+        let search = self.list.search.text();
         *self = Self::new(catalog);
-        if refreshing {
-            self.notice = Some((t!(strings::REFRESHED).to_string(), false));
+        self.list.search_for(&search);
+        let position = self
+            .visible_rows()
+            .iter()
+            .position(|row| Some(&row.name) == selected_name.as_ref());
+        if let Some(position) = position {
+            self.list.selection.select_position(position);
         }
-        if let Some(name) = selected_name
-            && let Some(position) = self.rows.iter().position(|row| row.name == name)
-        {
-            self.selected = position;
-            self.scroll_offset = scroll_offset;
-        }
+    }
+
+    pub fn visible_rows(&self) -> Vec<&SkillRow> {
+        self.list
+            .selection
+            .visible()
+            .into_iter()
+            .filter_map(|(index, _)| self.rows.get(index))
+            .collect()
     }
 
     pub fn selected_row(&self) -> Option<&SkillRow> {
-        self.rows.get(self.selected)
+        self.rows.get(self.list.selection.selected_index()?)
     }
+}
 
-    pub fn selected_invocation(&self) -> Option<&str> {
-        self.selected_row()?.invocation.as_deref()
-    }
-
-    pub fn move_up(&mut self) {
-        if self.rows.is_empty() {
-            return;
+fn skill_rows(catalog: &SkillCatalog) -> Vec<SkillRow> {
+    let mut summaries: Vec<_> = catalog.summaries.iter().collect();
+    summaries.sort_by_key(|summary| (source_rank(summary.source), summary.name.as_str()));
+    let skills = summaries.into_iter().map(|summary| {
+        let first_line = summary
+            .description
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .trim();
+        let problem = name_problem(&summary.name);
+        SkillRow {
+            name: format!("/{}", summary.name),
+            is_usable: problem.is_none(),
+            detail: problem.unwrap_or_else(|| first_line.to_owned()),
+            description: summary.description.clone(),
+            path: summary.path.clone(),
         }
-        self.selected = self.selected.checked_sub(1).unwrap_or(self.rows.len() - 1);
-        self.scroll_offset = None;
-    }
+    });
+    let broken_files = catalog.diagnostics.iter().map(|problem| SkillRow {
+        name: folder_name(&problem.path),
+        detail: problem.detail.clone(),
+        description: String::new(),
+        path: Some(problem.path.clone()),
+        is_usable: false,
+    });
+    skills.chain(broken_files).collect()
+}
 
-    pub fn move_down(&mut self) {
-        if self.rows.is_empty() {
-            return;
-        }
-        self.selected = (self.selected + 1) % self.rows.len();
-        self.scroll_offset = None;
-    }
+fn folder_name(path: &std::path::Path) -> String {
+    path.parent()
+        .and_then(std::path::Path::file_name)
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
 
-    pub fn move_page_up(&mut self, page: usize) {
-        self.selected = self.selected.saturating_sub(page.max(1));
-        self.scroll_offset = None;
-    }
-
-    pub fn move_page_down(&mut self, page: usize) {
-        if self.rows.is_empty() {
-            return;
-        }
-        self.selected = (self.selected + page.max(1)).min(self.rows.len() - 1);
-        self.scroll_offset = None;
-    }
-
-    pub fn select(&mut self, index: usize) {
-        if self.rows.is_empty() {
-            self.selected = 0;
-        } else {
-            self.selected = index.min(self.rows.len() - 1);
-        }
-    }
-
-    pub fn set_scroll(&mut self, offset: usize) {
-        self.scroll_offset = Some(offset);
-    }
-
-    pub fn set_notice(&mut self, text: String, pending: bool) {
-        self.notice = Some((text, pending));
-    }
-
-    pub fn clear_notice(&mut self) {
-        self.notice = None;
-    }
-
-    pub fn clamp_scroll(&mut self, max_offset: usize) {
-        if let Some(offset) = &mut self.scroll_offset {
-            *offset = (*offset).min(max_offset);
-        }
+fn name_problem(name: &str) -> Option<String> {
+    if slash_available(name) {
+        None
+    } else if crate::commands::find(name).is_some() {
+        Some(t!(strings::NAME_OF_A_COMMAND).to_string())
+    } else {
+        Some(t!(strings::NAME_NOT_USABLE).to_string())
     }
 }
 

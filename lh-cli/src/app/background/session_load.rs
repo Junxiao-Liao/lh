@@ -105,18 +105,18 @@ pub fn spawn_load_tree(handles: &Handles, session: String) {
     });
 }
 
-pub fn spawn_load_plan(handles: &Handles, session: String) {
+pub fn spawn_load_plan(handles: &Handles, session: &str) {
     let runner = handles
         .bridges
-        .get(&session)
+        .get(session)
         .map(|bridge| std::sync::Arc::clone(bridge.runner()));
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
-        let entries = match runner {
-            Some(runner) => runner.plan().await.unwrap_or_default(),
-            None => Vec::new(),
+        let plan = match runner {
+            Some(runner) => runner.plan().await.map_err(|error| error.to_string()),
+            None => Err(rust_i18n::t!("app.no_active_session_yet_send").to_string()),
         };
-        let _ = tx.send(EngineMessage::PlanLoaded { session, entries });
+        let _ = tx.send(EngineMessage::PlanLoaded(plan));
     });
 }
 
@@ -208,28 +208,56 @@ pub fn spawn_load_task_output(
     session: String,
     task_id: lh_core::api::session::TaskId,
 ) {
-    let runner = handles
-        .bridges
-        .get(&session)
-        .map(|bridge| std::sync::Arc::clone(bridge.runner()));
+    let runner = session_runner(handles, &session);
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
         let output = match runner {
-            Some(runner) => runner
-                .task_output(&task_id, 0)
-                .await
-                .map(|query| crate::tasks::TaskOutput {
-                    summary: query.record.summary(),
-                    command: query.record.command,
-                    started_at: query.record.started_at,
-                    ended_at: query.record.ended_at,
-                    output: query.output,
-                })
-                .map_err(|error| error.to_string()),
+            Some(runner) => task_output(&runner, &task_id).await,
             None => Err(rust_i18n::t!("app.no_active_session").to_string()),
         };
         let _ = tx.send(EngineMessage::TaskOutputLoaded { session, output });
     });
+}
+
+pub fn spawn_refresh_task_output(
+    handles: &Handles,
+    session: &str,
+    task_id: lh_core::api::session::TaskId,
+) {
+    let Some(runner) = session_runner(handles, session) else {
+        return;
+    };
+    let tx = handles.engine_tx.clone();
+    tokio::spawn(async move {
+        if let Ok(task) = task_output(&runner, &task_id).await {
+            let _ = tx.send(EngineMessage::TaskOutputRefreshed(task));
+        }
+    });
+}
+
+fn session_runner(
+    handles: &Handles,
+    session: &str,
+) -> Option<std::sync::Arc<lh_core::api::session::SessionRunner>> {
+    let bridge = handles.bridges.get(session)?;
+    Some(std::sync::Arc::clone(bridge.runner()))
+}
+
+async fn task_output(
+    runner: &lh_core::api::session::SessionRunner,
+    task_id: &lh_core::api::session::TaskId,
+) -> Result<crate::tasks::TaskOutput, String> {
+    let query = runner
+        .task_output(task_id, 0)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(crate::tasks::TaskOutput {
+        summary: query.record.summary(),
+        command: query.record.command,
+        started_at: query.record.started_at,
+        ended_at: query.record.ended_at,
+        output: query.output,
+    })
 }
 
 pub async fn load_active_branch(runner: &lh_core::api::session::SessionRunner) -> LoadedBranch {
