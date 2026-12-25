@@ -1,7 +1,7 @@
 "command.login" = "connect a provider or edit keys"
 "command.logout" = "remove a saved key or sign-in"
 "command.model" = "choose the model"
-"command.effort" = "choose the reasoning effort"
+"command.effort" = "choose the effort"
 "command.config" = "settings"
 "command.skills" = "browse the skills"
 "command.new" = "start a new session"

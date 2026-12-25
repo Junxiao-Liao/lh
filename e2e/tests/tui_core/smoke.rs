@@ -67,7 +67,7 @@ fn setup_opens_every_step_and_saves_only_what_is_chosen() {
     pty.write("\x1b[B\x1b").unwrap();
     let kept = wait_for(&mut pty, "Start chatting");
     assert!(
-        line_containing(&kept, "Permissions").is_some_and(|row| row.contains("manual")),
+        line_containing(&kept, "Approval mode").is_some_and(|row| row.contains("manual")),
         "Esc keeps the mode: {kept}"
     );
     pty.write("\r").unwrap();
@@ -75,7 +75,7 @@ fn setup_opens_every_step_and_saves_only_what_is_chosen() {
     pty.write("\x1b[B\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| line_containing(s, "Permissions").is_some_and(|row| row.contains("allow_edits")),
+        |s| line_containing(s, "Approval mode").is_some_and(|row| row.contains("allow_edits")),
         "Enter saves the mode",
     );
     wait_for_project_config_value(&fixture, "approval.mode", Some("allow_edits"));
