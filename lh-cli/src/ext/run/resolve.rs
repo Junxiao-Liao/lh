@@ -17,16 +17,6 @@ pub(super) fn activation_source_for(name: &str, scope: InstallScope) -> Extensio
     }
 }
 
-pub(super) fn list_source_tag(name: &str, scope: InstallScope) -> &'static str {
-    if scope == InstallScope::Project {
-        "project-ro"
-    } else if crate::ext::is_official_extension(name) {
-        "official"
-    } else {
-        "user"
-    }
-}
-
 pub(super) fn write_to_install_scope(scope: WriteScope) -> InstallScope {
     match scope {
         WriteScope::Project => InstallScope::Project,

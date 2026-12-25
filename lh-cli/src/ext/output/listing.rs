@@ -3,14 +3,13 @@ use std::collections::HashMap;
 use lh_core::api::extensions::{InstallScope, InstallSourceKind, ListedExtension};
 use rust_i18n::t;
 
-use super::{ExtensionListStatus, short_hash, stdout_styled};
+use super::{ExtensionListStatus, extension_source_label, short_hash, stdout_styled};
 use crate::{
     cli_ui,
     ext::strings::{
         BADGE_INVALID_MANIFEST, BADGE_NEEDS_CONFIG, BADGE_OFF, BADGE_ON, BADGE_OVERRIDE,
-        BADGE_SHADOWED, BADGE_SOURCE_OFFICIAL, BADGE_SOURCE_PROJECT_RO, BADGE_SOURCE_USER,
-        BADGE_TRUSTED, BADGE_UNTRUSTED, LIST_EMPTY_HINT, NONE, PATH_LINE, PROJECT_HEADING,
-        SOURCE_LINE, USER_HEADING,
+        BADGE_SHADOWED, BADGE_TRUSTED, BADGE_UNTRUSTED, LIST_EMPTY_HINT, NONE, PATH_LINE,
+        PROJECT_HEADING, SOURCE_LINE, USER_HEADING,
     },
 };
 
@@ -131,6 +130,8 @@ pub(super) fn collect_badges(
     let mut badges = Vec::new();
     if let Some(status) = status {
         push_status_badges(status, styled, &mut badges);
+        let source = extension_source_label(&entry.name, entry.scope, entry.read_only);
+        badges.push(cli_ui::format_muted(&source, styled));
     }
     if entry.is_override {
         badges.push(cli_ui::format_tone(
@@ -183,10 +184,4 @@ fn push_status_badges(status: &ExtensionListStatus, styled: bool, badges: &mut V
     } else {
         badges.push(cli_ui::format_tone("90", t!(BADGE_OFF).as_ref(), styled));
     }
-    let source_label = match status.source_tag {
-        "official" => t!(BADGE_SOURCE_OFFICIAL),
-        "project-ro" => t!(BADGE_SOURCE_PROJECT_RO),
-        _ => t!(BADGE_SOURCE_USER),
-    };
-    badges.push(cli_ui::format_muted(source_label.as_ref(), styled));
 }

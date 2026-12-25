@@ -297,6 +297,7 @@ Options:
 "ext.badge_needs_config" = "[needs-config]"
 "ext.badge_source_official" = "official"
 "ext.badge_source_user" = "user"
+"ext.badge_source_project" = "project"
 "ext.badge_source_project_ro" = "project-ro"
 "ext.secret_state_configured" = "configured"
 "ext.secret_state_missing" = "missing"

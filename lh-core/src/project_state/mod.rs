@@ -10,7 +10,6 @@ mod user_paths;
 mod workspace_root;
 
 pub use atomic_write::write_atomic;
-pub use legacy_read_only::read_only_project_themes_directory;
 pub(crate) use legacy_read_only::{
     copy_directory_if_empty, copy_file_if_missing, legacy_deep_research_prefix,
     legacy_project_config_database, legacy_project_dynamic_workflows_directory,
@@ -18,6 +17,7 @@ pub(crate) use legacy_read_only::{
     legacy_project_memory_directory, legacy_project_skills_directory, legacy_research_prefix,
     legacy_sessions_prefix,
 };
+pub use legacy_read_only::{is_read_only_project_path, read_only_project_themes_directory};
 pub(crate) use path_normalize::{
     canonicalize_clean, canonicalize_deepest_existing_ancestor, normalize_lexically,
     strip_windows_verbatim_prefix,

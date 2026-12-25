@@ -33,6 +33,10 @@ pub(crate) fn legacy_project_dynamic_workflows_directory(workspace_root: &Path) 
     legacy_project_root(workspace_root).join("dynamic_workflows")
 }
 
+pub fn is_read_only_project_path(workspace_root: &Path, path: &Path) -> bool {
+    path.starts_with(legacy_project_root(workspace_root))
+}
+
 pub fn read_only_project_themes_directory(workspace_root: &Path) -> PathBuf {
     legacy_project_root(workspace_root).join("themes")
 }

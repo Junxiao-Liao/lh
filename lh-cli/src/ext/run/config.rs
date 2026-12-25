@@ -10,17 +10,14 @@ use rust_i18n::t;
 
 use super::{
     queries::{read_manifest_config_values, resolve_configured_secrets, validate_requested_sets},
-    resolve::{
-        activation_source_for, list_source_tag, read_manifest, workspace_for_scope,
-        write_to_install_scope,
-    },
+    resolve::{activation_source_for, read_manifest, workspace_for_scope, write_to_install_scope},
 };
 use crate::{
     engine::now_ms,
     ext::{
         output::{
-            ConfigFieldDisplay, SecretFieldDisplay, format_config_summary, format_config_updated,
-            format_disabled, format_enabled,
+            ConfigFieldDisplay, SecretFieldDisplay, extension_source_label, format_config_summary,
+            format_config_updated, format_disabled, format_enabled,
         },
         strings::{CONFIG_INVALID_FOR_ENABLE, CONFIG_UNKNOWN_KEY, NOT_INSTALLED},
     },
@@ -154,9 +151,11 @@ pub(super) async fn run_config(
 
     if sets.is_empty() && unsets.is_empty() {
         let state_store = bootstrap::open_extension_state_store(&project, &user);
+        let read_only =
+            lh_core::api::project_state::is_read_only_project_path(&workspace_root, &directory);
         return render_config_summary(
             &manifest,
-            located_scope,
+            &extension_source_label(&manifest.name, located_scope, read_only),
             &state_store,
             writer.configuration(),
             &credentials,
@@ -230,7 +229,7 @@ pub(super) async fn run_config(
 
 async fn render_config_summary(
     manifest: &lh_core::api::extensions::ExtensionManifest,
-    located_scope: lh_core::api::extensions::InstallScope,
+    source: &str,
     state_store: &lh_core::api::extensions::ExtensionStateStore,
     configuration: &lh_core::api::config::Configuration,
     credentials: &lh_core::api::models::CredentialStore,
@@ -286,7 +285,7 @@ async fn render_config_summary(
             name: &manifest.name,
             enabled,
             needs_config: !issue_messages.is_empty(),
-            source_tag: list_source_tag(&manifest.name, located_scope),
+            source,
             fields: &field_displays,
             secrets: &secret_displays,
             issues: &issue_messages,

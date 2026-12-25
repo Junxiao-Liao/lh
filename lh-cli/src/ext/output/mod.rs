@@ -20,6 +20,7 @@ pub(crate) use self::{
 use crate::{
     cli_ui,
     ext::strings::{
+        BADGE_SOURCE_OFFICIAL, BADGE_SOURCE_PROJECT, BADGE_SOURCE_PROJECT_RO, BADGE_SOURCE_USER,
         CONFIG_UPDATED, CONFIG_WARNING_ISSUES, COPIED_FORK, COPIED_OVERRIDE, CREATED, DIFF_EMPTY,
         DISABLED, ENABLED, INSTALLED, REMOVED, REVERTED, SYNC_EMPTY, SYNC_OVERRIDE_KEPT,
         SYNC_STATUS_CURRENT, SYNC_STATUS_UPDATED, SYNC_SUMMARY,
@@ -30,7 +31,16 @@ use crate::{
 pub(super) struct ExtensionListStatus {
     pub enabled: bool,
     pub needs_config: bool,
-    pub source_tag: &'static str,
+}
+
+pub(crate) fn extension_source_label(name: &str, scope: InstallScope, read_only: bool) -> String {
+    let label = match scope {
+        InstallScope::Project if read_only => BADGE_SOURCE_PROJECT_RO,
+        InstallScope::Project => BADGE_SOURCE_PROJECT,
+        InstallScope::User if crate::ext::is_official_extension(name) => BADGE_SOURCE_OFFICIAL,
+        InstallScope::User => BADGE_SOURCE_USER,
+    };
+    t!(label).to_string()
 }
 
 pub(super) fn stdout_styled() -> bool {
