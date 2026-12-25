@@ -1,0 +1,115 @@
+use std::{fs, path::Path};
+
+use crate::store::{
+    SQLITE_INCREMENTAL_VACUUM_PAGES, checkpoint_wal_truncate, connect_existing_raw,
+    incremental_vacuum,
+};
+
+use super::{
+    inspect::{db_sidecar_paths, directory_usage},
+    items::StoredItem,
+    prune_report::PruneReport,
+    removal_plan::{Conversation, RemovalPlan},
+};
+
+pub(super) fn carry_out(plan: &RemovalPlan) -> PruneReport {
+    let conversations = plan.conversations.iter().map(remove_conversation);
+    let runs = plan
+        .runs
+        .iter()
+        .filter_map(remove_item)
+        .map(PruneReport::for_run);
+    let spools = plan
+        .spools
+        .iter()
+        .filter_map(|file| remove_file(&file.path))
+        .map(PruneReport::for_spool);
+    conversations
+        .chain(runs)
+        .chain(spools)
+        .fold(PruneReport::default(), PruneReport::merged)
+}
+
+fn remove_conversation(conversation: &Conversation) -> PruneReport {
+    let parent = match &conversation.parent {
+        Some(parent) => match remove_item(&parent.item) {
+            Some(bytes) => PruneReport::for_session(bytes),
+            None => return PruneReport::default(),
+        },
+        None if missing_parent_is_stored(conversation) => return PruneReport::default(),
+        None => PruneReport::default(),
+    };
+    conversation
+        .children
+        .iter()
+        .filter_map(|child| remove_item(&child.item))
+        .map(PruneReport::for_child_session)
+        .fold(parent, PruneReport::merged)
+}
+
+fn missing_parent_is_stored(conversation: &Conversation) -> bool {
+    let database_name = format!("{}.db", conversation.id);
+    conversation.children.iter().any(|child| {
+        child
+            .item
+            .db_path
+            .with_file_name(&database_name)
+            .try_exists()
+            .unwrap_or(true)
+    })
+}
+
+fn remove_item(item: &StoredItem) -> Option<u64> {
+    let output_bytes = remove_directory(&item.item_dir);
+    let database_bytes = remove_file(&item.db_path)?;
+    Some(
+        db_sidecar_paths(&item.db_path)
+            .iter()
+            .filter_map(|path| remove_file(path))
+            .fold(
+                output_bytes.saturating_add(database_bytes),
+                u64::saturating_add,
+            ),
+    )
+}
+
+fn remove_directory(path: &Path) -> u64 {
+    let bytes = directory_usage(path).bytes;
+    fs::remove_dir_all(path).map_or(0, |()| bytes)
+}
+
+fn remove_file(path: &Path) -> Option<u64> {
+    let metadata = fs::symlink_metadata(path).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    fs::remove_file(path).ok()?;
+    Some(metadata.len())
+}
+
+pub(super) fn clear_directory_contents(dir: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .map(|path| {
+            let bytes = directory_usage(&path).bytes;
+            let removed = if path.is_dir() {
+                fs::remove_dir_all(&path)
+            } else {
+                fs::remove_file(&path)
+            };
+            removed.map_or(0, |()| bytes)
+        })
+        .fold(0, u64::saturating_add)
+}
+
+pub(super) async fn compact_database(path: &Path) {
+    let Some(mut db) = connect_existing_raw(path).await else {
+        return;
+    };
+    incremental_vacuum(&mut db, SQLITE_INCREMENTAL_VACUUM_PAGES).await;
+    checkpoint_wal_truncate(&mut db).await;
+}

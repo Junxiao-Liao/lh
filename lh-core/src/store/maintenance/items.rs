@@ -1,213 +1,157 @@
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
-use crate::{
-    project_state::UserStateRoots,
-    store::{
-        SQLITE_INCREMENTAL_VACUUM_PAGES, checkpoint_wal_truncate, connect_existing_raw,
-        incremental_vacuum,
+use super::{
+    inspect::{
+        db_modified_ms, db_sidecar_paths, directory_usage, is_db_locked, path_modified_time,
     },
+    session_record::{SessionRecord, read_session_record},
 };
 
-use super::inspect::{db_modified_ms, db_sidecar_paths, directory_usage, is_db_locked};
-
-pub(super) struct ItemEntry {
+#[derive(Clone, Debug)]
+pub(super) struct StoredItem {
     pub(super) id: String,
     pub(super) db_path: PathBuf,
     pub(super) item_dir: PathBuf,
-    pub(super) modified_ms: i64,
+    pub(super) last_used_ms: i64,
     pub(super) total_bytes: u64,
-    pub(super) locked: bool,
+    pub(super) in_use: bool,
 }
 
-pub(super) async fn expand_children(
-    mut queue: VecDeque<String>,
-    sessions: &[ItemEntry],
-    session_by_id: &HashMap<String, usize>,
-    pruned_sessions: &mut HashSet<String>,
-    dry_run: bool,
-) -> HashSet<String> {
-    let mut cascaded = HashSet::new();
-    if dry_run {
-        return cascaded;
+#[derive(Clone, Debug)]
+pub(super) struct SpoolFile {
+    pub(super) path: PathBuf,
+    pub(super) bytes: u64,
+    pub(super) modified: SystemTime,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct StoredSession {
+    pub(super) item: StoredItem,
+    pub(super) parent_id: Option<String>,
+    pub(super) spools: Vec<SpoolFile>,
+}
+
+#[derive(Debug)]
+pub(super) struct ProjectInventory {
+    pub(super) sessions: Vec<StoredSession>,
+    pub(super) runs: Vec<StoredItem>,
+    pub(super) total_bytes: u64,
+}
+
+pub(super) async fn take_inventory(project_dir: &Path) -> ProjectInventory {
+    ProjectInventory {
+        sessions: collect_sessions(&project_dir.join("sessions")).await,
+        runs: database_files(&project_dir.join("deep_research"))
+            .into_iter()
+            .map(|(id, db_path)| {
+                let last_used_ms = db_modified_ms(&db_path);
+                stored_item(id, db_path, last_used_ms, false)
+            })
+            .collect(),
+        total_bytes: directory_usage(project_dir).bytes,
     }
-    while let Some(parent_id) = queue.pop_front() {
-        let Some(parent) = session_by_id
-            .get(&parent_id)
-            .and_then(|&idx| sessions.get(idx))
-        else {
-            continue;
+}
+
+async fn collect_sessions(sessions_dir: &Path) -> Vec<StoredSession> {
+    let mut read = Vec::new();
+    for (id, db_path) in database_files(sessions_dir) {
+        let in_use = is_db_locked(&db_path);
+        let modified_ms = db_modified_ms(&db_path);
+        let record = if in_use {
+            SessionRecord::default()
+        } else {
+            read_session_record(&db_path).await
         };
-        let parent_path = &parent.db_path;
-        for child_id in read_child_ids(parent_path).await {
-            let Some(child) = session_by_id
-                .get(&child_id)
-                .and_then(|&idx| sessions.get(idx))
-            else {
-                continue;
-            };
-            if child.locked {
-                continue;
-            }
-            if pruned_sessions.insert(child_id.clone()) {
-                cascaded.insert(child_id.clone());
-                queue.push_back(child_id);
-            }
-        }
+        let last_used_ms = record.last_used_ms.unwrap_or(modified_ms);
+        read.push((stored_item(id, db_path, last_used_ms, in_use), record));
     }
-    cascaded
-}
-
-pub(super) async fn refresh_session_timestamps(sessions: &mut [ItemEntry]) {
-    for item in sessions.iter_mut() {
-        if item.locked {
-            continue;
-        }
-        if let Some(updated_at_ms) = read_session_updated_at_ms(&item.db_path).await {
-            item.modified_ms = updated_at_ms;
-        }
-    }
-}
-
-async fn read_session_updated_at_ms(session_db_path: &Path) -> Option<i64> {
-    let mut db = connect_existing_raw(session_db_path).await?;
-    let rows = toasty::sql::query("SELECT updated_at_ms FROM session_metadata LIMIT 1")
-        .exec(&mut db)
-        .await
-        .ok()?;
-    rows.iter()
-        .filter_map(|row| row.as_record())
-        .filter_map(|record| record.fields.first())
-        .find_map(|value| match value {
-            toasty::stmt::Value::I64(ms) => Some(*ms),
-            _ => None,
-        })
-}
-
-async fn read_child_ids(parent_db_path: &Path) -> Vec<String> {
-    let Some(mut db) = connect_existing_raw(parent_db_path).await else {
-        return Vec::new();
-    };
-    let Ok(rows) = toasty::sql::query("SELECT child_id FROM child_run")
-        .exec(&mut db)
-        .await
-    else {
-        return Vec::new();
-    };
-    rows.iter()
-        .filter_map(|row| row.as_record())
-        .filter_map(|record| record.fields.first())
-        .filter_map(|value| match value {
-            toasty::stmt::Value::String(id) => Some(id.clone()),
-            _ => None,
+    let parents = recorded_parents(read.iter().map(|(item, record)| (item.id.as_str(), record)));
+    read.into_iter()
+        .map(|(item, _)| StoredSession {
+            parent_id: parents.get(&item.id).cloned(),
+            spools: spool_files(&item.item_dir),
+            item,
         })
         .collect()
 }
 
-pub(super) fn collect_items(dir: &Path, check_lock: bool) -> Vec<ItemEntry> {
+pub(super) fn recorded_parents<'a>(
+    records: impl Iterator<Item = (&'a str, &'a SessionRecord)> + Clone,
+) -> HashMap<String, String> {
+    let listed_by_parent = records.clone().flat_map(|(parent_id, record)| {
+        record
+            .child_ids
+            .iter()
+            .map(move |child_id| (child_id.clone(), parent_id.to_owned()))
+    });
+    let named_by_child = records.filter_map(|(child_id, record)| {
+        record
+            .parent_id
+            .as_ref()
+            .map(|parent_id| (child_id.to_owned(), parent_id.clone()))
+    });
+    listed_by_parent
+        .chain(named_by_child)
+        .filter(|(child_id, parent_id)| child_id != parent_id)
+        .collect()
+}
+
+pub(super) fn database_files(dir: &Path) -> Vec<(String, PathBuf)> {
     let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut items = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("db") || !path.is_file() {
-            continue;
-        }
-        let Some(id) = path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .map(ToOwned::to_owned)
-        else {
-            continue;
-        };
-        let item_dir = dir.join(&id);
-        let mut total_bytes = directory_usage(&item_dir).bytes;
-        for sidecar in db_sidecar_paths(&path) {
-            if let Ok(meta) = fs::symlink_metadata(&sidecar)
-                && meta.is_file()
-            {
-                total_bytes = total_bytes.saturating_add(meta.len());
-            }
-        }
-        let locked = check_lock && is_db_locked(&path);
-        items.push(ItemEntry {
-            id,
-            modified_ms: db_modified_ms(&path),
-            db_path: path,
-            item_dir,
-            total_bytes,
-            locked,
-        });
-    }
-    items
-}
-
-pub(super) fn remove_item(item: &ItemEntry) -> u64 {
-    let mut reclaimed = 0u64;
-    if item.item_dir.is_dir() {
-        let bytes = directory_usage(&item.item_dir).bytes;
-        if fs::remove_dir_all(&item.item_dir).is_ok() {
-            reclaimed = reclaimed.saturating_add(bytes);
-        }
-    }
-    for sidecar in db_sidecar_paths(&item.db_path) {
-        if let Ok(meta) = fs::symlink_metadata(&sidecar)
-            && meta.is_file()
-            && fs::remove_file(&sidecar).is_ok()
-        {
-            reclaimed = reclaimed.saturating_add(meta.len());
-        }
-    }
-    reclaimed
-}
-
-pub(super) fn collect_project_dirs(
-    roots: &UserStateRoots,
-    workspace_root: Option<&Path>,
-    all_projects: bool,
-) -> Vec<PathBuf> {
-    if !all_projects && let Some(workspace) = workspace_root {
-        let dir = roots.project(workspace).root().to_path_buf();
-        return if dir.is_dir() { vec![dir] } else { Vec::new() };
-    }
-    let Ok(entries) = fs::read_dir(roots.projects_dir()) else {
         return Vec::new();
     };
     entries
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
+        .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("db"))
+        .filter(|path| path.is_file())
+        .filter_map(|path| {
+            let id = path.file_stem()?.to_str()?.to_owned();
+            Some((id, path))
+        })
         .collect()
 }
 
-pub(super) fn clear_directory_contents(dir: &Path) -> u64 {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return 0;
-    };
-    let mut freed = 0u64;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let bytes = directory_usage(&path).bytes;
-        let removed = if path.is_dir() {
-            fs::remove_dir_all(&path).is_ok()
-        } else {
-            fs::remove_file(&path).is_ok()
-        };
-        if removed {
-            freed = freed.saturating_add(bytes);
-        }
+fn stored_item(id: String, db_path: PathBuf, last_used_ms: i64, in_use: bool) -> StoredItem {
+    let item_dir = db_path.with_file_name(&id);
+    StoredItem {
+        total_bytes: item_bytes(&db_path, &item_dir),
+        id,
+        db_path,
+        item_dir,
+        last_used_ms,
+        in_use,
     }
-    freed
 }
 
-pub(super) async fn compact_database(path: &Path) {
-    let Some(mut db) = connect_existing_raw(path).await else {
-        return;
+fn item_bytes(db_path: &Path, item_dir: &Path) -> u64 {
+    db_sidecar_paths(db_path)
+        .iter()
+        .filter_map(|path| fs::symlink_metadata(path).ok())
+        .filter(fs::Metadata::is_file)
+        .map(|metadata| metadata.len())
+        .fold(directory_usage(item_dir).bytes, u64::saturating_add)
+}
+
+fn spool_files(item_dir: &Path) -> Vec<SpoolFile> {
+    let Ok(entries) = fs::read_dir(item_dir.join("output")) else {
+        return Vec::new();
     };
-    incremental_vacuum(&mut db, SQLITE_INCREMENTAL_VACUUM_PAGES).await;
-    checkpoint_wal_truncate(&mut db).await;
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter_map(|path| {
+            let metadata = fs::symlink_metadata(&path).ok()?;
+            metadata.is_file().then(|| SpoolFile {
+                bytes: metadata.len(),
+                modified: path_modified_time(&path),
+                path,
+            })
+        })
+        .collect()
 }

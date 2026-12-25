@@ -1,0 +1,61 @@
+use std::path::Path;
+
+use toasty::stmt::Value;
+
+use crate::store::connect_existing_raw;
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct SessionRecord {
+    pub(super) last_used_ms: Option<i64>,
+    pub(super) parent_id: Option<String>,
+    pub(super) child_ids: Vec<String>,
+}
+
+pub(super) async fn read_session_record(db_path: &Path) -> SessionRecord {
+    let Some(mut db) = connect_existing_raw(db_path).await else {
+        return SessionRecord::default();
+    };
+    let last_used_ms = first_column(&mut db, "SELECT updated_at_ms FROM session_metadata")
+        .await
+        .iter()
+        .filter_map(integer)
+        .max();
+    let parent_id = first_column(&mut db, "SELECT parent_session_id FROM session_metadata")
+        .await
+        .into_iter()
+        .find_map(text);
+    let child_ids = first_column(&mut db, "SELECT child_id FROM child_run")
+        .await
+        .into_iter()
+        .filter_map(text)
+        .collect();
+    SessionRecord {
+        last_used_ms,
+        parent_id,
+        child_ids,
+    }
+}
+
+async fn first_column(db: &mut toasty::Db, query: &str) -> Vec<Value> {
+    let Ok(rows) = toasty::sql::query(query).exec(db).await else {
+        return Vec::new();
+    };
+    rows.iter()
+        .filter_map(|row| row.as_record())
+        .filter_map(|record| record.fields.first().cloned())
+        .collect()
+}
+
+fn integer(value: &Value) -> Option<i64> {
+    match value {
+        Value::I64(number) => Some(*number),
+        _ => None,
+    }
+}
+
+fn text(value: Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text),
+        _ => None,
+    }
+}

@@ -1,5 +1,6 @@
 mod config;
 mod db;
+mod history;
 mod mcp_mock;
 mod web_mock;
 mod workspace;
@@ -11,6 +12,7 @@ pub use self::db::{
     wait_for_child_session_id, wait_for_new_session_id, wait_for_project_config_condition,
     wait_for_project_config_value, wait_for_session_snapshot,
 };
+pub use self::history::{days_ago_ms, hours_ago_ms};
 pub use self::mcp_mock::{MockMcpHttpServer, write_mock_mcp_stdio_script};
 pub use self::web_mock::MockWebBackendServer;
 pub use self::workspace::{

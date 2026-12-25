@@ -310,7 +310,7 @@ Options:
 "cli.storage.status_dirs" = "data: %{data_dir}\ncache: %{cache_dir}"
 "cli.storage.status_caches" = "caches: sandbox %{sandbox}, mcp-catalog %{mcp_catalog}, staging %{staging}, exports %{exports}"
 "cli.storage.status_no_projects" = "projects: none"
-"cli.storage.status_project" = "project %{key}: %{total} (sessions %{sessions}: db %{session_db}, spools %{spools}, debug logs %{logs}; deep_research %{runs}: %{research}; last_gc_ms: %{last_gc})"
+"cli.storage.status_project" = "project %{key}: %{total} (sessions %{sessions}, child sessions %{children}: db %{session_db}, spools %{spools}, debug logs %{logs}; deep_research %{runs}: %{research}; last_gc_ms: %{last_gc})"
 "cli.storage.status_never" = "never"
 "cli.storage.prune_done" = "pruned %{projects} project(s): %{sessions} sessions, %{children} child sessions, %{spools} spool files, %{runs} deep research runs, staging %{staging}, caches %{caches}; reclaimed %{reclaimed}"
 "cli.storage.prune_dry_run" = "dry run across %{projects} project(s): would remove %{sessions} sessions, %{children} child sessions, %{spools} spool files, %{runs} deep research runs, staging %{staging}, caches %{caches}; would reclaim %{reclaimed}"

@@ -8,6 +8,11 @@ use fs4::fs_std::FileExt;
 
 use crate::project_state::{read_last_gc_ms_at, user_state_roots};
 
+use super::{
+    items::{database_files, recorded_parents},
+    session_record::read_session_record,
+};
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct AreaUsage {
     pub files: u64,
@@ -20,6 +25,7 @@ pub struct ProjectStorageStatus {
     pub root: PathBuf,
     pub total_bytes: u64,
     pub sessions: usize,
+    pub child_sessions: usize,
     pub session_db_bytes: u64,
     pub spool_bytes: u64,
     pub debug_log_bytes: u64,
@@ -54,17 +60,20 @@ pub struct StorageStatus {
     pub total_bytes: u64,
 }
 
-pub fn storage_status(home: &Path, workspace_root: Option<&Path>) -> StorageStatus {
+pub async fn storage_status(home: &Path, workspace_root: Option<&Path>) -> StorageStatus {
     let roots = user_state_roots(home);
     let mut projects = Vec::new();
     match workspace_root {
         Some(workspace) => {
             let project = roots.project(workspace);
             if project.root().is_dir() {
-                projects.push(inspect_project_dir(
-                    project.workspace_key().to_owned(),
-                    project.root().to_path_buf(),
-                ));
+                projects.push(
+                    inspect_project_dir(
+                        project.workspace_key().to_owned(),
+                        project.root().to_path_buf(),
+                    )
+                    .await,
+                );
             }
         }
         None => {
@@ -75,7 +84,7 @@ pub fn storage_status(home: &Path, workspace_root: Option<&Path>) -> StorageStat
                         continue;
                     }
                     let key = entry.file_name().to_string_lossy().into_owned();
-                    projects.push(inspect_project_dir(key, path));
+                    projects.push(inspect_project_dir(key, path).await);
                 }
             }
             projects.sort_by_key(|item| std::cmp::Reverse(item.total_bytes));
@@ -100,9 +109,9 @@ pub fn storage_status(home: &Path, workspace_root: Option<&Path>) -> StorageStat
     }
 }
 
-fn inspect_project_dir(workspace_key: String, root: PathBuf) -> ProjectStorageStatus {
+async fn inspect_project_dir(workspace_key: String, root: PathBuf) -> ProjectStorageStatus {
     let sessions_dir = root.join("sessions");
-    let mut sessions = 0usize;
+    let session_counts = count_sessions(&sessions_dir).await;
     let mut session_db_bytes = 0u64;
     let mut spool_bytes = 0u64;
     let mut debug_log_bytes = 0u64;
@@ -114,9 +123,6 @@ fn inspect_project_dir(workspace_key: String, root: PathBuf) -> ProjectStorageSt
             };
             if meta.is_file() {
                 session_db_bytes = session_db_bytes.saturating_add(meta.len());
-                if path.extension().and_then(|ext| ext.to_str()) == Some("db") {
-                    sessions += 1;
-                }
             } else if meta.is_dir() {
                 let (spool, debug) = session_subdir_bytes(&path);
                 spool_bytes = spool_bytes.saturating_add(spool);
@@ -150,13 +156,35 @@ fn inspect_project_dir(workspace_key: String, root: PathBuf) -> ProjectStorageSt
         workspace_key,
         root,
         total_bytes,
-        sessions,
+        sessions: session_counts.conversations,
+        child_sessions: session_counts.children,
         session_db_bytes,
         spool_bytes,
         debug_log_bytes,
         deep_research_runs,
         deep_research_bytes,
         last_gc_ms,
+    }
+}
+
+struct SessionCounts {
+    conversations: usize,
+    children: usize,
+}
+
+async fn count_sessions(sessions_dir: &Path) -> SessionCounts {
+    let mut records = Vec::new();
+    for (id, db_path) in database_files(sessions_dir) {
+        records.push((id, read_session_record(&db_path).await));
+    }
+    let parents = recorded_parents(records.iter().map(|(id, record)| (id.as_str(), record)));
+    let children = records
+        .iter()
+        .filter(|(id, _)| parents.contains_key(id))
+        .count();
+    SessionCounts {
+        conversations: records.len().saturating_sub(children),
+        children,
     }
 }
 

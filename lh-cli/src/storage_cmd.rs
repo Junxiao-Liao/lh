@@ -19,13 +19,17 @@ pub struct StoragePruneRequest {
     pub dry_run: bool,
 }
 
-pub fn run_storage_status(cwd: &Path, home: &Path, all_projects: bool) -> Result<String, String> {
+pub async fn run_storage_status(
+    cwd: &Path,
+    home: &Path,
+    all_projects: bool,
+) -> Result<String, String> {
     let workspace_root = if all_projects {
         None
     } else {
         Some(resolve_workspace_root(cwd).map_err(|error| error.to_string())?)
     };
-    let status = storage_status(home, workspace_root.as_deref());
+    let status = storage_status(home, workspace_root.as_deref()).await;
     let styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
     let mut lines = Vec::new();
     lines.push(cli_ui::format_heading(
@@ -68,6 +72,7 @@ pub fn run_storage_status(cwd: &Path, home: &Path, all_projects: bool) -> Result
                     key = project.workspace_key.as_str(),
                     total = cli_ui::format_bytes(project.total_bytes),
                     sessions = project.sessions.to_string(),
+                    children = project.child_sessions.to_string(),
                     session_db = cli_ui::format_bytes(project.session_db_bytes),
                     spools = cli_ui::format_bytes(project.spool_bytes),
                     logs = cli_ui::format_bytes(project.debug_log_bytes),
