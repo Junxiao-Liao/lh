@@ -4,16 +4,14 @@ use ratatui::{
     text::{Line, Span},
 };
 
+use super::cache::BlockRenderContext;
 use crate::{
     theme::Theme,
     transcript::{
         block::Block,
         markdown::render_markdown,
         rendered_line::RenderedLine,
-        strings::{
-            COMPACTED_DIVIDER, IN_SYSTEM_PROMPT_TAG, STATUS_INTERRUPTED, THINKING_HEADER,
-            THOUGHT_SUMMARY,
-        },
+        strings::{COMPACTED_DIVIDER, STATUS_INTERRUPTED, THINKING_HEADER, THOUGHT_SUMMARY},
         tool_summary::{ToolRenderSpec, line_count_label, render_tool},
     },
     ui::{
@@ -26,16 +24,17 @@ use crate::{
     },
 };
 
-pub(super) fn render_block(
-    block: &Block,
-    width: usize,
-    brief_mode: bool,
-    theme: &Theme,
-    tick: u64,
-) -> Vec<RenderedLine> {
-    let width = width.max(12);
+pub(super) fn render_block(block: &Block, context: &BlockRenderContext<'_>) -> Vec<RenderedLine> {
+    let BlockRenderContext {
+        follows_another_block,
+        brief_mode,
+        theme,
+        tick,
+        ..
+    } = *context;
+    let width = context.width.max(12);
     match block {
-        Block::User { text } => render_user_block(text, width, theme),
+        Block::User { text } => render_user_block(text, follows_another_block, width, theme),
         Block::Assistant {
             thinking,
             text,
@@ -92,16 +91,24 @@ pub(super) fn render_block(
     }
 }
 
-fn render_user_block(text: &str, width: usize, theme: &Theme) -> Vec<RenderedLine> {
-    let mut lines = vec![RenderedLine::plain(
-        Line::from(Span::styled(
-            HAIRLINE.repeat(width),
-            Style::default().fg(theme.border),
-        )),
-        String::new(),
-        0,
-        None,
-    )];
+fn render_user_block(
+    text: &str,
+    follows_another_block: bool,
+    width: usize,
+    theme: &Theme,
+) -> Vec<RenderedLine> {
+    let mut lines = Vec::new();
+    if follows_another_block {
+        lines.push(RenderedLine::plain(
+            Line::from(Span::styled(
+                HAIRLINE.repeat(width),
+                Style::default().fg(theme.border),
+            )),
+            String::new(),
+            0,
+            None,
+        ));
+    }
     let avail = width.saturating_sub(2).max(8);
     let compact = crate::skills::compact_invocation(text);
     let display = compact
@@ -390,11 +397,7 @@ fn render_plan(
 ) -> Vec<RenderedLine> {
     let box_width = width.max(12);
     let inner_width = box_width.saturating_sub(4).max(1);
-    let header_text = format!(
-        "{} {}",
-        crate::plans::header(entries),
-        rust_i18n::t!(IN_SYSTEM_PROMPT_TAG)
-    );
+    let header_text = crate::plans::header(entries);
     let mut content = Vec::new();
     for (segment, join) in wrap_with_joins(&header_text, inner_width) {
         content.push((

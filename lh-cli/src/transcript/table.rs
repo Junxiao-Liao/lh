@@ -16,9 +16,37 @@ use super::{
     rendered_line::{RenderedLine, extend_source_map},
 };
 
+#[derive(Clone, Copy)]
+enum Alignment {
+    Left,
+    Center,
+    Right,
+}
+
+impl Alignment {
+    fn of(separator_cell: &str) -> Self {
+        match (
+            separator_cell.starts_with(':'),
+            separator_cell.ends_with(':'),
+        ) {
+            (true, true) => Self::Center,
+            (false, true) => Self::Right,
+            _ => Self::Left,
+        }
+    }
+
+    fn padding_before(self, padding: usize) -> usize {
+        match self {
+            Self::Left => 0,
+            Self::Center => padding / 2,
+            Self::Right => padding,
+        }
+    }
+}
+
 pub(super) fn is_table_row(line: &str) -> bool {
-    let trimmed = line.trim();
-    trimmed.contains('|') && trimmed.split('|').count() >= 3
+    let cells = split_table_cells(line).len();
+    cells > 1 || (cells == 1 && line.trim().starts_with('|') && line.trim().ends_with('|'))
 }
 
 pub(super) fn is_table_separator(line: &str) -> bool {
@@ -40,12 +68,31 @@ pub(super) fn is_table_start(lines: &[&str], index: usize) -> bool {
 }
 
 fn split_table_cells(row: &str) -> Vec<String> {
-    let trimmed = row.trim();
-    let inner = trimmed.strip_prefix('|').unwrap_or(trimmed);
-    let inner = inner.strip_suffix('|').unwrap_or(inner);
-    inner
-        .split('|')
-        .map(|cell| cell.trim().to_owned())
+    let mut cells = vec![String::new()];
+    let mut escaped = false;
+    for character in row.trim().chars() {
+        match character {
+            '|' if escaped => {
+                if let Some(cell) = cells.last_mut() {
+                    cell.pop();
+                    cell.push('|');
+                }
+            }
+            '|' => cells.push(String::new()),
+            _ => {
+                if let Some(cell) = cells.last_mut() {
+                    cell.push(character);
+                }
+            }
+        }
+        escaped = character == '\\' && !escaped;
+    }
+    let last = cells.len() - 1;
+    cells
+        .into_iter()
+        .enumerate()
+        .filter(|(index, cell)| (*index > 0 && *index < last) || !cell.trim().is_empty())
+        .map(|(_, cell)| cell.trim().to_owned())
         .collect()
 }
 
@@ -142,6 +189,7 @@ fn distribute_remaining_widths(
 
 struct TableLayout<'a> {
     col_widths: &'a [usize],
+    alignments: &'a [Alignment],
     pad: usize,
     left_sep: &'static str,
     mid_sep: &'static str,
@@ -167,14 +215,7 @@ pub(super) fn render_table(rows: &[&str], width: usize, theme: &Theme) -> Vec<Re
         return Vec::new();
     }
     let rendered_rows = render_table_cells(&parsed, col_count, theme);
-    let mut natural = vec![1usize; col_count];
-    for cells in rendered_rows.iter().flatten() {
-        for (col, spans) in cells.iter().enumerate() {
-            if let Some(slot) = natural.get_mut(col) {
-                *slot = (*slot).max(spans_display_width(spans));
-            }
-        }
-    }
+    let natural = natural_column_widths(&rendered_rows, col_count);
 
     let standard_borders = col_count * 3 + 1;
     let compact_borders = width < standard_borders + col_count;
@@ -190,8 +231,15 @@ pub(super) fn render_table(rows: &[&str], width: usize, theme: &Theme) -> Vec<Re
     };
     let avail = width.saturating_sub(borders_total).max(col_count);
     let col_widths = allocate_column_widths(&natural, avail);
+    let alignments = parsed
+        .get(1)
+        .into_iter()
+        .flatten()
+        .map(|cell| Alignment::of(cell))
+        .collect::<Vec<_>>();
     let layout = TableLayout {
         col_widths: &col_widths,
+        alignments: &alignments,
         pad,
         left_sep,
         mid_sep,
@@ -259,6 +307,24 @@ pub(super) fn render_table(rows: &[&str], width: usize, theme: &Theme) -> Vec<Re
         None,
     ));
     out
+}
+
+fn natural_column_widths(
+    rendered_rows: &[Option<Vec<Vec<Span<'static>>>>],
+    col_count: usize,
+) -> Vec<usize> {
+    (0..col_count)
+        .map(|col| {
+            rendered_rows
+                .iter()
+                .flatten()
+                .filter_map(|cells| cells.get(col))
+                .map(|spans| spans_display_width(spans))
+                .max()
+                .unwrap_or(0)
+                .max(1)
+        })
+        .collect()
 }
 
 fn render_table_cells(
@@ -332,20 +398,19 @@ fn push_wrapped_table_row(
                 .get(col)
                 .and_then(|lines| lines.get(sub_line))
                 .map_or(&[][..], Vec::as_slice);
-            let used = spans_display_width(cell_spans);
+            let padding = w.saturating_sub(spans_display_width(cell_spans));
+            let before = layout
+                .alignments
+                .get(col)
+                .map_or(0, |alignment| alignment.padding_before(padding));
+            push_padding(&mut spans, &mut col_map, before, source.len());
             for cell_span in cell_spans {
                 let base = source.len();
                 extend_source_map(&mut col_map, cell_span.content.as_ref(), base);
                 source.push_str(cell_span.content.as_ref());
             }
             spans.extend(cell_spans.iter().cloned());
-            if used < w {
-                let pad_byte = source.len();
-                for _ in 0..(w - used) {
-                    col_map.push((pad_byte, pad_byte));
-                }
-                spans.push(Span::raw(" ".repeat(w - used)));
-            }
+            push_padding(&mut spans, &mut col_map, padding - before, source.len());
         }
         let end_byte = source.len();
         for _ in 0..display_width(layout.right_sep) {
@@ -361,4 +426,14 @@ fn push_wrapped_table_row(
             col_map,
         ));
     }
+}
+
+fn push_padding(
+    spans: &mut Vec<Span<'static>>,
+    col_map: &mut Vec<(usize, usize)>,
+    width: usize,
+    source_byte: usize,
+) {
+    spans.push(Span::raw(" ".repeat(width)));
+    col_map.extend(std::iter::repeat_n((source_byte, source_byte), width));
 }

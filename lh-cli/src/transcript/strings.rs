@@ -9,7 +9,6 @@ pub(super) const COMPACTED_DIVIDER: &str = "transcript.compacted_divider";
 pub(super) const SUBTASK_REPORT: &str = "transcript.subtask_report";
 pub(super) const THOUGHT_SUMMARY: &str = "transcript.thought_summary";
 pub(super) const THINKING_HEADER: &str = "transcript.thinking_header";
-pub(super) const IN_SYSTEM_PROMPT_TAG: &str = "transcript.in_system_prompt_tag";
 pub(super) const PLAN_ITEMS: &str = "transcript.plan_items";
 pub(super) const ASK_QUESTIONS: &str = "transcript.ask_questions";
 pub(super) const EXPORT_TITLE: &str = "transcript.export_title";

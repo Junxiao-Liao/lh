@@ -16,6 +16,7 @@ const MAX_CACHE_ENTRIES: usize = 2048;
 struct BlockCacheKey {
     block_id: BlockId,
     version: u64,
+    follows_another_block: bool,
     width: usize,
     brief_mode: bool,
     theme_id: u64,
@@ -31,6 +32,7 @@ struct StreamingPrefixKey {
 }
 
 pub(super) struct BlockRenderContext<'a> {
+    pub(super) follows_another_block: bool,
     pub(super) width: usize,
     pub(super) brief_mode: bool,
     pub(super) theme: &'a Theme,
@@ -72,6 +74,7 @@ impl RenderCache {
         let key = BlockCacheKey {
             block_id,
             version,
+            follows_another_block: ctx.follows_another_block,
             width: ctx.width,
             brief_mode: ctx.brief_mode,
             theme_id: ctx.theme_id,
@@ -83,13 +86,7 @@ impl RenderCache {
         if self.entries.len() >= MAX_CACHE_ENTRIES {
             self.entries.clear();
         }
-        let lines: Arc<[RenderedLine]> = Arc::from(render_block(
-            block,
-            ctx.width,
-            ctx.brief_mode,
-            ctx.theme,
-            ctx.tick,
-        ));
+        let lines: Arc<[RenderedLine]> = Arc::from(render_block(block, ctx));
         self.entries.insert(key, Arc::clone(&lines));
         lines
     }

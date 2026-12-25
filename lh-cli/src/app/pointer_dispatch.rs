@@ -25,7 +25,7 @@ pub(super) fn handle_mouse_click(
             state.brief_mode = !state.brief_mode;
             Vec::new()
         }
-        HitTarget::StatusScrollBottom | HitTarget::ScrollBottomButton => {
+        HitTarget::ScrollBottomButton => {
             if let Some(session) = state.active_session_mut() {
                 session.transcript.scroll_to_bottom();
             }

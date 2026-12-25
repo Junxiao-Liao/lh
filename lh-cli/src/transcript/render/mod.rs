@@ -149,6 +149,7 @@ pub fn render_viewport(spec: &ViewportSpec<'_>, cache: &mut RenderCache) -> Rend
             toggleable_rows.push((block_start, block_index));
         }
         let block_ctx = BlockRenderContext {
+            follows_another_block: block_index > 0,
             width,
             brief_mode: block_brief,
             theme,
@@ -217,6 +218,7 @@ pub fn total_lines(
                 .unwrap_or((BlockId(block_index as u64), 0));
             let block_brief = transcript.is_block_brief(block_index, brief_mode);
             let block_ctx = BlockRenderContext {
+                follows_another_block: block_index > 0,
                 width,
                 brief_mode: block_brief,
                 theme,

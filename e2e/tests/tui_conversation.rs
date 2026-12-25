@@ -5,6 +5,8 @@
     clippy::indexing_slicing
 )]
 
+#[path = "tui_conversation/answer_layout.rs"]
+mod answer_layout;
 #[path = "tui_conversation/context_size.rs"]
 mod context_size;
 #[path = "tui_conversation/cut_answers.rs"]

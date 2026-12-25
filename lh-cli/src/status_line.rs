@@ -25,7 +25,6 @@ pub struct StatusInfo {
     pub elapsed_ms: Option<u64>,
     pub waiting_for_user: bool,
     pub sandbox: Option<String>,
-    pub scroll_offset: usize,
     pub brief_mode: bool,
     pub read_only: bool,
     pub tick: u64,
@@ -224,14 +223,6 @@ fn build_left_segments(
                 Style::default().fg(theme.text_muted),
             ));
         }
-    }
-
-    if info.scroll_offset > 0 {
-        segments.push(Segment::targeted(
-            format!("↑ {} lines", info.scroll_offset),
-            Style::default().fg(theme.accent),
-            HitTarget::StatusScrollBottom,
-        ));
     }
 
     if info.brief_mode {

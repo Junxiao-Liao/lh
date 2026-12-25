@@ -9,7 +9,6 @@
 "transcript.subtask_report" = "subtask %{agent} %{status}"
 "transcript.thought_summary" = "thought (%{lines})"
 "transcript.thinking_header" = "thinking"
-"transcript.in_system_prompt_tag" = "[in system prompt]"
 "transcript.plan_items" = "(%{count} items)"
 "transcript.ask_questions" = "(%{count} questions)"
 "transcript.export_title" = "# lh transcript"

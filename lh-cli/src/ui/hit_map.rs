@@ -20,7 +20,6 @@ pub enum HitTarget {
     StatusModel,
     StatusContext,
     StatusBrief,
-    StatusScrollBottom,
     ScrollBottomButton,
     WelcomeCommand(&'static str),
     TaskFooterRow(usize),

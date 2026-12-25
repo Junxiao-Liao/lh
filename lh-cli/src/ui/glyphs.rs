@@ -7,6 +7,7 @@ pub const CRUMB_SEP: &str = " › ";
 pub const CALLOUT_BAR: &str = "│ ";
 pub const ERROR_GUTTER: &str = "✗ ";
 pub const CONTENT_GUTTER: &str = "╎ ";
+pub const CONTENT_GUTTER_RIGHT: &str = " ╎";
 pub const INHERIT: &str = "↳ ";
 
 pub const ON: &str = "✓";

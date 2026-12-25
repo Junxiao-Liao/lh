@@ -424,7 +424,6 @@ fn draw_status_bar(
             .map(|start| crate::engine::now_ms().0.saturating_sub(start).max(0) as u64),
         waiting_for_user: !state.user_requests.is_empty(),
         sandbox: sandbox_status_label(session),
-        scroll_offset: metrics.clamped_scroll_offset,
         brief_mode: state.brief_mode,
         read_only: session.read_only,
         tick: state.tick,

@@ -116,7 +116,7 @@ fn fork_preserves_compaction_boundaries_and_plan_entries_and_blocks_while_busy()
     pty.write("aPLAN_KEEP\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| s.contains("PLAN_KEEP") && s.contains("in system prompt"),
+        |s| s.contains("PLAN_KEEP") && s.contains("plan - 0/1"),
         "plan saved",
     );
     pty.write("\x1b").unwrap();
