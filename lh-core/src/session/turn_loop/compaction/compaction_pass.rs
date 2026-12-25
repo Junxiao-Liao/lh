@@ -43,7 +43,7 @@ pub(crate) async fn model_window(engine: &SessionEngine) -> (Option<u64>, Option
         None => None,
     };
     entry.map_or((None, None), |entry| {
-        (entry.context_window, entry.output_limit)
+        (entry.context_window, entry.usable_output_limit())
     })
 }
 

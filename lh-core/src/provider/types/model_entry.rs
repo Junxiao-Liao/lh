@@ -1,5 +1,7 @@
 use super::super::thinking::ThinkingStyle;
 
+const LARGEST_OUTPUT_WINDOW_DIVISOR: u64 = 3;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelEntry {
     pub id: String,
@@ -38,12 +40,20 @@ impl ModelEntry {
         }
     }
 
+    pub(crate) fn usable_output_limit(&self) -> Option<u64> {
+        let largest_share = self
+            .context_window
+            .map(|window| window / LARGEST_OUTPUT_WINDOW_DIVISOR);
+        self.output_limit
+            .map(|limit| largest_share.map_or(limit, |share| limit.min(share)))
+    }
+
     pub fn capabilities(&self) -> ModelCapabilities {
         ModelCapabilities {
             thinking_levels: self.thinking_levels.clone(),
             thinking_style: self.thinking_style,
             input_image: self.input_image,
-            output_limit: self.output_limit,
+            output_limit: self.usable_output_limit(),
         }
     }
 }

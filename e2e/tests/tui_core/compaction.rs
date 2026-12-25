@@ -168,6 +168,35 @@ fn the_latest_answer_is_counted_once_before_a_compaction() {
 }
 
 #[test]
+fn an_answer_limit_as_large_as_the_window_leaves_room_for_the_conversation() {
+    let fixture = TestFixture::new("compaction-large-answer-limit");
+    let server = MockLlmServer::start_texts(vec![
+        reply(&"early context ".repeat(3_000), 12_000),
+        reply("RECENT_REPLY", 18_000),
+        summary(),
+    ]);
+    fixture.suppress_official_extensions();
+    fixture.install_provider(
+        "mockprov",
+        "mock",
+        &server.base_url(),
+        "[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\noutput_limit = 32768\ninput_image = false\n",
+        None,
+    );
+    fixture.configure_model_blocking("mock/m1");
+    let mut pty = fixture.spawn_tui(120, 40);
+    wait_for(&mut pty, "Quick Start");
+    submit_prompt(&mut pty, "EARLY_PROMPT", "early context");
+    submit_prompt(&mut pty, "RECENT_PROMPT", "RECENT_REPLY");
+    wait_for(&mut pty, "compacted · above summarized");
+    let requests = server.recorded_json_requests();
+    assert!(
+        conversation(&requests[1]).contains("EARLY_PROMPT"),
+        "the first turn was compacted although the window was mostly free"
+    );
+}
+
+#[test]
 fn the_context_share_is_shown_in_new_and_resumed_sessions() {
     let fixture = TestFixture::new("context-share");
     let server = MockLlmServer::start_texts(vec![
