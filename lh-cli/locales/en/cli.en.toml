@@ -14,7 +14,7 @@ Usage:
   lh remove <name|source> [-l]                    Remove an extension
   lh ext <command> [options]                      Set up, write, check, copy and update extensions and MCP servers
   lh sandbox setup [--image <ref>]                Download the command sandbox (bundled variant, Linux)
-  lh storage <status|prune> [options]             Show disk use, or remove old sessions and files
+  lh storage <status|prune|reports> [options]     Show disk use, remove old sessions and files, or read old research reports
   lh update [--version <tag>] [--check]           Update lh
   lh uninstall [-y] [--purge]                     Remove lh, and with --purge its data
   lh help [<command>]                             Show the help of a command
@@ -272,7 +272,8 @@ lh storage - show and free the disk space that lh uses
 
 Usage:
   lh storage status [--all-projects]
-  lh storage prune [--caches] [--all-projects] [--dry-run]
+  lh storage prune [--caches] [--deep-research] [--all-projects] [--dry-run]
+  lh storage reports [<run id>]
 
 Options:
   -h, --help  Show this help
@@ -291,19 +292,32 @@ Options:
 lh storage prune - remove what is older or larger than your storage limits
 
 Usage:
-  lh storage prune [--caches] [--all-projects] [--dry-run]
+  lh storage prune [--caches] [--deep-research] [--all-projects] [--dry-run]
 
-Removes old sessions, saved command output, research runs and leftovers of interrupted downloads. The limits are on the Storage page of /config. lh does the same once a day.
+Removes old sessions, saved command output and leftovers of interrupted downloads. The limits are on the Storage page of /config. lh does the same once a day.
 
 Options:
-  --caches        Also remove cached lists of MCP tools and, unless a running lh uses it, the sandbox
-  --all-projects  Every project instead of only this one
-  --dry-run       Only show what would be removed
-  -h, --help      Show this help"""
+  --caches         Also remove cached lists of MCP tools and, unless a running lh uses it, the sandbox
+  --deep-research  Also remove the deep research runs of earlier versions of lh, with their reports; those in .agents/ stay, because lh only reads that directory
+  --all-projects   Every project instead of only this one
+  --dry-run        Only show what would be removed
+  -h, --help       Show this help"""
+"cli.storage_reports_usage" = """
+lh storage reports - read the deep research reports that earlier versions of lh wrote in this project
+
+Usage:
+  lh storage reports [<run id>]
+
+Without a run id, lists the runs of this project, the newest first. With one, prints its report as Markdown.
+
+Options:
+  -h, --help  Show this help"""
 "cli.storage.status_total" = "%{total} used"
 "cli.storage.status_data" = "  data   %{path}"
 "cli.storage.status_cache" = "  cache  %{path}"
 "cli.storage.status_project" = "%{key}: %{total}"
+"cli.storage.status_deep_research" = "deep research runs %{runs}, %{size}: %{path}"
+"cli.storage.status_deep_research_commands" = "Read deep research reports with `lh storage reports`, remove the runs with `lh storage prune --deep-research%{scope}`."
 "cli.storage.sandbox" = "sandbox"
 "cli.storage.mcp_catalog" = "MCP tool lists"
 "cli.storage.staging" = "leftover downloads"
@@ -311,19 +325,24 @@ Options:
 "cli.storage.caches" = "caches"
 "cli.storage.sessions" = "sessions"
 "cli.storage.subagent_sessions" = "subagent sessions"
-"cli.storage.research_runs" = "research runs"
+"cli.storage.deep_research_runs" = "deep research runs"
 "cli.storage.databases" = "conversations"
 "cli.storage.command_output" = "command output"
 "cli.storage.command_output_files" = "command output files"
 "cli.storage.debug_logs" = "debug logs"
-"cli.storage.research" = "research"
 "cli.storage.last_cleanup" = "last cleanup %{age}"
 "cli.storage.prune_nothing" = "nothing to remove"
 "cli.storage.prune_done" = "freed %{freed}: %{removed}"
 "cli.storage.prune_dry_run" = "would free %{freed}: %{removed}"
 "cli.storage.prune_refused" = "nothing was removed because the storage limits cannot be read: %{reason}"
 "cli.storage.prune_sandbox_kept" = "sandbox kept because a running lh uses it; close that lh and run this command again"
+"cli.storage.prune_deep_research_kept" = "deep research runs %{runs} kept because a running lh uses them; close that lh and run this command again"
 "cli.storage.prune_skipped" = "project %{key} skipped because its storage limits cannot be read: %{reason}"
+"cli.storage.reports_none" = "no deep research runs in this project"
+"cli.storage.reports_row_without_report" = "%{row} (no report)"
+"cli.storage.reports_unreadable" = "cannot read %{path}"
+"cli.storage.reports_run_not_found" = "no deep research run %{run_id} in this project"
+"cli.storage.reports_run_without_report" = "the deep research run %{run_id} has no report"
 "cli.argument_name" = "<name>"
 "cli.argument_name_or_path" = "<name|path>"
 "cli.argument_name_or_source" = "<name|source>"

@@ -42,6 +42,10 @@ pub(crate) fn legacy_user_skills_directory(home: &Path) -> PathBuf {
     home.join(LEGACY_AGENTS_DIR).join("skills")
 }
 
+pub(crate) fn legacy_deep_research_directories(workspace_root: &Path) -> [PathBuf; 2] {
+    ["deep_research", "research"].map(|name| legacy_project_root(workspace_root).join(name))
+}
+
 pub(crate) fn legacy_deep_research_prefix() -> String {
     format!("{LEGACY_AGENTS_DIR}/deep_research/")
 }

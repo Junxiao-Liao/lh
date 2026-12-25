@@ -2,6 +2,7 @@ use super::{
     error::ConfigurationError,
     registration::{InvalidMessage, KeyEntry, KeyFamily, Validation, opaque_extension_entry},
     resolution,
+    retired_keys::is_retired,
     snapshot::Configuration,
     store::ConfigurationStore,
     types::WriteScope,
@@ -121,7 +122,7 @@ fn validate(
     keys: &[KeyEntry],
     families: &[KeyFamily],
 ) -> Result<(), ConfigurationError> {
-    for (key, value) in rows {
+    for (key, value) in rows.iter().filter(|(key, _)| !is_retired(key)) {
         let field = keys
             .iter()
             .find(|entry| entry.name() == key)

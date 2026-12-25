@@ -19,9 +19,7 @@ impl NumberSetting {
     pub(super) fn of(key: &str) -> Option<Self> {
         let (smallest, unit) = match key {
             "debug_log.max_files" => (0, NumberUnit::Count),
-            "storage.max_sessions_per_project" | "storage.max_deep_research_runs_per_project" => {
-                (1, NumberUnit::Count)
-            }
+            "storage.max_sessions_per_project" => (1, NumberUnit::Count),
             "storage.max_session_age_days" => (1, NumberUnit::Days),
             "debug_log.max_bytes" | "storage.max_project_bytes" => (1, NumberUnit::Bytes),
             _ => return None,

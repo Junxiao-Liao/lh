@@ -17,6 +17,7 @@ enum StorageSubcommand {
     Help(HelpArgs),
     Status(StorageStatusArgs),
     Prune(StoragePruneArgs),
+    Reports(StorageReportsArgs),
 }
 
 #[derive(Debug, Args)]
@@ -29,10 +30,17 @@ struct StorageStatusArgs {
 struct StoragePruneArgs {
     #[arg(long)]
     caches: bool,
+    #[arg(long = "deep-research")]
+    deep_research: bool,
     #[arg(long = "all-projects")]
     all_projects: bool,
     #[arg(long = "dry-run")]
     dry_run: bool,
+}
+
+#[derive(Debug, Args)]
+struct StorageReportsArgs {
+    run_id: Option<String>,
 }
 
 impl StorageArgs {
@@ -49,8 +57,12 @@ impl StorageArgs {
             }),
             Some(StorageSubcommand::Prune(args)) => Ok(CliCommand::StoragePrune {
                 caches: args.caches,
+                deep_research: args.deep_research,
                 all_projects: args.all_projects,
                 dry_run: args.dry_run,
+            }),
+            Some(StorageSubcommand::Reports(args)) => Ok(CliCommand::StorageReports {
+                run_id: args.run_id,
             }),
         }
     }
@@ -61,6 +73,7 @@ pub(super) fn parse_storage_help_topic(topic: Option<&str>) -> Result<HelpTopic,
         None => Ok(HelpTopic::Storage),
         Some("status") => Ok(HelpTopic::StorageStatus),
         Some("prune") => Ok(HelpTopic::StoragePrune),
+        Some("reports") => Ok(HelpTopic::StorageReports),
         Some(other) => Err(CliParseError::UnknownSubcommand(other.to_owned())),
     }
 }

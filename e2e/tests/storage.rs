@@ -13,6 +13,8 @@ mod migration_v1_fixture;
 mod migration_v4;
 #[path = "storage/no_agents_write.rs"]
 mod no_agents_write;
+#[path = "storage/old_research_runs.rs"]
+mod old_research_runs;
 #[path = "storage/project_import.rs"]
 mod project_import;
 #[path = "storage/ro_agents_compat.rs"]

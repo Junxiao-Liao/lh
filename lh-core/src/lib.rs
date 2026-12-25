@@ -191,14 +191,15 @@ pub mod api {
 
     pub mod storage {
         pub use crate::configuration::{
-            StorageMaxDeepResearchRunsPerProjectKey, StorageMaxProjectBytesKey,
-            StorageMaxSessionAgeDaysKey, StorageMaxSessionsPerProjectKey, resolve_storage_policy,
+            StorageMaxProjectBytesKey, StorageMaxSessionAgeDaysKey,
+            StorageMaxSessionsPerProjectKey, resolve_storage_policy,
         };
         pub use crate::store::{
             BoundedSpool, BoundedWriteSummary, CacheStorageStatus, DatabaseError,
             MAX_BASH_SPOOL_BYTES, ProjectLimits, ProjectStorageStatus, PruneOptions, PruneReport,
             SessionDatabase, SessionId, SpoolCap, StoragePolicy, StorageStatus, StoredProject,
-            TimestampMs, maybe_run_throttled_gc, prune_storage, storage_status, stored_projects,
+            StoredResearchRun, StoredResearchRuns, TimestampMs, maybe_run_throttled_gc,
+            prune_storage, storage_status, stored_projects, stored_research_runs,
         };
     }
 

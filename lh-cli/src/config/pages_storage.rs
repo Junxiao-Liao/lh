@@ -7,14 +7,10 @@ use super::{
 };
 use crate::ui::tr;
 
-const LIMITS: [(&str, &str); 4] = [
+const LIMITS: [(&str, &str); 3] = [
     (
         "storage.max_sessions_per_project",
         strings::LABEL_MAX_SESSIONS,
-    ),
-    (
-        "storage.max_deep_research_runs_per_project",
-        strings::LABEL_MAX_RESEARCH_RUNS,
     ),
     ("storage.max_session_age_days", strings::LABEL_MAX_AGE),
     ("storage.max_project_bytes", strings::LABEL_MAX_PROJECT_SIZE),

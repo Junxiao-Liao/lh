@@ -20,7 +20,6 @@ fn a_storage_limit_set_in_config_is_used_by_the_cleanup() {
     let page = wait_for(&mut pty, "Kept per project");
     for (label, value) in [
         ("Sessions", "100"),
-        ("Deep research runs", "20"),
         ("Unused for", "90 days"),
         ("Total size", "512 MB"),
         ("File size", "1 MB"),
@@ -68,7 +67,7 @@ fn a_storage_limit_set_in_config_is_used_by_the_cleanup() {
         "an empty value restores the default",
     );
 
-    pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
+    pty.write("\x1b[B\x1b[B\r").unwrap();
     wait_for(&mut pty, "enter save");
     pty.write("lots\r").unwrap();
     wait_for(&mut pty, "not saved: enter a size such as 512 MB");

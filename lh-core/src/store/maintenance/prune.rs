@@ -15,6 +15,7 @@ use super::{
     prune_report::PruneReport,
     removal::{carry_out, clear_directory_contents, compact_database},
     removal_plan::plan_removal,
+    research_runs::prune_research_runs,
     stored_project::ProjectLimits,
 };
 
@@ -22,6 +23,7 @@ use super::{
 pub struct PruneOptions {
     pub projects: Vec<ProjectLimits>,
     pub prune_caches: bool,
+    pub prune_deep_research: bool,
     pub dry_run: bool,
     pub now: TimestampMs,
 }
@@ -44,7 +46,16 @@ pub async fn maybe_run_throttled_gc(
     {
         return None;
     }
-    let mut report = prune_project(project_dir, policy, false, now).await;
+    let mut report = prune_project(
+        project_dir,
+        policy,
+        ProjectPruneOptions {
+            deep_research: false,
+            dry_run: false,
+        },
+        now,
+    )
+    .await;
     record_last_gc_ms_at(project_dir, now.0);
     report.staging_bytes_removed = report
         .staging_bytes_removed
@@ -68,9 +79,13 @@ pub async fn prune_storage(home: &Path, options: &PruneOptions) -> PruneReport {
         ..PruneReport::default()
     };
 
+    let project_options = ProjectPruneOptions {
+        deep_research: options.prune_deep_research,
+        dry_run: options.dry_run,
+    };
     for ProjectLimits { project, policy } in &options.projects {
         let project_report =
-            prune_project(&project.directory, *policy, options.dry_run, options.now).await;
+            prune_project(&project.directory, *policy, project_options, options.now).await;
         if !options.dry_run {
             record_last_gc_ms_at(&project.directory, options.now.0);
         }
@@ -120,12 +135,22 @@ fn is_sandbox_cache_in_use(sandbox_cache: &Path) -> bool {
         .any(|entry| LockFile::is_held(&entry.path()))
 }
 
-pub(crate) async fn prune_project(
+#[derive(Clone, Copy)]
+struct ProjectPruneOptions {
+    deep_research: bool,
+    dry_run: bool,
+}
+
+async fn prune_project(
     project_dir: &Path,
     policy: StoragePolicy,
-    dry_run: bool,
+    options: ProjectPruneOptions,
     now: TimestampMs,
 ) -> PruneReport {
+    let ProjectPruneOptions {
+        deep_research,
+        dry_run,
+    } = options;
     let report = PruneReport {
         projects_scanned: 1,
         dry_run,
@@ -135,10 +160,15 @@ pub(crate) async fn prune_project(
         return report;
     }
     let plan = plan_removal(take_inventory(project_dir).await, policy, now);
+    let research = if deep_research {
+        prune_research_runs(project_dir, dry_run)
+    } else {
+        PruneReport::default()
+    };
     if dry_run {
-        return report.merged(PruneReport::planned(&plan));
+        return report.merged(PruneReport::planned(&plan)).merged(research);
     }
-    let removed = carry_out(&plan).await;
+    let removed = carry_out(&plan).await.merged(research);
     if removed.removed_items() > 0 {
         compact_database(&project_dir.join("config.db")).await;
     }

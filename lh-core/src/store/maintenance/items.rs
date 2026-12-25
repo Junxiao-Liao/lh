@@ -6,9 +6,8 @@ use std::{
 };
 
 use super::{
-    inspect::{
-        db_modified_ms, db_sidecar_paths, directory_usage, is_db_locked, path_modified_time,
-    },
+    inspect::{db_sidecar_paths, directory_usage, is_db_locked, path_modified_time},
+    research_runs::research_directory,
     session_record::{SessionRecord, read_session_record},
 };
 
@@ -39,22 +38,15 @@ pub(super) struct StoredSession {
 #[derive(Debug)]
 pub(super) struct ProjectInventory {
     pub(super) sessions: Vec<StoredSession>,
-    pub(super) runs: Vec<StoredItem>,
-    pub(super) total_bytes: u64,
+    pub(super) bytes_without_research: u64,
 }
 
 pub(super) async fn take_inventory(project_dir: &Path) -> ProjectInventory {
     ProjectInventory {
         sessions: collect_sessions(&project_dir.join("sessions")).await,
-        runs: database_files(&project_dir.join("deep_research"))
-            .into_iter()
-            .map(|(id, db_path)| {
-                let last_used_ms = db_modified_ms(&db_path);
-                let in_use = is_db_locked(&db_path);
-                stored_item(id, db_path, last_used_ms, in_use)
-            })
-            .collect(),
-        total_bytes: directory_usage(project_dir).bytes,
+        bytes_without_research: directory_usage(project_dir)
+            .bytes
+            .saturating_sub(directory_usage(&research_directory(project_dir)).bytes),
     }
 }
 
@@ -117,7 +109,12 @@ pub(super) fn database_files(dir: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-fn stored_item(id: String, db_path: PathBuf, last_used_ms: i64, in_use: bool) -> StoredItem {
+pub(super) fn stored_item(
+    id: String,
+    db_path: PathBuf,
+    last_used_ms: i64,
+    in_use: bool,
+) -> StoredItem {
     let item_dir = db_path.with_file_name(&id);
     StoredItem {
         total_bytes: item_bytes(&db_path, &item_dir),

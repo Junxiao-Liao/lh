@@ -7,7 +7,7 @@ use std::{
 use crate::store::TimestampMs;
 
 use super::{
-    items::{ProjectInventory, SpoolFile, StoredItem, StoredSession},
+    items::{ProjectInventory, SpoolFile, StoredSession},
     keys::StoragePolicy,
 };
 
@@ -52,7 +52,6 @@ pub(super) struct SpoolTrim {
 #[derive(Clone, Debug)]
 pub(super) struct RemovalPlan {
     pub(super) conversations: Vec<Conversation>,
-    pub(super) runs: Vec<StoredItem>,
     pub(super) spools: Vec<SpoolTrim>,
 }
 
@@ -67,39 +66,22 @@ pub(super) fn plan_removal(
         .into_iter()
         .filter(|conversation| !conversation.in_use())
         .partition(|conversation| conversation.parent.is_some());
-    let (kept, expired) = split_by_limit(
-        complete,
-        policy.max_sessions_per_project,
-        Conversation::last_used_ms,
-        is_expired,
-    );
-    let (kept_runs, expired_runs) = split_by_limit(
-        inventory
-            .runs
-            .into_iter()
-            .filter(|run| !run.in_use)
-            .collect(),
-        policy.max_deep_research_runs_per_project,
-        |run| run.last_used_ms,
-        is_expired,
-    );
+    let (kept, expired) = split_by_limit(complete, policy.max_sessions_per_project, is_expired);
     let conversations: Vec<Conversation> = orphaned.into_iter().chain(expired).collect();
     let planned_bytes = conversations
         .iter()
         .map(Conversation::total_bytes)
-        .chain(expired_runs.iter().map(|run| run.total_bytes))
         .fold(0, u64::saturating_add);
     let excess_bytes = inventory
-        .total_bytes
+        .bytes_without_research
         .saturating_sub(planned_bytes)
         .saturating_sub(policy.max_project_bytes);
-    let over_budget = plan_over_budget(kept, kept_runs, excess_bytes);
+    let over_budget = plan_over_budget(kept, excess_bytes);
     RemovalPlan {
         conversations: conversations
             .into_iter()
             .chain(over_budget.conversations)
             .collect(),
-        runs: expired_runs.into_iter().chain(over_budget.runs).collect(),
         spools: over_budget.spools,
     }
 }
@@ -140,27 +122,22 @@ fn top_session_id(id: &str, parents: &HashMap<String, String>) -> String {
     .map_or_else(|| id.to_owned(), |(_, top)| top.to_owned())
 }
 
-fn split_by_limit<T>(
-    mut items: Vec<T>,
+fn split_by_limit(
+    mut conversations: Vec<Conversation>,
     limit: u32,
-    last_used_ms: impl Fn(&T) -> i64,
     is_expired: impl Fn(i64) -> bool,
-) -> (Vec<T>, Vec<T>) {
-    items.sort_by_key(|item| Reverse(last_used_ms(item)));
-    let kept = items
+) -> (Vec<Conversation>, Vec<Conversation>) {
+    conversations.sort_by_key(|conversation| Reverse(conversation.last_used_ms()));
+    let kept = conversations
         .iter()
         .take(limit as usize)
-        .take_while(|item| !is_expired(last_used_ms(item)))
+        .take_while(|conversation| !is_expired(conversation.last_used_ms()))
         .count();
-    let removed = items.split_off(kept);
-    (items, removed)
+    let removed = conversations.split_off(kept);
+    (conversations, removed)
 }
 
-fn plan_over_budget(
-    mut kept_newest_first: Vec<Conversation>,
-    kept_runs_newest_first: Vec<StoredItem>,
-    excess_bytes: u64,
-) -> RemovalPlan {
+fn plan_over_budget(mut kept_newest_first: Vec<Conversation>, excess_bytes: u64) -> RemovalPlan {
     let mut spools: Vec<(usize, SpoolFile)> = kept_newest_first
         .iter()
         .enumerate()
@@ -173,11 +150,6 @@ fn plan_over_budget(
         .collect();
     spools.sort_by_key(|(_, file)| file.modified);
     let (spools, excess_bytes) = take_until_freed(spools, excess_bytes, |(_, file)| file.bytes);
-    let (runs, excess_bytes) = take_until_freed(
-        kept_runs_newest_first.into_iter().rev(),
-        excess_bytes,
-        |run| run.total_bytes,
-    );
     let mut trimmed: BTreeMap<usize, Vec<SpoolFile>> = BTreeMap::new();
     for (position, file) in spools {
         trimmed.entry(position).or_default().push(file);
@@ -199,7 +171,6 @@ fn plan_over_budget(
     let conversations = kept_newest_first.split_off(still_kept);
     RemovalPlan {
         conversations,
-        runs,
         spools: kept_newest_first
             .into_iter()
             .enumerate()

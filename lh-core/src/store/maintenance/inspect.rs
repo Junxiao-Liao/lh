@@ -14,6 +14,7 @@ use crate::{
 
 use super::{
     items::{database_files, recorded_parents},
+    research_runs::research_directory,
     session_record::read_session_record,
 };
 
@@ -33,6 +34,7 @@ pub struct ProjectStorageStatus {
     pub session_db_bytes: u64,
     pub spool_bytes: u64,
     pub debug_log_bytes: u64,
+    pub deep_research_directory: PathBuf,
     pub deep_research_runs: usize,
     pub deep_research_bytes: u64,
     pub last_gc_ms: Option<i64>,
@@ -134,26 +136,9 @@ async fn inspect_project_dir(workspace_key: String, root: PathBuf) -> ProjectSto
             }
         }
     }
-    let research_dir = root.join("deep_research");
-    let mut deep_research_runs = 0usize;
-    let mut deep_research_bytes = 0u64;
-    if let Ok(entries) = fs::read_dir(&research_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(meta) = fs::symlink_metadata(&path) else {
-                continue;
-            };
-            if meta.is_file() {
-                deep_research_bytes = deep_research_bytes.saturating_add(meta.len());
-                if path.extension().and_then(|ext| ext.to_str()) == Some("db") {
-                    deep_research_runs += 1;
-                }
-            } else if meta.is_dir() {
-                deep_research_bytes =
-                    deep_research_bytes.saturating_add(directory_usage(&path).bytes);
-            }
-        }
-    }
+    let deep_research_directory = research_directory(&root);
+    let deep_research_runs = database_files(&deep_research_directory).len();
+    let deep_research_bytes = directory_usage(&deep_research_directory).bytes;
     let total_bytes = directory_usage(&root).bytes;
     let last_gc_ms = read_last_gc_ms_at(&root);
     ProjectStorageStatus {
@@ -165,6 +150,7 @@ async fn inspect_project_dir(workspace_key: String, root: PathBuf) -> ProjectSto
         session_db_bytes,
         spool_bytes,
         debug_log_bytes,
+        deep_research_directory,
         deep_research_runs,
         deep_research_bytes,
         last_gc_ms,

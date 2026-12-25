@@ -38,6 +38,7 @@ pub enum HelpTopic {
     Storage,
     StorageStatus,
     StoragePrune,
+    StorageReports,
     Update,
     Uninstall,
 }
@@ -74,8 +75,12 @@ pub enum CliCommand {
     },
     StoragePrune {
         caches: bool,
+        deep_research: bool,
         all_projects: bool,
         dry_run: bool,
+    },
+    StorageReports {
+        run_id: Option<String>,
     },
     Install {
         source: String,

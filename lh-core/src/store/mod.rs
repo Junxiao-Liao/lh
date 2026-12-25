@@ -27,12 +27,11 @@ pub(crate) use lock_file::LockFile;
 pub(crate) use maintenance::ACTIVE_SANDBOXES_DIRECTORY;
 pub use maintenance::{
     CacheStorageStatus, ProjectLimits, ProjectStorageStatus, PruneOptions, PruneReport,
-    StoragePolicy, StorageStatus, StoredProject, maybe_run_throttled_gc, prune_storage,
-    storage_status, stored_projects,
+    StoragePolicy, StorageStatus, StoredProject, StoredResearchRun, StoredResearchRuns,
+    maybe_run_throttled_gc, prune_storage, storage_status, stored_projects, stored_research_runs,
 };
 pub(crate) use maintenance::{
-    DEFAULT_MAX_DEEP_RESEARCH_RUNS_PER_PROJECT, DEFAULT_MAX_PROJECT_BYTES,
-    DEFAULT_MAX_SESSION_AGE_DAYS, DEFAULT_MAX_SESSIONS_PER_PROJECT,
+    DEFAULT_MAX_PROJECT_BYTES, DEFAULT_MAX_SESSION_AGE_DAYS, DEFAULT_MAX_SESSIONS_PER_PROJECT,
 };
 pub(crate) use schema_version::{
     DbSchemaKind, SCHEMA_VERSION, ensure_initial_schema_tables, ensure_schema_version,

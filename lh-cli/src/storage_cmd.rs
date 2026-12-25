@@ -6,7 +6,8 @@ use lh_core::{
         project_state::resolve_workspace_root,
         storage::{
             ProjectLimits, ProjectStorageStatus, PruneOptions, PruneReport, StoragePolicy,
-            StoredProject, prune_storage, resolve_storage_policy, storage_status, stored_projects,
+            StoredProject, StoredResearchRun, prune_storage, resolve_storage_policy,
+            storage_status, stored_projects, stored_research_runs,
         },
     },
     bootstrap,
@@ -19,6 +20,7 @@ use crate::{
 
 pub struct StoragePruneRequest {
     pub caches: bool,
+    pub deep_research: bool,
     pub all_projects: bool,
     pub dry_run: bool,
 }
@@ -73,10 +75,23 @@ pub async fn run_storage_status(
         .into_iter()
         .chain(project_details(project).map(|details| format!("  {details}")))
     });
+    let has_deep_research = status
+        .projects
+        .iter()
+        .any(|project| project.deep_research_runs > 0);
+    let scope = if all_projects { " --all-projects" } else { "" };
+    let deep_research_commands = has_deep_research.then(|| {
+        let commands = t!(
+            strings::STORAGE_STATUS_DEEP_RESEARCH_COMMANDS,
+            scope = scope
+        );
+        format!("\n{commands}")
+    });
     Ok(user_lines
         .into_iter()
         .chain((!caches.is_empty()).then(|| format!("  {caches}")))
         .chain(project_lines)
+        .chain(deep_research_commands)
         .collect::<Vec<_>>()
         .join("\n"))
 }
@@ -85,13 +100,11 @@ fn project_details(project: &ProjectStorageStatus) -> impl Iterator<Item = Strin
     let counts = counted([
         (strings::STORAGE_SESSIONS, project.sessions),
         (strings::STORAGE_SUBAGENT_SESSIONS, project.child_sessions),
-        (strings::STORAGE_RESEARCH_RUNS, project.deep_research_runs),
     ]);
     let sizes = amounts([
         (strings::STORAGE_DATABASES, project.session_db_bytes),
         (strings::STORAGE_COMMAND_OUTPUT, project.spool_bytes),
         (strings::STORAGE_DEBUG_LOGS, project.debug_log_bytes),
-        (strings::STORAGE_RESEARCH, project.deep_research_bytes),
     ]);
     let last_cleanup = project.last_gc_ms.map(|cleaned_at_ms| {
         t!(
@@ -100,9 +113,19 @@ fn project_details(project: &ProjectStorageStatus) -> impl Iterator<Item = Strin
         )
         .to_string()
     });
+    let deep_research = (project.deep_research_runs > 0).then(|| {
+        t!(
+            strings::STORAGE_STATUS_DEEP_RESEARCH,
+            runs = project.deep_research_runs,
+            size = cli_ui::format_bytes(project.deep_research_bytes),
+            path = project.deep_research_directory.display().to_string()
+        )
+        .to_string()
+    });
     [counts, sizes]
         .into_iter()
         .filter(|line| !line.is_empty())
+        .chain(deep_research)
         .chain(last_cleanup)
 }
 
@@ -157,6 +180,7 @@ pub async fn run_storage_prune(
         &PruneOptions {
             projects: readable,
             prune_caches: request.caches,
+            prune_deep_research: request.deep_research,
             dry_run: request.dry_run,
             now: now_ms(),
         },
@@ -173,8 +197,16 @@ pub async fn run_storage_prune(
     let kept_line = report
         .sandbox_cache_kept
         .then(|| t!(strings::STORAGE_PRUNE_SANDBOX_KEPT).to_string());
+    let deep_research_kept_line = (report.deep_research_runs_kept > 0).then(|| {
+        t!(
+            strings::STORAGE_PRUNE_DEEP_RESEARCH_KEPT,
+            runs = report.deep_research_runs_kept
+        )
+        .to_string()
+    });
     Ok(std::iter::once(prune_summary(&report))
         .chain(kept_line)
+        .chain(deep_research_kept_line)
         .chain(skipped_lines)
         .collect::<Vec<_>>()
         .join("\n"))
@@ -193,7 +225,7 @@ fn prune_summary(report: &PruneReport) -> String {
                 report.spool_files_removed,
             ),
             (
-                strings::STORAGE_RESEARCH_RUNS,
+                strings::STORAGE_DEEP_RESEARCH_RUNS,
                 report.deep_research_runs_removed,
             ),
         ]),
@@ -220,6 +252,61 @@ fn prune_summary(report: &PruneReport) -> String {
         freed = cli_ui::format_bytes(report.bytes_reclaimed)
     )
     .to_string()
+}
+
+pub async fn run_storage_reports(
+    cwd: &Path,
+    home: &Path,
+    run_id: Option<&str>,
+) -> Result<String, String> {
+    let workspace_root = resolve_workspace_root(cwd).map_err(|error| error.to_string())?;
+    let stored = stored_research_runs(home, &workspace_root)
+        .await
+        .map_err(|error| error.to_string())?;
+    if let Some(run_id) = run_id {
+        let run = stored
+            .newest_first
+            .into_iter()
+            .find(|run| run.run_id == run_id)
+            .ok_or_else(|| t!(strings::STORAGE_REPORTS_RUN_NOT_FOUND, run_id = run_id))?;
+        return run.report_markdown.ok_or_else(|| {
+            t!(strings::STORAGE_REPORTS_RUN_WITHOUT_REPORT, run_id = run_id).to_string()
+        });
+    }
+    let unreadable = stored.unreadable_databases.iter().map(|database| {
+        t!(
+            strings::STORAGE_REPORTS_UNREADABLE,
+            path = database.display().to_string()
+        )
+        .to_string()
+    });
+    let lines: Vec<String> = stored
+        .newest_first
+        .iter()
+        .map(report_row)
+        .chain(unreadable)
+        .collect();
+    Ok(if lines.is_empty() {
+        t!(strings::STORAGE_REPORTS_NONE).to_string()
+    } else {
+        lines.join("\n")
+    })
+}
+
+fn report_row(run: &StoredResearchRun) -> String {
+    let row = format!(
+        "{}  {:<8}  {}",
+        run.run_id,
+        relative_age(run.updated_at_ms),
+        run.question
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    match run.report_markdown {
+        Some(_) => row,
+        None => t!(strings::STORAGE_REPORTS_ROW_WITHOUT_REPORT, row = row).to_string(),
+    }
 }
 
 struct SkippedProject {

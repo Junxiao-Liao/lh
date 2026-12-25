@@ -9,7 +9,7 @@ use crate::{
 };
 
 use super::{
-    inspect::{db_modified_ms, db_sidecar_paths, directory_usage},
+    inspect::{db_sidecar_paths, directory_usage},
     items::StoredItem,
     prune_report::PruneReport,
     removal_plan::{Conversation, RemovalPlan, SpoolTrim},
@@ -24,11 +24,7 @@ pub(super) async fn carry_out(plan: &RemovalPlan) -> PruneReport {
     for trim in &plan.spools {
         report = report.merged(trim_spools(trim).await);
     }
-    plan.runs
-        .iter()
-        .filter_map(remove_run)
-        .map(PruneReport::for_run)
-        .fold(report, PruneReport::merged)
+    report
 }
 
 async fn remove_conversation(conversation: &Conversation) -> PruneReport {
@@ -45,10 +41,7 @@ async fn remove_conversation(conversation: &Conversation) -> PruneReport {
     conversation
         .children
         .iter()
-        .filter_map(|child| {
-            let _lock = lock_unused(&child.item.db_path)?;
-            remove_item(&child.item)
-        })
+        .filter_map(|child| remove_unused_item(&child.item))
         .map(PruneReport::for_child_session)
         .fold(parent, PruneReport::merged)
 }
@@ -64,12 +57,9 @@ async fn trim_spools(trim: &SpoolTrim) -> PruneReport {
         .fold(PruneReport::default(), PruneReport::merged)
 }
 
-fn remove_run(run: &StoredItem) -> Option<u64> {
-    let _lock = lock_unused(&run.db_path)?;
-    if db_modified_ms(&run.db_path) > run.last_used_ms {
-        return None;
-    }
-    remove_item(run)
+pub(super) fn remove_unused_item(item: &StoredItem) -> Option<u64> {
+    let _lock = lock_unused(&item.db_path)?;
+    remove_item(item)
 }
 
 async fn lock_if_still_unused(conversation: &Conversation) -> Option<LockFile> {

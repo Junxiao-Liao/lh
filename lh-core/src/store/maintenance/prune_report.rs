@@ -7,6 +7,7 @@ pub struct PruneReport {
     pub child_sessions_removed: usize,
     pub spool_files_removed: usize,
     pub deep_research_runs_removed: usize,
+    pub deep_research_runs_kept: usize,
     pub staging_bytes_removed: u64,
     pub cache_bytes_removed: u64,
     pub bytes_reclaimed: u64,
@@ -17,14 +18,12 @@ pub struct PruneReport {
 impl PruneReport {
     pub(super) fn planned(plan: &RemovalPlan) -> Self {
         let conversations = plan.conversations.iter().map(Self::planned_conversation);
-        let runs = plan.runs.iter().map(|run| Self::for_run(run.total_bytes));
         let spools = plan
             .spools
             .iter()
             .flat_map(|trim| &trim.files)
             .map(|file| Self::for_spool(file.bytes));
         conversations
-            .chain(runs)
             .chain(spools)
             .fold(Self::default(), Self::merged)
     }
@@ -57,10 +56,17 @@ impl PruneReport {
         }
     }
 
-    pub(super) fn for_run(bytes: u64) -> Self {
+    pub(super) fn for_research_run(bytes: u64) -> Self {
         Self {
             deep_research_runs_removed: 1,
             bytes_reclaimed: bytes,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn for_kept_research_run() -> Self {
+        Self {
+            deep_research_runs_kept: 1,
             ..Self::default()
         }
     }
@@ -88,6 +94,7 @@ impl PruneReport {
             spool_files_removed: self.spool_files_removed + other.spool_files_removed,
             deep_research_runs_removed: self.deep_research_runs_removed
                 + other.deep_research_runs_removed,
+            deep_research_runs_kept: self.deep_research_runs_kept + other.deep_research_runs_kept,
             staging_bytes_removed: self
                 .staging_bytes_removed
                 .saturating_add(other.staging_bytes_removed),

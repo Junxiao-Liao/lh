@@ -1,4 +1,5 @@
 mod atomic_write;
+mod database_copy;
 mod database_files;
 pub(crate) mod legacy_read_only;
 mod path_normalize;
@@ -14,15 +15,17 @@ mod user_state_upgrade;
 mod workspace_root;
 
 pub use atomic_write::write_atomic;
+pub(crate) use database_copy::copy_database;
 pub(crate) use database_files::{
     database_access_lock, database_initialization_lock, database_sidecars, database_use_lock,
     database_write_ahead_log,
 };
 pub use legacy_read_only::{is_read_only_project_path, read_only_project_themes_directory};
 pub(crate) use legacy_read_only::{
-    legacy_deep_research_prefix, legacy_project_dynamic_workflows_directory,
-    legacy_project_extensions_directory, legacy_project_extensions_overrides_directory,
-    legacy_project_skills_directory, legacy_research_prefix, legacy_sessions_prefix,
+    legacy_deep_research_directories, legacy_deep_research_prefix,
+    legacy_project_dynamic_workflows_directory, legacy_project_extensions_directory,
+    legacy_project_extensions_overrides_directory, legacy_project_skills_directory,
+    legacy_research_prefix, legacy_sessions_prefix,
 };
 pub(crate) use path_normalize::{
     canonicalize_clean, canonicalize_deepest_existing_ancestor, normalize_lexically,

@@ -104,9 +104,18 @@ fn dispatch_command(command: CliCommand) -> i32 {
         }
         CliCommand::StoragePrune {
             caches,
+            deep_research,
             all_projects,
             dry_run,
-        } => finish_text_command(run_storage_prune(caches, all_projects, dry_run)),
+        } => finish_text_command(run_storage_prune(storage_cmd::StoragePruneRequest {
+            caches,
+            deep_research,
+            all_projects,
+            dry_run,
+        })),
+        CliCommand::StorageReports { run_id } => {
+            finish_text_command(run_storage_reports(run_id.as_deref()))
+        }
         CliCommand::Install { .. }
         | CliCommand::List
         | CliCommand::Remove { .. }
@@ -159,18 +168,16 @@ fn run_storage_status(all_projects: bool) -> Result<String, String> {
     current_thread_runtime()?.block_on(storage_cmd::run_storage_status(&cwd, &home, all_projects))
 }
 
-fn run_storage_prune(caches: bool, all_projects: bool, dry_run: bool) -> Result<String, String> {
+fn run_storage_prune(request: storage_cmd::StoragePruneRequest) -> Result<String, String> {
     let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
     let home = paths::home();
-    current_thread_runtime()?.block_on(storage_cmd::run_storage_prune(
-        &cwd,
-        &home,
-        storage_cmd::StoragePruneRequest {
-            caches,
-            all_projects,
-            dry_run,
-        },
-    ))
+    current_thread_runtime()?.block_on(storage_cmd::run_storage_prune(&cwd, &home, request))
+}
+
+fn run_storage_reports(run_id: Option<&str>) -> Result<String, String> {
+    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+    let home = paths::home();
+    current_thread_runtime()?.block_on(storage_cmd::run_storage_reports(&cwd, &home, run_id))
 }
 
 fn current_thread_runtime() -> Result<tokio::runtime::Runtime, String> {

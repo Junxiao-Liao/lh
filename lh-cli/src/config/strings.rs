@@ -26,7 +26,6 @@ pub(super) const SECTION_SAVED_PERMISSIONS: &str = "config.section_saved_permiss
 pub(super) const SECTION_KEPT_PER_PROJECT: &str = "config.section_kept_per_project";
 pub(super) const SECTION_UNUSED_SETTINGS: &str = "config.section_unused_settings";
 pub(super) const LABEL_MAX_SESSIONS: &str = "config.label_max_sessions";
-pub(super) const LABEL_MAX_RESEARCH_RUNS: &str = "config.label_max_research_runs";
 pub(super) const LABEL_EDITING_MODE: &str = "config.label_editing_mode";
 pub(super) const LABEL_PERMISSION_MODE: &str = "config.label_permission_mode";
 pub(super) const LABEL_COLOR_THEME: &str = "config.label_color_theme";

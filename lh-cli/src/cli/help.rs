@@ -37,6 +37,7 @@ pub fn format_help(topic: HelpTopic) -> String {
         HelpTopic::Storage => crate::strings::STORAGE_USAGE,
         HelpTopic::StorageStatus => crate::strings::STORAGE_STATUS_USAGE,
         HelpTopic::StoragePrune => crate::strings::STORAGE_PRUNE_USAGE,
+        HelpTopic::StorageReports => crate::strings::STORAGE_REPORTS_USAGE,
         HelpTopic::Update => crate::update::strings::UPDATE_USAGE,
         HelpTopic::Uninstall => crate::update::strings::UNINSTALL_USAGE,
     };
@@ -84,6 +85,7 @@ pub(super) fn error_help_topic(args: &[String]) -> HelpTopic {
                     return match args.get(pos + 1).map(String::as_str) {
                         Some("status") => HelpTopic::StorageStatus,
                         Some("prune") => HelpTopic::StoragePrune,
+                        Some("reports") => HelpTopic::StorageReports,
                         _ => HelpTopic::Storage,
                     };
                 }

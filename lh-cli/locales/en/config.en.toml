@@ -35,7 +35,6 @@
 "config.section_kept_per_project" = "Kept per project"
 "config.section_unused_settings" = "Unused settings"
 "config.label_max_sessions" = "Sessions"
-"config.label_max_research_runs" = "Deep research runs"
 "config.label_editing_mode" = "Editing mode"
 "config.label_permission_mode" = "Approval mode"
 "config.label_color_theme" = "Color theme"

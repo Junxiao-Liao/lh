@@ -2,6 +2,7 @@ mod error;
 mod orm;
 mod registration;
 mod resolution;
+mod retired_keys;
 mod shared_configuration;
 mod snapshot;
 mod storage_keys;
@@ -27,8 +28,8 @@ pub use registration::{ConfigurationKey, FamilyField, KeyEntry, KeyFamily};
 pub use shared_configuration::SharedConfiguration;
 pub use snapshot::Configuration;
 pub use storage_keys::{
-    StorageMaxDeepResearchRunsPerProjectKey, StorageMaxProjectBytesKey,
-    StorageMaxSessionAgeDaysKey, StorageMaxSessionsPerProjectKey, resolve_storage_policy,
+    StorageMaxProjectBytesKey, StorageMaxSessionAgeDaysKey, StorageMaxSessionsPerProjectKey,
+    resolve_storage_policy,
 };
 pub use types::WriteScope;
 pub use writer::ConfigurationWriter;
