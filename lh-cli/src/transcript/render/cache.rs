@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use super::blocks::{render_block, render_thinking};
 use crate::{
@@ -6,15 +9,15 @@ use crate::{
     transcript::{
         block::{Block, BlockId, ToolStatus},
         markdown::render_markdown,
+        model::{DEFAULT_BLOCK_LIMIT, Transcript},
         rendered_line::RenderedLine,
     },
 };
 
-const MAX_CACHE_ENTRIES: usize = 2048;
+const MAX_CACHED_BLOCKS: usize = 2 * DEFAULT_BLOCK_LIMIT;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct BlockCacheKey {
-    block_id: BlockId,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BlockAppearance {
     version: u64,
     width: usize,
     brief_mode: bool,
@@ -38,9 +41,14 @@ pub(super) struct BlockRenderContext<'a> {
     pub(super) tick: u64,
 }
 
+struct RenderedBlock {
+    appearance: BlockAppearance,
+    lines: Arc<[RenderedLine]>,
+}
+
 #[derive(Default)]
 pub struct RenderCache {
-    entries: HashMap<BlockCacheKey, Arc<[RenderedLine]>>,
+    blocks: HashMap<BlockId, RenderedBlock>,
     streaming_prefix: Option<(StreamingPrefixKey, Arc<[RenderedLine]>)>,
 }
 
@@ -49,9 +57,11 @@ impl RenderCache {
         Self::default()
     }
 
-    pub fn clear(&mut self) {
-        self.entries.clear();
-        self.streaming_prefix = None;
+    pub(super) fn forget_other_transcripts(&mut self, transcript: &Transcript) {
+        if self.blocks.len() > MAX_CACHED_BLOCKS {
+            let shown: HashSet<BlockId> = transcript.block_ids().iter().copied().collect();
+            self.blocks.retain(|block_id, _| shown.contains(block_id));
+        }
     }
 
     pub(super) fn block_lines(
@@ -75,19 +85,17 @@ impl RenderCache {
         } else {
             0
         };
-        let key = BlockCacheKey {
-            block_id,
+        let appearance = BlockAppearance {
             version,
             width: ctx.width,
             brief_mode: ctx.brief_mode,
             theme_id: ctx.theme_id,
             tick_bucket,
         };
-        if let Some(lines) = self.entries.get(&key) {
-            return Arc::clone(lines);
-        }
-        if self.entries.len() >= MAX_CACHE_ENTRIES {
-            self.entries.clear();
+        if let Some(rendered) = self.blocks.get(&block_id)
+            && rendered.appearance == appearance
+        {
+            return Arc::clone(&rendered.lines);
         }
         let lines: Arc<[RenderedLine]> = Arc::from(render_block(
             block,
@@ -96,7 +104,13 @@ impl RenderCache {
             ctx.theme,
             ctx.tick,
         ));
-        self.entries.insert(key, Arc::clone(&lines));
+        self.blocks.insert(
+            block_id,
+            RenderedBlock {
+                appearance,
+                lines: Arc::clone(&lines),
+            },
+        );
         lines
     }
 

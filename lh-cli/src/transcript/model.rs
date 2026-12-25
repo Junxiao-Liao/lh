@@ -48,6 +48,10 @@ impl Transcript {
         &self.blocks
     }
 
+    pub fn block_ids(&self) -> &[BlockId] {
+        &self.ids
+    }
+
     pub fn block_meta(&self, index: usize) -> Option<(BlockId, u64)> {
         Some((*self.ids.get(index)?, *self.versions.get(index)?))
     }

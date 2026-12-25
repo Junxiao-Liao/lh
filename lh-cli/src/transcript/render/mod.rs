@@ -161,6 +161,7 @@ pub fn render_viewport(spec: &ViewportSpec<'_>, cache: &mut RenderCache) -> Rend
             lines: block_lines,
         });
     }
+    cache.forget_other_transcripts(transcript);
     let (start_line, clamped_offset) = transcript.resolve_scroll(total_lines, height);
     let end = (start_line + height).min(total_lines);
     let mut lines = Vec::with_capacity(end.saturating_sub(start_line));
@@ -195,36 +196,4 @@ pub fn render_viewport(spec: &ViewportSpec<'_>, cache: &mut RenderCache) -> Rend
         clamped_offset,
         toggleable_rows,
     }
-}
-
-pub fn total_lines(
-    transcript: &Transcript,
-    width: usize,
-    brief_mode: bool,
-    theme: &Theme,
-    cache: &mut RenderCache,
-    tick: u64,
-) -> usize {
-    let theme_id = theme_fingerprint(theme);
-    transcript
-        .blocks()
-        .iter()
-        .enumerate()
-        .map(|(block_index, block)| {
-            let (block_id, version) = transcript
-                .block_meta(block_index)
-                .unwrap_or((BlockId(block_index as u64), 0));
-            let block_brief = transcript.is_block_brief(block_index, brief_mode);
-            let block_ctx = BlockRenderContext {
-                width,
-                brief_mode: block_brief,
-                theme,
-                theme_id,
-                tick,
-            };
-            cache
-                .block_lines(block_id, version, block, &block_ctx)
-                .len()
-        })
-        .sum()
 }
