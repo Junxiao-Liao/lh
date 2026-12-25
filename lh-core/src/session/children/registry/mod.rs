@@ -19,6 +19,7 @@ use crate::{
     agents::{
         BUILTIN_BACKEND, ChildCancelScope, ChildInspection, ChildRunRecord, ChildRunResult,
         ChildRuns, ChildSpawnError, ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner,
+        interrupted_by_session_close_notice,
     },
     input_admission::InputAdmission,
     session::turn_loop::InterruptSignal,
@@ -96,6 +97,22 @@ impl Inner {
     pub(in crate::session::children) async fn admit_notice(&self, text: &str, now: TimestampMs) {
         if let Ok(payload) = serde_json::to_string(text) {
             let _ = self.admission.admit(&payload, now).await;
+        }
+    }
+
+    pub(in crate::session::children) async fn report_interruption_by_session_close(
+        &self,
+        child: &ChildSummary,
+        notify_parent: bool,
+        now: TimestampMs,
+    ) {
+        if notify_parent
+            && self.session_cancel.is_cancelled()
+            && child.state == TaskState::Interrupted
+            && child.disposition == ChildDisposition::Background
+        {
+            self.admit_notice(&interrupted_by_session_close_notice(child), now)
+                .await;
         }
     }
 

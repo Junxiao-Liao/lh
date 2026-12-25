@@ -1,6 +1,9 @@
+use std::time::Duration;
+
 use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::{TestFixture, query_i64s, query_strings};
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, request_role_text, tool_output};
+use lh_e2e::pty::wait_for;
 use serde_json::{Value, json};
 
 #[test]
@@ -186,4 +189,60 @@ async fn failed_subtask_report_tells_the_model_how_to_resume_it() {
     );
     client.close_session(&session_id).await;
     let _ = client.child.kill().await;
+}
+
+#[test]
+fn quitting_with_a_running_background_child_is_reported_when_the_session_continues() {
+    let fixture = TestFixture::new("subagent-quit-notice");
+    fixture.suppress_official_extensions();
+    let server = MockLlmServer::start_texts(vec![
+        MockTurnReply::ToolCall {
+            call_id: "spawn-background".to_owned(),
+            name: "subagent".to_owned(),
+            args: json!({ "agent": "explore", "task": "look around", "description": "unfinished explore", "background": true }),
+        },
+        MockTurnReply::Hold,
+        MockTurnReply::Hold,
+        MockTurnReply::Text {
+            text: "continued".to_owned(),
+            delay_ms: 0,
+        },
+    ]);
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model_blocking("mock/m1");
+    fixture.configure_scoped_value("approval.mode", "yolo", WriteScope::Project);
+    let mut pty = fixture.spawn_tui(120, 32);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("delegate\r").unwrap();
+    server.wait_for_requests(3, Duration::from_secs(8));
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "turn interrupted");
+    pty.write("\x03").unwrap();
+    pty.write("\x03").unwrap();
+    pty.wait_for_exit(Duration::from_secs(8)).unwrap();
+
+    let session_id = fixture
+        .session_ids()
+        .into_iter()
+        .find(|id| !id.starts_with("c-"))
+        .unwrap();
+    let child_ids = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(query_strings(
+            &fixture.sessions_dir().join(format!("{session_id}.db")),
+            "SELECT child_id FROM child_run WHERE state = 'interrupted' AND resumable = 1",
+        ));
+    assert_eq!(child_ids.len(), 1, "interrupted children: {child_ids:?}");
+    fixture.run_exec(&["--json", "--session", &session_id, "carry on"]);
+    let request = server.captured_json_requests().pop().unwrap();
+    let user_text = request_role_text(&request, "user");
+    assert!(
+        user_text.contains("The session was closed before this subagent finished"),
+        "{user_text}"
+    );
+    assert!(
+        user_text.contains(&resume_call(&child_ids[0])),
+        "{user_text}"
+    );
+    server.release_holds();
 }

@@ -164,6 +164,9 @@ impl ChildRegistry {
                     },
                 )
                 .await;
+            self.inner
+                .report_interruption_by_session_close(&summary, entry.notify_parent, now)
+                .await;
             self.inner.events.emit(SessionEvent::ChildCompleted {
                 child: summary.clone(),
                 notification: String::new(),
