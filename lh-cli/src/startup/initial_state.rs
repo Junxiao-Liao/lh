@@ -43,8 +43,6 @@ pub(super) fn build_initial_state(
     let subagent_general_enabled =
         lh_core::api::agents::SubagentsGeneralEnabledKey::resolve(configuration);
     let (theme, theme_diagnostic) = active_theme(workspace_root, &ThemeKey::resolve(configuration));
-    let current_provider =
-        resolve_current_provider(inputs.default_model, &inputs.providers_choices);
     let workspace_name = workspace_root.file_name().map_or_else(
         || "workspace".to_owned(),
         |name| name.to_string_lossy().to_string(),
@@ -84,7 +82,6 @@ pub(super) fn build_initial_state(
         extensions: inputs.loaded_extensions,
         workspace_name,
         providers: inputs.providers_choices,
-        current_provider,
         thinking: inputs.thinking,
         workspace_root: workspace_root.to_path_buf(),
         home: home.to_path_buf(),
@@ -110,17 +107,6 @@ fn spawn_skill_discovery(
             bootstrap::discover_skills(&skills_root, Some(&skills_dir), Some(&skills_home));
         let _ = skills_tx.send(EngineMessage::SkillsLoaded(skills));
     });
-}
-
-fn resolve_current_provider(
-    default_model: Option<&str>,
-    providers_choices: &[crate::login::ProviderChoice],
-) -> String {
-    default_model
-        .and_then(|model| model.split('/').next())
-        .or_else(|| providers_choices.first().map(|choice| choice.id.as_str()))
-        .unwrap_or("")
-        .to_owned()
 }
 
 fn initial_sessions_map(default_model: Option<&str>) -> (String, HashMap<String, SessionState>) {

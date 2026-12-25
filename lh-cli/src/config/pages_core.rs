@@ -2,10 +2,14 @@ use lh_core::api::config::WriteScope;
 use lh_core::api::models::{ThinkingValue, infer_thinking, select_level};
 
 use super::{
+    choice_values::value_meaning,
     extension_view::ConfigSnapshot,
-    model::{ConfigItem, ConfigItemAction, ConfigPageGroup, ConfigPageId, KeyRow},
+    grants::scope_label,
+    model::{ConfigItem, ConfigItemAction, ConfigPageId, KeyRow, ValueTone},
     pages_automation::build_deep_research_page,
-    pages_workspace::{build_appearance_page, build_diagnostics_page, build_extensions_page},
+    pages_extensions::build_extensions_page,
+    pages_storage::build_storage_page,
+    strings,
 };
 use crate::{
     models::{ModelSlot, format_effort, resolve_slot, short_model_name},
@@ -13,30 +17,13 @@ use crate::{
 };
 
 pub(super) fn build_hub_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
-    let mut items = Vec::new();
-    for &group in ConfigPageGroup::ALL {
-        items.push(section_header(&group.title()));
-        for &page in ConfigPageId::ALL {
-            if page.group() != group {
-                continue;
-            }
-            let value = hub_badge(page, snapshot);
-            items.push(ConfigItem {
-                label: page.title(),
-                value,
-                source: None,
-                inherited: false,
-                prefix: None,
-                meta: None,
-                warning: false,
-                description: page.summary(),
-                reset_key: None,
-                action: ConfigItemAction::OpenPage(page),
-                space_action: None,
-            });
-        }
-    }
-    items
+    ConfigPageId::ALL
+        .iter()
+        .map(|page| {
+            ConfigItem::new(page.title(), ConfigItemAction::SelectOnly)
+                .with_value(page_summary(*page, snapshot), ValueTone::Muted)
+        })
+        .collect()
 }
 
 pub(super) fn build_page_items(page: ConfigPageId, snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
@@ -46,8 +33,37 @@ pub(super) fn build_page_items(page: ConfigPageId, snapshot: &ConfigSnapshot) ->
         ConfigPageId::Editing => build_editing_page(snapshot),
         ConfigPageId::DeepResearch => build_deep_research_page(snapshot),
         ConfigPageId::Extensions => build_extensions_page(snapshot),
-        ConfigPageId::Appearance => build_appearance_page(snapshot),
-        ConfigPageId::Diagnostics => build_diagnostics_page(snapshot),
+        ConfigPageId::Appearance => {
+            vec![choice_item(
+                snapshot,
+                "theme",
+                &tr(strings::LABEL_COLOR_THEME),
+                "",
+            )]
+        }
+        ConfigPageId::Storage => build_storage_page(snapshot),
+    }
+}
+
+fn page_summary(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
+    match page {
+        ConfigPageId::Models => {
+            let model = value_of(snapshot, "model");
+            if model.is_empty() {
+                tr(strings::STATE_UNSET)
+            } else {
+                short_model_name(&model)
+            }
+        }
+        ConfigPageId::Approvals => value_of(snapshot, "approval.mode"),
+        ConfigPageId::Editing => value_of(snapshot, "edit.mode"),
+        ConfigPageId::DeepResearch => value_of(snapshot, "deep_research.default_depth"),
+        ConfigPageId::Extensions => tr_replace(
+            strings::FORMAT_INSTALLED,
+            &[("{count}", &snapshot.extensions.len().to_string())],
+        ),
+        ConfigPageId::Appearance => value_of(snapshot, "theme"),
+        ConfigPageId::Storage => String::new(),
     }
 }
 
@@ -64,234 +80,113 @@ fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             _ => true,
         })
         .collect();
-    let mut items = vec![section_header(&tr(super::strings::SECTION_MODEL_CASCADE))];
-    for &slot in &visible_slots {
-        let resolved = resolve_slot(slot, &snapshot.keys);
-        let value = match &resolved.model {
-            Some(model_ref) => {
-                let short = short_model_name(model_ref);
-                let effort = resolved_effort_label(snapshot, model_ref, resolved.effort);
-                let pad_col: usize = if resolved.inherited { 18 } else { 20 };
-                let clipped = clip_chars(&short, pad_col.saturating_sub(1));
-                format!("{clipped:<pad_col$} {effort}")
-            }
-            None => tr(super::strings::STATE_UNSET),
-        };
-        let meta = if resolved.inherited {
-            Some(tr(super::strings::STATE_INHERITED))
-        } else {
-            resolved.source.map(|s| s.as_str().to_owned())
-        };
-        let reset_key = if slot != ModelSlot::Primary && !resolved.inherited {
-            Some(slot.model_key().to_owned())
-        } else {
-            None
-        };
-        items.push(ConfigItem {
-            label: slot.label(),
-            value,
-            source: resolved.source,
-            inherited: resolved.inherited,
-            prefix: Some(slot.tree_prefix(&visible_slots)),
-            meta,
-            warning: false,
-            description: slot.description(),
-            reset_key,
-            action: ConfigItemAction::PickModelSlot(slot),
-            space_action: None,
-        });
-    }
-
-    items.push(section_header(&tr(super::strings::SECTION_WIRE_PROTOCOL)));
-    let mut global_protocol = choice_item(
-        snapshot,
-        "protocol",
-        &tr(super::strings::LABEL_GLOBAL_PROTOCOL),
-        &tr(super::strings::DESC_GLOBAL_PROTOCOL),
-    );
+    let slots = visible_slots.iter().map(|slot| ConfigItem {
+        prefix: slot.tree_prefix(&visible_slots),
+        ..model_slot_item(snapshot, *slot)
+    });
+    let mut every_model = choice_item(snapshot, "protocol", &tr(strings::LABEL_ALL_MODELS), "");
     if value_of(snapshot, "protocol").trim().is_empty() {
-        global_protocol.value = tr(super::strings::STATE_AUTO);
+        every_model.value = tr(strings::STATE_AUTO);
     }
-    items.push(global_protocol);
-    for entry in &snapshot.model_protocols {
-        items.push(ConfigItem {
-            label: entry.model_ref.clone(),
-            value: entry.protocol.as_str().to_owned(),
-            source: Some(entry.scope),
-            inherited: false,
-            prefix: None,
-            meta: Some(entry.scope.as_str().to_owned()),
-            warning: false,
-            description: tr(super::strings::DESC_MODEL_PROTOCOL_OVERRIDE),
-            reset_key: Some(entry.model_ref.clone()),
-            action: ConfigItemAction::PickModelProtocol {
+    let overrides = snapshot.model_protocols.iter().map(|entry| ConfigItem {
+        reset_key: Some(entry.model_ref.clone()),
+        ..ConfigItem::new(
+            entry.model_ref.clone(),
+            ConfigItemAction::PickModelProtocol {
                 model_ref: entry.model_ref.clone(),
                 current: entry.protocol,
             },
-            space_action: None,
-        });
-    }
-    items.push(ConfigItem {
-        label: tr(super::strings::LABEL_ADD_MODEL_PROTOCOL),
-        value: String::new(),
-        source: None,
-        inherited: false,
-        prefix: None,
-        meta: None,
-        warning: false,
-        description: tr(super::strings::DESC_ADD_MODEL_PROTOCOL),
-        reset_key: None,
-        action: ConfigItemAction::AddModelProtocolOverride,
-        space_action: None,
+        )
+        .with_value(entry.protocol.as_str(), ValueTone::Plain)
+        .saved_in(Some(entry.scope))
     });
-    items
+    slots
+        .chain([
+            ConfigItem::heading(tr(strings::SECTION_API_FORMAT)),
+            every_model,
+        ])
+        .chain(overrides)
+        .chain([ConfigItem::new(
+            tr(strings::LABEL_ADD_API_FORMAT),
+            ConfigItemAction::AddModelProtocolOverride,
+        )])
+        .collect()
+}
+
+fn model_slot_item(snapshot: &ConfigSnapshot, slot: ModelSlot) -> ConfigItem {
+    let resolved = resolve_slot(slot, &snapshot.keys);
+    let value = resolved.model.as_ref().map_or_else(
+        || tr(strings::STATE_UNSET),
+        |model| {
+            format!(
+                "{model} · {}",
+                effort_name(snapshot, model, resolved.effort)
+            )
+        },
+    );
+    let tone = if resolved.inherited || resolved.model.is_none() {
+        ValueTone::Muted
+    } else {
+        ValueTone::Plain
+    };
+    let item = ConfigItem::new(slot.label(), ConfigItemAction::PickModelSlot(slot))
+        .with_value(value, tone)
+        .with_note(slot.description());
+    if resolved.inherited {
+        return ConfigItem {
+            meta: tr(strings::STATE_INHERITED),
+            ..item
+        };
+    }
+    ConfigItem {
+        reset_key: (slot != ModelSlot::Primary).then(|| slot.model_key().to_owned()),
+        ..item.saved_in(resolved.source)
+    }
 }
 
 fn build_editing_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
-    let mode = value_of(snapshot, "edit.mode");
-    let desc = if mode == "lazy" {
-        tr(super::strings::DESC_EDITING_LAZY)
-    } else {
-        tr(super::strings::DESC_EDITING_DEFAULT)
-    };
-    let mut items = vec![
-        section_header(&tr(super::strings::SECTION_EDITING_MODE)),
-        choice_item(
-            snapshot,
-            "edit.mode",
-            &tr(super::strings::LABEL_EDITING_MODE),
-            &desc,
-        ),
-    ];
-    if mode == "lazy" {
-        let resolved = resolve_slot(ModelSlot::EditApply, &snapshot.keys);
-        let value = match &resolved.model {
-            Some(model_ref) => format!(
-                "{} {}",
-                short_model_name(model_ref),
-                resolved_effort_label(snapshot, model_ref, resolved.effort)
-            ),
-            None => tr(super::strings::STATE_UNSET),
-        };
-        let reset_key = if resolved.inherited {
-            None
-        } else {
-            Some(ModelSlot::EditApply.model_key().to_owned())
-        };
-        items.push(ConfigItem {
-            label: tr(super::strings::LABEL_EDIT_APPLY),
-            value,
-            source: resolved.source,
-            inherited: resolved.inherited,
-            prefix: None,
-            meta: None,
-            warning: false,
-            description: ModelSlot::EditApply.description(),
-            reset_key,
-            action: ConfigItemAction::PickModelSlot(ModelSlot::EditApply),
-            space_action: None,
-        });
-    }
-    items
+    let mode = choice_item(snapshot, "edit.mode", &tr(strings::LABEL_EDITING_MODE), "");
+    let apply_model = (value_of(snapshot, "edit.mode") == "lazy")
+        .then(|| model_slot_item(snapshot, ModelSlot::EditApply));
+    std::iter::once(mode).chain(apply_model).collect()
 }
 
 fn build_approvals_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
-    let mode = value_of(snapshot, "approval.mode");
-    let is_yolo = mode == "yolo";
-    let mode_desc = if is_yolo {
-        tr(super::strings::DESC_APPROVAL_YOLO)
-    } else {
-        tr(super::strings::DESC_APPROVAL_DEFAULT)
-    };
-    let mut mode_item = choice_item(
+    let sandbox = snapshot
+        .sandbox_range
+        .as_ref()
+        .filter(|range| !range.is_empty())
+        .map_or_default(|range| {
+            tr_replace(strings::NOTE_SANDBOX, &[("{details}", &range.join("; "))])
+        });
+    let mut mode = choice_item(
         snapshot,
         "approval.mode",
-        &tr(super::strings::LABEL_PERMISSION_MODE),
-        &mode_desc,
+        &tr(strings::LABEL_PERMISSION_MODE),
+        &sandbox,
     );
-    mode_item.warning = is_yolo;
-
-    let mut items = vec![
-        section_header(&tr(super::strings::SECTION_POLICY)),
-        mode_item,
-        section_header(&tr(super::strings::SECTION_SAVED_GRANTS)),
-    ];
+    if value_of(snapshot, "approval.mode") == "yolo" {
+        mode.tone = ValueTone::Warning;
+    }
+    let heading = tr(strings::SECTION_SAVED_PERMISSIONS);
     if snapshot.grants.is_empty() {
-        items.push(info_item(
-            &tr(super::strings::LABEL_SAVED_GRANTS),
-            &tr(super::strings::STATE_NONE),
-            &tr(super::strings::DESC_NO_GRANTS),
-        ));
-    } else {
-        for grant in &snapshot.grants {
-            let scope = super::grants::scope_label(grant.scope);
-            items.push(ConfigItem {
-                label: grant.label.clone(),
-                value: tr(super::strings::STATE_REVOKE),
-                source: None,
-                inherited: false,
-                prefix: None,
-                meta: Some(scope.to_owned()),
-                warning: false,
-                description: grant.label.clone(),
-                reset_key: None,
-                action: ConfigItemAction::RevokeGrant(grant.clone()),
-                space_action: None,
-            });
-        }
+        let none = info_item(&heading, &tr(strings::STATE_NONE), "");
+        return vec![mode, none];
     }
-    items
+    let grants = snapshot.grants.iter().map(|grant| ConfigItem {
+        meta: scope_label(grant.scope).to_owned(),
+        ..ConfigItem::new(
+            grant.label.clone(),
+            ConfigItemAction::RevokeGrant(grant.clone()),
+        )
+    });
+    [mode, ConfigItem::heading(heading)]
+        .into_iter()
+        .chain(grants)
+        .collect()
 }
 
-fn hub_badge(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
-    match page {
-        ConfigPageId::Models => {
-            let model = value_of(snapshot, "model");
-            if model.is_empty() {
-                tr(super::strings::STATE_UNSET)
-            } else {
-                short_model_name(&model)
-            }
-        }
-        ConfigPageId::Editing => {
-            let mode = value_of(snapshot, "edit.mode");
-            if mode.is_empty() {
-                "exact".to_owned()
-            } else {
-                mode
-            }
-        }
-        ConfigPageId::Approvals => {
-            let mode = value_of(snapshot, "approval.mode");
-            let grants = snapshot.grants.len();
-            if grants == 0 {
-                mode
-            } else {
-                let count_s = grants.to_string();
-                tr_replace(
-                    super::strings::FORMAT_GRANTS,
-                    &[("{mode}", &mode), ("{count}", &count_s)],
-                )
-            }
-        }
-        ConfigPageId::Appearance => value_of(snapshot, "theme"),
-        ConfigPageId::DeepResearch => {
-            let depth = value_of(snapshot, "deep_research.default_depth");
-            let tools = (snapshot.search_tools.len() + snapshot.fetch_tools.len()).to_string();
-            tr_replace(
-                super::strings::FORMAT_WEB_TOOLS,
-                &[("{depth}", &depth), ("{count}", &tools)],
-            )
-        }
-        ConfigPageId::Extensions => {
-            let count = snapshot.extensions.len().to_string();
-            tr_replace(super::strings::FORMAT_INSTALLED, &[("{count}", &count)])
-        }
-        ConfigPageId::Diagnostics => tr(super::strings::STATE_STORAGE_AND_LOG),
-    }
-}
-
-fn resolved_effort_label(snapshot: &ConfigSnapshot, model_ref: &str, effort: f64) -> String {
+fn effort_name(snapshot: &ConfigSnapshot, model_ref: &str, effort: f64) -> String {
     let levels = snapshot
         .model_levels
         .get(model_ref)
@@ -301,27 +196,16 @@ fn resolved_effort_label(snapshot: &ConfigSnapshot, model_ref: &str, effort: f64
         && let Some(thinking) = ThinkingValue::new(effort)
     {
         if thinking.is_off() {
-            return tr(super::strings::STATE_OFF);
+            return tr(strings::STATE_OFF);
         }
-        if let Some(index) = select_level(thinking, &levels)
-            && let Some(level) = levels.get(index)
-        {
+        if let Some(level) = select_level(thinking, &levels).and_then(|index| levels.get(index)) {
             return level.clone();
         }
     }
     format_effort(effort)
 }
 
-fn clip_chars(text: &str, max_chars: usize) -> String {
-    if max_chars == 0 || text.chars().count() <= max_chars {
-        return text.to_owned();
-    }
-    let mut clipped: String = text.chars().take(max_chars.saturating_sub(1)).collect();
-    clipped.push('…');
-    clipped
-}
-
-pub(super) fn find_row<'a>(snapshot: &'a ConfigSnapshot, key: &str) -> Option<&'a KeyRow> {
+fn find_row<'a>(snapshot: &'a ConfigSnapshot, key: &str) -> Option<&'a KeyRow> {
     snapshot.keys.iter().find(|row| row.name == key)
 }
 
@@ -333,27 +217,38 @@ pub(super) fn source_of(snapshot: &ConfigSnapshot, key: &str) -> Option<WriteSco
     find_row(snapshot, key).and_then(|row| row.source)
 }
 
-fn display_or_unset(value: String) -> String {
-    if value.trim().is_empty() {
-        tr(super::strings::STATE_UNSET)
+pub(super) fn on_off(is_on: bool) -> (String, ValueTone) {
+    if is_on {
+        (
+            format!("{} {}", glyphs::ON, tr(strings::STATE_ON)),
+            ValueTone::On,
+        )
     } else {
-        value
+        (
+            format!("{} {}", glyphs::OFF, tr(strings::STATE_OFF)),
+            ValueTone::Muted,
+        )
     }
 }
 
-pub(super) fn section_header(title: &str) -> ConfigItem {
+pub(super) fn setting_item(
+    snapshot: &ConfigSnapshot,
+    key: &str,
+    label: &str,
+    action: ConfigItemAction,
+) -> ConfigItem {
+    let source = source_of(snapshot, key);
+    let value = value_of(snapshot, key);
+    let (value, tone) = if value.trim().is_empty() {
+        (tr(strings::STATE_UNSET), ValueTone::Muted)
+    } else {
+        (value, ValueTone::Plain)
+    };
     ConfigItem {
-        label: title.to_owned(),
-        value: String::new(),
-        source: None,
-        inherited: false,
-        prefix: None,
-        meta: None,
-        warning: false,
-        description: String::new(),
-        reset_key: None,
-        action: ConfigItemAction::SectionHeader,
-        space_action: None,
+        reset_key: source.map(|_| key.to_owned()),
+        ..ConfigItem::new(label, action)
+            .with_value(value, tone)
+            .saved_in(source)
     }
 }
 
@@ -361,111 +256,54 @@ pub(super) fn bool_item(
     snapshot: &ConfigSnapshot,
     key: &str,
     label: &str,
-    description: &str,
+    note: &str,
 ) -> ConfigItem {
-    let raw = value_of(snapshot, key);
     let current = matches!(
-        raw.trim().to_ascii_lowercase().as_str(),
+        value_of(snapshot, key).trim().to_ascii_lowercase().as_str(),
         "true" | "1" | "yes" | "on"
     );
-    let source = source_of(snapshot, key);
-    ConfigItem {
-        label: label.to_owned(),
-        value: if current {
-            format!("{}  {}", glyphs::ON, tr(super::strings::STATE_ON))
-        } else {
-            format!("{}  {}", glyphs::OFF, tr(super::strings::STATE_OFF))
-        },
-        source,
-        inherited: false,
-        prefix: None,
-        meta: source.map(|s| s.as_str().to_owned()),
-        warning: false,
-        description: description.to_owned(),
-        reset_key: Some(key.to_owned()),
-        action: ConfigItemAction::ToggleBool {
-            key: key.to_owned(),
-            current,
-        },
-        space_action: None,
-    }
+    let (value, tone) = on_off(current);
+    let action = ConfigItemAction::ToggleBool {
+        key: key.to_owned(),
+        current,
+    };
+    setting_item(snapshot, key, label, action)
+        .with_value(value, tone)
+        .with_note(note)
 }
 
 pub(super) fn choice_item(
     snapshot: &ConfigSnapshot,
     key: &str,
     label: &str,
-    description: &str,
+    note: &str,
 ) -> ConfigItem {
     let options = find_row(snapshot, key)
         .and_then(|row| row.options.clone())
         .unwrap_or_default();
-    choice_item_with_options(snapshot, key, label, description, options)
-}
-
-pub(super) fn choice_item_with_options(
-    snapshot: &ConfigSnapshot,
-    key: &str,
-    label: &str,
-    description: &str,
-    options: Vec<String>,
-) -> ConfigItem {
-    let source = source_of(snapshot, key);
-    ConfigItem {
-        label: label.to_owned(),
-        value: display_or_unset(value_of(snapshot, key)),
-        source,
-        inherited: false,
-        prefix: None,
-        meta: source.map(|s| s.as_str().to_owned()),
-        warning: false,
-        description: description.to_owned(),
-        reset_key: Some(key.to_owned()),
-        action: ConfigItemAction::PickChoice {
-            key: key.to_owned(),
-            options,
-        },
-        space_action: None,
-    }
+    let meaning = value_meaning(key, &value_of(snapshot, key));
+    let action = ConfigItemAction::PickChoice {
+        key: key.to_owned(),
+        options,
+    };
+    setting_item(snapshot, key, label, action)
+        .with_note(format!("{meaning}\n{note}").trim().to_owned())
 }
 
 pub(super) fn text_item(
     snapshot: &ConfigSnapshot,
     key: &str,
     label: &str,
-    description: &str,
+    note: &str,
 ) -> ConfigItem {
-    let source = source_of(snapshot, key);
-    ConfigItem {
-        label: label.to_owned(),
-        value: display_or_unset(value_of(snapshot, key)),
-        source,
-        inherited: false,
-        prefix: None,
-        meta: source.map(|s| s.as_str().to_owned()),
-        warning: false,
-        description: description.to_owned(),
-        reset_key: Some(key.to_owned()),
-        action: ConfigItemAction::EditText {
-            key: key.to_owned(),
-            label: label.to_owned(),
-        },
-        space_action: None,
-    }
+    let action = ConfigItemAction::EditText {
+        key: key.to_owned(),
+    };
+    setting_item(snapshot, key, label, action).with_note(note)
 }
 
-pub(super) fn info_item(label: &str, value: &str, description: &str) -> ConfigItem {
-    ConfigItem {
-        label: label.to_owned(),
-        value: value.to_owned(),
-        source: None,
-        inherited: false,
-        prefix: None,
-        meta: None,
-        warning: false,
-        description: description.to_owned(),
-        reset_key: None,
-        action: ConfigItemAction::InfoOnly,
-        space_action: None,
-    }
+pub(super) fn info_item(label: &str, value: &str, note: &str) -> ConfigItem {
+    ConfigItem::new(label, ConfigItemAction::InfoOnly)
+        .with_value(value, ValueTone::Muted)
+        .with_note(note)
 }

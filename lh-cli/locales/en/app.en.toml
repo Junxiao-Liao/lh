@@ -46,7 +46,6 @@
 "menu.file_completion_hint" = "tab/enter insert · esc close"
 "app.prompt_queued" = "queued"
 "app.more_prompts_queued" = "  +%{count} queued"
-"app.plan_saved" = "✓ Saved"
 "app.interrupted" = "interrupted"
 "app.sign_in_again" = "/login signs in to a provider"
 "app.interrupting" = "interrupting..."

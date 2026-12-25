@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use super::{
     effect::Effect,
     event::Event,
-    state::{AppState, Overlay, ToastKind},
+    state::{AppState, ToastKind},
 };
 use crate::{
     render::RenderMetrics,
@@ -72,9 +72,6 @@ fn pointer_down(
     match metrics.hit_map.hit_test(mouse.column, mouse.row) {
         Some(HitTarget::InlineInput(input)) => {
             if mouse.row == input.row && mouse.column >= input.start_col {
-                if let Some(Overlay::Tree(tree)) = state.active_overlay_mut() {
-                    tree.search_active = true;
-                }
                 if let Some(editor) = super::overlay_input::active_input_mut(state) {
                     let rel_col = (mouse.column - input.start_col) as usize;
                     let offset = crate::composer::inline_cursor_at(

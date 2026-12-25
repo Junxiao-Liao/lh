@@ -32,7 +32,7 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
     pty.write("/tree\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| s.contains("Conversation Tree") && s.contains("BETA_REPLY"),
+        |s| s.contains("lh › tree") && s.contains("BETA_REPLY"),
         "tree overlay",
     );
     pty.write("\x1b[A\x1b[A").unwrap();
@@ -46,7 +46,7 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
     let rewound = wait_for_screen(
         &mut pty,
         |s| {
-            !s.contains("Conversation Tree")
+            !s.contains("lh › tree")
                 && s.contains("conversation rewound")
                 && s.contains("ALPHA_REPLY")
                 && !s.contains("BETA_REPLY")
@@ -69,7 +69,7 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
     pty.write("/tree\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| s.contains("Conversation Tree") && s.contains("FIRST_PROMPT"),
+        |s| s.contains("lh › tree") && s.contains("FIRST_PROMPT"),
         "reopen tree",
     );
     pty.write("\x1b[A").unwrap();
@@ -82,7 +82,7 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
     let at_start = wait_for_screen(
         &mut pty,
         |s| {
-            !s.contains("Conversation Tree")
+            !s.contains("lh › tree")
                 && s.contains("rewound to the start of the conversation")
                 && !s.contains("ALPHA_REPLY")
         },

@@ -42,7 +42,7 @@ fn open_mcp_settings(pty: &mut Pty) -> String {
 
 fn open_mcp_settings_from_transcript(pty: &mut Pty) -> String {
     press(pty, "/config\r");
-    wait_for(pty, "Model + effort cascade");
+    wait_for(pty, "› config");
     press(pty, "\t\t\t\t");
     wait_for(pty, "Add your own extension");
     press(pty, END);
@@ -111,18 +111,22 @@ fn an_mcp_server_added_in_config_is_usable_and_can_be_switched_off_and_removed()
     press(&mut pty, ESC);
     wait_for_screen(
         &mut pty,
-        |s| row_contains(s, "docs", "on   http · project"),
+        |s| row_contains(s, "docs", "✓ on · http") && row_contains(s, "docs", "project"),
         "the new server",
     );
-    let page = leave_mcp_settings(&mut pty);
-    assert!(row_contains(&page, "▶ mcp", "server(s)"), "{page}");
+    leave_mcp_settings(&mut pty);
+    wait_for_screen(
+        &mut pty,
+        |s| row_contains(s, "▶ mcp", "✓ on · 1 server"),
+        "the number of servers",
+    );
     assert_eq!(
         configured_servers(&fixture),
         format!("docs [on] (http, project): {}", mcp.mcp_url())
     );
 
     press(&mut pty, ESC);
-    wait_for(&mut pty, "enter open");
+    wait_for(&mut pty, "2 installed");
     press(&mut pty, ESC);
     wait_for_screen(&mut pty, |s| !s.contains("› config"), "config closes");
     press(&mut pty, "SEARCH_THE_DOCS\r");
@@ -166,12 +170,16 @@ async fn global_mcp_servers_get_project_changes_and_incomplete_ones_are_not_save
     let mut pty = fixture.spawn_tui(80, 34);
     wait_for(&mut pty, "Quick Start");
     let settings = open_mcp_settings_from_transcript(&mut pty);
-    assert!(row_contains(&settings, "files", "on   stdio · global"));
+    assert!(
+        row_contains(&settings, "files", "✓ on · stdio")
+            && row_contains(&settings, "files", "global"),
+        "{settings}"
+    );
 
     press(&mut pty, &format!("{END}{UP}{CTRL_R}"));
     wait_for(&mut pty, "files is a global server");
     press(&mut pty, "\r");
-    let form = wait_for(&mut pty, "Changes here are saved for this project only");
+    let form = wait_for(&mut pty, "changes apply to this project only");
     assert!(
         form.contains(r#"C:\tools\serve 'C:\my files\'"#),
         "words are quoted only when needed: {form}"
@@ -188,11 +196,11 @@ async fn global_mcp_servers_get_project_changes_and_incomplete_ones_are_not_save
     press(&mut pty, ESC);
     wait_for_screen(
         &mut pty,
-        |s| row_contains(s, "files", "stdio · project"),
+        |s| row_contains(s, "files", "stdio") && row_contains(s, "files", "project"),
         "the project copy",
     );
     press(&mut pty, &format!("{END}\rdraft\r"));
-    wait_for(&mut pty, "(required)");
+    wait_for(&mut pty, "! required");
     press(&mut pty, ESC);
     wait_for_screen(
         &mut pty,
@@ -249,7 +257,7 @@ async fn servers_removed_in_config_lose_their_tokens_and_new_ones_inherit_the_id
     let mut pty = fixture.spawn_tui(80, 34);
     wait_for(&mut pty, "Quick Start");
     let settings = open_mcp_settings_from_transcript(&mut pty);
-    let (x, y) = text_position(&settings, "[global]").unwrap();
+    let (x, y) = text_position(&settings, " global ").unwrap();
     mouse_click(&mut pty, x + 1, y);
     press(&mut pty, &format!("{END}{UP}{CTRL_R}"));
     wait_for_screen(
@@ -263,7 +271,7 @@ async fn servers_removed_in_config_lose_their_tokens_and_new_ones_inherit_the_id
     );
     wait_for_screen(
         &mut pty,
-        |s| row_contains(s, "local", "stdio · global"),
+        |s| row_contains(s, "local", "stdio") && row_contains(s, "local", "global"),
         "the new server",
     );
     leave_mcp_settings(&mut pty);

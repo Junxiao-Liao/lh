@@ -7,8 +7,8 @@ use super::{
     state::AppState,
 };
 pub use super::{
-    composer_input::submit_composer, engine_reply::provider_choices, event::Event,
-    session_event::footer_count, slash_command::execute_command,
+    composer_input::submit_composer, event::Event, session_event::footer_count,
+    slash_command::execute_command,
 };
 
 pub fn update(state: &mut AppState, event: Event) -> Vec<Effect> {

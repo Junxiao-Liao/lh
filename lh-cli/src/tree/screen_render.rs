@@ -1,7 +1,7 @@
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::Paragraph,
 };
@@ -14,26 +14,17 @@ use super::{
 };
 use crate::{
     theme::Theme,
-    ui::viewport::{
-        LineWindowMappedSpec, LineWindowView, ViewportHit, draw_line_window_mapped,
-        line_window_bounds,
-    },
+    ui::viewport::{LineWindowMappedSpec, LineWindowView, ViewportHit, draw_line_window_mapped},
     ui::{
-        HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
-        ScreenRenderMetrics, ScrollZone, ScrollbarZone, display_width, filled_style, glyphs,
-        register_action_bar_keys, render_action_bar_with_hits, render_chip_group_with_hits,
-        render_input_line, render_screen_with_metrics_hits, render_section_box,
-        title_row_right_start, tr, tr_replace,
+        HitMap, HitTarget, PanelSpec, PanelTone, ScreenWithInput, ScrollZone, ScrollbarZone,
+        draw_empty_screen_with_chips, draw_search_field, glyphs, render_chip_group_with_hits,
+        render_section_box, split_top, strings::NO_MATCH, title_row_right_start, tr,
     },
 };
 
+const SEARCH_HEIGHT: u16 = 3;
 const MIN_HEIGHT_WITH_PREVIEW: u16 = 12;
 const MAX_PREVIEW_HEIGHT: u16 = 7;
-
-pub struct TreeOverlayRender {
-    pub input: Option<OverlayInputMetrics>,
-    pub screen: ScreenRenderMetrics,
-}
 
 pub fn draw_tree_screen(
     frame: &mut Frame<'_>,
@@ -42,9 +33,8 @@ pub fn draw_tree_screen(
     theme: &Theme,
     hit_map: &mut HitMap,
     dragging: bool,
-) -> TreeOverlayRender {
+) -> ScreenWithInput {
     let width = area.width as usize;
-    let query = state.search_editor.text();
     let filter_labels: Vec<String> = TreeFilterMode::ALL
         .iter()
         .map(|mode| tr(filter_key(*mode)))
@@ -52,158 +42,33 @@ pub fn draw_tree_screen(
     let filter_refs: Vec<&str> = filter_labels.iter().map(String::as_str).collect();
     let chips =
         render_chip_group_with_hits("", &filter_refs, state.filter.index(), Some("tab"), theme);
-    let hint_pairs = tree_hint_pairs(state);
-    let hints: Vec<KeyHint<'_>> = hint_pairs
-        .iter()
-        .map(|(key, label)| KeyHint {
-            key,
-            label: label.as_str(),
-        })
-        .collect();
-    let action_bar = render_action_bar_with_hits(&hints, width, theme);
-    let metrics = render_screen_with_metrics_hits(
+    let metrics = draw_empty_screen_with_chips(
         frame,
         area,
-        ScreenFrame {
-            breadcrumbs: &[&tr(strings::CRUMB)],
-            right_chips: chips.spans.clone(),
-            body: Vec::new(),
-            callout: None,
-            bottom_line: action_bar.line.clone(),
-            scroll: 0,
-        },
+        (&[&tr(strings::CRUMB)], chips.spans.clone()),
+        &key_hints(state),
         theme,
         hit_map,
     );
-
     register_filter_hits(area, metrics.title_row_y, &chips, width, theme, hit_map);
-    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
 
-    let body = metrics.body_area;
-    if body.width == 0 || body.height == 0 {
-        return TreeOverlayRender {
-            input: None,
-            screen: metrics,
-        };
-    }
-    if body.width < 12 || body.height < 4 {
-        return TreeOverlayRender {
-            input: None,
-            screen: metrics,
-        };
-    }
-
-    let search_area = Rect::new(body.x, body.y, body.width, 3.min(body.height));
-    let input = draw_tree_search_box(frame, search_area, state, &query, theme, hit_map);
-
-    let mut remaining_y = body.y.saturating_add(search_area.height);
-    let remaining_height = body.height.saturating_sub(search_area.height);
-    if remaining_height == 0 {
-        return TreeOverlayRender {
-            input,
-            screen: metrics,
-        };
-    }
-
-    let preview_height = if state.rows.is_empty() || remaining_height < MIN_HEIGHT_WITH_PREVIEW {
+    let (search_area, rest) = split_top(metrics.body_area, SEARCH_HEIGHT);
+    let input = draw_search_field(frame, search_area, &state.search_editor, theme, hit_map);
+    let preview_height = if state.rows.is_empty() || rest.height < MIN_HEIGHT_WITH_PREVIEW {
         0
     } else {
-        (remaining_height / 3).min(MAX_PREVIEW_HEIGHT)
+        (rest.height / 3).min(MAX_PREVIEW_HEIGHT)
     };
-    let list_height = remaining_height.saturating_sub(preview_height);
-    draw_tree_list(
-        frame,
-        Rect::new(body.x, remaining_y, body.width, list_height),
-        state,
-        theme,
-        hit_map,
-        dragging,
-    );
-    remaining_y = remaining_y.saturating_add(list_height);
-
+    let (list_area, preview_area) = split_top(rest, rest.height - preview_height);
+    draw_tree_list(frame, list_area, state, theme, hit_map, dragging);
     if preview_height > 0 {
-        let preview_lines = build_preview_lines(state, body.width as usize, theme);
-        let preview_area = Rect::new(body.x, remaining_y, body.width, preview_height);
-        draw_tree_preview(frame, preview_area, preview_lines, theme, hit_map);
+        let lines = build_preview_lines(state, preview_area.width as usize, theme);
+        draw_tree_preview(frame, preview_area, lines, theme, hit_map);
     }
-
-    TreeOverlayRender {
+    ScreenWithInput {
         input,
         screen: metrics,
     }
-}
-
-fn draw_tree_search_box(
-    frame: &mut Frame<'_>,
-    search_area: Rect,
-    state: &TreeState,
-    query: &str,
-    theme: &Theme,
-    hit_map: &mut HitMap,
-) -> Option<OverlayInputMetrics> {
-    let (search_inner, _) = render_section_box(
-        frame,
-        search_area,
-        &PanelSpec {
-            title: Some(&tr(strings::SEARCH_TITLE)),
-            badge: None,
-            focused: state.search_active,
-            tone: PanelTone::Default,
-            fill_bg: Some(theme.surface_raised),
-        },
-        false,
-        theme,
-    );
-    hit_map.push_selection_region(search_inner);
-    if search_inner.height == 0 || search_inner.width == 0 {
-        return None;
-    }
-    let input_width = search_inner.width as usize;
-    let field = if state.search_active {
-        render_input_line("/ ", None, &state.search_editor, false, input_width, theme)
-    } else if query.is_empty() {
-        Line::from(vec![
-            Span::styled(
-                "/ ",
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                tr(strings::HINT_SEARCH),
-                Style::default().fg(theme.text_faint),
-            ),
-        ])
-    } else {
-        Line::from(vec![
-            Span::styled(
-                "/ ",
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!(
-                    " {} ",
-                    tr_replace(strings::ACTIVE_FILTER, &[("%{query}", query)])
-                ),
-                filled_style(theme),
-            ),
-        ])
-    };
-    frame.render_widget(Paragraph::new(field), search_inner);
-    let input = OverlayInputMetrics {
-        row: search_inner.y,
-        start_col: search_inner.x,
-        inner_width: input_width,
-        prefix_cols: display_width("/ "),
-        masked: false,
-    };
-    hit_map.push_target(
-        Rect::new(search_inner.x, search_inner.y, search_inner.width, 1),
-        HitTarget::InlineInput(input),
-    );
-    Some(input)
 }
 
 fn draw_tree_preview(
@@ -217,7 +82,7 @@ fn draw_tree_preview(
         frame,
         preview_area,
         &PanelSpec {
-            title: Some(&tr(strings::PREVIEW_TITLE)),
+            title: None,
             badge: None,
             focused: false,
             tone: PanelTone::Default,
@@ -243,28 +108,25 @@ fn filter_key(mode: TreeFilterMode) -> &'static str {
     }
 }
 
-fn tree_hint_pairs(state: &TreeState) -> Vec<(&'static str, String)> {
-    if state.search_active {
-        return vec![
-            ("enter", tr(strings::HINT_APPLY)),
-            ("esc", tr(strings::HINT_CLEAR)),
-        ];
-    }
-    let mut hints = Vec::new();
-    match state.selected_node().map(|node| &node.rewind) {
-        Some(RewindAction::EditUser { .. }) => {
-            hints.push(("enter", tr(strings::HINT_EDIT_AGAIN)));
-        }
-        Some(RewindAction::RewindTo(_)) => hints.push(("enter", tr(strings::HINT_CONTINUE))),
-        Some(RewindAction::Unavailable(_)) | None => {}
-    }
-    let esc_label = if state.search_editor.text().is_empty() {
-        tr(strings::HINT_CLOSE)
+fn key_hints(state: &TreeState) -> Vec<(&'static str, String)> {
+    let esc_label = tr(if state.search_editor.is_empty() {
+        strings::HINT_CLOSE
     } else {
-        tr(strings::HINT_CLEAR)
+        strings::HINT_CLEAR
+    });
+    let enter_label = match state.selected_node().map(|node| &node.rewind) {
+        Some(RewindAction::EditUser { .. }) => Some(strings::HINT_EDIT_AGAIN),
+        Some(RewindAction::RewindTo(_)) => Some(strings::HINT_CONTINUE),
+        Some(RewindAction::Unavailable(_)) | None => None,
     };
-    hints.push(("esc", esc_label));
-    hints
+    [
+        ("↑↓", tr(strings::HINT_CHOOSE)),
+        ("←→", tr(strings::HINT_FOLD)),
+    ]
+    .into_iter()
+    .chain(enter_label.map(|label| ("enter", tr(label))))
+    .chain([("esc", esc_label)])
+    .collect()
 }
 
 fn register_filter_hits(
@@ -304,36 +166,14 @@ fn draw_tree_list(
         return;
     }
     let total = state.rows.len();
-    let viewport = area.height.saturating_sub(2) as usize;
     let follow_line = state.scroll_offset.is_none().then_some(state.selected);
-    let (offset, end) = line_window_bounds(total, viewport, follow_line, state.scroll_offset);
-    let showing = if total == 0 {
-        String::new()
-    } else {
-        let start_s = (offset + 1).to_string();
-        let end_s = end.max(offset + 1).to_string();
-        let total_s = total.to_string();
-        tr_replace(
-            strings::SHOWING,
-            &[
-                ("%{start}", &start_s),
-                ("%{end}", &end_s),
-                ("%{total}", &total_s),
-            ],
-        )
-    };
-    let title = tr(strings::LIST_TITLE);
     let (inner, _) = render_section_box(
         frame,
         area,
         &PanelSpec {
-            title: Some(&title),
-            badge: if showing.is_empty() {
-                None
-            } else {
-                Some(&showing)
-            },
-            focused: !state.search_active,
+            title: None,
+            badge: None,
+            focused: false,
             tone: PanelTone::Default,
             fill_bg: Some(theme.surface_raised),
         },
@@ -345,7 +185,7 @@ fn draw_tree_list(
         let text = if state.nodes.is_empty() {
             tr(strings::EMPTY_ENTRIES)
         } else {
-            tr(strings::EMPTY_FILTERED)
+            tr(NO_MATCH)
         };
         frame.render_widget(
             Paragraph::new(Line::from(vec![

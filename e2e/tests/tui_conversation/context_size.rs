@@ -86,7 +86,7 @@ fn the_size_of_the_context_follows_a_stopped_answer_and_a_step_back() {
     );
 
     pty.write("/tree\r").unwrap();
-    wait_for(&mut pty, "Conversation Tree");
+    wait_for(&mut pty, "lh › tree");
     pty.write("\x1b[A\x1b[A\r").unwrap();
     wait_for(&mut pty, "conversation rewound");
     wait_for(&mut pty, "ctx 25%");

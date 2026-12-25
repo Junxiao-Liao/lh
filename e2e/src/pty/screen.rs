@@ -37,6 +37,10 @@ pub fn text_position(screen: &str, needle: &str) -> Option<(usize, usize)> {
     })
 }
 
+pub fn focused_pane_column(screen: &str) -> Option<usize> {
+    text_position(screen, "┏").map(|(column, _)| column)
+}
+
 pub fn line_containing<'a>(screen: &'a str, needle: &str) -> Option<&'a str> {
     screen.lines().find(|line| line.contains(needle))
 }
@@ -48,10 +52,16 @@ pub fn thumb_position(screen: &str) -> Option<(usize, usize)> {
             .enumerate()
             .filter_map(|(column, character)| (character == '┃' && column > 1).then_some(column))
             .collect::<Vec<_>>();
-        positions
+        let beside_a_frame = positions
             .windows(2)
             .find(|pair| pair[1] == pair[0] + 1)
-            .map(|pair| (pair[0] + 1, row + 1))
+            .map(|pair| pair[0]);
+        let without_a_frame = (!line.starts_with('┃') && line.trim_end().ends_with('┃'))
+            .then(|| positions.last().copied())
+            .flatten();
+        beside_a_frame
+            .or(without_a_frame)
+            .map(|column| (column + 1, row + 1))
     })
 }
 

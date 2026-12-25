@@ -41,6 +41,7 @@ pub mod plans;
 pub mod question;
 pub mod render;
 pub mod sandbox_setup;
+mod search_list;
 pub mod selection;
 pub mod sessions;
 mod shutdown_signal;

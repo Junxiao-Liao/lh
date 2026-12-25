@@ -5,7 +5,6 @@ use super::grants::GrantEntry;
 use crate::{
     composer::Editor,
     models::{ModelEffortPicker, ModelSlot},
-    selection::Selection,
     ui::tr,
 };
 
@@ -26,19 +25,8 @@ pub enum ConfigPane {
 
 #[derive(Clone, Debug)]
 pub enum ConfigEdit {
-    Value {
-        key: String,
-        label: String,
-        editor: Editor,
-    },
-    NewModelProtocol {
-        editor: Editor,
-    },
-    ModelProtocolChoice {
-        model_ref: String,
-        selection: Selection,
-        filter_editor: Editor,
-    },
+    Value { key: String, editor: Editor },
+    NewModelProtocol { editor: Editor },
     ModelEffort(Box<ModelEffortPicker>),
     ExtensionDrawer(Box<super::extension_drawer::ExtensionDrawerState>),
     ConfirmRevoke(GrantEntry),
@@ -80,7 +68,6 @@ pub enum ConfigOutcome {
     },
     OpenExtensionSetup,
     ApplyExtensionConfig(super::extension_drawer::ExtensionConfigApply),
-    OpenLogin,
     Close,
 }
 
@@ -105,23 +92,6 @@ impl InlineChoice {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConfigPageGroup {
-    Core,
-    Workspace,
-}
-
-impl ConfigPageGroup {
-    pub const ALL: &'static [ConfigPageGroup] = &[Self::Core, Self::Workspace];
-
-    pub fn title(self) -> String {
-        match self {
-            Self::Core => tr(super::strings::GROUP_CORE),
-            Self::Workspace => tr(super::strings::GROUP_WORKSPACE),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigPageId {
     Models,
     Approvals,
@@ -129,7 +99,7 @@ pub enum ConfigPageId {
     DeepResearch,
     Extensions,
     Appearance,
-    Diagnostics,
+    Storage,
 }
 
 impl ConfigPageId {
@@ -140,17 +110,8 @@ impl ConfigPageId {
         ConfigPageId::DeepResearch,
         ConfigPageId::Extensions,
         ConfigPageId::Appearance,
-        ConfigPageId::Diagnostics,
+        ConfigPageId::Storage,
     ];
-
-    pub fn group(self) -> ConfigPageGroup {
-        match self {
-            Self::Models | Self::Approvals | Self::Editing | Self::DeepResearch => {
-                ConfigPageGroup::Core
-            }
-            Self::Extensions | Self::Appearance | Self::Diagnostics => ConfigPageGroup::Workspace,
-        }
-    }
 
     pub fn title(self) -> String {
         match self {
@@ -160,19 +121,7 @@ impl ConfigPageId {
             Self::DeepResearch => tr(super::strings::PAGE_DEEP_RESEARCH),
             Self::Extensions => tr(super::strings::PAGE_EXTENSIONS),
             Self::Appearance => tr(super::strings::PAGE_APPEARANCE),
-            Self::Diagnostics => tr(super::strings::PAGE_DIAGNOSTICS),
-        }
-    }
-
-    pub fn summary(self) -> String {
-        match self {
-            Self::Models => tr(super::strings::SUMMARY_MODELS),
-            Self::Approvals => tr(super::strings::SUMMARY_APPROVALS),
-            Self::Editing => tr(super::strings::SUMMARY_EDITING),
-            Self::DeepResearch => tr(super::strings::SUMMARY_DEEP_RESEARCH),
-            Self::Extensions => tr(super::strings::SUMMARY_EXTENSIONS),
-            Self::Appearance => tr(super::strings::SUMMARY_APPEARANCE),
-            Self::Diagnostics => tr(super::strings::SUMMARY_DIAGNOSTICS),
+            Self::Storage => tr(super::strings::PAGE_STORAGE),
         }
     }
 }
@@ -186,7 +135,6 @@ pub enum ConfigRoute {
 #[derive(Clone, Debug)]
 pub enum ConfigItemAction {
     SectionHeader,
-    OpenPage(ConfigPageId),
     SelectOnly,
     ToggleBool {
         key: String,
@@ -204,7 +152,6 @@ pub enum ConfigItemAction {
     AddModelProtocolOverride,
     EditText {
         key: String,
-        label: String,
     },
     ToggleToolInList {
         key: String,
@@ -224,22 +171,69 @@ pub enum ConfigItemAction {
     InfoOnly,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ValueTone {
+    #[default]
+    Plain,
+    On,
+    Muted,
+    Warning,
+}
+
 #[derive(Clone, Debug)]
 pub struct ConfigItem {
+    pub prefix: String,
     pub label: String,
     pub value: String,
-    pub source: Option<WriteScope>,
-    pub inherited: bool,
-    pub prefix: Option<String>,
-    pub meta: Option<String>,
-    pub warning: bool,
-    pub description: String,
+    pub tone: ValueTone,
+    pub meta: String,
+    pub note: String,
     pub reset_key: Option<String>,
     pub action: ConfigItemAction,
     pub space_action: Option<ConfigItemAction>,
 }
 
 impl ConfigItem {
+    pub fn new(label: impl Into<String>, action: ConfigItemAction) -> Self {
+        Self {
+            prefix: String::new(),
+            label: label.into(),
+            value: String::new(),
+            tone: ValueTone::Plain,
+            meta: String::new(),
+            note: String::new(),
+            reset_key: None,
+            action,
+            space_action: None,
+        }
+    }
+
+    pub fn heading(title: impl Into<String>) -> Self {
+        Self::new(title, ConfigItemAction::SectionHeader)
+    }
+
+    pub fn with_value(self, value: impl Into<String>, tone: ValueTone) -> Self {
+        Self {
+            value: value.into(),
+            tone,
+            ..self
+        }
+    }
+
+    pub fn with_note(self, note: impl Into<String>) -> Self {
+        Self {
+            note: note.into(),
+            ..self
+        }
+    }
+
+    pub fn saved_in(self, scope: Option<WriteScope>) -> Self {
+        Self {
+            meta: scope.map_or_default(|scope| scope.as_str().to_owned()),
+            ..self
+        }
+    }
+
     pub fn is_section_header(&self) -> bool {
         matches!(self.action, ConfigItemAction::SectionHeader)
     }
@@ -251,17 +245,10 @@ impl ConfigItem {
         )
     }
 
-    pub fn display_row(&self) -> String {
-        let prefix = self.prefix.as_deref().unwrap_or("");
-        let scope = self
-            .meta
-            .as_deref()
-            .or_else(|| self.source.map(WriteScope::as_str))
-            .map_or_default(|s| format!(" ({s})"));
-        if self.value.is_empty() {
-            format!("{prefix}{}{scope}", self.label)
-        } else {
-            format!("{prefix}{}: {}{scope}", self.label, self.value)
-        }
+    pub fn is_edited_in_place(&self) -> bool {
+        matches!(
+            self.action,
+            ConfigItemAction::EditText { .. } | ConfigItemAction::AddModelProtocolOverride
+        )
     }
 }

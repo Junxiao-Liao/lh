@@ -3,7 +3,7 @@ use std::path::Path;
 use lh_core::api::config::Configuration;
 use lh_core::api::models::WireProtocol;
 
-use super::model::KeyRow;
+use super::{choice_values::choice_values, model::KeyRow};
 use crate::theme;
 
 const CORE_CONFIG_KEYS: &[&str] = &[
@@ -91,41 +91,8 @@ pub fn wire_protocol_options() -> Vec<String> {
 }
 
 fn key_options(name: &str, workspace_root: &Path) -> Option<Vec<String>> {
-    match name {
-        "protocol" => Some(wire_protocol_options()),
-        "edit.mode" => Some(
-            ["exact", "hashline", "search_replace", "patch", "lazy"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        ),
-        "theme" => Some(theme::available_themes(workspace_root)),
-        "approval.mode" => Some(approval_mode_options()),
-        "subagents.general.enabled" | "deep_research.parallel" => {
-            Some(vec!["true".to_owned(), "false".to_owned()])
-        }
-        "deep_research.default_depth" => Some(
-            ["quick", "standard", "deep", "very_deep"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        ),
-        _ => None,
+    if name == "theme" {
+        return Some(theme::available_themes(workspace_root));
     }
-}
-
-#[cfg(feature = "bundled")]
-fn approval_mode_options() -> Vec<String> {
-    ["manual", "allow_edits", "auto", "more_auto", "yolo"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
-}
-
-#[cfg(not(feature = "bundled"))]
-fn approval_mode_options() -> Vec<String> {
-    ["manual", "allow_edits", "auto", "yolo"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
+    choice_values(name)
 }

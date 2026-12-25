@@ -34,7 +34,11 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             )));
             Vec::new()
         }
-        EngineMessage::ReadOnlyLoaded(load) => read_only_loaded(state, load),
+        EngineMessage::ReadOnlyLoaded(Ok(load)) => read_only_loaded(state, load),
+        EngineMessage::ReadOnlyLoaded(Err(error)) => {
+            state.set_toast(error, ToastKind::Error);
+            Vec::new()
+        }
         EngineMessage::SessionOpened(_) => Vec::new(),
         EngineMessage::ExportFinished(result) => export_finished(state, result),
         EngineMessage::TreeLoaded {
@@ -354,16 +358,9 @@ fn rewound(
 }
 
 fn plan_written(state: &mut AppState, result: Result<(), String>) -> Vec<Effect> {
-    if result.is_ok()
-        && let Some(Overlay::Plan(editor)) = state.active_overlay_mut()
-    {
-        editor.message = Some(t!("app.plan_saved").to_string());
-        editor.message_is_error = false;
-    }
     if let Err(error) = result {
         if let Some(Overlay::Plan(editor)) = state.active_overlay_mut() {
             editor.message = Some(error);
-            editor.message_is_error = true;
         } else {
             state.set_toast(error, ToastKind::Error);
         }

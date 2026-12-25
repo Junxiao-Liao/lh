@@ -1,3 +1,5 @@
+use super::cascade::short_model_name;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EffortPreset {
     pub name: &'static str,
@@ -114,4 +116,8 @@ pub fn index_to_effort_value(option_index: usize, levels: &[String]) -> f64 {
     } else {
         clamp_effort(level_idx as f64 / last as f64)
     }
+}
+
+pub fn model_with_effort(model: &str, effort: f64) -> String {
+    format!("{} · {}", short_model_name(model), effort_label(effort))
 }

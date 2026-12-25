@@ -250,16 +250,16 @@ pub(super) fn spawn_open_read_only(
     tokio::spawn(async move {
         match open_read_only_inner(&workspace_root, default_model.as_deref(), &id).await {
             Ok((branch, model)) => {
-                let _ = tx.send(EngineMessage::ReadOnlyLoaded(ReadOnlySession {
+                let _ = tx.send(EngineMessage::ReadOnlyLoaded(Ok(ReadOnlySession {
                     session: id,
                     branch,
                     model,
                     as_child_view,
                     generation,
-                }));
+                })));
             }
             Err(error) => {
-                let _ = tx.send(EngineMessage::ConfigWritten(Err(
+                let _ = tx.send(EngineMessage::ReadOnlyLoaded(Err(
                     fallback_error.unwrap_or(error)
                 )));
             }

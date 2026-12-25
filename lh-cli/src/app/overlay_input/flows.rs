@@ -1,12 +1,12 @@
 use rust_i18n::t;
 
-use super::handle_inline_editor_key;
 use crate::{
     app::{
         effect::Effect,
         state::{AppState, Overlay, ToastKind},
     },
     keymap::Action,
+    search_list::edit_text,
     terminal::Key,
     tree::RewindAction,
 };
@@ -141,36 +141,16 @@ pub(super) fn handle_session_picker(
     mut picker: crate::sessions::SessionPicker,
     key: Key,
     action: Option<Action>,
-    is_interrupt: bool,
 ) -> Vec<Effect> {
-    if is_interrupt || matches!(key, Key::Esc) {
-        return Vec::new();
-    }
-    if handle_inline_editor_key(&mut picker.search_editor, key, action) {
-        picker.sync_filter();
-        state.push_overlay(Overlay::SessionPicker(picker));
-        return Vec::new();
-    }
     match key {
-        Key::Up => picker.move_up(),
-        Key::Down => picker.move_down(),
-        Key::PageUp => picker.move_page_up(),
-        Key::PageDown => picker.move_page_down(),
+        Key::Esc => return Vec::new(),
         Key::Enter => {
             if let Some(listing) = picker.selected() {
                 let id = listing.id.as_str().to_owned();
                 return vec![Effect::OpenSession { id }];
             }
         }
-        Key::Char(character) => {
-            picker.search_editor.insert_char(character);
-            picker.sync_filter();
-        }
-        Key::Backspace => {
-            picker.search_editor.backspace();
-            picker.sync_filter();
-        }
-        _ => {}
+        _ => picker.list.handle_key(key, action),
     }
     state.push_overlay(Overlay::SessionPicker(picker));
     Vec::new()
@@ -186,37 +166,9 @@ pub(super) fn handle_tree(
     if is_interrupt {
         return Vec::new();
     }
-    if tree.search_active {
-        match key {
-            Key::Esc => tree.clear_search(),
-            Key::Enter => tree.confirm_search(),
-            Key::Up => tree.move_up(),
-            Key::Down => tree.move_down(),
-            Key::Backspace => {
-                tree.search_editor.backspace();
-                tree.sync_search();
-            }
-            Key::Char(ch) => {
-                tree.search_editor.insert_char(ch);
-                tree.sync_search();
-            }
-            _ => {
-                if handle_inline_editor_key(&mut tree.search_editor, key, action) {
-                    tree.sync_search();
-                }
-            }
-        }
-        state.push_overlay(Overlay::Tree(tree));
-        return Vec::new();
-    }
     match key {
-        Key::Esc => {
-            if !tree.search_editor.text().is_empty() {
-                tree.clear_search();
-                state.push_overlay(Overlay::Tree(tree));
-            }
-            return Vec::new();
-        }
+        Key::Esc if tree.search_editor.is_empty() => return Vec::new(),
+        Key::Esc => tree.clear_search(),
         Key::Up => tree.move_up(),
         Key::Down => tree.move_down(),
         Key::PageUp => tree.page_up(10),
@@ -227,7 +179,7 @@ pub(super) fn handle_tree(
         Key::Right => tree.unfold_or_child(),
         Key::Tab => tree.cycle_filter_next(),
         Key::BackTab => tree.cycle_filter_prev(),
-        Key::Char('/') => tree.start_search(),
+        Key::Char('/') if tree.search_editor.is_empty() => {}
         Key::Enter => {
             if let Some(node) = tree.selected_node() {
                 let session = state.active_id.clone();
@@ -252,7 +204,11 @@ pub(super) fn handle_tree(
                 }
             }
         }
-        _ => {}
+        _ => {
+            if edit_text(&mut tree.search_editor, key, action) {
+                tree.sync_search();
+            }
+        }
     }
     state.push_overlay(Overlay::Tree(tree));
     Vec::new()
@@ -274,16 +230,8 @@ pub(super) fn handle_plan(
             let outcome = editor.confirm_edit();
             return finish_plan(state, editor, outcome);
         }
-        if let Some(inline) = editor.active_editor_mut()
-            && handle_inline_editor_key(inline, key, action)
-        {
-            state.push_overlay(Overlay::Plan(Box::new(editor)));
-            return Vec::new();
-        }
-        match key {
-            Key::Backspace => editor.edit_backspace(),
-            Key::Char(character) => editor.edit_input(&character.to_string()),
-            _ => {}
+        if let Some(inline) = editor.active_editor_mut() {
+            edit_text(inline, key, action);
         }
         state.push_overlay(Overlay::Plan(Box::new(editor)));
         return Vec::new();

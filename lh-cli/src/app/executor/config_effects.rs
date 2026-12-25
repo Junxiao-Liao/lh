@@ -4,63 +4,26 @@ use rust_i18n::t;
 use crate::{
     app::{
         background,
-        config_sync::{refresh_config_state, write_config_key},
+        config_sync::refresh_config_state,
         effect::Effect,
-        state::{AppState, EngineMessage, ToastKind},
+        state::{AppState, EngineMessage},
     },
     config,
     engine::now_ms,
     startup::Handles,
+    theme,
 };
 
 pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut Handles) {
     match effect {
-        Effect::WriteConfig { key, value, scope } => {
-            write_config_many(state, handles, vec![(key, value)], scope, false).await;
+        Effect::WriteConfig { entries, scope } => {
+            let keys: Vec<String> = entries.iter().map(|(key, _)| key.clone()).collect();
+            let result = write_entries(handles, entries, scope).await;
+            report_write(state, handles, &keys, scope, result);
         }
-        Effect::WriteConfigMany { entries, scope } => {
-            write_config_many(state, handles, entries, scope, true).await;
-        }
-        Effect::WriteSetting { key, value, scope } => {
-            write_settings_many(state, handles, vec![(key, value)], scope).await;
-        }
-        Effect::WriteSettingMany { entries, scope } => {
-            write_settings_many(state, handles, entries, scope).await;
-        }
-        Effect::ResetSettingMany { keys, scope } => {
-            for key in keys {
-                if let Err(error) = handles.writer_mut().reset(&key, scope).await {
-                    state.set_toast(error.to_string(), ToastKind::Error);
-                    break;
-                }
-            }
-            refresh_config_state(state, handles);
-        }
-        Effect::ResetConfig { key, scope } => {
-            let result = handles
-                .writer_mut()
-                .reset(&key, scope)
-                .await
-                .map(|_| t!("config.saved", key = key.as_str(), scope = scope.as_str()).to_string())
-                .map_err(|error| error.to_string());
-            refresh_config_state(state, handles);
-            let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
-        }
-        Effect::ResetConfigMany { keys, scope } => {
-            let mut result = Ok(t!(
-                "config.removed_many",
-                count = keys.len(),
-                scope = scope.as_str()
-            )
-            .to_string());
-            for key in keys {
-                if let Err(error) = handles.writer_mut().reset(&key, scope).await {
-                    result = Err(error.to_string());
-                    break;
-                }
-            }
-            refresh_config_state(state, handles);
-            let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
+        Effect::ResetConfig { keys, scope } => {
+            let result = reset_keys(handles, &keys, scope).await;
+            report_write(state, handles, &keys, scope, result);
         }
         Effect::SetModelProtocol {
             model_ref,
@@ -80,64 +43,56 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
     }
 }
 
-async fn write_config_many(
-    state: &mut AppState,
+async fn write_entries(
     handles: &mut Handles,
     entries: Vec<(String, String)>,
     scope: WriteScope,
-    many: bool,
-) {
-    let workspace_root = handles.workspace_root().to_path_buf();
-    let mut result = if many {
-        Ok(t!(
-            "config.saved_many",
-            count = entries.len(),
-            scope = scope.as_str()
-        )
-        .to_string())
-    } else {
-        Ok(String::new())
-    };
+) -> Result<(), String> {
     for (key, value) in entries {
-        match write_config_key(
-            handles.writer_mut(),
-            &workspace_root,
-            &key,
-            &value,
-            scope,
-            now_ms(),
-        )
-        .await
-        {
-            Ok(message) if !many => result = Ok(message),
-            Ok(_) => {}
-            Err(error) => {
-                result = Err(error);
-                break;
-            }
+        if key == "theme" {
+            theme::load_theme(handles.workspace_root(), &value)?;
         }
-    }
-    refresh_config_state(state, handles);
-    let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
-}
-
-async fn write_settings_many(
-    state: &mut AppState,
-    handles: &mut Handles,
-    entries: Vec<(String, String)>,
-    scope: WriteScope,
-) {
-    for (key, value) in entries {
-        if let Err(error) = handles
+        handles
             .writer_mut()
             .set(&key, &value, scope, now_ms())
             .await
-        {
-            state.set_toast(error.to_string(), ToastKind::Error);
-            break;
-        }
+            .map_err(|error| error.to_string())?;
     }
+    Ok(())
+}
+
+async fn reset_keys(
+    handles: &mut Handles,
+    keys: &[String],
+    scope: WriteScope,
+) -> Result<(), String> {
+    for key in keys {
+        handles
+            .writer_mut()
+            .reset(key, scope)
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn report_write(
+    state: &mut AppState,
+    handles: &mut Handles,
+    keys: &[String],
+    scope: WriteScope,
+    result: Result<(), String>,
+) {
     refresh_config_state(state, handles);
+    let configuration = handles.writer().configuration();
+    let project_decides = scope == WriteScope::Global
+        && keys
+            .iter()
+            .any(|key| configuration.source(key) == Some(WriteScope::Project));
+    let note = project_decides.then(|| t!("config.project_value_decides").to_string());
+    let _ = handles
+        .engine_tx
+        .send(EngineMessage::ConfigWritten(result.map(|()| note)));
 }
 
 fn set_model_protocol(
@@ -152,15 +107,7 @@ fn set_model_protocol(
         let result = store
             .set(scope, &model_ref, protocol, now_ms())
             .await
-            .map(|_| {
-                t!(
-                    "config.protocol_set",
-                    model = model_ref.clone(),
-                    protocol = protocol.as_str(),
-                    scope = scope.as_str()
-                )
-                .to_string()
-            })
+            .map(|_| None)
             .map_err(|error| error.to_string());
         let _ = tx.send(EngineMessage::ConfigWritten(result));
     });
@@ -173,14 +120,7 @@ fn clear_model_protocol(handles: &Handles, model_ref: String, scope: WriteScope)
         let result = store
             .clear(scope, &model_ref)
             .await
-            .map(|_| {
-                t!(
-                    "config.protocol_cleared",
-                    model = model_ref.clone(),
-                    scope = scope.as_str()
-                )
-                .to_string()
-            })
+            .map(|_| None)
             .map_err(|error| error.to_string());
         let _ = tx.send(EngineMessage::ConfigWritten(result));
     });
@@ -247,7 +187,6 @@ async fn set_model(
     if result.is_ok() {
         refresh_config_state(state, handles);
         handles.default_model = Some(reference.clone());
-        state.current_provider = next_provider;
         if let Some(session_state) = state.sessions.get_mut(&session) {
             session_state.model = reference.clone();
         }

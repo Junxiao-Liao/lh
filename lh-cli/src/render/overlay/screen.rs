@@ -5,7 +5,6 @@ use super::{OverlayRenderResult, key_hints};
 use crate::{
     app::state::{AppState, Overlay},
     help,
-    onboarding::OnboardingStatus,
     ui::{
         HitMap, KeyHint, OverlayInputMetrics, ScreenFrame, ScrollbarZone, register_action_bar_keys,
         render_action_bar_with_hits, render_screen_with_metrics_drag_hits,
@@ -20,7 +19,23 @@ pub(crate) fn draw_screen(
     hit_map: &mut HitMap,
 ) -> OverlayRenderResult {
     match overlay {
-        Overlay::Onboarding(flow) => draw_onboarding_overlay(frame, state, flow, area, hit_map),
+        Overlay::Onboarding(flow) => OverlayRenderResult {
+            input: None,
+            screen: Some(crate::onboarding::draw_onboarding_screen(
+                frame,
+                area,
+                flow,
+                &state.setup_values(),
+                &state.theme,
+                hit_map,
+            )),
+            manages_scroll_zones: false,
+        },
+        Overlay::ModelEffort(picker) => OverlayRenderResult {
+            input: super::draw_model_dock(frame, state, picker, area, hit_map),
+            screen: None,
+            manages_scroll_zones: true,
+        },
         Overlay::Config(surface) => OverlayRenderResult {
             input: crate::config::draw_config_screen(
                 frame,
@@ -255,63 +270,6 @@ fn draw_help_overlay(
         input: None,
         screen: Some(metrics),
         manages_scroll_zones: false,
-    }
-}
-
-fn draw_onboarding_overlay(
-    frame: &mut Frame<'_>,
-    state: &AppState,
-    flow: &crate::onboarding::OnboardingFlow,
-    area: Rect,
-    hit_map: &mut HitMap,
-) -> OverlayRenderResult {
-    let connected_providers: Vec<&str> = state
-        .providers
-        .iter()
-        .filter(|p| p.configured)
-        .map(|p| p.id.as_str())
-        .collect();
-    let available_providers: Vec<&str> = state.providers.iter().map(|p| p.id.as_str()).collect();
-    let no_model = t!("app.no_model").to_string();
-    let active_model = state
-        .active_session()
-        .map_or(no_model.as_str(), |s| s.model.as_str());
-    let status = OnboardingStatus {
-        connected_providers,
-        available_providers,
-        active_model,
-        thinking: state.thinking,
-        permission_mode: &state.mode,
-        reviewer_model: state.reviewer_model.as_deref(),
-        edit_mode: &state.edit_mode,
-        edit_apply_model: state.edit_apply_model.as_deref(),
-        subagent_general_enabled: state.subagent_general_enabled,
-        extensions: &state.extensions,
-    };
-    let (cursor, screen) = crate::onboarding::draw_onboarding_screen(
-        frame,
-        area,
-        &crate::onboarding::OnboardingDrawSpec {
-            flow,
-            status: &status,
-            dragging_scrollbar: state.active_scrollbar_drag,
-        },
-        &state.theme,
-        hit_map,
-    );
-    let input = cursor.map(
-        |(row, start_col, prefix_cols, input_width)| OverlayInputMetrics {
-            row,
-            start_col,
-            inner_width: input_width,
-            prefix_cols,
-            masked: false,
-        },
-    );
-    OverlayRenderResult {
-        input,
-        screen: Some(screen),
-        manages_scroll_zones: true,
     }
 }
 

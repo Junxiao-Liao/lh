@@ -1,20 +1,12 @@
-use lh_core::api::config::WriteScope;
-
 use crate::{
     app::state::EngineMessage,
     engine::now_ms,
-    login,
-    models::{self, ModelPickerTarget, ModelSlot},
+    login::{self, ProviderConnection},
+    models,
     startup::Handles,
 };
 
-pub fn spawn_load_models(
-    handles: &Handles,
-    target: ModelPickerTarget,
-    provider_filter: Option<String>,
-    scope: WriteScope,
-    focus_effort: bool,
-) {
+pub fn spawn_load_models(handles: &Handles, provider_filter: Option<String>) {
     let fetcher = handles.catalog().clone();
     let providers = handles.providers().clone();
     let credentials = handles.credentials().clone();
@@ -28,40 +20,7 @@ pub fn spawn_load_models(
             now_ms(),
         )
         .await;
-        let _ = tx.send(EngineMessage::ModelsLoaded {
-            target,
-            scope,
-            focus_effort,
-            catalog,
-        });
-    });
-}
-
-pub fn spawn_load_config_model_slot(handles: &Handles, slot: ModelSlot, scope: WriteScope) {
-    let fetcher = handles.catalog().clone();
-    let providers = handles.providers().clone();
-    let credentials = handles.credentials().clone();
-    let tx = handles.engine_tx.clone();
-    tokio::spawn(async move {
-        let catalog =
-            models::load_all_models(&fetcher, &providers, &credentials, None, now_ms()).await;
-        let _ = tx.send(EngineMessage::ConfigModelSlotLoaded {
-            slot,
-            scope,
-            catalog,
-        });
-    });
-}
-
-pub fn spawn_load_onboarding_models(handles: &Handles, scope: WriteScope) {
-    let fetcher = handles.catalog().clone();
-    let providers = handles.providers().clone();
-    let credentials = handles.credentials().clone();
-    let tx = handles.engine_tx.clone();
-    tokio::spawn(async move {
-        let catalog =
-            models::load_all_models(&fetcher, &providers, &credentials, None, now_ms()).await;
-        let _ = tx.send(EngineMessage::OnboardingModelsLoaded { scope, catalog });
+        let _ = tx.send(EngineMessage::ModelsLoaded(catalog));
     });
 }
 
@@ -102,16 +61,21 @@ pub async fn resolve_provider_choices(
     for declaration in declarations {
         let method = declaration.auth.method_name().to_owned();
         let stored = login::present(credentials, &declaration.id, &method).await;
-        let env_set = declaration
+        let environment_variable = declaration
             .auth
             .env_var_name(&declaration.id)
-            .is_some_and(|name| std::env::var(&name).is_ok_and(|val| !val.trim().is_empty()));
+            .filter(|name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty()));
+        let connection = match environment_variable {
+            _ if declaration.auth.is_none() => ProviderConnection::NotNeeded,
+            _ if stored => ProviderConnection::Saved,
+            Some(name) => ProviderConnection::FromEnvironment(name),
+            None => ProviderConnection::Missing,
+        };
         choices.push(crate::login::ProviderChoice {
             id: declaration.id.clone(),
             method,
             is_login: declaration.auth.is_login(),
-            configured: declaration.auth.is_none() || stored || env_set,
-            auth_is_none: declaration.auth.is_none(),
+            connection,
         });
     }
     choices.sort_by(|left, right| left.id.cmp(&right.id));

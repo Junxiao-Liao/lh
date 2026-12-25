@@ -4,7 +4,7 @@ use tokio::sync::oneshot;
 
 use crate::{
     app::background::LoadedBranch,
-    models::{LoadedModelCatalog, ModelPickerTarget, ModelSlot},
+    models::ModelCatalog,
     terminal::Input,
     ui::{HitTarget, ScrollZone},
 };
@@ -13,7 +13,6 @@ use crate::{
 pub struct ConfigOpenTarget {
     pub route: crate::config::ConfigRoute,
     pub scope: lh_core::api::config::WriteScope,
-    pub onboarding_entry_page: Option<crate::config::ConfigPageId>,
     pub status_message: Option<String>,
 }
 
@@ -55,21 +54,7 @@ pub enum EngineMessage {
         answer: oneshot::Sender<QuestionAnswer>,
     },
     SessionsLoaded(Vec<lh_core::api::session::SessionListing>),
-    ModelsLoaded {
-        target: ModelPickerTarget,
-        scope: lh_core::api::config::WriteScope,
-        focus_effort: bool,
-        catalog: LoadedModelCatalog,
-    },
-    ConfigModelSlotLoaded {
-        slot: ModelSlot,
-        scope: lh_core::api::config::WriteScope,
-        catalog: LoadedModelCatalog,
-    },
-    OnboardingModelsLoaded {
-        scope: lh_core::api::config::WriteScope,
-        catalog: LoadedModelCatalog,
-    },
+    ModelsLoaded(ModelCatalog),
     ConfigLoaded {
         snapshot: Box<crate::config::ConfigSnapshot>,
         target: Option<ConfigOpenTarget>,
@@ -104,7 +89,7 @@ pub enum EngineMessage {
         result: Result<(), String>,
     },
     ProvidersRefreshed(Vec<crate::login::ProviderChoice>),
-    ConfigWritten(Result<String, String>),
+    ConfigWritten(Result<Option<String>, String>),
     GrantRevoked(Result<(), String>),
     ModelSet {
         reference: String,
@@ -181,7 +166,7 @@ pub enum EngineMessage {
         session: String,
         result: Result<Box<lh_core::api::deep_research::DeepResearchOutcome>, String>,
     },
-    ReadOnlyLoaded(ReadOnlySession),
+    ReadOnlyLoaded(Result<ReadOnlySession, String>),
     TrustPrompt {
         name: String,
         summary: String,

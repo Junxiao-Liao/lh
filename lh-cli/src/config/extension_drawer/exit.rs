@@ -41,7 +41,7 @@ impl ExtensionDrawerState {
         validate_config_field_value(decl, value_or_empty(&self.config_values, key)).err()
     }
 
-    pub fn validation_issues(&self) -> Vec<ConfigValidationIssue> {
+    fn validation_issues(&self) -> Vec<ConfigValidationIssue> {
         let secret_decls: Vec<SecretDecl> = self
             .secrets
             .iter()
@@ -68,31 +68,18 @@ impl ExtensionDrawerState {
         )
     }
 
-    pub fn refresh_validation_note(&mut self) {
-        self.validation_note = self
-            .kept_disabled_note()
-            .or_else(|| self.unsaved_values_note())
-            .or_else(|| {
-                joined_messages(&self.validation_issues()).map(|issues| {
-                    t!(
-                        strings::EXT_VALIDATION_NOTE,
-                        name = self.extension_name.as_str(),
-                        issues = issues
-                    )
-                    .to_string()
-                })
-            });
+    pub fn stays_off(&self) -> bool {
+        self.enabled && !self.initial_enabled && !self.validation_issues().is_empty()
     }
 
     fn kept_disabled_note(&self) -> Option<String> {
-        if self.initial_enabled || !self.enabled {
-            return None;
-        }
-        joined_messages(&self.validation_issues()).map(|issues| {
+        self.stays_off().then(|| {
+            let issues = self.validation_issues();
+            let messages: Vec<&str> = issues.iter().map(|issue| issue.message.as_str()).collect();
             t!(
                 strings::EXT_KEPT_DISABLED_NOTE,
                 name = self.extension_name.as_str(),
-                issues = issues
+                issues = messages.join("; ")
             )
             .to_string()
         })
@@ -157,16 +144,6 @@ impl ExtensionDrawerState {
         };
         (apply.has_changes() || apply.validation_warning.is_some()).then_some(apply)
     }
-}
-
-fn joined_messages(issues: &[ConfigValidationIssue]) -> Option<String> {
-    (!issues.is_empty()).then(|| {
-        issues
-            .iter()
-            .map(|issue| issue.message.as_str())
-            .collect::<Vec<_>>()
-            .join("; ")
-    })
 }
 
 fn value_or_empty<'a>(values: &'a BTreeMap<String, String>, name: &str) -> &'a str {

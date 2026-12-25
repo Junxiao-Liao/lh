@@ -2,14 +2,14 @@ use lh_core::api::deep_research::DeepResearchToolSelection;
 
 use super::{
     extension_view::ConfigSnapshot,
-    model::{ConfigItem, ConfigItemAction},
-    pages_core::{bool_item, choice_item, info_item, section_header, source_of, value_of},
+    model::{ConfigItem, ConfigItemAction, ValueTone},
+    pages_core::{bool_item, choice_item, info_item, on_off, source_of, value_of},
 };
 use crate::ui::{glyphs, tr};
 
 pub(super) fn build_deep_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let mut items = vec![
-        section_header(&tr(super::strings::SECTION_DEFAULTS)),
+        ConfigItem::heading(tr(super::strings::SECTION_DEFAULTS)),
         choice_item(
             snapshot,
             "deep_research.default_depth",
@@ -22,7 +22,7 @@ pub(super) fn build_deep_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigI
             &tr(super::strings::LABEL_PARALLEL_GATHERING),
             &tr(super::strings::DESC_DEEP_RESEARCH_PARALLEL),
         ),
-        section_header(&tr(super::strings::SECTION_SEARCH_TOOLS)),
+        ConfigItem::heading(tr(super::strings::SECTION_SEARCH_TOOLS)),
     ];
     add_tool_section(
         &mut items,
@@ -36,7 +36,7 @@ pub(super) fn build_deep_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigI
             toggle_description: &tr(super::strings::DESC_TOGGLE_SEARCH),
         },
     );
-    items.push(section_header(&tr(super::strings::SECTION_FETCH_TOOLS)));
+    items.push(ConfigItem::heading(tr(super::strings::SECTION_FETCH_TOOLS)));
     add_tool_section(
         &mut items,
         snapshot,
@@ -80,7 +80,7 @@ fn add_tool_section(
         ));
         return;
     }
-    let mut behavior_row = info_item(&tr(super::strings::LABEL_BEHAVIOR), behavior, behavior);
+    let mut behavior_row = info_item(&tr(super::strings::LABEL_BEHAVIOR), behavior, "");
     behavior_row.action = ConfigItemAction::SelectOnly;
     items.push(behavior_row);
 
@@ -93,38 +93,37 @@ fn add_tool_section(
             } else {
                 tr(super::strings::STATE_ALL_INSTALLED)
             };
-            format!("{}  {state}", glyphs::ON)
+            format!("{} {state}", glyphs::ON)
         }
         DeepResearchToolSelection::Selected(selected) if selected.is_empty() => {
             format!(
-                "{}  {}",
+                "{} {}",
                 glyphs::OFF,
                 tr(super::strings::STATE_DISABLED_ZERO)
             )
         }
         DeepResearchToolSelection::Selected(_) => {
             format!(
-                "{}  {}",
+                "{} {}",
                 glyphs::OFF,
                 tr(super::strings::STATE_SELECTED_ONLY)
             )
         }
     };
-    items.push(ConfigItem {
-        label: tr(super::strings::LABEL_USE_ALL_INSTALLED),
-        value: mode_value,
-        source,
-        inherited: false,
-        prefix: None,
-        meta: source.map(|scope| scope.as_str().to_owned()),
-        warning: false,
-        description: tr(super::strings::DESC_USE_ALL_INSTALLED),
-        reset_key: None,
-        action: ConfigItemAction::UseAllInstalled {
-            key: key.to_owned(),
-        },
-        space_action: None,
-    });
+    let mode_tone = if matches!(selection, DeepResearchToolSelection::AllInstalled) {
+        ValueTone::On
+    } else {
+        ValueTone::Muted
+    };
+    let use_all = ConfigItemAction::UseAllInstalled {
+        key: key.to_owned(),
+    };
+    items.push(
+        ConfigItem::new(tr(super::strings::LABEL_USE_ALL_INSTALLED), use_all)
+            .with_value(mode_value, mode_tone)
+            .with_note(tr(super::strings::DESC_USE_ALL_INSTALLED))
+            .saved_in(source),
+    );
 
     for tool in available {
         let enabled = match &selection {
@@ -133,31 +132,22 @@ fn add_tool_section(
                 selected.iter().any(|name| name == tool)
             }
         };
-        let state = match (&selection, enabled) {
-            (DeepResearchToolSelection::AllInstalled, true) => tr(super::strings::STATE_ON_DEFAULT),
-            (_, true) => tr(super::strings::STATE_ON),
-            (_, false) => tr(super::strings::STATE_OFF),
+        let (state, tone) = on_off(enabled);
+        let state = if source.is_none() && enabled {
+            format!("{} {}", glyphs::ON, tr(super::strings::STATE_ON_DEFAULT))
+        } else {
+            state
         };
-        items.push(ConfigItem {
-            label: tool.clone(),
-            value: format!(
-                "{} {}",
-                if enabled { glyphs::ON } else { glyphs::OFF },
-                state
-            ),
-            source,
-            inherited: false,
-            prefix: None,
-            meta: source.map(|scope| scope.as_str().to_owned()),
-            warning: false,
-            description: toggle_description.to_owned(),
-            reset_key: None,
-            action: ConfigItemAction::ToggleToolInList {
-                key: key.to_owned(),
-                tool_name: tool.clone(),
-                enabled,
-            },
-            space_action: None,
-        });
+        let toggle = ConfigItemAction::ToggleToolInList {
+            key: key.to_owned(),
+            tool_name: tool.clone(),
+            enabled,
+        };
+        items.push(
+            ConfigItem::new(tool.clone(), toggle)
+                .with_value(state, tone)
+                .with_note(toggle_description)
+                .saved_in(source),
+        );
     }
 }

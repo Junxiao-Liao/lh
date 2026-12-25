@@ -4,8 +4,7 @@ mod model_reply;
 mod overlay_reply;
 mod session_reply;
 
-pub use auth_ext_reply::provider_choices;
-pub(super) use config_reply::show_config_write_result;
+pub(super) use config_reply::show_config_message;
 
 use super::{
     effect::Effect,
@@ -42,10 +41,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         | EngineMessage::SubtaskFinished { .. }
         | EngineMessage::DynamicWorkflowFinished { .. }
         | EngineMessage::DeepResearchFinished { .. } => overlay_reply::handle(state, message),
-        EngineMessage::ModelsLoaded { .. }
-        | EngineMessage::ConfigModelSlotLoaded { .. }
-        | EngineMessage::OnboardingModelsLoaded { .. }
-        | EngineMessage::ModelSet { .. } => model_reply::handle(state, message),
+        EngineMessage::ModelsLoaded(_) | EngineMessage::ModelSet { .. } => {
+            model_reply::handle(state, message)
+        }
         EngineMessage::ConfigLoaded { .. }
         | EngineMessage::ConfigWritten(_)
         | EngineMessage::GrantRevoked(_) => config_reply::handle(state, message),
@@ -60,8 +58,8 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
     }
 }
 
-pub(super) fn set_onboarding_status_message(state: &mut AppState, message: String, is_error: bool) {
+pub(super) fn show_setup_error(state: &mut AppState, error: String) {
     if let Some(flow) = state.find_onboarding_mut() {
-        flow.status_message = Some((message, is_error));
+        flow.error = Some(error);
     }
 }

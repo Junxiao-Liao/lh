@@ -216,7 +216,8 @@ pub enum Overlay {
 
 impl Overlay {
     pub fn is_full_screen(&self) -> bool {
-        !matches!(self, Self::ModelEffort(_))
+        !matches!(self, Self::ModelEffort(picker)
+            if picker.continuation != crate::models::PickerContinuation::ReturnToOnboarding)
     }
 }
 
@@ -284,7 +285,6 @@ pub struct AppState {
     pub extensions: Vec<ExtensionSummary>,
     pub workspace_name: String,
     pub providers: Vec<crate::login::ProviderChoice>,
-    pub current_provider: String,
     pub thinking: f64,
     pub workspace_root: PathBuf,
     pub home: PathBuf,

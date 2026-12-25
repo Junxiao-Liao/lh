@@ -89,7 +89,9 @@ pub fn render_action_bar_with_hits(
         hint_ranges.push((column16(start), column16(left_width), index));
     }
 
-    if shown.len() < hints.len() && left_width + 2 <= right_limit {
+    let hides_an_action =
+        (0..hints.len()).any(|index| !shown.contains(&index) && !moves_only(hints[index].key));
+    if hides_an_action && left_width + 2 <= right_limit {
         spans.push(Span::styled(" …", Style::default().fg(theme.text_faint)));
     }
 
@@ -99,13 +101,26 @@ pub fn render_action_bar_with_hits(
     }
 }
 
+fn moves_only(key: &str) -> bool {
+    matches!(key, "↑↓" | "←→" | "←→/↑↓")
+}
+
+fn order_of_need(key: &str) -> usize {
+    if key == "esc" || key.contains("enter") {
+        0
+    } else if moves_only(key) {
+        2
+    } else {
+        1
+    }
+}
+
 fn hints_that_fit(hints: &[KeyHint<'_>], room: usize) -> Vec<usize> {
-    let ending = |hint: &KeyHint<'_>| hint.key == "esc" || hint.key.contains("enter");
     let mut shown: Vec<usize> = Vec::new();
     let mut used = 0usize;
-    for wants_ending in [true, false] {
+    for need in 0..=2 {
         for (index, hint) in hints.iter().enumerate() {
-            if ending(hint) != wants_ending {
+            if order_of_need(hint.key) != need {
                 continue;
             }
             let width = display_width(hint.key) + 1 + display_width(hint.label);

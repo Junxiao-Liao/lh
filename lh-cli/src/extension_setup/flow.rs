@@ -5,10 +5,22 @@ use crate::{
     login::{CustomProviderForm, CustomProviderSpec},
     selection::Selection,
     terminal::Key,
-    ui::{FormDialog, FormFieldError, FormFieldSpec, FormOutcome, FormSpec, FormValues},
+    ui::{
+        FormDialog, FormFieldError, FormFieldSpec, FormOutcome, FormSpec, FormValues, RowMove, tr,
+    },
 };
 
 use super::strings;
+
+pub(super) const MENU: [(&str, &str); 4] = [
+    (
+        strings::MENU_CUSTOM_PROVIDER,
+        strings::ABOUT_CUSTOM_PROVIDER,
+    ),
+    (strings::MENU_STARTER_LUA, strings::ABOUT_STARTER_LUA),
+    (strings::MENU_INSTALL, strings::ABOUT_INSTALL),
+    (strings::MENU_AI_AUTHORING, strings::ABOUT_AI_AUTHORING),
+];
 
 #[derive(Clone, Debug)]
 pub enum ExtensionSetupContinuation {
@@ -17,7 +29,6 @@ pub enum ExtensionSetupContinuation {
     ReturnToConfig {
         route: crate::config::ConfigRoute,
         scope: WriteScope,
-        onboarding_entry_page: Option<crate::config::ConfigPageId>,
     },
 }
 
@@ -57,12 +68,7 @@ impl ExtensionSetupFlow {
     pub fn new(continuation: ExtensionSetupContinuation) -> Self {
         Self {
             stage: ExtensionSetupStage::Menu,
-            selection: Selection::new(vec![
-                rust_i18n::t!(strings::MENU_CUSTOM_PROVIDER).to_string(),
-                rust_i18n::t!(strings::MENU_STARTER_LUA).to_string(),
-                rust_i18n::t!(strings::MENU_INSTALL).to_string(),
-                rust_i18n::t!(strings::MENU_AI_AUTHORING).to_string(),
-            ]),
+            selection: Selection::new(MENU.iter().map(|(name, _)| tr(name)).collect()),
             continuation,
             status_message: None,
         }
@@ -96,17 +102,17 @@ impl ExtensionSetupFlow {
 
     pub fn handle_key(&mut self, key: Key) -> ExtensionSetupOutcome {
         self.status_message = None;
+        if let Some(movement) = RowMove::from_key(key)
+            && matches!(self.stage, ExtensionSetupStage::Menu)
+        {
+            let selected = self.selection.selected_position();
+            let row = movement.applied(selected, self.selection.len());
+            self.selection.select_position(row);
+            return ExtensionSetupOutcome::None;
+        }
         match &mut self.stage {
             ExtensionSetupStage::Menu => match key {
                 Key::Esc => ExtensionSetupOutcome::Close,
-                Key::Up => {
-                    self.selection.move_up();
-                    ExtensionSetupOutcome::None
-                }
-                Key::Down => {
-                    self.selection.move_down();
-                    ExtensionSetupOutcome::None
-                }
                 Key::Enter => self.open_selected(),
                 _ => ExtensionSetupOutcome::None,
             },
@@ -177,8 +183,8 @@ fn starter_dialog() -> FormDialog {
         ("hook".to_owned(), "hook".to_owned()),
     ];
     let scope_options = [
-        ("user".to_owned(), "user".to_owned()),
         ("project".to_owned(), "project".to_owned()),
+        ("global".to_owned(), "global".to_owned()),
     ];
     let fields = vec![
         FormFieldSpec::text("name", &rust_i18n::t!(strings::FIELD_NAME), true),
@@ -206,7 +212,7 @@ fn starter_dialog() -> FormDialog {
             &rust_i18n::t!(strings::FIELD_SCOPE),
             &scope_options,
         )
-        .with_default("user"),
+        .with_default("global"),
     ];
     FormDialog::new(FormSpec::new(
         &rust_i18n::t!(strings::STARTER_TITLE),
@@ -233,8 +239,8 @@ fn starter_outcome(values: &FormValues) -> ExtensionSetupOutcome {
 
 fn install_dialog() -> FormDialog {
     let scope_options = [
-        ("user".to_owned(), "user".to_owned()),
         ("project".to_owned(), "project".to_owned()),
+        ("global".to_owned(), "global".to_owned()),
     ];
     let fields = vec![
         FormFieldSpec::text("source", &rust_i18n::t!(strings::FIELD_SOURCE), true)
@@ -244,7 +250,7 @@ fn install_dialog() -> FormDialog {
             &rust_i18n::t!(strings::FIELD_SCOPE),
             &scope_options,
         )
-        .with_default("user"),
+        .with_default("global"),
     ];
     FormDialog::new(
         FormSpec::new(

@@ -1,208 +1,127 @@
 use lh_core::api::agents::CatalogEntry;
+use rust_i18n::t;
 
-use crate::{composer::Editor, selection::Selection};
+use super::strings;
+use crate::{
+    composer::Editor,
+    keymap::Action,
+    search_list::{SearchList, edit_text},
+    terminal::Key,
+};
 
-pub enum SubtaskStage {
-    SelectAgent {
-        selection: Selection,
-        agents: Vec<CatalogEntry>,
-        filter_editor: Editor,
-    },
-    EnterTask {
-        agent: String,
-        editor: Editor,
-    },
+pub struct SubtaskPrompt {
+    pub agent: String,
+    pub editor: Editor,
 }
 
 pub struct SubtaskFlow {
-    pub stage: SubtaskStage,
-    pub message: Option<String>,
-    pub scroll_offset: Option<usize>,
-    agents_backup: Vec<CatalogEntry>,
+    pub agents: Vec<CatalogEntry>,
+    pub list: SearchList,
+    pub prompt: Option<SubtaskPrompt>,
+    pub warning: Option<String>,
 }
 
 pub enum SubtaskOutcome {
-    None,
+    Stay,
     Launch { agent: String, task: String },
     Close,
 }
 
 impl SubtaskFlow {
     pub fn new(agents: Vec<CatalogEntry>) -> Self {
-        let selection = build_agent_selection(&agents);
+        let labels = agents
+            .iter()
+            .map(|agent| format!("{} {}", agent.name, agent_detail(agent)))
+            .collect();
         Self {
-            stage: SubtaskStage::SelectAgent {
-                selection,
-                agents: agents.clone(),
-                filter_editor: Editor::new(),
-            },
-            message: None,
-            scroll_offset: None,
-            agents_backup: agents,
+            agents,
+            list: SearchList::new(labels),
+            prompt: None,
+            warning: None,
         }
     }
 
-    pub fn move_up(&mut self) {
-        if let SubtaskStage::SelectAgent { selection, .. } = &mut self.stage {
-            selection.move_up();
-            self.scroll_offset = None;
-        }
-    }
-
-    pub fn move_down(&mut self) {
-        if let SubtaskStage::SelectAgent { selection, .. } = &mut self.stage {
-            selection.move_down();
-            self.scroll_offset = None;
-        }
-    }
-
-    pub fn move_page_up(&mut self) {
-        if let SubtaskStage::SelectAgent { selection, .. } = &mut self.stage {
-            selection.move_page_up(8);
-            self.scroll_offset = None;
-        }
-    }
-
-    pub fn move_page_down(&mut self) {
-        if let SubtaskStage::SelectAgent { selection, .. } = &mut self.stage {
-            selection.move_page_down(8);
-            self.scroll_offset = None;
-        }
-    }
-
-    pub fn input(&mut self, text: &str) {
-        match &mut self.stage {
-            SubtaskStage::SelectAgent {
-                selection,
-                filter_editor,
-                ..
-            } => {
-                filter_editor.insert(text);
-                selection.set_filter(&filter_editor.text());
-                self.scroll_offset = None;
+    pub fn handle_key(&mut self, key: Key, action: Option<Action>) -> SubtaskOutcome {
+        self.warning = None;
+        match (&mut self.prompt, key) {
+            (None, Key::Esc) => SubtaskOutcome::Close,
+            (None, Key::Enter) => {
+                self.choose_selected();
+                SubtaskOutcome::Stay
             }
-            SubtaskStage::EnterTask { editor, .. } => {
-                editor.insert(text);
+            (None, _) => {
+                self.list.handle_key(key, action);
+                SubtaskOutcome::Stay
             }
-        }
-    }
-
-    pub fn backspace(&mut self) {
-        match &mut self.stage {
-            SubtaskStage::SelectAgent {
-                selection,
-                filter_editor,
-                ..
-            } => {
-                filter_editor.backspace();
-                selection.set_filter(&filter_editor.text());
-                self.scroll_offset = None;
+            (Some(_), Key::Esc) => {
+                self.prompt = None;
+                SubtaskOutcome::Stay
             }
-            SubtaskStage::EnterTask { editor, .. } => {
-                editor.backspace();
-            }
-        }
-    }
-
-    pub fn sync_filter(&mut self) {
-        if let SubtaskStage::SelectAgent {
-            selection,
-            filter_editor,
-            ..
-        } = &mut self.stage
-        {
-            let text = filter_editor.text();
-            if selection.filter() != text {
-                selection.set_filter(&text);
-                self.scroll_offset = None;
-            }
-        }
-    }
-
-    pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
-        match &mut self.stage {
-            SubtaskStage::SelectAgent { filter_editor, .. } => Some(filter_editor),
-            SubtaskStage::EnterTask { editor, .. } => Some(editor),
-        }
-    }
-
-    pub fn set_scroll(&mut self, offset: usize) {
-        self.scroll_offset = Some(offset);
-    }
-
-    pub fn confirm(&mut self) -> SubtaskOutcome {
-        self.message = None;
-        match &mut self.stage {
-            SubtaskStage::SelectAgent {
-                selection, agents, ..
-            } => {
-                let Some(index) = selection.selected_index() else {
-                    return SubtaskOutcome::None;
-                };
-                let Some(agent) = agents.get(index) else {
-                    return SubtaskOutcome::None;
-                };
-                if !agent.enabled {
-                    self.message = Some(crate::subtask::strings::disabled_message(&agent.name));
-                    return SubtaskOutcome::None;
-                }
-                self.stage = SubtaskStage::EnterTask {
-                    agent: agent.name.clone(),
-                    editor: Editor::new(),
-                };
-                self.scroll_offset = None;
-                SubtaskOutcome::None
-            }
-            SubtaskStage::EnterTask { agent, editor } => {
-                let task = editor.text();
+            (Some(prompt), Key::Enter) => {
+                let task = prompt.editor.text();
                 if task.trim().is_empty() {
-                    self.message = Some(crate::subtask::strings::empty_task_message());
-                    return SubtaskOutcome::None;
+                    self.warning = Some(t!(strings::EMPTY_TASK).to_string());
+                    return SubtaskOutcome::Stay;
                 }
                 SubtaskOutcome::Launch {
-                    agent: agent.clone(),
+                    agent: prompt.agent.clone(),
                     task,
                 }
             }
+            (Some(prompt), _) => {
+                edit_text(&mut prompt.editor, key, action);
+                SubtaskOutcome::Stay
+            }
         }
     }
 
-    pub fn cancel(&mut self) -> SubtaskOutcome {
-        match &self.stage {
-            SubtaskStage::SelectAgent { .. } => SubtaskOutcome::Close,
-            SubtaskStage::EnterTask { .. } => {
-                self.message = None;
-                self.stage = SubtaskStage::SelectAgent {
-                    selection: build_agent_selection(&self.agents_backup),
-                    agents: self.agents_backup.clone(),
-                    filter_editor: Editor::new(),
-                };
-                self.scroll_offset = None;
-                SubtaskOutcome::None
-            }
+    pub fn choose(&mut self, agent_name: &str) {
+        self.prompt = Some(SubtaskPrompt {
+            agent: agent_name.to_owned(),
+            editor: Editor::new(),
+        });
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        match &mut self.prompt {
+            Some(prompt) => prompt.editor.insert(text),
+            None => self.list.paste(text),
+        }
+    }
+
+    pub fn active_editor_mut(&mut self) -> &mut Editor {
+        match &mut self.prompt {
+            Some(prompt) => &mut prompt.editor,
+            None => &mut self.list.search,
+        }
+    }
+
+    fn choose_selected(&mut self) {
+        let Some(agent) = self
+            .list
+            .selection
+            .selected_index()
+            .and_then(|index| self.agents.get(index))
+        else {
+            return;
+        };
+        if agent.enabled {
+            let name = agent.name.clone();
+            self.choose(&name);
+        } else {
+            self.warning = Some(t!(strings::DISABLED, agent = agent.name.as_str()).to_string());
         }
     }
 }
 
-fn build_agent_selection(agents: &[CatalogEntry]) -> Selection {
-    let labels: Vec<String> = agents
-        .iter()
-        .map(|agent| {
-            let runner = agent
-                .model
-                .clone()
-                .unwrap_or_else(|| rust_i18n::t!("subtask.no_model").to_string());
-            let disabled = if agent.enabled {
-                String::new()
-            } else {
-                format!(" {}", rust_i18n::t!("subtask.disabled_badge"))
-            };
-            format!(
-                "{} ({}) — {runner}{disabled}",
-                agent.name,
-                agent.access.as_str()
-            )
-        })
-        .collect();
-    Selection::new(labels)
+pub(super) fn agent_detail(agent: &CatalogEntry) -> String {
+    let state = if agent.enabled {
+        agent
+            .model
+            .clone()
+            .unwrap_or_else(|| t!(strings::NO_MODEL).to_string())
+    } else {
+        t!(strings::OFF).to_string()
+    };
+    format!("{} · {state}", agent.access.as_str())
 }

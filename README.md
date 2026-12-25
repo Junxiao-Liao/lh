@@ -47,10 +47,10 @@ lh uninstall
 | Command | Description |
 |---|---|
 | `/login`, `/connect` | Connect providers, add custom API providers interactively, or manage keys |
-| `/logout` | Remove a stored credential |
-| `/model` | Search and select the session model |
+| `/logout` | Remove a saved API key or sign-in |
+| `/model` | Choose the model and its reasoning effort for this project or globally (`Ctrl+S`) |
 | `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
-| `/config` | Browse grouped settings pages (models, wire protocols, approvals, editing, deep research, extensions, theme, diagnostics) at project or global scope; toggles apply immediately and multi-field edits apply on exit |
+| `/config` | Settings by page: models and API format, approvals, editing, deep research, extensions, theme, storage limits. `Ctrl+S` chooses whether changes apply to this project or to all of them; the settings of an extension are saved when you leave them |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id; resumes replace the active session in place (single-session TUI, no tabs) |
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit without touching workspace files |
@@ -61,7 +61,7 @@ lh uninstall
 | `/context` | Show how full the context window is and what fills it |
 | `/copy` | Copy the last assistant message |
 | `/export` | Export the session transcript as a Markdown file under `<LH_DATA_DIR>/exports/` by default |
-| `/subtask` | Delegate a task to a subagent |
+| `/subtask [agent] [task]` | Delegate a task to a subagent |
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/deep-research` | Run or resume a standalone deep research run with retained evidence |
 | `/reload` | Reload extensions, providers, skills, and extension config keys live; waits for a running turn, background command, subagent, side question or compaction to finish |
@@ -69,7 +69,7 @@ lh uninstall
 | `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt (`Tab` prefills) |
 | `/help` | Show the read-only command and keybinding reference |
 
-There is no `/setup` command: an unconfigured interactive launch opens onboarding automatically, and later changes belong in `/config`, `/login`, `/model`, and `/effort`.
+There is no `/setup` command: an unconfigured interactive launch opens the setup automatically, and later changes belong in `/config`, `/login`, `/model`, and `/effort`.
 
 Approvals and questions open above the composer. The arrow keys or a digit choose, and only `Enter` or a click answers; anything else you type goes to the composer, and `Esc` leaves the draft to answer. An approval shows the whole command, diff, task or arguments, and names what an `always` choice remembers; `/config` (Approvals) lists what is remembered and revokes it. The `manual` mode asks every time and remembers nothing.
 
@@ -77,7 +77,7 @@ Running background commands and subagents are listed below the composer. Press `
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
-In `/config`, extension changes made while work is running are saved at once and take effect when that work finishes, so nothing is interrupted. The `mcp` extension's settings also list the MCP servers, where servers can be added, edited, switched off and removed; changing a global server while the scope is `project` saves a copy for that project. Leaving an extension's settings saves the valid edits and reports the others; only an extension you are just turning on stays off while a required field is missing or invalid. Project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
+In `/config`, extension changes made while work is running are saved at once and take effect when that work finishes, so nothing is interrupted. The `mcp` extension's settings also list the MCP servers, where servers can be added, edited, switched off and removed; changing a global server while the scope is `project` saves a copy for that project. Leaving an extension's settings, also with `Ctrl+C`, saves the valid edits and reports the others; only an extension you are just turning on stays off while a required field is missing or invalid. Project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
 
 ## State and storage
 
@@ -100,7 +100,7 @@ An existing `<workspace>/.agents/` is only read: its skills, extensions, dynamic
 
 Commands and MCP servers that `lh` started on the host stop when it exits, including when the terminal it prints to is closed or it is asked to terminate. A run started with `nohup` keeps going after its terminal is closed. On Linux and macOS a command that is cancelled, times out or outlives `lh` is first asked to exit and is killed after two seconds. If `lh` is killed or crashes instead, the next start of `lh` finds the recorded processes and stops the ones still running.
 
-At most once a day, after it has opened a session, `lh` removes old data from the current project: by default sessions beyond the newest 100 and deep research runs beyond the newest 20, either of them after 90 days, and then output and the oldest entries while the project exceeds 512 MiB. Subagent and workflow sessions do not count toward the limit: they are kept and removed together with the session that started them, whose age is that of its most recent activity. Sessions and research runs in use are skipped, also when they are opened while the cleanup runs. The limits can be changed in `/config` under Diagnostics, for one project or globally; their keys are `storage.max_sessions_per_project`, `storage.max_deep_research_runs_per_project`, `storage.max_session_age_days` and `storage.max_project_bytes`. `lh storage prune` runs the same cleanup on demand; with `--all-projects` it does so for every project, each with its own configured limits, and it leaves a project alone when its settings cannot be read. `lh storage status` shows what is using space.
+At most once a day, after it has opened a session, `lh` removes old data from the current project: by default sessions beyond the newest 100 and deep research runs beyond the newest 20, either of them after 90 days, and then output and the oldest entries while the project exceeds 512 MiB. Subagent and workflow sessions do not count toward the limit: they are kept and removed together with the session that started them, whose age is that of its most recent activity. Sessions and research runs in use are skipped, also when they are opened while the cleanup runs. The limits can be changed in `/config` under Storage, for one project or globally; their keys are `storage.max_sessions_per_project`, `storage.max_deep_research_runs_per_project`, `storage.max_session_age_days` and `storage.max_project_bytes`. `lh storage prune` runs the same cleanup on demand; with `--all-projects` it does so for every project, each with its own configured limits, and it leaves a project alone when its settings cannot be read. `lh storage status` shows what is using space.
 
 ## CLI commands
 

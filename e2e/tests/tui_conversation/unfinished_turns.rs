@@ -46,13 +46,13 @@ fn an_answer_stays_in_one_piece_when_a_plan_appears_meanwhile() {
     pty.write("question\r").unwrap();
     wait_for(&mut pty, "PART_OF_AN_ANSWER");
     pty.write("/plan\r").unwrap();
-    wait_for(&mut pty, "Session Plan");
+    wait_for(&mut pty, "lh › plan");
     pty.write("acheck the notes\r").unwrap();
-    wait_for(&mut pty, "plan - 0/1");
+    wait_for(&mut pty, "0/1 done");
     pty.write("\x1b").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("plan - 0/1") && !screen.contains("Session Plan"),
+        |screen| screen.contains("plan 0/1 done") && !screen.contains("lh › plan"),
         "the plan in the conversation",
     );
     server.release_holds();

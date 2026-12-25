@@ -2,17 +2,24 @@ use lh_core::api::config::WriteScope;
 
 use super::{
     extension_view::ConfigSnapshot,
-    model::{ConfigEdit, ConfigItem, ConfigItemAction, ConfigPageId, ConfigPane, ConfigRoute},
+    model::{
+        ConfigEdit, ConfigItem, ConfigOutcome, ConfigPageId, ConfigPane, ConfigRoute, InlineChoice,
+    },
     pages_core::{build_hub_items, build_page_items},
 };
-use crate::{models::ModelEffortPicker, selection::Selection};
+use crate::{models::ModelEffortPicker, selection::Selection, ui::RowMove};
+
+const TWO_PANES_WIDTH: u16 = 100;
+
+pub fn has_two_panes(width: u16) -> bool {
+    width >= TWO_PANES_WIDTH
+}
 
 pub struct ConfigSurface {
     pub route: ConfigRoute,
     pub pane: ConfigPane,
     pub rail_index: usize,
     pub target_scope: WriteScope,
-    pub onboarding_entry_page: Option<ConfigPageId>,
     pub snapshot: ConfigSnapshot,
     pub items: Vec<ConfigItem>,
     pub selectable_items: Vec<usize>,
@@ -22,21 +29,20 @@ pub struct ConfigSurface {
     pub editor_scroll: Option<usize>,
     pub model_list_scroll: Option<usize>,
     pub edit: Option<ConfigEdit>,
-    pub inline_choice: Option<super::model::InlineChoice>,
+    pub inline_choice: Option<InlineChoice>,
     pub message: Option<String>,
     pub message_is_error: bool,
 }
 
 impl ConfigSurface {
     pub fn new(snapshot: ConfigSnapshot, target_scope: WriteScope) -> Self {
-        Self::at_route(snapshot, target_scope, ConfigRoute::Hub, None)
+        Self::at_route(snapshot, target_scope, ConfigRoute::Hub)
     }
 
     pub fn at_route(
         snapshot: ConfigSnapshot,
         target_scope: WriteScope,
         route: ConfigRoute,
-        onboarding_entry_page: Option<ConfigPageId>,
     ) -> Self {
         let (rail_index, pane) = match &route {
             ConfigRoute::Hub => (0, ConfigPane::Rail),
@@ -47,7 +53,6 @@ impl ConfigSurface {
             pane,
             rail_index,
             target_scope,
-            onboarding_entry_page,
             snapshot,
             items: Vec::new(),
             selectable_items: Vec::new(),
@@ -114,300 +119,100 @@ impl ConfigSurface {
             .and_then(|index| self.items.get(index))
     }
 
-    pub fn move_up(&mut self) {
+    pub fn move_rows(&mut self, movement: RowMove) {
+        self.editor_scroll = None;
+        self.message = None;
         match &mut self.edit {
-            Some(ConfigEdit::ModelProtocolChoice { selection, .. }) => {
-                selection.move_up();
-                self.editor_scroll = None;
-            }
-            Some(ConfigEdit::ModelEffort(picker)) => {
-                picker.move_up();
-                self.editor_scroll = None;
-                self.model_list_scroll = None;
-            }
-            Some(ConfigEdit::ExtensionDrawer(drawer)) => {
-                drawer.move_up();
-                self.editor_scroll = None;
-            }
+            Some(ConfigEdit::ModelEffort(_)) => self.model_list_scroll = None,
+            Some(ConfigEdit::ExtensionDrawer(drawer)) => drawer.move_rows(movement),
             Some(_) => {}
             None if self.pane == ConfigPane::Rail => {
-                let count = ConfigPageId::ALL.len();
-                self.rail_index = self.rail_index.checked_sub(1).unwrap_or(count - 1);
-                self.rail_scroll = None;
-                if !matches!(self.route, ConfigRoute::Hub) {
-                    self.route = ConfigRoute::Page(self.active_rail_page());
-                    self.reset_scroll_offsets();
-                    self.rebuild_items(0);
-                } else {
-                    self.body_scroll = None;
-                    self.sync_hub_selection_to_rail();
-                }
+                self.show_rail_page(movement.applied(self.rail_index, ConfigPageId::ALL.len()));
             }
             None => {
-                self.selection.move_up();
+                let row =
+                    movement.applied(self.selection.selected_position(), self.selection.len());
+                self.selection.select_position(row);
                 self.body_scroll = None;
             }
         }
     }
 
-    pub fn move_down(&mut self) {
-        match &mut self.edit {
-            Some(ConfigEdit::ModelProtocolChoice { selection, .. }) => {
-                selection.move_down();
-                self.editor_scroll = None;
-            }
-            Some(ConfigEdit::ModelEffort(picker)) => {
-                picker.move_down();
-                self.editor_scroll = None;
-                self.model_list_scroll = None;
-            }
-            Some(ConfigEdit::ExtensionDrawer(drawer)) => {
-                drawer.move_down();
-                self.editor_scroll = None;
-            }
-            Some(_) => {}
-            None if self.pane == ConfigPane::Rail => {
-                self.rail_index = (self.rail_index + 1) % ConfigPageId::ALL.len();
-                self.rail_scroll = None;
-                if !matches!(self.route, ConfigRoute::Hub) {
-                    self.route = ConfigRoute::Page(self.active_rail_page());
-                    self.reset_scroll_offsets();
-                    self.rebuild_items(0);
-                } else {
-                    self.body_scroll = None;
-                    self.sync_hub_selection_to_rail();
-                }
-            }
-            None => {
-                self.selection.move_down();
-                self.body_scroll = None;
-            }
-        }
-    }
-
-    pub fn move_page_up(&mut self) {
-        match &mut self.edit {
-            Some(ConfigEdit::ModelProtocolChoice { selection, .. }) => {
-                selection.move_page_up(8);
-                self.editor_scroll = None;
-            }
-            Some(ConfigEdit::ModelEffort(picker)) => {
-                picker.move_page_up();
-                self.editor_scroll = None;
-                self.model_list_scroll = None;
-            }
-            Some(_) => {}
-            None if self.pane == ConfigPane::Rail => {
-                self.rail_index = 0;
-                self.rail_scroll = None;
-                if !matches!(self.route, ConfigRoute::Hub) {
-                    self.route = ConfigRoute::Page(self.active_rail_page());
-                    self.reset_scroll_offsets();
-                    self.rebuild_items(0);
-                } else {
-                    self.body_scroll = None;
-                    self.sync_hub_selection_to_rail();
-                }
-            }
-            None => {
-                self.selection.move_page_up(8);
-                self.body_scroll = None;
-            }
-        }
-    }
-
-    pub fn move_page_down(&mut self) {
-        match &mut self.edit {
-            Some(ConfigEdit::ModelProtocolChoice { selection, .. }) => {
-                selection.move_page_down(8);
-                self.editor_scroll = None;
-            }
-            Some(ConfigEdit::ModelEffort(picker)) => {
-                picker.move_page_down();
-                self.editor_scroll = None;
-                self.model_list_scroll = None;
-            }
-            Some(_) => {}
-            None if self.pane == ConfigPane::Rail => {
-                self.rail_index = ConfigPageId::ALL.len().saturating_sub(1);
-                self.rail_scroll = None;
-                if !matches!(self.route, ConfigRoute::Hub) {
-                    self.route = ConfigRoute::Page(self.active_rail_page());
-                    self.reset_scroll_offsets();
-                    self.rebuild_items(0);
-                } else {
-                    self.body_scroll = None;
-                    self.sync_hub_selection_to_rail();
-                }
-            }
-            None => {
-                self.selection.move_page_down(8);
-                self.body_scroll = None;
-            }
-        }
-    }
-
-    pub fn move_home(&mut self) {
-        if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut self.edit {
-            drawer.move_home();
-            self.editor_scroll = None;
-            return;
-        }
-        if self.edit.is_some() {
-            return;
-        }
-        if self.pane == ConfigPane::Rail {
-            self.rail_index = 0;
-            self.rail_scroll = None;
-            if !matches!(self.route, ConfigRoute::Hub) {
-                self.route = ConfigRoute::Page(self.active_rail_page());
-                self.reset_scroll_offsets();
-                self.rebuild_items(0);
-            } else {
-                self.body_scroll = None;
-                self.sync_hub_selection_to_rail();
-            }
+    fn show_rail_page(&mut self, index: usize) {
+        self.rail_index = index;
+        self.rail_scroll = None;
+        self.body_scroll = None;
+        if self.route == ConfigRoute::Hub {
+            self.selection.select_position(index);
         } else {
-            self.selection.select_position(0);
-            self.body_scroll = None;
+            self.open_page(self.active_rail_page());
         }
     }
 
-    pub fn move_end(&mut self) {
-        if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut self.edit {
-            drawer.move_end();
-            self.editor_scroll = None;
-            return;
-        }
-        if self.edit.is_some() {
-            return;
-        }
-        if self.pane == ConfigPane::Rail {
-            self.rail_index = ConfigPageId::ALL.len().saturating_sub(1);
-            self.rail_scroll = None;
-            if !matches!(self.route, ConfigRoute::Hub) {
-                self.route = ConfigRoute::Page(self.active_rail_page());
-                self.reset_scroll_offsets();
-                self.rebuild_items(0);
-            } else {
-                self.body_scroll = None;
-                self.sync_hub_selection_to_rail();
-            }
-        } else {
-            let last = self.selection.len().saturating_sub(1);
-            self.selection.select_position(last);
-            self.body_scroll = None;
-        }
-    }
-
-    pub fn step_left(&mut self) -> super::model::ConfigOutcome {
-        match &mut self.edit {
-            Some(ConfigEdit::ModelEffort(picker)) => {
-                picker.step_effort_left();
-                super::model::ConfigOutcome::None
-            }
-            Some(ConfigEdit::ExtensionDrawer(drawer)) => {
-                drawer.step_value(false);
-                super::model::ConfigOutcome::None
-            }
-            Some(_) => super::model::ConfigOutcome::None,
-            None => {
-                if self.inline_choice.is_some() {
-                    return super::model::ConfigOutcome::None;
-                }
-                if self.pane == ConfigPane::Body && !matches!(self.route, ConfigRoute::Hub) {
-                    if let Some(outcome) = self.step_choice_value(false) {
-                        return outcome;
-                    }
-                    self.pane = ConfigPane::Rail;
-                }
-                super::model::ConfigOutcome::None
-            }
-        }
-    }
-
-    pub fn step_right(&mut self) -> super::model::ConfigOutcome {
-        match &mut self.edit {
-            Some(ConfigEdit::ModelEffort(picker)) => {
-                picker.step_effort_right();
-                super::model::ConfigOutcome::None
-            }
-            Some(ConfigEdit::ExtensionDrawer(drawer)) => {
-                drawer.step_value(true);
-                super::model::ConfigOutcome::None
-            }
-            Some(_) => super::model::ConfigOutcome::None,
-            None => {
-                if self.inline_choice.is_some() {
-                    return super::model::ConfigOutcome::None;
-                }
-                if self.pane == ConfigPane::Body
-                    && !matches!(self.route, ConfigRoute::Hub)
-                    && let Some(outcome) = self.step_choice_value(true)
-                {
-                    return outcome;
-                }
-                if self.pane == ConfigPane::Rail {
-                    let page = self.active_rail_page();
-                    self.route = ConfigRoute::Page(page);
-                    self.pane = ConfigPane::Body;
-                    self.reset_scroll_offsets();
-                    self.rebuild_items(0);
-                }
-                super::model::ConfigOutcome::None
-            }
-        }
-    }
-
-    pub fn select_rail_page(&mut self, index: usize, is_split: bool) {
-        self.rail_index = index.min(ConfigPageId::ALL.len().saturating_sub(1));
-        let page = self.active_rail_page();
+    pub(super) fn open_page(&mut self, page: ConfigPageId) {
+        self.rail_index = page_index(page);
         self.route = ConfigRoute::Page(page);
-        let _ = is_split;
-        self.pane = ConfigPane::Body;
         self.reset_scroll_offsets();
         self.rebuild_items(0);
+    }
+
+    pub fn step_value(&mut self, forward: bool) -> ConfigOutcome {
+        if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut self.edit {
+            drawer.step_value(forward);
+            return ConfigOutcome::None;
+        }
+        if self.edit.is_some() || self.inline_choice.is_some() {
+            return ConfigOutcome::None;
+        }
+        match self.pane {
+            ConfigPane::Rail if forward => self.focus_body(),
+            ConfigPane::Rail => {}
+            ConfigPane::Body if self.route == ConfigRoute::Hub => {}
+            ConfigPane::Body => match self.step_choice_value(forward) {
+                Some(outcome) => return outcome,
+                None if !forward => self.pane = ConfigPane::Rail,
+                None => {}
+            },
+        }
+        ConfigOutcome::None
+    }
+
+    pub fn select_rail_page(&mut self, index: usize) {
+        self.rail_index = index.min(ConfigPageId::ALL.len().saturating_sub(1));
+        self.open_page(self.active_rail_page());
+        self.pane = ConfigPane::Body;
     }
 
     pub fn cycle_page(&mut self, forward: bool, is_split: bool) {
-        if self.edit.is_some() {
-            return;
-        }
-        let count = ConfigPageId::ALL.len();
-        self.rail_index = if forward {
-            (self.rail_index + 1) % count
-        } else {
-            self.rail_index.checked_sub(1).unwrap_or(count - 1)
-        };
-        self.route = ConfigRoute::Page(self.active_rail_page());
+        let movement = if forward { RowMove::Down } else { RowMove::Up };
+        self.rail_index = movement.applied(self.rail_index, ConfigPageId::ALL.len());
+        self.open_page(self.active_rail_page());
         if !is_split {
             self.pane = ConfigPane::Body;
         }
-        self.reset_scroll_offsets();
-        self.rebuild_items(0);
     }
 
     pub fn normalize_layout(&mut self, is_split: bool) {
-        if !is_split && !matches!(self.route, ConfigRoute::Hub) && self.pane == ConfigPane::Rail {
+        if !is_split && self.route != ConfigRoute::Hub {
             self.pane = ConfigPane::Body;
-        }
-    }
-
-    pub fn focus_rail(&mut self) {
-        if self.edit.is_none() {
-            self.pane = ConfigPane::Rail;
         }
     }
 
     pub fn focus_body(&mut self) {
-        if self.edit.is_none() {
-            if self.route == ConfigRoute::Hub {
-                self.route = ConfigRoute::Page(self.active_rail_page());
-                self.reset_scroll_offsets();
-                self.rebuild_items(0);
-            }
-            self.pane = ConfigPane::Body;
+        if self.route == ConfigRoute::Hub || self.pane == ConfigPane::Rail {
+            self.open_page(self.active_rail_page());
         }
+        self.pane = ConfigPane::Body;
+    }
+
+    pub fn show_error(&mut self, message: String) {
+        self.message = Some(message);
+        self.message_is_error = true;
+    }
+
+    pub fn show_message(&mut self, message: String) {
+        self.message = Some(message);
+        self.message_is_error = false;
     }
 
     pub(super) fn key_value(&self, key: &str) -> String {
@@ -433,7 +238,7 @@ impl ConfigSurface {
             .selectable_items
             .iter()
             .filter_map(|index| self.items.get(*index))
-            .map(|item| format!("{} {}", item.display_row(), item.description))
+            .map(|item| item.label.clone())
             .collect();
         let mut selection = Selection::new(labels);
         selection.select_position(preserve_pos);
@@ -462,26 +267,9 @@ impl ConfigSurface {
     pub fn set_model_list_scroll(&mut self, offset: usize) {
         self.model_list_scroll = Some(offset);
     }
-
-    pub(super) fn sync_hub_selection_to_rail(&mut self) {
-        if self.route != ConfigRoute::Hub {
-            return;
-        }
-        let target_page = self.active_rail_page();
-        if let Some(pos) = self.selection.visible().iter().position(|(idx, _)| {
-            self.selectable_items
-                .get(*idx)
-                .and_then(|item_index| self.items.get(*item_index))
-                .is_some_and(
-                    |item| matches!(item.action, ConfigItemAction::OpenPage(p) if p == target_page),
-                )
-        }) {
-            self.selection.select_position(pos);
-        }
-    }
 }
 
-pub(super) fn page_index(page: ConfigPageId) -> usize {
+fn page_index(page: ConfigPageId) -> usize {
     ConfigPageId::ALL
         .iter()
         .position(|candidate| *candidate == page)

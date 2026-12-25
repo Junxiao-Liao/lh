@@ -19,7 +19,7 @@ fn wait_for_file_command(go: &str, finished: &str) -> String {
 
 fn open_extensions_page(pty: &mut Pty) {
     pty.write("/config\r").unwrap();
-    wait_for(pty, "Model & Effort Cascade");
+    wait_for(pty, "› config");
     pty.write("\t\t\t\t").unwrap();
     wait_for(pty, "Add your own extension");
 }
@@ -32,7 +32,7 @@ fn turn_off_last_extension(pty: &mut Pty) -> String {
         |s| {
             s.contains("(project)")
                 && s.lines()
-                    .any(|line| line.contains("mockweb") && line.contains("[off]"))
+                    .any(|line| line.contains("mockweb") && line.contains("○ off"))
         },
         "the switched off extension",
     )
@@ -40,7 +40,7 @@ fn turn_off_last_extension(pty: &mut Pty) -> String {
 
 fn close_config(pty: &mut Pty) {
     pty.write("\x1b").unwrap();
-    wait_for(pty, "enter open");
+    wait_for(pty, "▶ Extensions");
     pty.write("\x1b").unwrap();
     wait_for_screen(pty, |s| !s.contains("› config"), "config closes");
 }

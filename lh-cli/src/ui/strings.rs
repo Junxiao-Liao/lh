@@ -1,4 +1,3 @@
-pub(crate) const FORM_OPTIONAL: &str = "ui.form_optional";
 pub(crate) const FORM_DEFAULT: &str = "ui.form_default";
 pub(crate) const CHARS_COUNT: &str = "ui.chars_count";
 pub(crate) const FORM_HINT_FIELDS: &str = "ui.form_hint_fields";
@@ -8,6 +7,9 @@ pub(crate) const FORM_HINT_NEXT: &str = "ui.form_hint_next";
 pub(crate) const FORM_HINT_SELECT: &str = "ui.form_hint_select";
 pub(crate) const FORM_HINT_BACK: &str = "ui.form_hint_back";
 pub(crate) const FORM_REQUIRED_ERROR: &str = "ui.form_required_error";
+pub(crate) const SEARCH: &str = "ui.search";
+pub(crate) const NO_MATCH: &str = "ui.no_match";
+pub(crate) const SCOPE: &str = "ui.scope";
+pub(crate) const SCOPE_PROJECT: &str = "ui.scope_project";
+pub(crate) const SCOPE_GLOBAL: &str = "ui.scope_global";
 pub(crate) const CANCEL: &str = "ui.cancel";
-pub(crate) const ACTIVE_BADGE: &str = "ui.active_badge";
-pub(crate) const SHOWING_RANGE: &str = "ui.showing_range";

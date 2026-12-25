@@ -1,3 +1,4 @@
+use lh_core::api::config::WriteScope;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -9,11 +10,12 @@ use ratatui::{
 use crate::theme::Theme;
 
 use super::{
-    Callout, ScrollbarMetrics, ScrollbarState,
+    Callout, KeyHint, OverlayInputMetrics, ScrollbarMetrics, ScrollbarState,
     glyphs::{CRUMB_SEP, HAIRLINE},
     hit_map::HitMap,
     panel::register_box_line_regions,
-    render_callout, render_scrollbar,
+    register_action_bar_keys, register_scope_chips, render_action_bar_with_hits, render_callout,
+    render_scope_chips, render_scrollbar,
     text::{display_width, truncate_spans_ellipsis},
 };
 
@@ -32,6 +34,86 @@ pub struct ScreenRenderMetrics {
     pub scrollbar: Option<ScrollbarMetrics>,
     pub title_row_y: u16,
     pub bottom_row_y: u16,
+}
+
+#[derive(Clone, Copy)]
+pub struct ScreenWithInput {
+    pub input: Option<OverlayInputMetrics>,
+    pub screen: ScreenRenderMetrics,
+}
+
+pub fn draw_empty_screen(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    breadcrumbs: &[&str],
+    key_hints: &[(&'static str, String)],
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) -> ScreenRenderMetrics {
+    draw_empty_screen_with_chips(
+        frame,
+        area,
+        (breadcrumbs, Vec::new()),
+        key_hints,
+        theme,
+        hit_map,
+    )
+}
+
+pub fn draw_empty_screen_with_chips(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    (breadcrumbs, right_chips): (&[&str], Vec<Span<'static>>),
+    key_hints: &[(&'static str, String)],
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) -> ScreenRenderMetrics {
+    let hints: Vec<KeyHint<'_>> = key_hints
+        .iter()
+        .map(|(key, label)| KeyHint { key, label })
+        .collect();
+    let action_bar = render_action_bar_with_hits(&hints, area.width as usize, theme);
+    let metrics = render_screen_with_metrics_hits(
+        frame,
+        area,
+        ScreenFrame {
+            breadcrumbs,
+            right_chips,
+            body: Vec::new(),
+            callout: None,
+            bottom_line: action_bar.line.clone(),
+            scroll: 0,
+        },
+        theme,
+        hit_map,
+    );
+    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
+    metrics
+}
+
+pub fn draw_empty_screen_with_scope(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    (breadcrumbs, scope): (&[&str], WriteScope),
+    key_hints: &[(&'static str, String)],
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) -> ScreenRenderMetrics {
+    let chips = render_scope_chips(scope, theme);
+    let screen = draw_empty_screen_with_chips(
+        frame,
+        area,
+        (breadcrumbs, chips.spans.clone()),
+        key_hints,
+        theme,
+        hit_map,
+    );
+    let title = build_breadcrumb_spans(breadcrumbs, theme);
+    if let Some(start) = title_row_right_start(&title, &chips.spans, area.width as usize) {
+        let x = area.x.saturating_add(start as u16);
+        register_scope_chips(&chips, x, screen.title_row_y, hit_map);
+    }
+    screen
 }
 
 pub fn render_screen(frame: &mut Frame<'_>, area: Rect, screen: ScreenFrame<'_>, theme: &Theme) {
@@ -130,7 +212,7 @@ fn render_screen_inner(
             bottom_row_y,
         };
     }
-    render_hairline_row(frame, Rect::new(area.x, area.y + 1, area.width, 1), theme);
+    render_hairline(frame, Rect::new(area.x, area.y + 1, area.width, 1), theme);
 
     if area.height == 2 {
         return ScreenRenderMetrics {
@@ -155,7 +237,7 @@ fn render_screen_inner(
 
     let bottom_y = area.y + area.height - 1;
     let bottom_rule_y = bottom_y - 1;
-    render_hairline_row(
+    render_hairline(
         frame,
         Rect::new(area.x, bottom_rule_y, area.width, 1),
         theme,
@@ -205,7 +287,7 @@ pub(super) fn clear_surface(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
     }
 }
 
-pub(super) fn render_hairline_row(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+pub fn render_hairline(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
     let line = Line::from(Span::styled(
         HAIRLINE.repeat(area.width as usize),
         Style::default().fg(theme.border),

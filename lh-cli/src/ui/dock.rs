@@ -13,7 +13,7 @@ use super::{
     panel::register_box_line_regions,
     render_scrollbar,
     screen::{
-        MiddleAreaSpec, ScreenRenderMetrics, clear_surface, compose_title_row, render_hairline_row,
+        MiddleAreaSpec, ScreenRenderMetrics, clear_surface, compose_title_row, render_hairline,
         render_middle_with_callout,
     },
 };
@@ -62,7 +62,7 @@ pub fn render_dock_frame(
         };
     }
     clear_surface(frame, area, theme);
-    render_hairline_row(frame, Rect::new(area.x, area.y, area.width, 1), theme);
+    render_hairline(frame, Rect::new(area.x, area.y, area.width, 1), theme);
 
     let bottom_row_y = area.y + area.height - 1;
     if area.height == 1 {
@@ -88,7 +88,7 @@ pub fn render_dock_frame(
         };
     }
     if area.height == 3 {
-        render_hairline_row(frame, Rect::new(area.x, area.y + 2, area.width, 1), theme);
+        render_hairline(frame, Rect::new(area.x, area.y + 2, area.width, 1), theme);
         return ScreenRenderMetrics {
             body_area: Rect::new(area.x, area.y + 2, area.width, 0),
             scrollbar: None,
@@ -103,7 +103,7 @@ pub fn render_dock_frame(
         Paragraph::new(dock.bottom_line),
         Rect::new(area.x, action_y, area.width, 1),
     );
-    render_hairline_row(
+    render_hairline(
         frame,
         Rect::new(area.x, bottom_rule_y, area.width, 1),
         theme,
@@ -150,7 +150,7 @@ pub fn render_dock_with_pinned(
         dragging_scrollbar,
     } = dock;
     clear_surface(frame, area, theme);
-    render_hairline_row(frame, Rect::new(area.x, area.y, area.width, 1), theme);
+    render_hairline(frame, Rect::new(area.x, area.y, area.width, 1), theme);
     let title_row_y = area.y + 1;
     let bottom_row_y = area.y + area.height - 1;
     if area.height >= 2 {
@@ -159,7 +159,7 @@ pub fn render_dock_with_pinned(
             Paragraph::new(title_line),
             Rect::new(area.x, title_row_y, area.width, 1),
         );
-        render_hairline_row(frame, Rect::new(area.x, bottom_row_y, area.width, 1), theme);
+        render_hairline(frame, Rect::new(area.x, bottom_row_y, area.width, 1), theme);
     }
     if area.height >= 3 {
         frame.render_widget(

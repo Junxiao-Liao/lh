@@ -1,10 +1,6 @@
 use lh_core::api::config::WriteScope;
 
-use crate::{
-    config::GrantEntry,
-    login::CustomProviderSpec,
-    models::{ModelPickerTarget, ModelSlot},
-};
+use crate::{config::GrantEntry, login::CustomProviderSpec};
 
 #[derive(Clone, Debug)]
 pub enum Effect {
@@ -20,32 +16,10 @@ pub enum Effect {
     },
     NewSession,
     WriteConfig {
-        key: String,
-        value: String,
-        scope: WriteScope,
-    },
-    WriteConfigMany {
-        entries: Vec<(String, String)>,
-        scope: WriteScope,
-    },
-    WriteSetting {
-        key: String,
-        value: String,
-        scope: WriteScope,
-    },
-    WriteSettingMany {
         entries: Vec<(String, String)>,
         scope: WriteScope,
     },
     ResetConfig {
-        key: String,
-        scope: WriteScope,
-    },
-    ResetConfigMany {
-        keys: Vec<String>,
-        scope: WriteScope,
-    },
-    ResetSettingMany {
         keys: Vec<String>,
         scope: WriteScope,
     },
@@ -88,17 +62,7 @@ pub enum Effect {
         scope: WriteScope,
     },
     LoadModels {
-        target: ModelPickerTarget,
         provider_filter: Option<String>,
-        scope: WriteScope,
-        focus_effort: bool,
-    },
-    LoadConfigModelSlot {
-        slot: ModelSlot,
-        scope: WriteScope,
-    },
-    LoadOnboardingModels {
-        scope: WriteScope,
     },
     LoadSessions,
     LoadConfig(Option<super::state::ConfigOpenTarget>),

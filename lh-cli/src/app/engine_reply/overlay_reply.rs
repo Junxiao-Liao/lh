@@ -8,7 +8,9 @@ use crate::{
     },
     approval::ApprovalView,
     composer::MenuKind,
+    dynamic_workflows::DynamicWorkflowFlow,
     question::QuestionView,
+    subtask::SubtaskFlow,
     user_requests::UserRequest,
 };
 
@@ -77,28 +79,33 @@ fn agents_loaded(
     agents: Vec<lh_core::api::agents::CatalogEntry>,
     direct_args: Option<String>,
 ) -> Vec<Effect> {
-    if let Some(args) = direct_args
-        && let Some((agent_name, task)) = split_first_token(&args)
-        && !task.is_empty()
-        && let Some(found) = agents
+    let mut flow = SubtaskFlow::new(agents);
+    if let Some((name, task)) = direct_args.as_deref().and_then(split_first_token) {
+        let agent = flow
+            .agents
             .iter()
-            .find(|entry| entry.name.eq_ignore_ascii_case(agent_name))
-    {
-        if !found.enabled {
-            state.set_toast(
-                t!("subtask.disabled", agent = found.name.as_str()),
-                ToastKind::Warning,
-            );
-            return Vec::new();
+            .find(|agent| agent.name.eq_ignore_ascii_case(name))
+            .cloned();
+        match agent {
+            None => flow.list.search_for(name),
+            Some(agent) if !agent.enabled => {
+                state.set_toast(
+                    t!("subtask.disabled", agent = agent.name.as_str()),
+                    ToastKind::Warning,
+                );
+                return Vec::new();
+            }
+            Some(agent) if task.is_empty() => flow.choose(&agent.name),
+            Some(agent) => {
+                return vec![Effect::RunSubtask {
+                    session: state.active_id.clone(),
+                    agent: agent.name,
+                    task: task.to_owned(),
+                }];
+            }
         }
-        let session = state.active_id.clone();
-        return vec![Effect::RunSubtask {
-            session,
-            agent: found.name.clone(),
-            task: task.to_owned(),
-        }];
     }
-    state.push_overlay(Overlay::Subtask(crate::subtask::SubtaskFlow::new(agents)));
+    state.push_overlay(Overlay::Subtask(flow));
     Vec::new()
 }
 
@@ -107,24 +114,26 @@ fn dynamic_workflows_loaded(
     files: Vec<lh_core::api::dynamic_workflows::DynamicWorkflowFile>,
     direct_args: Option<String>,
 ) -> Vec<Effect> {
-    if let Some(args) = direct_args
-        && let Some((name, rest)) = split_first_token(&args)
-        && let Some(found) = files
+    let mut flow = DynamicWorkflowFlow::new(files);
+    if let Some((name, arguments)) = direct_args.as_deref().and_then(split_first_token) {
+        match flow
+            .files
             .iter()
             .find(|file| file.name.eq_ignore_ascii_case(name))
-    {
-        let session = state.active_id.clone();
-        return vec![Effect::RunDynamicWorkflow {
-            session,
-            name: found.name.clone(),
-            path: found.path.clone(),
-            origin: found.origin,
-            arguments: rest.to_owned(),
-        }];
+        {
+            Some(file) => {
+                return vec![Effect::RunDynamicWorkflow {
+                    session: state.active_id.clone(),
+                    name: file.name.clone(),
+                    path: file.path.clone(),
+                    origin: file.origin,
+                    arguments: arguments.to_owned(),
+                }];
+            }
+            None => flow.list.search_for(name),
+        }
     }
-    state.push_overlay(Overlay::DynamicWorkflow(
-        crate::dynamic_workflows::DynamicWorkflowFlow::new(files),
-    ));
+    state.push_overlay(Overlay::DynamicWorkflow(flow));
     Vec::new()
 }
 

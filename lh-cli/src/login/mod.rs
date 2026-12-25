@@ -11,8 +11,10 @@ pub use custom_provider::{
     CustomProviderForm, CustomProviderPlan, CustomProviderSpec, plan_custom_provider,
 };
 pub use custom_provider_io::write_custom_provider;
-pub use flow::{LoginContinuation, LoginFlow, LoginOutcome, LoginStage, ProviderChoice};
-pub use render::{LoginDrawSpec, LoginOverlayRender, draw_login_screen};
+pub use flow::{
+    LoginContinuation, LoginFlow, LoginOutcome, LoginStage, ProviderChoice, ProviderConnection,
+};
+pub use render::{LoginDrawSpec, draw_login_screen};
 pub use store::{
     begin_subscription, complete_subscription, present, remove, saved_tokens, store_api_key,
 };

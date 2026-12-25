@@ -5,8 +5,9 @@ use crate::{
     composer::Editor,
     config::{
         extension_drawer::{ExtensionConfigApply, ExtensionDrawerState},
-        model::{ConfigEdit, ConfigItemAction, ConfigOutcome, ConfigPane, ConfigRoute},
-        surface::{ConfigSurface, page_index},
+        model::{ConfigEdit, ConfigItemAction, ConfigOutcome},
+        number_settings::NumberSetting,
+        surface::ConfigSurface,
     },
 };
 
@@ -16,20 +17,12 @@ impl ConfigSurface {
             ConfigItemAction::SectionHeader
             | ConfigItemAction::InfoOnly
             | ConfigItemAction::SelectOnly => ConfigOutcome::None,
-            ConfigItemAction::OpenPage(page) => {
-                self.route = ConfigRoute::Page(page);
-                self.rail_index = page_index(page);
-                self.pane = ConfigPane::Body;
-                self.reset_scroll_offsets();
-                self.rebuild_items(0);
-                ConfigOutcome::None
-            }
             ConfigItemAction::ToggleBool { key, current } => ConfigOutcome::Write {
                 key,
                 value: if current { "false" } else { "true" }.to_owned(),
                 scope: self.target_scope,
             },
-            ConfigItemAction::PickChoice { key, options, .. } => {
+            ConfigItemAction::PickChoice { key, options } => {
                 self.open_inline_choice(key, options);
                 ConfigOutcome::None
             }
@@ -43,17 +36,22 @@ impl ConfigSurface {
             }
             ConfigItemAction::AddModelProtocolOverride => {
                 let mut editor = Editor::new();
-                let current_primary = self.key_value("model");
-                if !current_primary.trim().is_empty() {
-                    editor.set_text(current_primary.trim());
-                }
+                editor.set_text(self.key_value("model").trim());
+                editor.select_whole_text();
                 self.edit = Some(ConfigEdit::NewModelProtocol { editor });
                 ConfigOutcome::None
             }
-            ConfigItemAction::EditText { key, label } => {
+            ConfigItemAction::EditText { key } => {
                 let mut editor = Editor::new();
-                editor.set_text(&self.key_value(&key));
-                self.edit = Some(ConfigEdit::Value { key, label, editor });
+                let stored = self.key_value(&key);
+                match NumberSetting::of(&key) {
+                    Some(setting) => {
+                        editor.set_text(&setting.editable(&stored));
+                        editor.select_whole_text();
+                    }
+                    None => editor.set_text(&stored),
+                }
+                self.edit = Some(ConfigEdit::Value { key, editor });
                 ConfigOutcome::None
             }
             ConfigItemAction::ToggleToolInList {
@@ -88,7 +86,6 @@ impl ConfigSurface {
                         &self.snapshot.mcp_servers,
                     );
                     drawer.enabled = true;
-                    drawer.refresh_validation_note();
                     self.editor_scroll = None;
                     self.edit = Some(ConfigEdit::ExtensionDrawer(Box::new(drawer)));
                     return ConfigOutcome::None;

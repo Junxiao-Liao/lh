@@ -26,7 +26,12 @@ impl FormDialog {
                 FormControl::Text { .. } => FormFieldState::Text {
                     editor: Editor::new(),
                 },
-                FormControl::Choice { .. } => FormFieldState::Choice { selected: 0 },
+                FormControl::Choice { options, .. } => FormFieldState::Choice {
+                    selected: options
+                        .iter()
+                        .position(|option| Some(&option.value) == field.default.as_ref())
+                        .unwrap_or(0),
+                },
                 FormControl::MultiToggle { options } => FormFieldState::MultiToggle {
                     enabled: vec![false; options.len()],
                     cursor: 0,

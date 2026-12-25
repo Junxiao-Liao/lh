@@ -16,7 +16,6 @@ pub struct TreeState {
     pub roots: Vec<usize>,
     pub active_leaf: Option<EntryOrdinal>,
     pub filter: TreeFilterMode,
-    pub search_active: bool,
     pub search_editor: Editor,
     pub folded: BTreeSet<EntryOrdinal>,
     pub rows: Vec<FlatTreeRow>,
@@ -46,7 +45,6 @@ impl TreeState {
             roots,
             active_leaf,
             filter: TreeFilterMode::Default,
-            search_active: false,
             search_editor: Editor::new(),
             folded,
             rows,
@@ -142,16 +140,7 @@ impl TreeState {
         }
     }
 
-    pub fn start_search(&mut self) {
-        self.search_active = true;
-    }
-
-    pub fn confirm_search(&mut self) {
-        self.search_active = false;
-    }
-
     pub fn clear_search(&mut self) {
-        self.search_active = false;
         self.search_editor.clear();
         self.sync_search();
     }

@@ -1,28 +1,27 @@
-use lh_core::api::dynamic_workflows::DynamicWorkflowFile;
+use lh_core::api::dynamic_workflows::{DynamicWorkflowFile, DynamicWorkflowOrigin};
 
-use crate::{composer::Editor, selection::Selection};
+use super::strings;
+use crate::{
+    composer::Editor,
+    keymap::Action,
+    search_list::{SearchList, edit_text},
+    terminal::Key,
+    ui::tr,
+};
 
-pub enum DynamicWorkflowStage {
-    SelectDynamicWorkflow {
-        selection: Selection,
-        files: Vec<DynamicWorkflowFile>,
-        filter_editor: Editor,
-    },
-    EnterArguments {
-        file: DynamicWorkflowFile,
-        editor: Editor,
-    },
+pub struct DynamicWorkflowArguments {
+    pub file: DynamicWorkflowFile,
+    pub editor: Editor,
 }
 
 pub struct DynamicWorkflowFlow {
-    pub stage: DynamicWorkflowStage,
-    pub message: Option<String>,
-    pub scroll_offset: Option<usize>,
-    files_backup: Vec<DynamicWorkflowFile>,
+    pub files: Vec<DynamicWorkflowFile>,
+    pub list: SearchList,
+    pub arguments: Option<DynamicWorkflowArguments>,
 }
 
 pub enum DynamicWorkflowOutcome {
-    None,
+    Stay,
     Launch {
         file: DynamicWorkflowFile,
         arguments: String,
@@ -32,158 +31,70 @@ pub enum DynamicWorkflowOutcome {
 
 impl DynamicWorkflowFlow {
     pub fn new(files: Vec<DynamicWorkflowFile>) -> Self {
-        let selection = build_dynamic_workflow_selection(&files);
+        let labels = files
+            .iter()
+            .map(|file| format!("{} {}", file.name, origin_name(file.origin)))
+            .collect();
         Self {
-            stage: DynamicWorkflowStage::SelectDynamicWorkflow {
-                selection,
-                files: files.clone(),
-                filter_editor: Editor::new(),
+            files,
+            list: SearchList::new(labels),
+            arguments: None,
+        }
+    }
+
+    pub fn handle_key(&mut self, key: Key, action: Option<Action>) -> DynamicWorkflowOutcome {
+        match (&mut self.arguments, key) {
+            (None, Key::Esc) => DynamicWorkflowOutcome::Close,
+            (None, Key::Enter) => {
+                self.arguments = self
+                    .list
+                    .selection
+                    .selected_index()
+                    .and_then(|index| self.files.get(index))
+                    .map(|file| DynamicWorkflowArguments {
+                        file: file.clone(),
+                        editor: Editor::new(),
+                    });
+                DynamicWorkflowOutcome::Stay
+            }
+            (None, _) => {
+                self.list.handle_key(key, action);
+                DynamicWorkflowOutcome::Stay
+            }
+            (Some(_), Key::Esc) => {
+                self.arguments = None;
+                DynamicWorkflowOutcome::Stay
+            }
+            (Some(arguments), Key::Enter) => DynamicWorkflowOutcome::Launch {
+                file: arguments.file.clone(),
+                arguments: arguments.editor.text(),
             },
-            message: None,
-            scroll_offset: None,
-            files_backup: files,
-        }
-    }
-
-    pub fn move_up(&mut self) {
-        if let DynamicWorkflowStage::SelectDynamicWorkflow { selection, .. } = &mut self.stage {
-            selection.move_up();
-            self.scroll_offset = None;
-        }
-    }
-
-    pub fn move_down(&mut self) {
-        if let DynamicWorkflowStage::SelectDynamicWorkflow { selection, .. } = &mut self.stage {
-            selection.move_down();
-            self.scroll_offset = None;
-        }
-    }
-
-    pub fn move_page_up(&mut self) {
-        if let DynamicWorkflowStage::SelectDynamicWorkflow { selection, .. } = &mut self.stage {
-            selection.move_page_up(8);
-            self.scroll_offset = None;
-        }
-    }
-
-    pub fn move_page_down(&mut self) {
-        if let DynamicWorkflowStage::SelectDynamicWorkflow { selection, .. } = &mut self.stage {
-            selection.move_page_down(8);
-            self.scroll_offset = None;
-        }
-    }
-
-    pub fn input(&mut self, text: &str) {
-        match &mut self.stage {
-            DynamicWorkflowStage::SelectDynamicWorkflow {
-                selection,
-                filter_editor,
-                ..
-            } => {
-                filter_editor.insert(text);
-                selection.set_filter(&filter_editor.text());
-                self.scroll_offset = None;
-            }
-            DynamicWorkflowStage::EnterArguments { editor, .. } => {
-                editor.insert(text);
+            (Some(arguments), _) => {
+                edit_text(&mut arguments.editor, key, action);
+                DynamicWorkflowOutcome::Stay
             }
         }
     }
 
-    pub fn backspace(&mut self) {
-        match &mut self.stage {
-            DynamicWorkflowStage::SelectDynamicWorkflow {
-                selection,
-                filter_editor,
-                ..
-            } => {
-                filter_editor.backspace();
-                selection.set_filter(&filter_editor.text());
-                self.scroll_offset = None;
-            }
-            DynamicWorkflowStage::EnterArguments { editor, .. } => {
-                editor.backspace();
-            }
+    pub fn paste(&mut self, text: &str) {
+        match &mut self.arguments {
+            Some(arguments) => arguments.editor.insert(text),
+            None => self.list.paste(text),
         }
     }
 
-    pub fn sync_filter(&mut self) {
-        if let DynamicWorkflowStage::SelectDynamicWorkflow {
-            selection,
-            filter_editor,
-            ..
-        } = &mut self.stage
-        {
-            let text = filter_editor.text();
-            if selection.filter() != text {
-                selection.set_filter(&text);
-                self.scroll_offset = None;
-            }
-        }
-    }
-
-    pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
-        match &mut self.stage {
-            DynamicWorkflowStage::SelectDynamicWorkflow { filter_editor, .. } => {
-                Some(filter_editor)
-            }
-            DynamicWorkflowStage::EnterArguments { editor, .. } => Some(editor),
-        }
-    }
-
-    pub fn set_scroll(&mut self, offset: usize) {
-        self.scroll_offset = Some(offset);
-    }
-
-    pub fn confirm(&mut self) -> DynamicWorkflowOutcome {
-        self.message = None;
-        match &mut self.stage {
-            DynamicWorkflowStage::SelectDynamicWorkflow {
-                selection, files, ..
-            } => {
-                let Some(index) = selection.selected_index() else {
-                    return DynamicWorkflowOutcome::None;
-                };
-                let Some(file) = files.get(index) else {
-                    return DynamicWorkflowOutcome::None;
-                };
-                self.stage = DynamicWorkflowStage::EnterArguments {
-                    file: file.clone(),
-                    editor: Editor::new(),
-                };
-                self.scroll_offset = None;
-                DynamicWorkflowOutcome::None
-            }
-            DynamicWorkflowStage::EnterArguments { file, editor } => {
-                DynamicWorkflowOutcome::Launch {
-                    file: file.clone(),
-                    arguments: editor.text(),
-                }
-            }
-        }
-    }
-
-    pub fn cancel(&mut self) -> DynamicWorkflowOutcome {
-        match &self.stage {
-            DynamicWorkflowStage::SelectDynamicWorkflow { .. } => DynamicWorkflowOutcome::Close,
-            DynamicWorkflowStage::EnterArguments { .. } => {
-                self.message = None;
-                self.stage = DynamicWorkflowStage::SelectDynamicWorkflow {
-                    selection: build_dynamic_workflow_selection(&self.files_backup),
-                    files: self.files_backup.clone(),
-                    filter_editor: Editor::new(),
-                };
-                self.scroll_offset = None;
-                DynamicWorkflowOutcome::None
-            }
+    pub fn active_editor_mut(&mut self) -> &mut Editor {
+        match &mut self.arguments {
+            Some(arguments) => &mut arguments.editor,
+            None => &mut self.list.search,
         }
     }
 }
 
-fn build_dynamic_workflow_selection(files: &[DynamicWorkflowFile]) -> Selection {
-    let labels: Vec<String> = files
-        .iter()
-        .map(|file| format!("{} ({})", file.name, file.origin.as_str()))
-        .collect();
-    Selection::new(labels)
+pub(super) fn origin_name(origin: DynamicWorkflowOrigin) -> String {
+    tr(match origin {
+        DynamicWorkflowOrigin::Project => strings::ORIGIN_PROJECT,
+        DynamicWorkflowOrigin::User => strings::ORIGIN_USER,
+        DynamicWorkflowOrigin::Model => strings::ORIGIN_BUILTIN,
+    })
 }

@@ -5,6 +5,4 @@ mod strings;
 
 pub use list::load;
 pub use picker::{SessionPicker, title_line};
-pub use picker_render::{
-    SessionPickerDrawSpec, SessionPickerOverlayRender, draw_session_picker_screen,
-};
+pub use picker_render::{SessionPickerDrawSpec, draw_session_picker_screen};

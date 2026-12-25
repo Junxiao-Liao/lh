@@ -5,13 +5,15 @@ use rust_i18n::t;
 use super::{
     composer_input::queue_user_prompt_for_session,
     effect::Effect,
+    overlay_input::{open_reviewer_model, open_session_model},
     running_work::RunningWork,
     state::{AppState, ConfigOpenTarget, Overlay, ToastKind},
 };
 use crate::{
     commands,
     config::ConfigRoute,
-    models::{ModelPickerTarget, PickerContinuation},
+    login::{LoginContinuation, LoginFlow},
+    models::ModelEffortStage,
     modes::{self},
 };
 
@@ -60,7 +62,6 @@ pub(super) fn execute_command_with_typed(
         "config" => vec![Effect::LoadConfig(Some(ConfigOpenTarget {
             route: ConfigRoute::Hub,
             scope: WriteScope::Project,
-            onboarding_entry_page: None,
             status_message: None,
         }))],
         "skills" => {
@@ -81,13 +82,15 @@ pub(super) fn execute_command_with_typed(
         "tree" | "fork" | "plan" | "btw" | "context" | "export" | "compact" => {
             execute_session_command(state, command.name, args)
         }
-        "model" => open_model_picker(state, args, false),
+        "model" => open_session_model(state, args, ModelEffortStage::ChooseModel),
         "effort" => command_effort(state, args),
         "login" | "logout" => {
-            state.push_overlay(Overlay::Login(crate::login::LoginFlow::new(
-                state.providers.clone(),
-                command.name == "logout",
-            )));
+            let providers = state.providers.clone();
+            state.push_overlay(Overlay::Login(if command.name == "logout" {
+                LoginFlow::log_out(providers)
+            } else {
+                LoginFlow::log_in(providers, LoginContinuation::Close)
+            }));
             Vec::new()
         }
         "copy" => command_copy(state),
@@ -175,46 +178,10 @@ fn execute_session_command(state: &mut AppState, command: &str, args: &str) -> V
     }
 }
 
-fn open_model_picker(state: &mut AppState, args: &str, focus_effort: bool) -> Vec<Effect> {
-    let trimmed = args.trim();
-    let provider_filter = (!focus_effort && !trimmed.is_empty()).then(|| trimmed.to_owned());
-    let active_model = state
-        .active_session()
-        .map(|session| session.model.clone())
-        .filter(|model| model != rust_i18n::t!("app.no_model").as_ref() && !model.is_empty());
-    let provider_names: Vec<String> = state.providers.iter().map(|p| p.id.clone()).collect();
-    let target = ModelPickerTarget::SessionModel {
-        continuation: PickerContinuation::Close,
-    };
-    let stage = if focus_effort {
-        crate::models::ModelEffortStage::ChooseEffort
-    } else {
-        crate::models::ModelEffortStage::ChooseModel
-    };
-    state.push_overlay(Overlay::ModelEffort(Box::new(
-        crate::models::ModelEffortPicker::loading(crate::models::ModelPickerInit {
-            slot: crate::models::ModelSlot::Primary,
-            active_model,
-            inherited_summary: None,
-            initial_effort: state.thinking,
-            providers: provider_names,
-            scope: WriteScope::Project,
-            stage,
-            continuation: PickerContinuation::Close,
-        }),
-    )));
-    vec![Effect::LoadModels {
-        target,
-        provider_filter,
-        scope: WriteScope::Project,
-        focus_effort,
-    }]
-}
-
 fn command_effort(state: &mut AppState, args: &str) -> Vec<Effect> {
     let trimmed = args.trim();
     if trimmed.is_empty() {
-        return open_model_picker(state, "", true);
+        return open_session_model(state, "", ModelEffortStage::ChooseEffort);
     }
     if let Some((label, value)) = crate::models::parse_effort_arg(trimmed) {
         state.set_toast(
@@ -225,9 +192,8 @@ fn command_effort(state: &mut AppState, args: &str) -> Vec<Effect> {
             ),
             ToastKind::Success,
         );
-        vec![Effect::WriteSetting {
-            key: "thinking".to_owned(),
-            value,
+        vec![Effect::WriteConfig {
+            entries: vec![("thinking".to_owned(), value)],
             scope: WriteScope::Project,
         }]
     } else {
@@ -412,50 +378,15 @@ pub(super) fn cycle_mode(state: &mut AppState) -> Vec<Effect> {
     let current = ApprovalMode::parse(&state.mode).unwrap_or_default();
     let next = modes::next(current, is_bundled_variant());
     if next == ApprovalMode::Auto && !state.reviewer_model_configured {
-        return open_auto_reviewer_picker(state);
+        return open_reviewer_model(state);
     }
     vec![write_mode(state, next)]
 }
 
-fn open_auto_reviewer_picker(state: &mut AppState) -> Vec<Effect> {
-    let active_model = state
-        .active_session()
-        .map(|session| session.model.clone())
-        .filter(|model| model != rust_i18n::t!("app.no_model").as_ref() && !model.is_empty());
-    let inherited_summary = active_model.as_ref().map(|m| {
-        format!(
-            "{} · {}",
-            crate::models::short_model_name(m),
-            crate::models::effort_label(state.thinking)
-        )
-    });
-    let provider_names: Vec<String> = state.providers.iter().map(|p| p.id.clone()).collect();
-    let target = ModelPickerTarget::AutoModeReviewer;
-    let mut picker = crate::models::ModelEffortPicker::loading(crate::models::ModelPickerInit {
-        slot: crate::models::ModelSlot::Reviewer,
-        active_model: state.reviewer_model.clone().or(active_model),
-        inherited_summary,
-        initial_effort: state.thinking,
-        providers: provider_names,
-        scope: WriteScope::Project,
-        stage: crate::models::ModelEffortStage::ChooseModel,
-        continuation: PickerContinuation::EnterAutoMode,
-    });
-    picker.enable_auto_mode_skip();
-    state.push_overlay(Overlay::ModelEffort(Box::new(picker)));
-    vec![Effect::LoadModels {
-        target,
-        provider_filter: None,
-        scope: WriteScope::Project,
-        focus_effort: false,
-    }]
-}
-
 pub(crate) fn write_mode(state: &mut AppState, mode: ApprovalMode) -> Effect {
     state.set_toast(t!("modes.switched", mode = mode.as_str()), ToastKind::Info);
-    Effect::WriteSetting {
-        key: "approval.mode".to_owned(),
-        value: mode.as_str().to_owned(),
+    Effect::WriteConfig {
+        entries: vec![("approval.mode".to_owned(), mode.as_str().to_owned())],
         scope: WriteScope::Project,
     }
 }

@@ -80,14 +80,14 @@ pub(crate) fn rewind_to_alpha(pty: &mut Pty) {
     pty.write("/tree\r").unwrap();
     wait_for_screen(
         pty,
-        |screen| screen.contains("Conversation Tree") && screen.contains("BETA_REPLY"),
+        |screen| screen.contains("lh › tree") && screen.contains("BETA_REPLY"),
         "tree overlay before rewind",
     );
     pty.write("\x1b[A\x1b[A\r").unwrap();
     wait_for_screen(
         pty,
         |screen| {
-            !screen.contains("Conversation Tree")
+            !screen.contains("lh › tree")
                 && screen.contains("ALPHA_REPLY")
                 && !screen.contains("BETA_REPLY")
         },
@@ -141,12 +141,10 @@ pub(crate) fn spawn_reply_session(
 
 pub(crate) fn open_config(pty: &mut Pty) -> String {
     pty.write("/config\r").unwrap();
-    wait_for(pty, "Model & Effort Cascade")
+    wait_for(pty, "API format")
 }
 
-pub(crate) fn active_x(screen: &str) -> usize {
-    lh_e2e::pty::text_position(screen, "● active").map_or_else(
-        || panic!("missing active pane marker: {screen:?}"),
-        |(x, _)| x,
-    )
+pub(crate) fn focused_x(screen: &str) -> usize {
+    lh_e2e::pty::focused_pane_column(screen)
+        .unwrap_or_else(|| panic!("no pane has the focus border: {screen:?}"))
 }

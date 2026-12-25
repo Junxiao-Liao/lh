@@ -83,16 +83,6 @@ fn segment(option: &str, selected: bool, focused: bool, theme: &Theme) -> Span<'
     }
 }
 
-pub fn render_chip_group(
-    label: &str,
-    options: &[&str],
-    selected: usize,
-    toggle_key: Option<&str>,
-    theme: &Theme,
-) -> Vec<Span<'static>> {
-    render_chip_group_with_hits(label, options, selected, toggle_key, theme).spans
-}
-
 pub fn render_chip_group_with_hits(
     label: &str,
     options: &[&str],

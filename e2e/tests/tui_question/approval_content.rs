@@ -280,13 +280,13 @@ fn always_says_what_it_remembers_and_remembers_only_that() {
     pty.write("/config\r").unwrap();
     wait_for(&mut pty, "Approvals");
     pty.write("\x1b[B").unwrap();
-    let saved = wait_for(&mut pty, "Saved Grants & Trust");
+    let saved = wait_for(&mut pty, "Saved permissions");
     let row = line_containing(&saved, &format!("reading {}", first.display())).unwrap();
     assert!(row.contains("session"), "{row}");
     pty.write("\x1b[C").unwrap();
-    wait_for(&mut pty, "enter edit");
+    wait_for(&mut pty, "enter change");
     pty.write("\x1b[B").unwrap();
-    wait_for(&mut pty, &format!("│ reading {}", first.display()));
+    wait_for(&mut pty, &format!("▶ reading {}", first.display()));
 }
 
 #[test]

@@ -6,9 +6,7 @@ use lh_e2e::fixtures::{
     wait_for_new_session_id, wait_for_session_snapshot,
 };
 use lh_e2e::mock_llm::{GatedStreamingChatServer, MockChatServer};
-use lh_e2e::pty::{
-    status_line, visible, wait_for, wait_for_screen, write_command_once_input_settles,
-};
+use lh_e2e::pty::{status_line, wait_for, wait_for_screen, write_command_once_input_settles};
 
 use super::{create_branching_conversation, submit_prompt};
 
@@ -81,15 +79,11 @@ fn fork_and_clone_copy_the_full_tree_and_preserve_the_source() {
     write_command_once_input_settles(
         &mut pty,
         "/resume",
-        |s| visible(s).contains("showing1-3of3"),
+        |s| s.matches(" messages").count() == 3,
         "resume lists 3",
     );
     pty.write("\x1b[B\r").unwrap();
-    wait_for_screen(
-        &mut pty,
-        |s| !s.contains("type to filter sessions"),
-        "select session",
-    );
+    wait_for_screen(&mut pty, |s| !s.contains("lh › resume"), "select session");
 }
 
 #[test]
@@ -112,15 +106,15 @@ fn fork_preserves_compaction_boundaries_and_plan_entries_and_blocks_while_busy()
     );
     submit_prompt(&mut pty, "COMPACT_TWO_PROMPT", "BETA_LONG_REPLY");
     pty.write("/plan\r").unwrap();
-    wait_for(&mut pty, "Session Plan");
+    wait_for(&mut pty, "lh › plan");
     pty.write("aPLAN_KEEP\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| s.contains("PLAN_KEEP") && s.contains("plan - 0/1"),
+        |s| s.contains("PLAN_KEEP") && s.contains("0/1 done"),
         "plan saved",
     );
     pty.write("\x1b").unwrap();
-    wait_for_screen(&mut pty, |s| !s.contains("Session Plan"), "plan closed");
+    wait_for_screen(&mut pty, |s| !s.contains("lh › plan"), "plan closed");
     pty.write("/compact\r\r").unwrap();
     wait_for(&mut pty, "compacted · above summarized");
     let before_ids = fixture.session_ids();
@@ -221,12 +215,16 @@ fn verify_clone_isolates_grants() {
     let header = pty.screen_text().lines().next().unwrap().to_owned();
     assert!(header.contains("copy: "), "{header}");
     pty.write("/resume\r").unwrap();
-    let list = wait_for(&mut pty, "showing 1-2 of 2");
+    let list = wait_for_screen(
+        &mut pty,
+        |screen| screen.matches(" messages").count() == 2,
+        "both sessions",
+    );
     assert_eq!(list.matches("copy: ").count(), 1, "{list}");
     pty.write("\x1b").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| !screen.contains("showing 1-2 of 2"),
+        |screen| !screen.contains("lh › resume"),
         "the list of sessions is closed",
     );
     submit_prompt(&mut pty, "CLONE_FOLLOWUP", "CLONE_FOLLOWUP_REPLY");
@@ -294,9 +292,9 @@ fn verify_clone_read_only_child_session() {
     wait_for(&mut cp, "Quick Start");
     submit_prompt(&mut cp, "WARMUP_PROMPT", "WARMUP_REPLY");
     cp.write("/subtask\r").unwrap();
-    wait_for(&mut cp, "Choose Subagent");
+    wait_for(&mut cp, "lh › subtask");
     cp.write("\r").unwrap();
-    wait_for(&mut cp, "Task Prompt");
+    wait_for(&mut cp, "lh › subtask › explore");
     cp.write("READ_ONLY_CHILD_TASK\r").unwrap();
     let child_id = wait_for_child_session_id(&child_fx);
     let child_before = wait_for_session_snapshot(
