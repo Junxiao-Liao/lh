@@ -230,7 +230,7 @@ pub mod api {
             ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,
             SubagentSpawnAction, SubagentWriteAction, TaskReport, Termination, Tool,
             ToolCallContext, ToolPolicy, ToolRegistry, ToolResult, ToolRole, UnavailableAnswerer,
-            UnavailableAsker, Verdict, VerdictKind, verify_platform_shell,
+            UnavailableAsker, Verdict, VerdictKind, program_command_line, verify_platform_shell,
         };
     }
 }

@@ -213,6 +213,8 @@ fn always_says_what_it_remembers_and_remembers_only_that() {
         path
     };
     let (first, second) = (outside("first.txt"), outside("second.txt"));
+    let folder = fixture.base.join("folder");
+    fs::create_dir(&folder).unwrap();
     let read =
         |call_id: &str, path: &std::path::Path| tool_call(call_id, "read", json!({ "path": path }));
     let server = MockLlmServer::start(
@@ -220,6 +222,12 @@ fn always_says_what_it_remembers_and_remembers_only_that() {
             read("r1", &first),
             read("r2", &first),
             read("r3", &second),
+            read("r4", &folder),
+            tool_call(
+                "add",
+                "bash",
+                json!({ "command": "git add \"two words.txt\" 'a  b'" }),
+            ),
             final_text("Understood."),
         ],
         NEEDS_DECISION,
@@ -244,6 +252,25 @@ fn always_says_what_it_remembers_and_remembers_only_that() {
         "another file is asked for again",
     );
     assert!(!other.contains(&format!("always: reading {}", first.display())));
+    pty.write("\x1b").unwrap();
+    let directory = wait_for_screen(
+        &mut pty,
+        |text| text.contains("reading everything in") && text.contains("enter confirm"),
+        "a directory is granted with all it contains",
+    );
+    assert!(
+        directory.contains(&format!("in {}", folder.display())),
+        "{directory}"
+    );
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |text| {
+            text.contains("start with `git add 'two words.txt' 'a  b'`, in this project")
+                && text.contains("enter confirm")
+        },
+        "the arguments of a command keep their quotes",
+    );
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Understood.");
     assert!(tool_output(&server, "r1").contains("content of first.txt"));

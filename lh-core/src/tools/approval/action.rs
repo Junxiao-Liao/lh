@@ -170,7 +170,7 @@ fn command_resource(command: &str) -> String {
         .collect()
 }
 
-pub(crate) fn program_command_line(program: &str, args: &[String]) -> String {
+pub fn program_command_line(program: &str, args: &[String]) -> String {
     std::iter::once(program)
         .chain(args.iter().map(String::as_str))
         .map(quoted_word)
