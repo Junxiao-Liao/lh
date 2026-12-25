@@ -405,12 +405,13 @@ fn drain_readers(capture: &Mutex<OutputCapture>, pipes: u8) {
     if pipes == 0 {
         return;
     }
+    let exited_at = Instant::now();
     loop {
         let (closed, last_write) = match capture.lock() {
             Ok(capture) => (capture.closed_pipes(), capture.last_write()),
             Err(_) => break,
         };
-        if closed >= pipes || last_write.elapsed() >= OUTPUT_IDLE_GRACE {
+        if closed >= pipes || last_write.max(exited_at).elapsed() >= OUTPUT_IDLE_GRACE {
             break;
         }
         thread::sleep(Duration::from_millis(5));

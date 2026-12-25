@@ -1,7 +1,7 @@
 use std::fs;
 
 use lh_e2e::fixtures::{TestFixture, execute_statements, query_count};
-use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
+use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, tool_output};
 use serde_json::{Value, json};
 
 use super::install_auth_provider;
@@ -410,4 +410,32 @@ fn exec_events_carry_the_exit_code_of_a_command() {
         .find(|event: &Value| event["type"] == "tool" && event["phase"] == "completed")
         .unwrap();
     assert_eq!(finished["exit_code"], 3, "{finished}");
+}
+
+#[test]
+fn the_last_output_of_a_command_that_was_quiet_before_is_kept() {
+    let count = 12;
+    let command = |number: usize| json!({ "command": format!("sleep 0.3; echo LAST_{number}") });
+    let mut replies = (0..count)
+        .map(|number| MockTurnReply::ToolCall {
+            call_id: format!("quiet-{number}"),
+            name: "bash".to_owned(),
+            args: command(number),
+        })
+        .collect::<Vec<_>>();
+    replies.push(MockTurnReply::Text {
+        text: "all seen".to_owned(),
+        delay_ms: 0,
+    });
+    let server = MockLlmServer::start_texts(replies);
+    let fixture = TestFixture::new("exec-last-output");
+    fixture.suppress_official_extensions();
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model_blocking("mock/m1");
+    let run = fixture.run_exec(&["--allow-mutations", "run them"]);
+    assert!(run.status.success());
+    for number in 0..count {
+        let output = tool_output(&server, &format!("quiet-{number}"));
+        assert!(output.contains(&format!("LAST_{number}")), "{output}");
+    }
 }
