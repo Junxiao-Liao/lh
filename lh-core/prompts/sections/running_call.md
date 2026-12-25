@@ -1,1 +1,1 @@
-This call is still running; it has no result yet.
+This call has no result yet: it is still running, or lh ended while it ran.
