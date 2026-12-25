@@ -1,4 +1,4 @@
-use super::editor::Editor;
+use super::{editor::Editor, inline_view::inline_view};
 use crate::transcript::char_display_width;
 
 pub fn composer_cursor_at(
@@ -38,20 +38,9 @@ pub fn inline_cursor_at(
     prefix_cols: usize,
     rel_col: usize,
 ) -> usize {
-    let text = editor.text();
-    let chars: Vec<char> = text.chars().collect();
-    let cursor = editor.cursor().1.min(chars.len());
-    let display_chars: Vec<char> = if masked {
-        vec!['•'; chars.len()]
-    } else {
-        chars
-    };
-    let max_body = width.saturating_sub(prefix_cols + 2).max(10);
-    let view_start = cursor.saturating_sub(max_body.saturating_sub(1));
-    let view_end = (view_start + max_body).min(display_chars.len());
-    let visible = display_chars.get(view_start..view_end).unwrap_or_default();
+    let view = inline_view(editor, masked, width, prefix_cols);
     let body_col = rel_col.saturating_sub(prefix_cols);
-    view_start + col_to_char_offset(visible, body_col)
+    view.first + col_to_char_offset(&view.characters, body_col)
 }
 
 fn col_to_char_offset(chars: &[char], target_col: usize) -> usize {

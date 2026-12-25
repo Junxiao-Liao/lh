@@ -2,6 +2,8 @@
 
 #[path = "tui_screens/commands_and_files.rs"]
 mod commands_and_files;
+#[path = "tui_screens/forms.rs"]
+mod forms;
 #[path = "tui_screens/lists.rs"]
 mod lists;
 #[path = "tui_screens/settings.rs"]

@@ -7,7 +7,7 @@ use ratatui::{
 };
 
 use crate::{
-    composer::Editor,
+    composer::{Editor, inline_view},
     theme::Theme,
     transcript::display_width,
     ui::{HitMap, OverlayInputMetrics, PanelSpec, PanelTone, render_section_box},
@@ -90,31 +90,20 @@ pub fn render_input_line(
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    let text = editor.text();
-    let chars: Vec<char> = text.chars().collect();
-    let cursor = editor.cursor().1.min(chars.len());
-    let display_chars: Vec<char> = if masked {
-        vec!['•'; chars.len()]
+    let view = inline_view(editor, masked, width, display_width(prefix));
+    let (before, from_cursor) = view.characters.split_at(view.cursor);
+    let before: String = before.iter().collect();
+    let hint = placeholder
+        .filter(|_| editor.is_empty())
+        .unwrap_or_default();
+    let mut from_cursor = from_cursor.iter().copied().chain(hint.chars());
+    let under_cursor = from_cursor.next().unwrap_or(' ');
+    let after: String = from_cursor.collect();
+    let after_color = if hint.is_empty() {
+        theme.text_strong
     } else {
-        chars
+        theme.text_faint
     };
-    let max_body = width.saturating_sub(display_width(prefix) + 2).max(10);
-    let view_start = cursor.saturating_sub(max_body.saturating_sub(1));
-    let view_end = (view_start + max_body).min(display_chars.len());
-    let local_cursor = cursor.saturating_sub(view_start);
-    let visible = display_chars.get(view_start..view_end).unwrap_or(&[]);
-
-    let before: String = visible
-        .get(..local_cursor.min(visible.len()))
-        .unwrap_or(&[])
-        .iter()
-        .collect();
-    let cursor_ch = visible.get(local_cursor).copied().unwrap_or(' ');
-    let after: String = visible
-        .get(local_cursor + 1..)
-        .unwrap_or(&[])
-        .iter()
-        .collect();
 
     let mut spans = vec![Span::styled(
         prefix.to_owned(),
@@ -132,25 +121,18 @@ pub fn render_input_line(
     if !before.is_empty() {
         spans.push(Span::styled(before, Style::default().fg(theme.text_strong)));
     }
-    spans.push(Span::styled(cursor_ch.to_string(), reversed));
+    spans.push(Span::styled(under_cursor.to_string(), reversed));
     if !after.is_empty() {
-        spans.push(Span::styled(after, Style::default().fg(theme.text_strong)));
+        spans.push(Span::styled(after, Style::default().fg(after_color)));
     }
-    if display_chars.is_empty()
-        && let Some(placeholder) = placeholder
-    {
-        spans.push(Span::styled(
-            placeholder.to_owned(),
-            Style::default().fg(theme.text_faint),
-        ));
-    }
-    if masked && !display_chars.is_empty() {
+    let length = editor.text().chars().count();
+    if masked && length > 0 {
         spans.push(Span::styled(
             format!(
                 "  {}",
                 crate::ui::tr_replace(
                     crate::ui::strings::CHARS_COUNT,
-                    &[("%{count}", display_chars.len().to_string().as_str())],
+                    &[("%{count}", length.to_string().as_str())],
                 )
             ),
             Style::default().fg(theme.text_faint),
