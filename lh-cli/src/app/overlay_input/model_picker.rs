@@ -19,12 +19,18 @@ use crate::{
 
 pub(crate) fn open_session_model(
     state: &mut AppState,
-    provider: &str,
+    provider_or_search: &str,
     stage: ModelEffortStage,
 ) -> Vec<Effect> {
-    let provider = provider.trim().to_owned();
+    let text = provider_or_search.trim();
+    let is_provider = |id: &String| id.eq_ignore_ascii_case(text);
+    let provider = state.provider_ids().into_iter().find(is_provider);
     let init = session_model(state, WriteScope::Project, stage, PickerContinuation::Close);
-    open(state, init, Some(provider).filter(|text| !text.is_empty()))
+    let mut picker = ModelEffortPicker::loading(init);
+    if provider.is_none() {
+        picker.search_editor.set_text(text);
+    }
+    show(state, picker, provider)
 }
 
 pub(crate) fn open_setup_model(state: &mut AppState, scope: WriteScope) -> Vec<Effect> {
@@ -34,7 +40,7 @@ pub(crate) fn open_setup_model(state: &mut AppState, scope: WriteScope) -> Vec<E
         ModelEffortStage::ChooseModel,
         PickerContinuation::ReturnToOnboarding,
     );
-    open(state, init, None)
+    show(state, ModelEffortPicker::loading(init), None)
 }
 
 pub(crate) fn open_reviewer_model(state: &mut AppState) -> Vec<Effect> {
@@ -50,7 +56,7 @@ pub(crate) fn open_reviewer_model(state: &mut AppState) -> Vec<Effect> {
         stage: ModelEffortStage::ChooseModel,
         continuation: PickerContinuation::EnterAutoMode,
     };
-    open(state, init, None)
+    show(state, ModelEffortPicker::loading(init), None)
 }
 
 fn session_model(
@@ -71,12 +77,11 @@ fn session_model(
     }
 }
 
-fn open(
+fn show(
     state: &mut AppState,
-    init: ModelPickerInit,
+    picker: ModelEffortPicker,
     provider_filter: Option<String>,
 ) -> Vec<Effect> {
-    let picker = ModelEffortPicker::loading(init);
     state.push_overlay(Overlay::ModelEffort(Box::new(picker)));
     vec![Effect::LoadModels { provider_filter }]
 }
