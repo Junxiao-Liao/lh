@@ -17,6 +17,7 @@ use rust_i18n::t;
 
 use crate::{
     cli_ui, engine::now_ms, sessions::relative_age, startup::frontend_config_keys, strings,
+    ui::on_one_line,
 };
 
 pub struct StoragePruneRequest {
@@ -309,9 +310,13 @@ pub async fn run_storage_reports(
             .into_iter()
             .find(|run| run.run_id == run_id)
             .ok_or_else(|| t!(strings::STORAGE_REPORTS_RUN_NOT_FOUND, run_id = run_id))?;
-        return run.report_markdown.ok_or_else(|| {
-            t!(strings::STORAGE_REPORTS_RUN_WITHOUT_REPORT, run_id = run_id).to_string()
-        });
+        return run
+            .report_markdown
+            .as_deref()
+            .map(without_control_characters)
+            .ok_or_else(|| {
+                t!(strings::STORAGE_REPORTS_RUN_WITHOUT_REPORT, run_id = run_id).to_string()
+            });
     }
     let unreadable = stored.unreadable_databases.iter().map(|database| {
         t!(
@@ -329,8 +334,14 @@ pub async fn run_storage_reports(
     Ok(if lines.is_empty() {
         t!(strings::STORAGE_REPORTS_NONE).to_string()
     } else {
-        lines.join("\n")
+        without_control_characters(&lines.join("\n"))
     })
+}
+
+fn without_control_characters(text: &str) -> String {
+    text.chars()
+        .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
+        .collect()
 }
 
 fn report_row(run: &StoredResearchRun) -> String {
@@ -338,10 +349,7 @@ fn report_row(run: &StoredResearchRun) -> String {
         "{}  {:<8}  {}",
         run.run_id,
         relative_age(run.updated_at_ms),
-        run.question
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
+        on_one_line(&run.question)
     );
     match run.report_markdown {
         Some(_) => row,

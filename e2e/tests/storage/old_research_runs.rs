@@ -283,7 +283,7 @@ async fn reports_of_every_earlier_version_can_be_listed_and_printed() {
             OldRun {
                 id: "deep-research-2-b",
                 table: "deep_research_run",
-                question: "why is\n  the grass green",
+                question: "why is\n  the \u{1b}[31mgrass\u{7} green",
                 report: None,
                 age_days: 200,
             },
@@ -294,7 +294,7 @@ async fn reports_of_every_earlier_version_can_be_listed_and_printed() {
                 id: "deep-research-3-c",
                 table: "deep_research_run",
                 question: "why is the sky blue",
-                report: Some("# Sky\n\nIt is blue."),
+                report: Some("# Sky\n\n\tIt is \u{1b}]0;title\u{7}blue.\u{9b}2J"),
                 age_days: 100,
             },
         ),
@@ -314,7 +314,7 @@ async fn reports_of_every_earlier_version_can_be_listed_and_printed() {
     );
     assert!(
         rows[1].starts_with("deep-research-2-b")
-            && rows[1].ends_with("why is the grass green (no report)"),
+            && rows[1].ends_with("why is the [31mgrass green (no report)"),
         "{list}"
     );
     assert!(
@@ -324,7 +324,7 @@ async fn reports_of_every_earlier_version_can_be_listed_and_printed() {
     assert_eq!(rows[3], format!("cannot read {}", damaged.display()));
 
     for (id, report) in [
-        ("deep-research-3-c", "# Sky\n\nIt is blue."),
+        ("deep-research-3-c", "# Sky\n\n\tIt is ]0;titleblue.2J"),
         ("research-1-a", "# Sea\n\nIt is salty."),
     ] {
         assert_eq!(storage(&fixture, &["reports", id]).trim_end(), report);
