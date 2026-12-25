@@ -17,6 +17,7 @@ mod tool;
 
 pub(crate) use approval::ApprovalGate;
 pub(crate) use approval::Approver;
+pub(crate) use approval::program_command_line;
 pub use approval::{
     Action, Answer, AnswerError, Answerer, ApprovalError, ApprovalMode, ApprovalModeKey,
     ApprovalPrompt, CommandAction, Decision, DecisionReviewer, DynamicWorkflowFanoutAction,

@@ -15,8 +15,8 @@ use crate::{
     session_events::ToolProgress,
     tools::{
         Action, CommandAction, CommandEnvironment, DEFAULT_OUTPUT_LIMITS, DEFAULT_TIMEOUT_SECONDS,
-        ExecutionLocation, RawExit, RawRun, RunCommandSpec, RunProgramSpec, run_command,
-        run_program,
+        ExecutionLocation, RawExit, RawRun, RunCommandSpec, RunProgramSpec, program_command_line,
+        run_command, run_program,
     },
 };
 
@@ -90,7 +90,7 @@ impl PlannedCommand {
     fn display(&self) -> String {
         match &self.program {
             HostProgram::Shell(command) => command.clone(),
-            HostProgram::Program { program, args, .. } => display_argv(program, args),
+            HostProgram::Program { program, args, .. } => program_command_line(program, args),
         }
     }
 
@@ -258,24 +258,4 @@ fn insert_output_path(args: &[String], path: &Path) -> Vec<String> {
 
 fn exec_failed(error: &impl ToString) -> String {
     t!(EFFECT_FAILED, name = "exec", detail = error.to_string()).to_string()
-}
-
-fn display_argv(program: &str, args: &[String]) -> String {
-    std::iter::once(program)
-        .chain(args.iter().map(String::as_str))
-        .map(quote_display_token)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn quote_display_token(token: &str) -> String {
-    if !token.is_empty()
-        && token.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || matches!(byte, b'-' | b'_' | b'.' | b'/' | b':' | b'=' | b'@')
-        })
-    {
-        return token.to_owned();
-    }
-    format!("'{}'", token.replace('\'', "'\"'\"'"))
 }

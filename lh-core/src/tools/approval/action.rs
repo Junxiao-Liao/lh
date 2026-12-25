@@ -151,3 +151,23 @@ fn command_resource(command: &str) -> String {
         .take(200)
         .collect()
 }
+
+pub(crate) fn program_command_line(program: &str, args: &[String]) -> String {
+    std::iter::once(program)
+        .chain(args.iter().map(String::as_str))
+        .map(quoted_word)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn quoted_word(word: &str) -> String {
+    if !word.is_empty()
+        && word.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b'-' | b'_' | b'.' | b'/' | b':' | b'=' | b'@')
+        })
+    {
+        return word.to_owned();
+    }
+    format!("'{}'", word.replace('\'', "'\"'\"'"))
+}

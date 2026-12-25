@@ -22,6 +22,7 @@ pub(in crate::tools::approval) use prompt::{
     review_retry, reviewer, reviewer_keys,
 };
 
+pub(crate) use action::program_command_line;
 pub use action::{
     Action, CommandAction, DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EgressAction,
     ExecutionLocation, McpToolCallAction, MemoryWriteAction, PathReadAction, PathWriteAction,

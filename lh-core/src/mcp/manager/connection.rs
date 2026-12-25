@@ -13,7 +13,7 @@ use crate::{
         strings::{TRUST_DIRECTORY, TRUST_ENVIRONMENT, TRUST_SUMMARY},
         types::{McpServerConfig, McpToolDescriptor, McpTransportKind},
     },
-    tools::{Action, Decision, EgressAction, ExecutionLocation},
+    tools::{Action, Decision, EgressAction, ExecutionLocation, program_command_line},
 };
 
 use super::{
@@ -210,10 +210,7 @@ async fn require_egress_approval(
 }
 
 fn started_program(server: &McpServerConfig) -> String {
-    let command = std::iter::once(server.command.as_deref().unwrap_or_default())
-        .chain(server.args.iter().map(String::as_str))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let command = program_command_line(server.command.as_deref().unwrap_or_default(), &server.args);
     let directory = server
         .cwd
         .as_deref()
