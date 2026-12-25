@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use lh_core::api::session::{EntryPayload, decode_entry};
 use lh_e2e::fixtures::{
     TestFixture, graph_signature, turn_boundaries, user_texts, wait_for_child_session_id,
     wait_for_new_session_id, wait_for_session_snapshot,
@@ -291,9 +292,12 @@ fn verify_clone_read_only_child_session() {
         &child_fx,
         &child_id,
         |s| {
-            s.all.iter().any(|e| matches!(lh_core::api::session::decode_entry(e), lh_core::api::session::EntryPayload::AssistantMessage(t) if t.contains("CHILD_REPLY")))
+            matches!(
+                s.all.iter().map(decode_entry).collect::<Vec<_>>().as_slice(),
+                [.., EntryPayload::AssistantMessage(reply), EntryPayload::TurnBoundary] if reply.contains("CHILD_REPLY")
+            )
         },
-        "child reply",
+        "finished child turn",
     );
     wait_for_screen(
         &mut cp,
