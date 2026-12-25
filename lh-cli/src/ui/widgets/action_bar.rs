@@ -7,6 +7,8 @@ use ratatui::{
 use crate::ui::{HitMap, HitTarget, glyphs::EMPTY_GUTTER, text::truncate_ellipsis};
 use crate::{terminal::Key, theme::Theme, transcript::display_width};
 
+const SEPARATOR: &str = "   ";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyHint<'a> {
     pub key: &'a str,
@@ -43,15 +45,14 @@ pub fn render_action_bar_with_hits(
     let mut left_width = display_width(EMPTY_GUTTER);
     let right_limit = width.saturating_sub(1).max(1);
 
-    let mut truncated = false;
-    for (index, hint) in hints.iter().enumerate() {
-        let sep = if index == 0 { "" } else { "   " };
+    let shown = hints_that_fit(hints, right_limit.saturating_sub(left_width));
+    for (position, index) in shown.iter().copied().enumerate() {
+        let Some(hint) = hints.get(index) else {
+            continue;
+        };
+        let sep = if position == 0 { "" } else { SEPARATOR };
         let pair_width =
             display_width(sep) + display_width(hint.key) + 1 + display_width(hint.label);
-        if index > 0 && left_width + pair_width > right_limit {
-            truncated = true;
-            break;
-        }
         if !sep.is_empty() {
             spans.push(Span::raw(sep.to_owned()));
         }
@@ -78,7 +79,6 @@ pub fn render_action_bar_with_hits(
             }
             hint_ranges.push((column16(start), column16(end), index));
             left_width = end;
-            truncated = true;
             break;
         }
         let start = left_width + display_width(sep);
@@ -89,7 +89,7 @@ pub fn render_action_bar_with_hits(
         hint_ranges.push((column16(start), column16(left_width), index));
     }
 
-    if truncated && left_width + 2 <= right_limit {
+    if shown.len() < hints.len() && left_width + 2 <= right_limit {
         spans.push(Span::styled(" …", Style::default().fg(theme.text_faint)));
     }
 
@@ -97,6 +97,31 @@ pub fn render_action_bar_with_hits(
         line: Line::from(spans),
         hint_ranges,
     }
+}
+
+fn hints_that_fit(hints: &[KeyHint<'_>], room: usize) -> Vec<usize> {
+    let ending = |hint: &KeyHint<'_>| hint.key == "esc" || hint.key.contains("enter");
+    let mut shown: Vec<usize> = Vec::new();
+    let mut used = 0usize;
+    for wants_ending in [true, false] {
+        for (index, hint) in hints.iter().enumerate() {
+            if ending(hint) != wants_ending {
+                continue;
+            }
+            let width = display_width(hint.key) + 1 + display_width(hint.label);
+            let separator = if shown.is_empty() {
+                0
+            } else {
+                display_width(SEPARATOR)
+            };
+            if used + separator + width <= room || shown.is_empty() {
+                shown.push(index);
+                used += separator + width;
+            }
+        }
+    }
+    shown.sort_unstable();
+    shown
 }
 
 fn column16(column: usize) -> u16 {
