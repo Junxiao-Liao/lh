@@ -179,6 +179,11 @@ fn the_plan_shows_its_main_keys_in_a_narrow_window_and_jumps_to_its_ends() {
         |s| selected_row(s).contains("STEP_THREE"),
         "the last step again",
     );
+    let wrapped = "a step with so many words that it does not fit into one row END_OF_STEP";
+    press(&mut pty, &format!("a{wrapped}\r"));
+    let plan = wait_for(&mut pty, "END_OF_STEP");
+    assert!(!plan.contains(wrapped), "{plan}");
+    assert_eq!(plan.matches('▶').count(), 1, "{plan}");
 }
 
 #[test]

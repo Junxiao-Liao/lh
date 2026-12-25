@@ -147,7 +147,7 @@ fn plan_row_line(
     theme: &Theme,
 ) -> Line<'static> {
     let mut spans = Vec::new();
-    let gutter = if focused {
+    let gutter = if focused && first {
         glyphs::FOCUS_GUTTER
     } else {
         glyphs::EMPTY_GUTTER
