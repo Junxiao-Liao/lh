@@ -167,6 +167,7 @@ pub(super) const CATALOG_READER_RETURN_TYPE: &str = "extensions.catalog_reader_r
 pub(super) const EFFECT_GET_CONFIG_TYPE: &str = "extensions.effect_get_config_type";
 pub(super) const EFFECT_UNDECLARED_CONFIG_KEY: &str = "extensions.effect_undeclared_config_key";
 pub(super) const EFFECT_EXEC_TYPE: &str = "extensions.effect_exec_type";
+pub(super) const EFFECT_EXEC_OUTPUT_FILE: &str = "extensions.effect_exec_output_file";
 pub(super) const EFFECT_WRITE_FILE_CONTENT: &str = "extensions.effect_write_file_content";
 pub(super) const EFFECT_LOG_MESSAGE: &str = "extensions.effect_log_message";
 pub(super) const EFFECT_PATH_REQUIRED: &str = "extensions.effect_path_required";

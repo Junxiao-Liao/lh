@@ -1,9 +1,11 @@
+mod command_mock;
 mod config;
 mod db;
 mod mcp_mock;
 mod web_mock;
 mod workspace;
 
+pub use self::command_mock::MockOutputCommand;
 pub use self::config::SessionSnapshot;
 pub use self::db::{
     consistent, execute_statements, graph_signature, query_count, query_i64s, query_strings,

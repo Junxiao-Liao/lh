@@ -131,6 +131,11 @@ input_image = false
 - `register_catalog_reader(name, function(body) ... end)`
   - Return array of `{ id, display_name, context_window, output_limit, thinking_levels, thinking_style, input_image, format }`; `format` is optional and overrides the provider default for that model.
 
+### `exec(command)` primitive
+- `exec("shell command")` runs one shell command; `exec({ program = "tool", args = { ... }, timeout_secs = 45, cwd = "..." })` runs a program directly without a shell (at most 120 seconds).
+- Returns `{ exit_code, output }`. `output` is the end of the combined stdout and stderr, so do not parse it as data.
+- For a program that writes its result to a file, set `output_file_extension = "json"` (or `"md"`, ...) and put `{{output_file}}` where the path belongs in `args`. The host passes a temporary path (the approval prompt shows the placeholder), returns up to 1 MiB of the file as `output_file_content` with `output_file_truncated`, and removes the file. `output_file_content` is `nil` when the program did not write the file.
+
 ### `fetch(options)` primitive
 - Call with `fetch({ url = "...", method = "GET"|"POST"|..., headers = { ... }, body = "...", max_bytes = 524288, timeout_seconds = 30, max_redirects = 5 })` (or `fetch("https://...")`).
 - Secret substitution: put `{{secret:NAME}}` in `url` or `headers` values. The host resolves it from `auth.db` (`ext:<extension_name>`) or env var ONLY when the target host matches the secret's `hosts` allowlist. Lua never sees raw secrets, and cross-host redirects strip sensitive headers.

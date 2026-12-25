@@ -1,5 +1,6 @@
 pub(crate) mod catalog_reader;
 pub(crate) mod effect;
+mod exec;
 pub(crate) mod extension_tool;
 pub(crate) mod fetch;
 mod fetch_policy;
