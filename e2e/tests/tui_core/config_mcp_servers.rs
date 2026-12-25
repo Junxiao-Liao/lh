@@ -151,7 +151,16 @@ fn an_mcp_server_added_in_config_is_usable_and_can_be_switched_off_and_removed()
 async fn global_mcp_servers_get_project_changes_and_incomplete_ones_are_not_saved() {
     let server = MockLlmServer::start_texts(Vec::new());
     let fixture = fixture_with_mcp("config-mcp-scopes", &server);
-    let added = fixture.run_lh(&["ext", "mcp", "add", "files", "--", "serve-files", "/srv"]);
+    let added = fixture.run_lh(&[
+        "ext",
+        "mcp",
+        "add",
+        "files",
+        "--",
+        r"C:\tools\serve",
+        r"C:\my files\",
+        r#"it's "new""#,
+    ]);
     assert!(added.status.success());
     let mut pty = fixture.spawn_tui(80, 34);
     wait_for(&mut pty, "Quick Start");
@@ -164,7 +173,7 @@ async fn global_mcp_servers_get_project_changes_and_incomplete_ones_are_not_save
     wait_for(&mut pty, "Changes here are saved for this project only");
     press(
         &mut pty,
-        &format!("{DOWN}{DOWN}\rROOT=/srv LABEL='two words'\r"),
+        &format!("{DOWN}{DOWN}\r{}\r", r"ROOT=C:\srv LABEL='two words'"),
     );
     wait_for_screen(
         &mut pty,
@@ -188,14 +197,18 @@ async fn global_mcp_servers_get_project_changes_and_incomplete_ones_are_not_save
     let page = leave_mcp_settings(&mut pty);
     assert!(page.contains("not saved, incomplete: draft"), "{page}");
 
-    let columns = "SELECT name || ' ' || command || ' ' || args_json || ' ' || coalesce(env_json, '-') FROM mcp_servers";
+    let columns =
+        "SELECT command || ' ' || args_json || ' ' || coalesce(env_json, '-') FROM mcp_servers";
+    let command = r#"C:\tools\serve ["C:\\my files\\","it's \"new\""]"#;
     assert_eq!(
         query_strings(&fixture.project_config_db(), columns).await,
-        [r#"files serve-files ["/srv"] {"LABEL":"two words","ROOT":"/srv"}"#]
+        [format!(
+            r#"{command} {{"LABEL":"two words","ROOT":"C:\\srv"}}"#
+        )]
     );
     assert_eq!(
         query_strings(&fixture.global_config_db(), columns).await,
-        [r#"files serve-files ["/srv"] -"#]
+        [format!("{command} -")]
     );
     pty.wait_for_condition(
         |_| configured_servers(&fixture).contains("(stdio, project)"),

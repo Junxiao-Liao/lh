@@ -8,6 +8,8 @@ use lh_core::api::mcp::{
 
 use crate::{config::strings, engine::now_ms, ui::tr};
 
+const LITERAL_BACKSLASH: &str = "\u{fdd0}";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum McpServerField {
     Name,
@@ -299,11 +301,27 @@ fn quoted_words<'a>(words: impl Iterator<Item = &'a str>) -> String {
 }
 
 fn quoted(word: &str) -> String {
-    shlex::try_quote(word).map_or_else(|_| word.to_owned(), std::borrow::Cow::into_owned)
+    let needs_quotes = word.is_empty()
+        || word.contains(|character: char| {
+            character.is_whitespace() || matches!(character, '\'' | '"' | '#')
+        });
+    if needs_quotes {
+        format!("'{}'", word.replace('\'', "'\"'\"'"))
+    } else {
+        word.to_owned()
+    }
 }
 
 fn split_words(text: &str) -> Result<Vec<String>, String> {
-    shlex::split(text).ok_or_else(|| tr(strings::MCP_ERROR_UNCLOSED_QUOTE))
+    let with_literal_backslashes = text
+        .replace('\\', LITERAL_BACKSLASH)
+        .replace(&format!("{LITERAL_BACKSLASH}\""), "\\\"");
+    let words = shlex::split(&with_literal_backslashes)
+        .ok_or_else(|| tr(strings::MCP_ERROR_UNCLOSED_QUOTE))?;
+    Ok(words
+        .iter()
+        .map(|word| word.replace(LITERAL_BACKSLASH, "\\"))
+        .collect())
 }
 
 fn assignments_text(assignments: &BTreeMap<String, String>) -> String {

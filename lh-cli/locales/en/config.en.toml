@@ -102,7 +102,7 @@
 "config.mcp_label_description" = "Description"
 "config.mcp_desc_name" = "Letters, digits, hyphens or underscores."
 "config.mcp_desc_transport" = "stdio starts a local command; http connects to a URL."
-"config.mcp_desc_command" = "Program and arguments. Quote a word that contains spaces or backslashes."
+"config.mcp_desc_command" = "Program and arguments. Quote a word that contains spaces."
 "config.mcp_desc_environment" = "NAME=value pairs separated by spaces. Quote a value that contains spaces."
 "config.mcp_desc_working_directory" = "Relative paths start at the project directory."
 "config.mcp_placeholder_working_directory" = "(project directory)"
