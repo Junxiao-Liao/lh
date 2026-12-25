@@ -374,7 +374,6 @@
 "plans.crumb" = "plan"
 "plans.list_title" = "Session Plan"
 "plans.edit_title" = "Edit item:"
-"plans.system_note" = "in system prompt"
 "plans.empty_body" = "No plan items yet. Press a to add an item; the plan is injected into the system prompt."
 "plans.hint_edit" = "edit"
 "plans.hint_status" = "status"

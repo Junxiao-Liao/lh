@@ -4,7 +4,6 @@ pub(super) const EMPTY_CONTENT: &str = "plans.empty_content";
 pub(super) const CRUMB: &str = "plans.crumb";
 pub(super) const LIST_TITLE: &str = "plans.list_title";
 pub(super) const EDIT_TITLE: &str = "plans.edit_title";
-pub(super) const SYSTEM_NOTE: &str = "plans.system_note";
 pub(super) const EMPTY_BODY: &str = "plans.empty_body";
 pub(super) const SHOWING: &str = "ui.showing_range";
 pub(super) const HINT_EDIT: &str = "plans.hint_edit";

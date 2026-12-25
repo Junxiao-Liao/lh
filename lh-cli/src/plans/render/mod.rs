@@ -252,18 +252,12 @@ fn draw_plan_header(frame: &mut Frame<'_>, area: Rect, editor: &PlanEditor, them
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let header_line = Line::from(vec![
-        Span::styled(
-            header(&editor.entries),
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!("  [{}]", tr(strings::SYSTEM_NOTE)),
-            Style::default().fg(theme.text_faint),
-        ),
-    ]);
+    let header_line = Line::from(Span::styled(
+        header(&editor.entries),
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD),
+    ));
     frame.render_widget(
         Paragraph::new(header_line),
         Rect::new(area.x, area.y, area.width, 1),
