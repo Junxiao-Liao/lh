@@ -3,7 +3,7 @@ mod lifecycle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 use tokio::sync::Notify;
 
@@ -48,7 +48,6 @@ pub(crate) struct ManagerInner {
     pub(super) supervisor_running: AtomicBool,
     pub(super) next_generation: AtomicU64,
     pub(super) schema_ready: StdMutex<Option<DbFileIdentity>>,
-    pub(super) unsupported_schema_version: StdMutex<Option<(i64, i64)>>,
 }
 
 impl Drop for ManagerInner {
@@ -66,10 +65,17 @@ pub(super) struct Generation {
     pub(super) drop_signal: std::sync::Weak<DriverDropSignal>,
 }
 
+#[derive(Clone)]
+pub(super) struct OpenFailure {
+    pub(super) attempt: u64,
+    pub(super) error: Arc<DatabaseError>,
+}
+
 pub(super) enum ManagerState {
     Closed {
         cooldown_until: Option<Instant>,
         want_open: bool,
+        failure: Option<OpenFailure>,
     },
     Opening,
     Open {
@@ -186,13 +192,13 @@ impl LeaseManager {
             state: StdMutex::new(ManagerState::Closed {
                 cooldown_until: None,
                 want_open: false,
+                failure: None,
             }),
             state_changed: Notify::new(),
             supervisor_wake: Arc::new(Notify::new()),
             supervisor_running: AtomicBool::new(false),
             next_generation: AtomicU64::new(1),
             schema_ready: StdMutex::new(None),
-            unsupported_schema_version: StdMutex::new(None),
         });
         registry.insert(key, Arc::downgrade(&inner));
         Self { inner }
@@ -215,65 +221,68 @@ impl LeaseManager {
         }
     }
 
-    pub(crate) async fn acquire(
-        &self,
-        op_name: &'static str,
-    ) -> Result<DatabaseLease, DatabaseError> {
-        let deadline = Instant::now() + self.inner.policy.acquire_timeout;
+    pub(crate) async fn acquire(&self) -> Result<DatabaseLease, DatabaseError> {
+        let deadline = tokio::time::Instant::now() + self.inner.policy.acquire_timeout;
+        let first_attempt = self.inner.next_generation.load(Ordering::Acquire);
+        let mut last_failure = None;
         loop {
-            let unsupported_version = {
-                let unsupported = self
-                    .inner
-                    .unsupported_schema_version
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                *unsupported
-            };
-            if let Some((found, supported)) = unsupported_version {
-                return Err(DatabaseError::UnsupportedSchemaVersion {
-                    path: self.inner.path.clone(),
-                    found,
-                    supported,
-                });
+            let state_change = self.inner.state_changed.notified();
+            tokio::pin!(state_change);
+            state_change.as_mut().enable();
+            if let Some(lease) = self.lease_open_database() {
+                return Ok(lease);
             }
+            last_failure = self
+                .request_open()
+                .filter(|failure| failure.attempt >= first_attempt)
+                .or(last_failure);
+            if let Some(failure) = &last_failure
+                && !failure.error.may_pass()
             {
-                let mut state = lock_state(&self.inner);
-                match &mut *state {
-                    ManagerState::Open { generation } => {
-                        generation.active_leases += 1;
-                        generation.last_activity = Instant::now();
-                        return Ok(DatabaseLease {
-                            db: generation.db.clone(),
-                            _guard: LeaseReleaseGuard {
-                                manager: Arc::clone(&self.inner),
-                                generation_id: generation.id,
-                            },
-                        });
-                    }
-                    ManagerState::Closed {
-                        cooldown_until,
-                        want_open,
-                    } if cooldown_until.is_none_or(|until| until <= Instant::now()) => {
-                        *want_open = true;
-                        self.inner.supervisor_wake.notify_one();
-                    }
-                    _ => {}
-                }
+                return Err(DatabaseError::NotOpened(Arc::clone(&failure.error)));
             }
             self.ensure_supervisor();
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(DatabaseError::lease_timeout(&self.inner.path, op_name));
-            }
-            let notified = self.inner.state_changed.notified();
-            if tokio::time::timeout(remaining.min(Duration::from_millis(50)), notified)
+            if tokio::time::timeout_at(deadline, state_change)
                 .await
                 .is_err()
-                && Instant::now() >= deadline
             {
-                return Err(DatabaseError::lease_timeout(&self.inner.path, op_name));
+                return Err(match last_failure {
+                    Some(failure) => DatabaseError::NotOpened(failure.error),
+                    None => DatabaseError::Busy {
+                        path: self.inner.path.clone(),
+                    },
+                });
             }
         }
+    }
+
+    fn lease_open_database(&self) -> Option<DatabaseLease> {
+        let mut state = lock_state(&self.inner);
+        let ManagerState::Open { generation } = &mut *state else {
+            return None;
+        };
+        generation.active_leases += 1;
+        generation.last_activity = Instant::now();
+        Some(DatabaseLease {
+            db: generation.db.clone(),
+            _guard: LeaseReleaseGuard {
+                manager: Arc::clone(&self.inner),
+                generation_id: generation.id,
+            },
+        })
+    }
+
+    fn request_open(&self) -> Option<OpenFailure> {
+        let mut state = lock_state(&self.inner);
+        let ManagerState::Closed {
+            want_open, failure, ..
+        } = &mut *state
+        else {
+            return None;
+        };
+        *want_open = true;
+        self.inner.supervisor_wake.notify_one();
+        failure.clone()
     }
 
     fn ensure_supervisor(&self) {

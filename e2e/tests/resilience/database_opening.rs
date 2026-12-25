@@ -2,7 +2,7 @@ use std::{
     fs::{self, File},
     process::Stdio,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use lh_e2e::{fixtures::TestFixture, process::ChildGuard};
@@ -45,4 +45,30 @@ fn opening_a_database_respects_a_lock_file_that_was_replaced() {
     second_lock.unlock().unwrap();
     lh.wait().unwrap();
     assert!(!lock_path.exists(), "the lock file was left behind");
+}
+
+#[test]
+fn a_damaged_configuration_database_is_reported_at_once_with_its_cause() {
+    let fixture = TestFixture::new("damaged-configuration");
+    fixture.configure_model_blocking("mock/m1");
+    let database = fixture.global_config_db();
+    for sidecar in ["db-wal", "db-tshm", "db-shm"] {
+        let _ = fs::remove_file(database.with_extension(sidecar));
+    }
+    fs::write(&database, "this is not a database ".repeat(1000)).unwrap();
+
+    let started = Instant::now();
+    let output = fixture.run_lh(&["ext", "list"]);
+    let elapsed = started.elapsed();
+    let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(!output.status.success());
+    assert!(
+        errors.contains("open the database in") && errors.contains("config.db"),
+        "{errors}"
+    );
+    assert!(!errors.contains("busy"), "{errors}");
+    assert!(
+        elapsed < Duration::from_secs(4),
+        "took {elapsed:?}: {errors}"
+    );
 }

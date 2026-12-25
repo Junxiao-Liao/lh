@@ -12,33 +12,29 @@ use crate::{
     },
 };
 
-use super::{DbFileIdentity, DriverDropSignal, Generation, ManagerInner, ManagerState, lock_state};
+use super::{
+    DbFileIdentity, DriverDropSignal, Generation, ManagerInner, ManagerState, OpenFailure,
+    lock_state,
+};
+
+const RETRY_OPEN_AFTER: Duration = Duration::from_millis(50);
 
 pub(super) async fn open_task(inner: Arc<ManagerInner>) {
-    let result = open_generation(Arc::clone(&inner)).await;
+    let attempt = inner.next_generation.fetch_add(1, Ordering::AcqRel);
+    let result = open_generation(Arc::clone(&inner), attempt).await;
     {
         let mut state = lock_state(&inner);
-        match result {
-            Ok(generation) => {
-                *state = ManagerState::Open { generation };
-            }
-            Err(error) => {
-                if let DatabaseError::UnsupportedSchemaVersion {
-                    found, supported, ..
-                } = &error
-                {
-                    let mut unsupported = inner
-                        .unsupported_schema_version
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    *unsupported = Some((*found, *supported));
-                }
-                *state = ManagerState::Closed {
-                    cooldown_until: Some(Instant::now() + Duration::from_millis(50)),
-                    want_open: false,
-                };
-            }
-        }
+        *state = match result {
+            Ok(generation) => ManagerState::Open { generation },
+            Err(error) => ManagerState::Closed {
+                cooldown_until: Some(Instant::now() + RETRY_OPEN_AFTER),
+                want_open: false,
+                failure: Some(OpenFailure {
+                    attempt,
+                    error: Arc::new(error),
+                }),
+            },
+        };
     }
     inner.state_changed.notify_waiters();
 }
@@ -74,6 +70,7 @@ async fn close_generation(inner: Arc<ManagerInner>, generation: Generation, max_
                     None
                 },
                 want_open: false,
+                failure: None,
             };
         }
     }
@@ -99,14 +96,23 @@ fn evaluate_supervisor_state(inner: &ManagerInner) -> SupervisorStep {
     match &mut *state {
         ManagerState::Closed {
             cooldown_until,
-            want_open,
+            want_open: true,
+            ..
         } => {
-            if *want_open && cooldown_until.is_none_or(|until| until <= Instant::now()) {
-                *state = ManagerState::Opening;
-                step.spawn_open = true;
-            } else {
-                step.wait = Duration::from_millis(200);
+            let cooldown =
+                cooldown_until.map(|until| until.saturating_duration_since(Instant::now()));
+            match cooldown.filter(|left| !left.is_zero()) {
+                Some(left) => step.wait = left,
+                None => {
+                    *state = ManagerState::Opening;
+                    step.spawn_open = true;
+                }
             }
+        }
+        ManagerState::Closed {
+            want_open: false, ..
+        } => {
+            step.wait = Duration::from_millis(200);
         }
         ManagerState::Opening | ManagerState::Closing => {
             step.wait = Duration::from_millis(20);
@@ -201,7 +207,7 @@ pub(super) async fn supervisor_loop(weak: Weak<ManagerInner>, wake: Arc<Notify>)
     }
 }
 
-async fn open_generation(inner: Arc<ManagerInner>) -> Result<Generation, DatabaseError> {
+async fn open_generation(inner: Arc<ManagerInner>, id: u64) -> Result<Generation, DatabaseError> {
     let deadline = Instant::now() + inner.policy.acquire_timeout;
     let lock = if inner.policy.mode == LeaseMode::ExclusiveLease {
         let lock_path = database_access_lock(&inner.path);
@@ -246,7 +252,6 @@ async fn open_generation(inner: Arc<ManagerInner>) -> Result<Generation, Databas
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         *ready = DbFileIdentity::read(&inner.path);
     }
-    let id = inner.next_generation.fetch_add(1, Ordering::AcqRel);
     let now = Instant::now();
     Ok(Generation {
         id,

@@ -22,7 +22,8 @@ use toasty_core::{
 use crate::project_state::database_initialization_lock;
 
 use super::{
-    DatabaseError, DbSchemaKind, LockFile, ensure_schema_version, strings::OPERATION_OPEN,
+    DatabaseError, DbSchemaKind, LockFile, ensure_schema_version, error::is_busy,
+    strings::OPERATION_OPEN,
 };
 
 pub(crate) const SQLITE_JOURNAL_SIZE_LIMIT_BYTES: i64 = 8 * 1024 * 1024;
@@ -193,7 +194,7 @@ async fn connect_with(
         .await;
         match result {
             Ok(db) => return Ok(db),
-            Err(error) if transient_connect_error(&error) && attempt < 20 => {
+            Err(error) if is_busy(&error) && attempt < 20 => {
                 attempt += 1;
                 tokio::time::sleep(retry_delay(attempt)).await;
             }
@@ -291,16 +292,6 @@ pub(crate) async fn incremental_vacuum(db: &mut toasty::Db, pages: i64) {
     let _ = toasty::sql::query(format!("PRAGMA incremental_vacuum({pages})"))
         .exec(db)
         .await;
-}
-
-fn transient_connect_error(error: &toasty::Error) -> bool {
-    if error.is_serialization_failure() || error.is_connection_lost() {
-        return true;
-    }
-    let message = error.to_string().to_ascii_lowercase();
-    ["lock", "busy", "snapshot", "shared wal coordination"]
-        .iter()
-        .any(|part| message.contains(part))
 }
 
 fn retry_delay(attempt: u32) -> Duration {
