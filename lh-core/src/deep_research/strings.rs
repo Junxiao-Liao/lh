@@ -26,6 +26,7 @@ pub(super) const INVALID_MODEL: &str = "deep_research.invalid_model";
 pub(super) const INVALID_EFFORT: &str = "deep_research.invalid_effort";
 pub(super) const INVALID_ARGUMENTS: &str = "deep_research.invalid_arguments";
 pub(super) const RUN_NOT_FOUND: &str = "deep_research.run_not_found";
+pub(super) const RUN_IN_USE: &str = "deep_research.run_in_use";
 pub(super) const PASSAGE_NOT_FOUND: &str = "deep_research.passage_not_found";
 pub(super) const IO_FAILED: &str = "deep_research.io_failed";
 pub(super) const PROVIDER_FAILED: &str = "deep_research.provider_failed";

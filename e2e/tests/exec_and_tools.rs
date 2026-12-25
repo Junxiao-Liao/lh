@@ -19,6 +19,9 @@ mod memory;
 mod protocols;
 #[path = "exec_and_tools/reasoning.rs"]
 mod reasoning;
+#[cfg(feature = "bundled")]
+#[path = "exec_and_tools/sandbox_state.rs"]
+mod sandbox_state;
 #[path = "exec_and_tools/tools.rs"]
 mod tools;
 

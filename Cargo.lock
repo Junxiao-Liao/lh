@@ -3645,6 +3645,7 @@ dependencies = [
  "rand 0.9.5",
  "reqwest",
  "rust-i18n",
+ "same-file",
  "serde",
  "serde_json",
  "sha2 0.10.9",

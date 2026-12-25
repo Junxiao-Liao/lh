@@ -2,16 +2,18 @@ use std::{io::IsTerminal, path::Path};
 
 use lh_core::{
     api::{
-        project_state::{resolve_workspace_root, user_state_roots},
+        config::ConfigurationError,
+        project_state::resolve_workspace_root,
         storage::{
-            PruneOptions, StoragePolicy, prune_storage, resolve_storage_policy, storage_status,
+            ProjectLimits, PruneOptions, PruneReport, StoragePolicy, StoredProject, prune_storage,
+            resolve_storage_policy, storage_status, stored_projects,
         },
     },
     bootstrap,
 };
 use rust_i18n::t;
 
-use crate::{cli_ui, engine::now_ms, strings};
+use crate::{cli_ui, engine::now_ms, startup::frontend_config_keys, strings};
 
 pub struct StoragePruneRequest {
     pub caches: bool,
@@ -19,13 +21,17 @@ pub struct StoragePruneRequest {
     pub dry_run: bool,
 }
 
-pub fn run_storage_status(cwd: &Path, home: &Path, all_projects: bool) -> Result<String, String> {
+pub async fn run_storage_status(
+    cwd: &Path,
+    home: &Path,
+    all_projects: bool,
+) -> Result<String, String> {
     let workspace_root = if all_projects {
         None
     } else {
         Some(resolve_workspace_root(cwd).map_err(|error| error.to_string())?)
     };
-    let status = storage_status(home, workspace_root.as_deref());
+    let status = storage_status(home, workspace_root.as_deref()).await;
     let styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
     let mut lines = Vec::new();
     lines.push(cli_ui::format_heading(
@@ -68,6 +74,7 @@ pub fn run_storage_status(cwd: &Path, home: &Path, all_projects: bool) -> Result
                     key = project.workspace_key.as_str(),
                     total = cli_ui::format_bytes(project.total_bytes),
                     sessions = project.sessions.to_string(),
+                    children = project.child_sessions.to_string(),
                     session_db = cli_ui::format_bytes(project.session_db_bytes),
                     spools = cli_ui::format_bytes(project.spool_bytes),
                     logs = cli_ui::format_bytes(project.debug_log_bytes),
@@ -92,25 +99,52 @@ pub async fn run_storage_prune(
     } else {
         Some(resolve_workspace_root(cwd).map_err(|error| error.to_string())?)
     };
-    let policy = load_storage_policy(home, workspace_root.as_deref()).await;
+    let projects = stored_projects(home, workspace_root.as_deref());
+    let (readable, skipped) = read_project_limits(home, projects).await;
+    if !request.all_projects
+        && let Some(unreadable) = skipped.first()
+    {
+        return Err(t!(
+            strings::STORAGE_PRUNE_REFUSED,
+            reason = unreadable.reason.as_str()
+        )
+        .to_string());
+    }
     let report = prune_storage(
         home,
-        workspace_root.as_deref(),
         &PruneOptions {
-            policy,
+            projects: readable,
             prune_caches: request.caches,
-            all_projects: request.all_projects,
             dry_run: request.dry_run,
             now: now_ms(),
         },
     )
     .await;
+    let skipped_lines = skipped.iter().map(|project| {
+        t!(
+            strings::STORAGE_PRUNE_SKIPPED,
+            key = project.workspace_key.as_str(),
+            reason = project.reason.as_str()
+        )
+        .to_string()
+    });
+    let kept_line = report
+        .sandbox_cache_kept
+        .then(|| t!(strings::STORAGE_PRUNE_SANDBOX_KEPT).to_string());
+    Ok(std::iter::once(prune_summary(&report))
+        .chain(kept_line)
+        .chain(skipped_lines)
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+fn prune_summary(report: &PruneReport) -> String {
     let key = if report.dry_run {
         strings::STORAGE_PRUNE_DRY_RUN
     } else {
         strings::STORAGE_PRUNE_DONE
     };
-    Ok(t!(
+    t!(
         key,
         projects = report.projects_scanned.to_string(),
         sessions = report.sessions_removed.to_string(),
@@ -121,24 +155,41 @@ pub async fn run_storage_prune(
         caches = cli_ui::format_bytes(report.cache_bytes_removed),
         reclaimed = cli_ui::format_bytes(report.bytes_reclaimed)
     )
-    .to_string())
+    .to_string()
 }
 
-async fn load_storage_policy(home: &Path, workspace_root: Option<&Path>) -> StoragePolicy {
-    let roots = user_state_roots(home);
-    let has_user_db = roots.global_config_db().is_file();
-    let has_project_db =
-        workspace_root.is_some_and(|root| roots.project(root).config_database().is_file());
-    if !has_user_db && !has_project_db {
-        return StoragePolicy::default();
+struct SkippedProject {
+    workspace_key: String,
+    reason: String,
+}
+
+async fn read_project_limits(
+    home: &Path,
+    projects: Vec<StoredProject>,
+) -> (Vec<ProjectLimits>, Vec<SkippedProject>) {
+    let mut readable = Vec::new();
+    let mut skipped = Vec::new();
+    for project in projects {
+        match read_storage_policy(home, &project).await {
+            Ok(policy) => readable.push(ProjectLimits { project, policy }),
+            Err(error) => skipped.push(SkippedProject {
+                workspace_key: project.workspace_key,
+                reason: error.to_string(),
+            }),
+        }
     }
-    let Some(root) = workspace_root else {
-        return StoragePolicy::default();
-    };
-    let project = bootstrap::open_project_database(root);
-    let user = bootstrap::open_user_database(home);
-    match bootstrap::open_configuration_writer(project, user, Vec::new()).await {
-        Ok(writer) => resolve_storage_policy(writer.configuration()),
-        Err(_) => StoragePolicy::default(),
-    }
+    (readable, skipped)
+}
+
+async fn read_storage_policy(
+    home: &Path,
+    project: &StoredProject,
+) -> Result<StoragePolicy, ConfigurationError> {
+    let writer = bootstrap::open_configuration_writer(
+        bootstrap::open_stored_project_database(project),
+        bootstrap::open_user_database(home),
+        frontend_config_keys(),
+    )
+    .await?;
+    Ok(resolve_storage_policy(writer.configuration()))
 }

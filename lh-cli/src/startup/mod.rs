@@ -30,6 +30,7 @@ use crate::{
     engine::{ChannelEventSink, SessionBridge, now_ms},
     paths,
     question::InteractiveAsker,
+    storage_cleanup::spawn_storage_cleanup,
     theme::ThemeKey,
 };
 
@@ -59,6 +60,7 @@ pub struct Handles {
     pub extension_config_keys: Vec<String>,
     pub loaded_extensions: Vec<crate::config::ExtensionSummary>,
     pub file_completion_job: Option<tokio_util::sync::CancellationToken>,
+    pub storage_cleanup_started: bool,
 }
 
 impl Handles {
@@ -140,6 +142,16 @@ impl Handles {
             capabilities,
             engine_tx: self.engine_tx.clone(),
         })
+    }
+
+    pub fn start_storage_cleanup(&mut self) {
+        if !std::mem::replace(&mut self.storage_cleanup_started, true) {
+            spawn_storage_cleanup(
+                self.workspace_root(),
+                self.home(),
+                self.writer().configuration(),
+            );
+        }
     }
 
     pub async fn open_session(&mut self, id: &str) -> Result<(), String> {
@@ -303,14 +315,6 @@ pub async fn initialize(
         .map(|entry| entry.name().to_owned())
         .collect();
     let configuration = runtime.configuration().configuration();
-    let gc_root = workspace_root.clone();
-    let gc_home = home.clone();
-    let gc_policy = lh_core::api::storage::resolve_storage_policy(configuration);
-    tokio::spawn(async move {
-        let _ =
-            lh_core::api::storage::maybe_run_throttled_gc(&gc_root, &gc_home, gc_policy, now_ms())
-                .await;
-    });
     let loaded_extensions = summarize_extensions(runtime.extensions());
     let default_model =
         ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());
@@ -354,10 +358,11 @@ pub async fn initialize(
         extension_config_keys,
         loaded_extensions,
         file_completion_job: None,
+        storage_cleanup_started: false,
     };
     Ok((state, handles))
 }
 
-fn frontend_config_keys() -> Vec<KeyEntry> {
+pub(crate) fn frontend_config_keys() -> Vec<KeyEntry> {
     vec![KeyEntry::of::<ThemeKey>()]
 }

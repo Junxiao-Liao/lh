@@ -14,7 +14,7 @@ mod user_state_upgrade;
 mod workspace_root;
 
 pub use atomic_write::write_atomic;
-pub(crate) use database_files::{database_sidecars, path_with_suffix};
+pub(crate) use database_files::{database_sidecars, database_write_ahead_log, path_with_suffix};
 pub use legacy_read_only::read_only_project_themes_directory;
 pub(crate) use legacy_read_only::{
     legacy_deep_research_prefix, legacy_project_dynamic_workflows_directory,
@@ -30,6 +30,7 @@ pub use roots::{
     user_state_roots, workspace_key,
 };
 pub(crate) use roots::{ensure_project_metadata, read_last_gc_ms_at, record_last_gc_ms_at};
+pub(crate) use staging::stale_staging_bytes;
 pub use staging::{StagingDirectory, move_dir_or_copy, move_file_or_copy, sweep_stale_staging};
 pub use state_error::StateError;
 pub(crate) use state_paths::{

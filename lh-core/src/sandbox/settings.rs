@@ -71,10 +71,15 @@ pub struct GuestConfig {
     pub open_network: bool,
 }
 
+pub(super) struct GuestDirectories<'a> {
+    pub workspace_root: &'a Path,
+    pub granted_paths: &'a [PathBuf],
+    pub private_directories: &'a [PathBuf],
+}
+
 pub(super) fn guest_config(
     settings: &SandboxSettings,
-    workspace_root: &Path,
-    granted_paths: &[PathBuf],
+    directories: &GuestDirectories<'_>,
     egress_grants: &[String],
     identity: &GuestIdentity,
 ) -> GuestConfig {
@@ -85,8 +90,9 @@ pub(super) fn guest_config(
     GuestConfig {
         image: settings.image.clone(),
         mounts: plan(
-            workspace_root,
-            granted_paths,
+            directories.workspace_root,
+            directories.granted_paths,
+            directories.private_directories,
             settings.memory_mb,
             identity.clone(),
         ),

@@ -63,10 +63,11 @@ pub(crate) async fn run(
 ) -> Result<DeepResearchOutcome, DeepResearchError> {
     match bootstrap_run(&request).await? {
         LaunchResolution::AlreadyCompleted(outcome) => Ok(outcome),
-        LaunchResolution::Ready(bootstrapped) => {
-            let database = bootstrapped.database.clone();
-            let outcome = Box::pin(run_bootstrapped(request, *bootstrapped)).await;
+        LaunchResolution::Ready { run_lock, run } => {
+            let database = run.database.clone();
+            let outcome = Box::pin(run_bootstrapped(request, *run)).await;
             database.checkpoint_wal_truncate().await;
+            drop(run_lock);
             outcome
         }
     }

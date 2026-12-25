@@ -20,7 +20,10 @@ use lh_core::api::tools::{
 use lh_core::bootstrap;
 use rust_i18n::t;
 
-use crate::{engine::now_ms, ext::ensure_auto_installed, paths, strings};
+use crate::{
+    engine::now_ms, ext::ensure_auto_installed, paths, storage_cleanup::spawn_storage_cleanup,
+    strings,
+};
 
 use super::{
     args::ExecOptions, deciders::HeadlessAnswerer, error::ExecFailure, events::HeadlessEventSink,
@@ -43,14 +46,6 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
     let prompt = resolve_prompt(options.prompt.clone()).await?;
     let (start, workspace_root, home, runtime) = open_exec_runtime(options).await?;
     let configuration = runtime.shared_configuration().get();
-    let gc_root = workspace_root.clone();
-    let gc_home = home.clone();
-    let gc_policy = lh_core::api::storage::resolve_storage_policy(&configuration);
-    tokio::spawn(async move {
-        let _ =
-            lh_core::api::storage::maybe_run_throttled_gc(&gc_root, &gc_home, gc_policy, now_ms())
-                .await;
-    });
     let model = resolve_exec_model(options, &configuration)?;
     let reference = ModelReference::parse(&model).ok_or_else(|| {
         ExecFailure::invalid(t!(strings::EXEC_INVALID_MODEL).to_string()).with_model(&model)
@@ -95,7 +90,7 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
         secrets: &secrets,
         answerer: &answerer,
         events: &events,
-        home,
+        home: home.clone(),
         start,
         explicit_extensions: &options.explicit_extensions,
     })?;
@@ -113,6 +108,7 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
             .with_model(&model)
             .with_secrets((*secrets).clone())
     })?;
+    spawn_storage_cleanup(&workspace_root, &home, &configuration);
 
     Ok(PreparedExec {
         prompt,

@@ -303,7 +303,7 @@ Usage:
   lh storage prune [--caches] [--all-projects] [--dry-run]
 
 Options:
-  --caches        Also remove cached sandbox runtimes and MCP tool catalogs
+  --caches        Also remove cached MCP tool catalogs and, unless a running lh uses them, sandbox runtimes
   --all-projects  Prune all tracked projects instead of only the current workspace
   --dry-run       Report what would be reclaimed without deleting any files
   -h, --help      Show this help message"""
@@ -311,7 +311,10 @@ Options:
 "cli.storage.status_dirs" = "data: %{data_dir}\ncache: %{cache_dir}"
 "cli.storage.status_caches" = "caches: sandbox %{sandbox}, mcp-catalog %{mcp_catalog}, staging %{staging}, exports %{exports}"
 "cli.storage.status_no_projects" = "projects: none"
-"cli.storage.status_project" = "project %{key}: %{total} (sessions %{sessions}: db %{session_db}, spools %{spools}, debug logs %{logs}; deep_research %{runs}: %{research}; last_gc_ms: %{last_gc})"
+"cli.storage.status_project" = "project %{key}: %{total} (sessions %{sessions}, child sessions %{children}: db %{session_db}, spools %{spools}, debug logs %{logs}; deep_research %{runs}: %{research}; last_gc_ms: %{last_gc})"
 "cli.storage.status_never" = "never"
 "cli.storage.prune_done" = "pruned %{projects} project(s): %{sessions} sessions, %{children} child sessions, %{spools} spool files, %{runs} deep research runs, staging %{staging}, caches %{caches}; reclaimed %{reclaimed}"
 "cli.storage.prune_dry_run" = "dry run across %{projects} project(s): would remove %{sessions} sessions, %{children} child sessions, %{spools} spool files, %{runs} deep research runs, staging %{staging}, caches %{caches}; would reclaim %{reclaimed}"
+"cli.storage.prune_refused" = "nothing was removed because the storage limits cannot be read: %{reason}"
+"cli.storage.prune_sandbox_kept" = "sandbox cache kept because a running lh uses it; close that session and run this command again to remove the cache"
+"cli.storage.prune_skipped" = "project %{key} skipped because its storage limits cannot be read: %{reason}"

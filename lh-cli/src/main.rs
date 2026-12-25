@@ -103,27 +103,13 @@ fn dispatch_command(command: CliCommand) -> i32 {
             finish_text_command(sandbox_setup::run_sandbox_setup(image.as_deref(), &home))
         }
         CliCommand::StorageStatus { all_projects } => {
-            let cwd = match std::env::current_dir() {
-                Ok(dir) => dir,
-                Err(error) => {
-                    write_stderr(&format!("lh: {error}"));
-                    return 1;
-                }
-            };
-            let home = paths::home();
-            finish_text_command(storage_cmd::run_storage_status(&cwd, &home, all_projects))
+            finish_text_command(run_storage_status(all_projects))
         }
         CliCommand::StoragePrune {
             caches,
             all_projects,
             dry_run,
-        } => match run_storage_prune(caches, all_projects, dry_run) {
-            Ok(()) => 0,
-            Err(error) => {
-                write_stderr(&format!("lh: {error}"));
-                1
-            }
-        },
+        } => finish_text_command(run_storage_prune(caches, all_projects, dry_run)),
         CliCommand::Install { .. }
         | CliCommand::List
         | CliCommand::Remove { .. }
@@ -179,14 +165,16 @@ fn launch_tui(
     }
 }
 
-fn run_storage_prune(caches: bool, all_projects: bool, dry_run: bool) -> Result<(), String> {
+fn run_storage_status(all_projects: bool) -> Result<String, String> {
     let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
     let home = paths::home();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| error.to_string())?;
-    let output = runtime.block_on(storage_cmd::run_storage_prune(
+    current_thread_runtime()?.block_on(storage_cmd::run_storage_status(&cwd, &home, all_projects))
+}
+
+fn run_storage_prune(caches: bool, all_projects: bool, dry_run: bool) -> Result<String, String> {
+    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+    let home = paths::home();
+    current_thread_runtime()?.block_on(storage_cmd::run_storage_prune(
         &cwd,
         &home,
         storage_cmd::StoragePruneRequest {
@@ -194,9 +182,14 @@ fn run_storage_prune(caches: bool, all_projects: bool, dry_run: bool) -> Result<
             all_projects,
             dry_run,
         },
-    ))?;
-    write_stdout(&output);
-    Ok(())
+    ))
+}
+
+fn current_thread_runtime() -> Result<tokio::runtime::Runtime, String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())
 }
 
 fn run_ext(command: CliCommand) -> Result<(), String> {

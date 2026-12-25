@@ -39,6 +39,7 @@
 "deep_research.arg_unknown_action" = "unknown action %{action}: expected run, resume, read_passage, or list"
 "deep_research.arg_unknown_keys" = "unknown argument(s) for deep_research: %{keys}; valid arguments are: %{allowed}"
 "deep_research.run_not_found" = "deep research run %{run_id} was not found"
+"deep_research.run_in_use" = "deep research run %{run_id} is still running, here or in another lh process; wait for it to finish or stop it there"
 "deep_research.passage_not_found" = "passage %{passage_id} was not found in deep research run %{run_id}"
 "deep_research.io_failed" = "deep research I/O failed for %{path}: %{detail}"
 "deep_research.provider_failed" = "deep research model call failed: %{detail}"

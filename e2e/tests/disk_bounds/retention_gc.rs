@@ -41,7 +41,7 @@ async fn storage_status_and_prune_report_reclaim_caches_and_skip_active_locked_s
         .unwrap()
         .to_owned();
     let old_db = fixture.sessions_dir().join(format!("{old_id}.db"));
-    execute_statements(&old_db, &["UPDATE session_metadata SET updated_at_ms = 1"]).await;
+    fixture.set_session_last_used(&old_id, 1).await;
     execute_statements(&fixture.project_config_db(), &["INSERT OR REPLACE INTO configuration (key, value, updated_at_ms) VALUES ('storage.max_session_age_days', '1', 1)"]).await;
 
     let cache_file = fixture.roots().sandbox_cache_dir().join("stale-cache.bin");

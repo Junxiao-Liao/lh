@@ -1,16 +1,15 @@
 use std::{
     collections::HashSet,
     error::Error,
-    fmt,
-    fs::{self, File, OpenOptions},
-    io,
+    fmt, fs, io,
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex, MutexGuard},
 };
 
-use fs4::fs_std::FileExt;
 use rust_i18n::t;
 use tokio::sync::Notify;
+
+use crate::store::DatabaseUseLock;
 
 static OWNED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 static RELEASE_NOTIFY: LazyLock<Notify> = LazyLock::new(Notify::new);
@@ -69,14 +68,13 @@ impl Error for SessionOwnershipError {
 
 pub struct SessionOwnership {
     database: PathBuf,
-    lock_file: PathBuf,
-    file: Option<File>,
+    lock: Option<DatabaseUseLock>,
 }
 
 impl SessionOwnership {
     pub fn acquire(database: PathBuf) -> Result<Arc<Self>, SessionOwnershipError> {
         let canonical = canonical_database_path(database);
-        let lock_file = ownership_lock_path(&canonical);
+        let lock_file = DatabaseUseLock::path_for(&canonical);
         if let Some(parent) = canonical.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -91,50 +89,24 @@ impl SessionOwnership {
                 return Err(SessionOwnershipError::InProcess { lock_file });
             }
         }
-        let file = match OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&lock_file)
-        {
-            Ok(file) => file,
-            Err(source) => {
-                release_in_process(&canonical);
-                return Err(SessionOwnershipError::Io { lock_file, source });
+        let failure = match DatabaseUseLock::try_acquire(&canonical) {
+            Ok(Some(lock)) => {
+                return Ok(Arc::new(Self {
+                    database: canonical,
+                    lock: Some(lock),
+                }));
             }
+            Ok(None) => SessionOwnershipError::AnotherProcess { lock_file },
+            Err(source) => SessionOwnershipError::Io { lock_file, source },
         };
-        match file.try_lock_exclusive() {
-            Ok(true) => Ok(Arc::new(Self {
-                database: canonical,
-                lock_file,
-                file: Some(file),
-            })),
-            Ok(false) => {
-                release_in_process(&canonical);
-                Err(SessionOwnershipError::AnotherProcess { lock_file })
-            }
-            Err(error)
-                if error.kind() == io::ErrorKind::WouldBlock
-                    || matches!(error.raw_os_error(), Some(32 | 33)) =>
-            {
-                release_in_process(&canonical);
-                Err(SessionOwnershipError::AnotherProcess { lock_file })
-            }
-            Err(source) => {
-                release_in_process(&canonical);
-                Err(SessionOwnershipError::Io { lock_file, source })
-            }
-        }
+        release_in_process(&canonical);
+        Err(failure)
     }
 }
 
 impl Drop for SessionOwnership {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.lock_file);
-        if let Some(file) = self.file.take() {
-            let _ = file.unlock();
-        }
+        drop(self.lock.take());
         release_in_process(&self.database);
     }
 }
@@ -163,12 +135,6 @@ fn canonical_database_path(path: PathBuf) -> PathBuf {
         return canonical_parent.join(file_name);
     }
     path
-}
-
-fn ownership_lock_path(database: &Path) -> PathBuf {
-    let mut name = database.as_os_str().to_os_string();
-    name.push(".lock");
-    PathBuf::from(name)
 }
 
 fn release_in_process(database: &Path) {

@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use super::private_directories::{is_private, masks_for};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BindMount {
     pub host: PathBuf,
@@ -14,6 +16,12 @@ pub struct TmpfsMount {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DirectoryMask {
+    pub host: PathBuf,
+    pub guest: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GuestIdentity {
     pub user: String,
     pub home: String,
@@ -25,12 +33,14 @@ pub struct GuestIdentity {
 pub struct MountPlan {
     pub binds: Vec<BindMount>,
     pub tmpfs: Vec<TmpfsMount>,
+    pub masks: Vec<DirectoryMask>,
     pub identity: GuestIdentity,
 }
 
 pub(super) fn plan(
     workspace_root: &Path,
     granted_paths: &[PathBuf],
+    private_directories: &[PathBuf],
     memory_mb: u32,
     identity: GuestIdentity,
 ) -> MountPlan {
@@ -50,7 +60,10 @@ pub(super) fn plan(
         },
     ];
     for path in granted_paths {
-        if path.starts_with(workspace_root) || guest_private_path(path, &tmpfs) {
+        if path.starts_with(workspace_root)
+            || guest_private_path(path, &tmpfs)
+            || is_private(path, private_directories)
+        {
             continue;
         }
         binds.push(BindMount {
@@ -59,9 +72,11 @@ pub(super) fn plan(
             read_only: true,
         });
     }
+    let masks = masks_for(&binds, private_directories);
     MountPlan {
         binds,
         tmpfs,
+        masks,
         identity,
     }
 }

@@ -14,7 +14,8 @@ use crate::{
         copy_open_session, initialize, turn_loop,
     },
     store::{
-        DatabaseError, SessionDatabase, SessionDatabaseShared, SessionId, TimestampMs, connect,
+        DatabaseError, DatabaseUseLock, SessionDatabase, SessionDatabaseShared, SessionId,
+        TimestampMs, connect,
     },
     tools::{ToolPolicy, approval},
 };
@@ -82,6 +83,8 @@ pub async fn fork_session(
     let target_id = SessionId::trusted(format!("s-{}-{}", now.0, uuid::Uuid::new_v4().simple()));
     let sessions_dir = sessions_directory(workspace_root);
     let target_path = sessions_dir.join(format!("{}.db", target_id.as_str()));
+    let source_path = sessions_dir.join(format!("{}.db", source_id.as_str()));
+    let _source_use = DatabaseUseLock::try_acquire(&source_path);
     let result = async {
         let source = open_session(&sessions_dir, source_id, now)
             .await

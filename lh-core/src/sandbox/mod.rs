@@ -10,6 +10,7 @@ pub(crate) mod keys;
 mod memory_default;
 mod mount_plan;
 mod prepare;
+mod private_directories;
 mod progress;
 mod runtime;
 mod session_sandbox;

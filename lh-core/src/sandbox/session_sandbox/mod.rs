@@ -1,4 +1,5 @@
 mod boot;
+mod directory_masks;
 
 use std::{
     path::PathBuf,
@@ -15,7 +16,8 @@ use crate::{
         access_grants::AccessGrants,
         error::SandboxError,
         mount_plan::GuestIdentity,
-        settings::{AccessRange, GuestConfig, SandboxSettings, guest_config},
+        private_directories::{is_private, lh_directories},
+        settings::{AccessRange, GuestConfig, GuestDirectories, SandboxSettings, guest_config},
     },
     session_debug_log::{DebugEventKind, SessionDebugLog},
     tools::tasks::current_timestamp,
@@ -38,6 +40,7 @@ pub(crate) struct SessionSandbox {
     workspace_root: PathBuf,
     session_id: String,
     cache_dir: PathBuf,
+    private_directories: Vec<PathBuf>,
     identity: GuestIdentity,
     configuration: SharedConfiguration,
     grants: Arc<dyn AccessGrants>,
@@ -68,6 +71,7 @@ impl SessionSandbox {
             workspace_root,
             session_id,
             cache_dir,
+            private_directories: lh_directories(),
             identity,
             configuration,
             grants,
@@ -117,6 +121,11 @@ impl SessionSandbox {
     ) -> Result<Sandbox, SandboxError> {
         if cancel.is_cancelled() {
             return Err(SandboxError::Interrupted);
+        }
+        if is_private(&self.workspace_root, &self.private_directories) {
+            return Err(SandboxError::WorkspaceInsideState {
+                workspace: self.workspace_root.clone(),
+            });
         }
         let mut state = tokio::select! {
             biased;
@@ -192,6 +201,14 @@ impl SessionSandbox {
         Ok(sandbox)
     }
 
+    fn directories<'a>(&'a self, granted_paths: &'a [PathBuf]) -> GuestDirectories<'a> {
+        GuestDirectories {
+            workspace_root: &self.workspace_root,
+            granted_paths,
+            private_directories: &self.private_directories,
+        }
+    }
+
     async fn build_configs(
         &self,
         once_hosts: &[String],
@@ -201,8 +218,7 @@ impl SessionSandbox {
         let stored_egress = self.grants.egress_hosts().await;
         let base = guest_config(
             &settings,
-            &self.workspace_root,
-            &stored_paths,
+            &self.directories(&stored_paths),
             &stored_egress,
             &self.identity,
         );
@@ -210,8 +226,7 @@ impl SessionSandbox {
         full_egress.extend(once_hosts.iter().cloned());
         let full = guest_config(
             &settings,
-            &self.workspace_root,
-            &stored_paths,
+            &self.directories(&stored_paths),
             &full_egress,
             &self.identity,
         );
@@ -274,8 +289,7 @@ impl SessionSandbox {
         egress.extend(once_hosts.iter().cloned());
         let config = guest_config(
             &settings,
-            &self.workspace_root,
-            &stored_paths,
+            &self.directories(&stored_paths),
             &egress,
             &self.identity,
         );

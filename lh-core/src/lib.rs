@@ -204,10 +204,11 @@ pub mod api {
             DEFAULT_MAX_PROJECT_BYTES, DEFAULT_MAX_SESSION_AGE_DAYS,
             DEFAULT_MAX_SESSIONS_PER_PROJECT, DatabaseError, GC_INTERVAL_MS, MAX_BASH_SPOOL_BYTES,
             MAX_EXTERNAL_SPOOL_BYTES, MAX_PASSAGE_BYTES, MAX_RUN_PASSAGES_BYTES,
-            MAX_SESSION_SPOOL_BYTES, MAX_TOOL_REPORT_SPOOL_BYTES, ProjectStorageStatus,
-            PruneOptions, PruneReport, SessionDatabase, SessionId, SpoolCap, StoragePolicy,
-            StorageStatus, TimestampMs, enforce_directory_budget, maybe_run_throttled_gc,
-            prune_project, prune_storage, storage_status, write_bounded_file,
+            MAX_SESSION_SPOOL_BYTES, MAX_TOOL_REPORT_SPOOL_BYTES, ProjectLimits,
+            ProjectStorageStatus, PruneOptions, PruneReport, SessionDatabase, SessionId, SpoolCap,
+            StoragePolicy, StorageStatus, StoredProject, TimestampMs, enforce_directory_budget,
+            maybe_run_throttled_gc, prune_project, prune_storage, storage_status, stored_projects,
+            write_bounded_file,
         };
     }
 

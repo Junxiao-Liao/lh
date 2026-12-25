@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex as StdMutex,
-        atomic::{AtomicBool, AtomicU64},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -16,7 +16,9 @@ use lh_core::api::{
 use lh_core::bootstrap;
 use tokio::sync::{Mutex, Notify, RwLock, mpsc};
 
-use crate::{engine::now_ms, ext::ensure_auto_installed, paths};
+use crate::{
+    engine::now_ms, ext::ensure_auto_installed, paths, storage_cleanup::spawn_storage_cleanup,
+};
 
 use super::{
     config::build_session_control_parts,
@@ -45,6 +47,19 @@ pub(crate) struct WorkspaceContext {
     pub root: PathBuf,
     pub home: PathBuf,
     pub runtime: RwLock<bootstrap::WorkspaceRuntime>,
+    storage_cleanup_started: AtomicBool,
+}
+
+impl WorkspaceContext {
+    fn start_storage_cleanup(&self, runtime: &bootstrap::WorkspaceRuntime) {
+        if !self.storage_cleanup_started.swap(true, Ordering::Relaxed) {
+            spawn_storage_cleanup(
+                &self.root,
+                &self.home,
+                runtime.configuration().configuration(),
+            );
+        }
+    }
 }
 
 pub(crate) struct OpenedSession {
@@ -259,6 +274,7 @@ impl AcpHost {
                     .await
                     .map(|runner| runner.with_extra_system_sections(effective_sections.clone()))
                     .map_err(|error| map_open_runner_error(error, request.session_id.as_str()))?;
+            request.workspace.start_storage_cleanup(&runtime);
             (runner, parts.reviewer, parts.reviewer_follows_main)
         };
 
@@ -414,18 +430,10 @@ async fn open_workspace_context(root: PathBuf) -> Result<WorkspaceContext> {
     })
     .await
     .map_err(|error| Error::internal_error().data(error.to_string()))?;
-    let gc_root = root.clone();
-    let gc_home = home.clone();
-    let gc_policy =
-        lh_core::api::storage::resolve_storage_policy(runtime.configuration().configuration());
-    tokio::spawn(async move {
-        let _ =
-            lh_core::api::storage::maybe_run_throttled_gc(&gc_root, &gc_home, gc_policy, now_ms())
-                .await;
-    });
     Ok(WorkspaceContext {
         root,
         home,
         runtime: RwLock::new(runtime),
+        storage_cleanup_started: AtomicBool::new(false),
     })
 }
