@@ -25,7 +25,10 @@ use std::{
 };
 
 use lh_core::api::project_state::UserStateRoots;
-use lh_e2e::fixtures::{apply_isolated_env_std, user_state_roots_for_home};
+use lh_e2e::fixtures::{
+    apply_isolated_env_std, isolated_env_pairs, isolated_env_removals, user_state_roots_for_home,
+};
+use lh_e2e::pty::{Pty, SpawnOptions};
 use sha2::{Digest, Sha256};
 
 pub(crate) struct UpdateFixture {
@@ -59,6 +62,34 @@ impl UpdateFixture {
         command
     }
 
+    pub(crate) fn spawn_in_terminal(
+        &self,
+        cols: u16,
+        args: &[&str],
+        environment: &[(&str, &str)],
+    ) -> Pty {
+        let isolated = isolated_env_pairs(&self.home);
+        let mut variables: Vec<(&str, &str)> = isolated
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()))
+            .collect();
+        variables.push(("TERM", "xterm-256color"));
+        variables.extend(environment);
+        Pty::spawn_with_options(
+            lh_e2e::lh_bin(),
+            args,
+            &variables,
+            &self.base,
+            SpawnOptions {
+                cols,
+                rows: 24,
+                remove_envs: isolated_env_removals(),
+                crash_log_path: Some(self.roots().crash_log()),
+            },
+        )
+        .unwrap()
+    }
+
     pub(crate) fn seed_user_state(&self) -> Vec<PathBuf> {
         let roots = self.roots();
         let config_db = roots.global_config_db();
@@ -89,6 +120,14 @@ impl Drop for UpdateFixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.base);
     }
+}
+
+#[cfg(unix)]
+pub(crate) fn assert_no_live_line(screen: &str) {
+    let is_live_line = |line: &str| {
+        line.contains('%') || line.contains(|glyph| ('\u{2800}'..='\u{28ff}').contains(&glyph))
+    };
+    assert!(!screen.lines().any(is_live_line), "{screen}");
 }
 
 pub(crate) fn current_asset_name() -> String {

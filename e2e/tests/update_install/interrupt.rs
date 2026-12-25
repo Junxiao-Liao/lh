@@ -7,10 +7,9 @@ use std::{
     time::Duration,
 };
 
-use lh_e2e::fixtures::{isolated_env_pairs, isolated_env_removals};
-use lh_e2e::pty::{Pty, SpawnOptions};
+use lh_e2e::pty::Pty;
 
-use super::{UpdateFixture, target_binary_name};
+use super::{UpdateFixture, assert_no_live_line, target_binary_name};
 
 const CTRL_C: &str = "\x03";
 #[cfg(target_os = "linux")]
@@ -146,44 +145,13 @@ fn ctrl_c_stops_the_shell_installer_at_its_prompt_and_during_the_download() {
     }
 }
 
-fn spawn_lh(
-    fixture: &UpdateFixture,
-    cols: u16,
-    args: &[&str],
-    environment: &[(&str, &str)],
-) -> Pty {
-    let isolated = isolated_env_pairs(&fixture.home);
-    let mut variables: Vec<(&str, &str)> = isolated
-        .iter()
-        .map(|(name, value)| (*name, value.as_str()))
-        .collect();
-    variables.push(("TERM", "xterm-256color"));
-    variables.extend(environment);
-    Pty::spawn_with_options(
-        lh_e2e::lh_bin(),
-        args,
-        &variables,
-        &fixture.base,
-        SpawnOptions {
-            cols,
-            rows: 24,
-            remove_envs: isolated_env_removals(),
-            crash_log_path: Some(fixture.roots().crash_log()),
-        },
-    )
-    .unwrap()
-}
-
 fn press_ctrl_c_and_expect_a_clean_exit(pty: &mut Pty, message: &str) -> String {
     pty.write(CTRL_C).unwrap();
     let status = pty.wait_for_exit(Duration::from_secs(10)).unwrap();
     let screen = pty.screen_text();
     assert_eq!(status.exit_code(), 130, "{screen}");
     assert!(screen.contains(message), "{screen}");
-    let is_live_line = |line: &str| {
-        line.contains('%') || line.contains(|glyph| ('\u{2800}'..='\u{28ff}').contains(&glyph))
-    };
-    assert!(!screen.lines().any(is_live_line), "{screen}");
+    assert_no_live_line(&screen);
     screen
 }
 
@@ -194,8 +162,7 @@ fn ctrl_c_during_the_update_download_removes_the_live_line_and_the_staging_files
         let fixture = UpdateFixture::new("update-interrupt");
         let target = fixture.bin_dir.join(target_binary_name());
         fs::write(&target, b"original-lh-binary").unwrap();
-        let mut pty = spawn_lh(
-            &fixture,
+        let mut pty = fixture.spawn_in_terminal(
             cols,
             &["update"],
             &[
@@ -222,7 +189,7 @@ fn ctrl_c_stops_an_extension_install_that_waits_for_its_git_server() {
         "http://127.0.0.1:{}/user/extension",
         listener.local_addr().unwrap().port()
     );
-    let mut pty = spawn_lh(&fixture, 60, &["install", &source], &[]);
+    let mut pty = fixture.spawn_in_terminal(60, &["install", &source], &[]);
     let (_connection, _) = listener.accept().unwrap();
     pty.read_until("Installing", Duration::from_secs(10))
         .unwrap();
@@ -241,7 +208,7 @@ fn ctrl_c_stops_an_official_sync_that_waits_for_another_lh() {
     fs::create_dir_all(lock_path.parent().unwrap()).unwrap();
     let lock = fs::File::create(&lock_path).unwrap();
     lock.lock().unwrap();
-    let mut pty = spawn_lh(&fixture, 60, &["ext", "sync", "--official"], &[]);
+    let mut pty = fixture.spawn_in_terminal(60, &["ext", "sync", "--official"], &[]);
     pty.read_until("0%", Duration::from_secs(10)).unwrap();
 
     press_ctrl_c_and_expect_a_clean_exit(&mut pty, "lh: cancelled");
@@ -258,8 +225,7 @@ fn ctrl_c_during_uninstall_stops_deleting_and_names_what_is_left() {
     for index in 0..UNINSTALL_FILE_COUNT {
         fs::File::create(crowded.join(index.to_string())).unwrap();
     }
-    let mut pty = spawn_lh(
-        &fixture,
+    let mut pty = fixture.spawn_in_terminal(
         60,
         &["uninstall", "--yes", "--remove-data"],
         &[("LH_UPDATE_TARGET_BIN", target.to_str().unwrap())],
