@@ -22,10 +22,19 @@ impl ClaudeSession {
     async fn start(fixture: &TestFixture, replies: Vec<MockTurnReply>) -> Self {
         fixture.suppress_official_extensions();
         fs::write(fixture.root.join("notes.txt"), "a note\n").unwrap();
-        let server = MockLlmServer::start_texts(replies);
+        let catalog = json!({
+            "data": [{
+                "type": "model",
+                "id": "claude",
+                "display_name": "Claude",
+                "max_input_tokens": 32_768,
+                "max_tokens": 4_000
+            }]
+        });
+        let server = MockLlmServer::start_with_catalog(replies, "ALLOW", Some(catalog));
         let source = fixture.write_extension(
             "mock-claude",
-            &format!("name = \"mockclaude\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"mock\"\nbase_url = \"{}\"\nformat = \"messages\"\n[provider.auth]\nkind = \"none\"\n[[provider.models]]\nid = \"claude\"\ncontext_window = 32768\ninput_image = false\n", server.base_url()),
+            &format!("name = \"mockclaude\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"mock\"\nbase_url = \"{}\"\nformat = \"messages\"\ncatalog_url = \"{}/catalog\"\ncatalog_reader = \"openai-list\"\n[provider.auth]\nkind = \"none\"\n", server.base_url(), server.base_url()),
             "return {}\n",
         );
         fixture.install_extension(&source, Some("mockclaude"));
@@ -184,5 +193,30 @@ async fn every_request_marks_where_the_next_one_can_reuse_it() {
             [format!("/{last_tool}")]
         );
         assert_eq!(marked_paths(&request["system"], "").len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn the_limits_in_the_claude_model_list_are_used() {
+    let fixture = TestFixture::new("claude-limits");
+    let mut session = ClaudeSession::start(
+        &fixture,
+        vec![
+            claude_reply(8_000, &[claude_text(&"early context ".repeat(3_000))]),
+            claude_reply(26_000, &[claude_text("RECENT_REPLY")]),
+            claude_reply(26_000, &[claude_text("SHORT_SUMMARY")]),
+            claude_reply(6_000, &[claude_text("done")]),
+        ],
+    )
+    .await;
+    for prompt in ["early prompt", "recent prompt", "next prompt"] {
+        session.prompt(prompt).await;
+    }
+
+    let requests = session.server.captured_json_requests();
+    assert_eq!(requests.len(), 4, "the full context has to be compacted");
+    assert!(requests[3].to_string().contains("SHORT_SUMMARY"));
+    for request in &requests {
+        assert_eq!(request["max_tokens"], 4_000);
     }
 }

@@ -40,7 +40,10 @@ impl WireFormat for Messages {
         let mut messages = conversation_json(&request.messages, capabilities);
         mark_turn_ends(&mut messages);
         let level = selected_level(self.name(), request, capabilities)?;
-        let mut max_tokens = request.max_output_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
+        let mut max_tokens = request
+            .max_output_tokens
+            .or(capabilities.output_limit)
+            .unwrap_or(DEFAULT_MAX_TOKENS);
         let mut body = Map::new();
         body.insert("model".to_owned(), json!(request.model));
         body.insert("messages".to_owned(), Value::Array(messages));
