@@ -39,7 +39,13 @@ register_tool(
         local cache_mode = tostring(args.cache_mode or get_config("cache_mode") or "enabled")
         local timeout_secs = math.floor(math.max(1, math.min(120, tonumber(get_config("timeout_secs")) or 45)))
 
-        local body = json.encode({ urls = { url }, cache_mode = cache_mode })
+        local body = json.encode({
+            urls = { url },
+            crawler_config = {
+                type = "CrawlerRunConfig",
+                params = { cache_mode = cache_mode },
+            },
+        })
         local response = fetch(trimmed .. "/crawl", {
             method = "POST",
             headers = {

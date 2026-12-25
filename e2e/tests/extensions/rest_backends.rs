@@ -288,3 +288,46 @@ fn crawl4ai_reports_the_final_page_status_and_a_page_it_could_not_load() {
         outputs[1]
     );
 }
+
+#[test]
+fn crawl4ai_applies_the_configured_and_the_requested_cache_mode() {
+    let fixture = TestFixture::new("crawl4ai-cache-mode");
+    fixture.suppress_official_extensions();
+    let server = MockWebBackendServer::start(crawl4ai);
+    enable_backend(
+        &fixture,
+        "fetch_crawl4ai",
+        &[&format!("base_url={}", server.base_url())],
+    );
+    let url = "https://example.invalid/page";
+
+    call_tools(
+        &fixture,
+        &[
+            ("crawl4ai_fetch", json!({ "url": url })),
+            (
+                "crawl4ai_fetch",
+                json!({ "url": url, "cache_mode": "bypass" }),
+            ),
+        ],
+    );
+
+    let crawl_request = |cache_mode: &str| {
+        json!({
+            "urls": [url],
+            "crawler_config": {
+                "type": "CrawlerRunConfig",
+                "params": { "cache_mode": cache_mode }
+            }
+        })
+    };
+    let requests: Vec<Value> = server
+        .requests_to("POST", "/crawl")
+        .iter()
+        .map(WebRequest::json)
+        .collect();
+    assert_eq!(
+        requests,
+        [crawl_request("enabled"), crawl_request("bypass")]
+    );
+}
