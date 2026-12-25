@@ -102,6 +102,8 @@ pub fn render_kv_row(
         if used + pad_after_label < right_limit {
             spans.push(Span::raw(" ".repeat(pad_after_label)));
             used += pad_after_label;
+        } else {
+            used = right_limit;
         }
     }
     used += push_kv_value(

@@ -154,7 +154,6 @@ pub(super) const DESC_EDITING_DEFAULT: &str = "config.desc_editing_default";
 pub(super) const DESC_APPROVAL_YOLO: &str = "config.desc_approval_yolo";
 pub(super) const DESC_APPROVAL_DEFAULT: &str = "config.desc_approval_default";
 pub(super) const DESC_NO_GRANTS: &str = "config.desc_no_grants";
-pub(super) const DESC_REVOKE_GRANT: &str = "config.desc_revoke_grant";
 pub(super) const DESC_THEME: &str = "config.desc_theme";
 pub(super) const DEFAULT_EXTENSION_DESCRIPTION: &str = "config.default_extension_description";
 pub(super) const DESC_DEEP_RESEARCH_DEPTH: &str = "config.desc_deep_research_depth";

@@ -233,7 +233,7 @@ fn build_approvals_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
                 prefix: None,
                 meta: Some(scope.to_owned()),
                 warning: false,
-                description: tr(super::strings::DESC_REVOKE_GRANT),
+                description: grant.label.clone(),
                 reset_key: None,
                 action: ConfigItemAction::RevokeGrant(grant.clone()),
                 space_action: None,

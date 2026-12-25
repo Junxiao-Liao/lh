@@ -283,6 +283,10 @@ fn always_says_what_it_remembers_and_remembers_only_that() {
     let saved = wait_for(&mut pty, "Saved Grants & Trust");
     let row = line_containing(&saved, &format!("reading {}", first.display())).unwrap();
     assert!(row.contains("session"), "{row}");
+    pty.write("\x1b[C").unwrap();
+    wait_for(&mut pty, "enter edit");
+    pty.write("\x1b[B").unwrap();
+    wait_for(&mut pty, &format!("│ reading {}", first.display()));
 }
 
 #[test]
