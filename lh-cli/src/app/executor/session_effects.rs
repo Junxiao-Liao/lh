@@ -11,6 +11,7 @@ use crate::{
         background,
         effect::Effect,
         event::{BtwReply, RewoundTranscript},
+        running_work::RunningWork,
         session_open::{open_loaded_session, spawn_open_read_only, spawn_session_open},
         state::{AppState, EngineMessage, PendingSessionAction, SessionState, ToastKind},
     },
@@ -114,8 +115,7 @@ async fn submit(session: String, text: String, handles: &mut Handles) {
 async fn open_session(id: String, state: &mut AppState, handles: &mut Handles) {
     let root = state.root_session_id().to_owned();
     if root != id {
-        if state.switching_busy() {
-            state.set_toast(t!("app.session_switch_busy"), ToastKind::Warning);
+        if refuse_to_leave_running_work(state) {
             return;
         }
         if let Some(bridge) = handles.bridges.remove(&root) {
@@ -134,9 +134,18 @@ async fn open_session(id: String, state: &mut AppState, handles: &mut Handles) {
     Box::pin(open_loaded_session(id, state, handles)).await;
 }
 
+fn refuse_to_leave_running_work(state: &mut AppState) -> bool {
+    let refusal = match state.running_work() {
+        None => return false,
+        Some(RunningWork::Turn) => t!("app.session_switch_busy"),
+        Some(RunningWork::Tasks) => t!("app.session_switch_tasks"),
+    };
+    state.set_toast(refusal, ToastKind::Warning);
+    true
+}
+
 fn new_session(state: &mut AppState, handles: &mut Handles) {
-    if state.switching_busy() {
-        state.set_toast(t!("app.session_switch_busy"), ToastKind::Warning);
+    if refuse_to_leave_running_work(state) {
         return;
     }
     let root = state.root_session_id().to_owned();

@@ -47,7 +47,7 @@ pub(in crate::app) async fn run_pending_extension_reload(
 }
 
 fn session_work_is_running(state: &AppState, handles: &Handles) -> bool {
-    state.switching_busy()
+    state.running_work().is_some()
         || state
             .sessions
             .values()

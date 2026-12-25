@@ -242,7 +242,15 @@ fn background_commands_are_stopped_in_the_dock_and_the_model_is_told() {
     let mut pty = fixture.spawn_tui(120, 32);
     wait_for(&mut pty, "Quick Start");
     pty.write("start both\r").unwrap();
-    wait_for(&mut pty, "BOTH_STARTED");
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("BOTH_STARTED") && !screen.contains("esc stop"),
+        "the turn ended",
+    );
+    pty.write("/fork\r").unwrap();
+    wait_for(&mut pty, "cannot copy the conversation while tasks run");
+    pty.write("/new\r").unwrap();
+    wait_for(&mut pty, "cancel the running tasks before switching");
 
     pty.write("\x1b[B").unwrap();
     wait_for(&mut pty, "x cancel");
@@ -254,7 +262,7 @@ fn background_commands_are_stopped_in_the_dock_and_the_model_is_told() {
     click_text(&mut pty, "x cancel");
     let ended = wait_for_screen(
         &mut pty,
-        |screen| screen.contains("SECOND_GONE") && !screen.contains("tasks"),
+        |screen| screen.contains("SECOND_GONE") && !screen.contains("Tasks ("),
         "no command is left",
     );
     assert!(

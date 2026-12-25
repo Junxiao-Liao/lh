@@ -5,6 +5,7 @@ use rust_i18n::t;
 use super::{
     composer_input::queue_user_prompt_for_session,
     effect::Effect,
+    running_work::RunningWork,
     state::{AppState, ConfigOpenTarget, Overlay, ToastKind},
 };
 use crate::{
@@ -114,11 +115,13 @@ fn execute_session_command(state: &mut AppState, command: &str, args: &str) -> V
             vec![Effect::LoadTree { session }]
         }
         "fork" => {
-            if state.switching_busy() {
-                state.set_toast(t!("app.session_copy_busy"), ToastKind::Warning);
-                return Vec::new();
-            }
-            vec![Effect::ForkSession { session }]
+            let refusal = match state.running_work() {
+                None => return vec![Effect::ForkSession { session }],
+                Some(RunningWork::Turn) => t!("app.session_copy_busy"),
+                Some(RunningWork::Tasks) => t!("app.session_copy_tasks"),
+            };
+            state.set_toast(refusal, ToastKind::Warning);
+            Vec::new()
         }
         "plan" => vec![Effect::LoadPlan { session }],
         "btw" => {

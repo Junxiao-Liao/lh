@@ -442,22 +442,6 @@ impl AppState {
         })
     }
 
-    pub fn switching_busy(&self) -> bool {
-        let root = self.root_session_id();
-        self.sessions.get(root).is_some_and(|session| {
-            session.is_working()
-                || session.active_slash_runs > 0
-                || session
-                    .tasks
-                    .iter()
-                    .any(|task| task.state == lh_core::api::session::TaskState::Running)
-                || session
-                    .children
-                    .iter()
-                    .any(|child| child.state == lh_core::api::session::TaskState::Running)
-        })
-    }
-
     pub fn set_toast(&mut self, text: impl Into<String>, kind: ToastKind) {
         let text = text.into();
         let reading_time_ms =

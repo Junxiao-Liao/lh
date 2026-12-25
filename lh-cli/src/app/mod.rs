@@ -10,6 +10,7 @@ mod overlay_input;
 mod pointer;
 mod pointer_dispatch;
 pub mod run;
+mod running_work;
 mod session_event;
 mod session_open;
 mod slash_command;
