@@ -2,6 +2,9 @@
 
 #[path = "acp/claude_messages.rs"]
 mod claude_messages;
+#[cfg(unix)]
+#[path = "acp/close_and_resume.rs"]
+mod close_and_resume;
 #[path = "acp/commands.rs"]
 mod commands;
 #[path = "acp/interop.rs"]

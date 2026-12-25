@@ -225,7 +225,12 @@ async fn acp_system_prompt_resume_inherits_sections_v2() {
         .wait_for_requests_async(1, Duration::from_secs(5))
         .await;
     client.close_session(&session_id).await;
-    assert!(client.call("session/resume", json!({ "sessionId": session_id, "cwd": fixture.root, "replayFrom": { "type": "start" } }), |_, _| json!({})).await.get("error").is_none());
+    assert_call_ok(
+        &mut client,
+        "session/resume",
+        json!({ "sessionId": session_id, "cwd": fixture.root, "replayFrom": { "type": "start" } }),
+    )
+    .await;
     assert!(
         acp_prompt_text(&mut client, &session_id, "v2 resumed user message")
             .await

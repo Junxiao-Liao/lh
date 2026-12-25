@@ -73,16 +73,16 @@ pub struct SessionOwnership {
 
 impl SessionOwnership {
     pub fn acquire(database: PathBuf) -> Result<Arc<Self>, SessionOwnershipError> {
-        let canonical = canonical_database_path(database);
-        let lock_file = database_use_lock(&canonical);
-        if let Some(parent) = canonical.parent()
+        if let Some(parent) = database.parent()
             && !parent.as_os_str().is_empty()
         {
             fs::create_dir_all(parent).map_err(|source| SessionOwnershipError::Io {
-                lock_file: lock_file.clone(),
+                lock_file: database_use_lock(&database),
                 source,
             })?;
         }
+        let canonical = canonical_database_path(database);
+        let lock_file = database_use_lock(&canonical);
         {
             let mut owned = registry();
             if !owned.insert(canonical.clone()) {
