@@ -120,23 +120,12 @@ impl Cli {
             Ok(())
         };
         match command {
-            RootSubcommand::Resume(args) => {
-                let target = if args.last && args.session.is_some() {
-                    return Err(CliParseError::UnexpectedArgument("--last".to_owned()));
-                } else if args.last {
-                    ResumeTarget::Last
-                } else if let Some(id) = args.session {
-                    ResumeTarget::Session(id)
-                } else {
-                    ResumeTarget::Picker
-                };
-                Ok(CliCommand::Tui {
-                    explicit_extensions: self.explicit_extensions,
-                    resume: Some(target),
-                    alt_screen: !self.no_alt_screen,
-                    initial_prompt: None,
-                })
-            }
+            RootSubcommand::Resume(args) => Ok(CliCommand::Tui {
+                explicit_extensions: self.explicit_extensions,
+                resume: Some(args.into_target()?),
+                alt_screen: !self.no_alt_screen,
+                initial_prompt: None,
+            }),
             RootSubcommand::Exec(args) => {
                 if self.no_alt_screen {
                     return Err(CliParseError::UnknownOption("--no-alt-screen".to_owned()));
@@ -198,6 +187,17 @@ impl Cli {
                 reject_tui_flags()?;
                 args.into_command()
             }
+        }
+    }
+}
+
+impl ResumeArgs {
+    fn into_target(self) -> Result<ResumeTarget, CliParseError> {
+        match (self.last, self.session) {
+            (true, Some(_)) => Err(CliParseError::UnexpectedArgument("--last".to_owned())),
+            (true, None) => Ok(ResumeTarget::Last),
+            (false, Some(id)) => Ok(ResumeTarget::Session(id)),
+            (false, None) => Ok(ResumeTarget::Picker),
         }
     }
 }

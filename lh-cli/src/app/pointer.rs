@@ -71,18 +71,19 @@ fn pointer_down(
 
     match metrics.hit_map.hit_test(mouse.column, mouse.row) {
         Some(HitTarget::InlineInput(input)) => {
-            if mouse.row == input.row && mouse.column >= input.start_col {
-                if let Some(editor) = super::overlay_input::active_input_mut(state) {
-                    let rel_col = (mouse.column - input.start_col) as usize;
-                    let offset = crate::composer::inline_cursor_at(
-                        editor,
-                        input.masked,
-                        input.inner_width,
-                        input.prefix_cols,
-                        rel_col,
-                    );
-                    editor.set_cursor(0, offset);
-                }
+            if mouse.row == input.row
+                && mouse.column >= input.start_col
+                && let Some(editor) = super::overlay_input::active_input_mut(state)
+            {
+                let rel_col = (mouse.column - input.start_col) as usize;
+                let offset = crate::composer::inline_cursor_at(
+                    editor,
+                    input.masked,
+                    input.inner_width,
+                    input.prefix_cols,
+                    rel_col,
+                );
+                editor.set_cursor(0, offset);
             }
             state.drag_selection = None;
             state.screen_selection = None;

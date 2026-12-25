@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 #[path = "tui_screens/commands_and_files.rs"]
 mod commands_and_files;
 #[path = "tui_screens/lists.rs"]

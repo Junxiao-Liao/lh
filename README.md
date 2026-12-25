@@ -48,8 +48,8 @@ lh uninstall
 |---|---|
 | `/login`, `/connect` | Connect providers, add custom API providers interactively, or manage keys |
 | `/logout` | Remove a saved API key or sign-in |
-| `/model [text]` | Choose the model and its reasoning effort for this project or globally (`Ctrl+S`); the text is a provider or what to search for |
-| `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
+| `/model [text]` | Choose the model and its effort for this project or globally (`Ctrl+S`); the text is a provider or what to search for |
+| `/effort`, `/thinking` | Choose the effort: how much the model reasons before it answers |
 | `/config` | Settings by page: models and API format, approvals, editing, deep research, extensions, theme, storage limits. `Ctrl+S` chooses whether changes apply to this project or to all of them; the settings of an extension are saved when you leave them |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id; resumes replace the active session in place (single-session TUI, no tabs) |

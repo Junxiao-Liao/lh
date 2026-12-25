@@ -101,7 +101,8 @@ pub fn draw_config_screen(
         }
         return input_metrics(inner, &window, rendered.cursor_row, false);
     }
-    draw_rows(frame, inner, surface, is_split, theme, hit_map, dragging)
+    let shown = shown_rows(surface, is_split);
+    draw_rows(frame, inner, (surface, shown), theme, hit_map, dragging)
 }
 
 fn rail_has_focus(surface: &ConfigSurface, is_split: bool) -> bool {
@@ -279,13 +280,11 @@ fn shown_rows(surface: &ConfigSurface, is_split: bool) -> ShownRows<'_> {
 fn draw_rows(
     frame: &mut Frame<'_>,
     inner: Rect,
-    surface: &ConfigSurface,
-    is_split: bool,
+    (surface, shown): (&ConfigSurface, ShownRows<'_>),
     theme: &Theme,
     hit_map: &mut HitMap,
     dragging: Option<ScrollbarZone>,
 ) -> Option<OverlayInputMetrics> {
-    let shown = shown_rows(surface, is_split);
     let width = inner.width.saturating_sub(1).max(1) as usize;
     let columns = RowColumns::of(&shown.items, width);
     let banner = message_lines(surface, width, theme);

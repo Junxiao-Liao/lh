@@ -41,9 +41,9 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         EngineMessage::AgentsLoaded {
             agents,
             direct_args,
-        } => agents_loaded(state, agents, direct_args),
+        } => agents_loaded(state, agents, direct_args.as_deref()),
         EngineMessage::DynamicWorkflowsLoaded { files, direct_args } => {
-            dynamic_workflows_loaded(state, files, direct_args)
+            dynamic_workflows_loaded(state, files, direct_args.as_deref())
         }
         EngineMessage::SkillsLoaded(catalog) => skills_loaded(state, catalog),
         EngineMessage::SkillLoaded {
@@ -77,10 +77,10 @@ fn open_request(state: &mut AppState, request: UserRequest) -> Vec<Effect> {
 fn agents_loaded(
     state: &mut AppState,
     agents: Vec<lh_core::api::agents::CatalogEntry>,
-    direct_args: Option<String>,
+    direct_args: Option<&str>,
 ) -> Vec<Effect> {
     let mut flow = SubtaskFlow::new(agents);
-    if let Some((name, task)) = direct_args.as_deref().and_then(split_first_token) {
+    if let Some((name, task)) = direct_args.and_then(split_first_token) {
         let agent = flow
             .agents
             .iter()
@@ -112,10 +112,10 @@ fn agents_loaded(
 fn dynamic_workflows_loaded(
     state: &mut AppState,
     files: Vec<lh_core::api::dynamic_workflows::DynamicWorkflowFile>,
-    direct_args: Option<String>,
+    direct_args: Option<&str>,
 ) -> Vec<Effect> {
     let mut flow = DynamicWorkflowFlow::new(files);
-    if let Some((name, arguments)) = direct_args.as_deref().and_then(split_first_token) {
+    if let Some((name, arguments)) = direct_args.and_then(split_first_token) {
         match flow
             .files
             .iter()

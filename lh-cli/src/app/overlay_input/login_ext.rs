@@ -16,7 +16,7 @@ pub(super) fn handle_login(
     action: Option<Action>,
 ) -> Vec<Effect> {
     match flow.handle_key(key, action) {
-        LoginOutcome::Close => return Vec::new(),
+        LoginOutcome::Close => Vec::new(),
         outcome => {
             state.push_overlay(Overlay::Login(flow));
             login_effects(outcome)

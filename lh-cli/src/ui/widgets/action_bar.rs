@@ -89,8 +89,10 @@ pub fn render_action_bar_with_hits(
         hint_ranges.push((column16(start), column16(left_width), index));
     }
 
-    let hides_an_action =
-        (0..hints.len()).any(|index| !shown.contains(&index) && !moves_only(hints[index].key));
+    let hides_an_action = hints
+        .iter()
+        .enumerate()
+        .any(|(index, hint)| !shown.contains(&index) && !moves_only(hint.key));
     if hides_an_action && left_width + 2 <= right_limit {
         spans.push(Span::styled(" …", Style::default().fg(theme.text_faint)));
     }

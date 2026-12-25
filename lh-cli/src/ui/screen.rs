@@ -137,8 +137,7 @@ pub fn render_screen(
     hit_map.push_selection_region(Rect::new(area.x, area.bottom() - 1, area.width, 1));
 
     let title_spans = build_breadcrumb_spans(screen.breadcrumbs, theme);
-    let title_line =
-        compose_title_row(title_spans, screen.right_chips.clone(), area.width as usize);
+    let title_line = compose_title_row(title_spans, screen.right_chips, area.width as usize);
     frame.render_widget(
         Paragraph::new(title_line),
         Rect::new(area.x, area.y, area.width, 1),
@@ -165,7 +164,7 @@ pub fn render_screen(
     }
     if area.height == 3 {
         frame.render_widget(
-            Paragraph::new(screen.bottom_line.clone()),
+            Paragraph::new(screen.bottom_line),
             Rect::new(area.x, area.y + 2, area.width, 1),
         );
         return ScreenRenderMetrics {
@@ -184,7 +183,7 @@ pub fn render_screen(
         theme,
     );
     frame.render_widget(
-        Paragraph::new(screen.bottom_line.clone()),
+        Paragraph::new(screen.bottom_line),
         Rect::new(area.x, bottom_y, area.width, 1),
     );
 
@@ -199,7 +198,7 @@ pub fn render_screen(
     let scrollbar = render_body(
         frame,
         middle_area,
-        &screen,
+        (&screen.body, screen.scroll),
         dragging_scrollbar,
         theme,
         hit_map,
@@ -321,33 +320,32 @@ pub(super) fn compose_title_row(
 fn render_body(
     frame: &mut Frame<'_>,
     area: Rect,
-    screen: &ScreenFrame<'_>,
+    (body, scroll): (&[Line<'static>], usize),
     dragging_scrollbar: bool,
     theme: &Theme,
     hit_map: &mut HitMap,
 ) -> Option<ScrollbarMetrics> {
     let body_height = area.height as usize;
-    if body_height == 0 || area.width == 0 || screen.body.is_empty() {
+    if body_height == 0 || area.width == 0 || body.is_empty() {
         return None;
     }
     let text_area = Rect {
         width: area.width.saturating_sub(1).max(1),
         ..area
     };
-    let (offset, end) =
-        line_window_bounds(screen.body.len(), body_height, None, Some(screen.scroll));
+    let (offset, end) = line_window_bounds(body.len(), body_height, None, Some(scroll));
     hit_map.push_selection_region(text_area);
-    register_box_line_regions(hit_map, &screen.body, text_area, offset);
-    let visible = screen.body.get(offset..end).unwrap_or_default();
+    register_box_line_regions(hit_map, body, text_area, offset);
+    let visible = body.get(offset..end).unwrap_or_default();
     frame.render_widget(Paragraph::new(visible.to_vec()), text_area);
-    if screen.body.len() <= body_height {
+    if body.len() <= body_height {
         return None;
     }
     render_scrollbar(
         frame,
         area,
         ScrollbarState {
-            total_items: screen.body.len(),
+            total_items: body.len(),
             viewport_items: body_height,
             offset,
         },
