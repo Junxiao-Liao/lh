@@ -309,9 +309,15 @@ fn turn_finished(
     if state.active_id == session {
         state.clear_interrupting_toast();
     }
-    vec![Effect::EnsureTurn {
+    let measure = (!matches!(outcome, TurnOutcome::Completed(_))).then(|| Effect::MeasureContext {
         session: session.to_owned(),
-    }]
+    });
+    measure
+        .into_iter()
+        .chain([Effect::EnsureTurn {
+            session: session.to_owned(),
+        }])
+        .collect()
 }
 
 fn rewound(
@@ -336,10 +342,15 @@ fn rewound(
                 state.screen_selection = None;
             }
             state.set_toast(t!("app.rewound"), ToastKind::Success);
+            vec![Effect::MeasureContext {
+                session: session.to_owned(),
+            }]
         }
-        Err(error) => state.set_toast(error, ToastKind::Error),
+        Err(error) => {
+            state.set_toast(error, ToastKind::Error);
+            Vec::new()
+        }
     }
-    Vec::new()
 }
 
 fn plan_written(state: &mut AppState, result: Result<(), String>) -> Vec<Effect> {

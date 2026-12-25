@@ -64,6 +64,36 @@ fn the_filled_share_of_the_context_is_known_after_a_resume_and_a_compaction() {
 }
 
 #[test]
+fn the_size_of_the_context_follows_a_stopped_answer_and_a_step_back() {
+    let server = MockLlmServer::start_texts(vec![
+        answer_using("FIRST_ANSWER", 8_000),
+        MockTurnReply::GatedPartialText {
+            prefix: format!("{}LONG_PART", "many words of an answer ".repeat(1_400)),
+        },
+    ]);
+    let fixture = fixture_with("context-stopped", &server);
+    let mut pty = open(&fixture, 100, 30);
+    pty.write("first question\r").unwrap();
+    wait_for_end_of_turn(&mut pty, "FIRST_ANSWER");
+    wait_for(&mut pty, "ctx 25%");
+    pty.write("second question\r").unwrap();
+    wait_for(&mut pty, "LONG_PART");
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| shown_percent(screen).is_some_and(|it| it > 40),
+        "the stopped answer is counted",
+    );
+
+    pty.write("/tree\r").unwrap();
+    wait_for(&mut pty, "Conversation Tree");
+    pty.write("\x1b[A\x1b[A\r").unwrap();
+    wait_for(&mut pty, "conversation rewound");
+    wait_for(&mut pty, "ctx 25%");
+    server.release_holds();
+}
+
+#[test]
 fn a_full_context_is_summarized_for_a_model_that_an_extension_declares() {
     let long_answer = "many words of an answer ".repeat(1_400);
     let server = MockLlmServer::start_texts(vec![

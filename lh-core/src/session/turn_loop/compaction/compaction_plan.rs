@@ -41,10 +41,7 @@ pub(in crate::session::turn_loop) fn usage_baseline(
 fn is_part_of_the_reported_answer(kind: EntryKind) -> bool {
     matches!(
         kind,
-        EntryKind::AssistantReasoning
-            | EntryKind::PartialAssistant
-            | EntryKind::AssistantMessage
-            | EntryKind::ToolCall
+        EntryKind::AssistantReasoning | EntryKind::AssistantMessage | EntryKind::ToolCall
     )
 }
 
