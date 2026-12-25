@@ -180,3 +180,22 @@ fn the_plan_shows_its_main_keys_in_a_narrow_window_and_jumps_to_its_ends() {
         "the last step again",
     );
 }
+
+#[test]
+fn login_starts_with_the_text_after_the_command() {
+    let fixture = configured("screens-login-text");
+    for name in ["first", "second"] {
+        let manifest = PROVIDER_WITH_KEY.replace("\"keyed\"", &format!("\"{name}\""));
+        let source = fixture.write_extension(name, &manifest, "return {}\n");
+        fixture.install_extension(&source, None);
+    }
+    let mut pty = fixture.spawn_tui(80, 24);
+    wait_for(&mut pty, "Quick Start");
+    press(&mut pty, "/login second\r");
+    let found = wait_for_screen(
+        &mut pty,
+        |s| s.contains("lh › login") && selected_row(s).contains("second"),
+        "the provider that was named",
+    );
+    assert!(!found.contains("first"), "{found}");
+}

@@ -89,11 +89,13 @@ pub(super) fn execute_command_with_typed(
         "effort" => command_effort(state, args),
         "login" | "logout" => {
             let providers = state.providers.clone();
-            state.push_overlay(Overlay::Login(if command.name == "logout" {
+            let mut flow = if command.name == "logout" {
                 LoginFlow::log_out(providers)
             } else {
                 LoginFlow::log_in(providers, LoginContinuation::Close)
-            }));
+            };
+            flow.list.search_for(args.trim());
+            state.push_overlay(Overlay::Login(flow));
             Vec::new()
         }
         "copy" => command_copy(state),

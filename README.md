@@ -46,8 +46,8 @@ lh uninstall
 
 | Command | Description |
 |---|---|
-| `/login`, `/connect` | Connect providers, add custom API providers interactively, or manage keys |
-| `/logout` | Remove a saved API key or sign-in |
+| `/login [text]`, `/connect` | Connect providers, add custom API providers interactively, or manage keys; the text is what to search for |
+| `/logout [text]` | Remove a saved API key or sign-in |
 | `/model [text]` | Choose the model and its effort for this project or globally (`Ctrl+S`); the text is a provider or what to search for |
 | `/effort`, `/thinking` | Choose the effort: how much the model reasons before it answers |
 | `/config` | Settings by page: models and API format, approvals, editing, deep research, extensions, theme, storage limits. `Ctrl+S` chooses whether changes apply to this project or to all of them; the settings of an extension are saved when you leave them |
