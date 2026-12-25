@@ -1,5 +1,5 @@
 use lh_e2e::fixtures::TestFixture;
-use lh_e2e::pty::{line_containing, wait_for, wait_for_screen};
+use lh_e2e::pty::{Pty, line_containing, wait_for, wait_for_screen};
 use std::time::Duration;
 
 const API_KEY_PROVIDER: &str = "name = \"keyed\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"keyed\"\nbase_url = \"http://127.0.0.1:9\"\nformat = \"chat-completions\"\n[provider.auth]\nkind = \"api-key\"\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n";
@@ -65,13 +65,22 @@ fn the_custom_provider_form_shows_every_choice_and_whole_errors() {
     assert!(refused.contains("▶ Provider ID"), "{refused}");
 }
 
+fn selects_provider(pty: &Pty) -> bool {
+    pty.reversed_text()
+        .iter()
+        .any(|row| row.contains("1. Provider"))
+}
+
 #[test]
 fn enter_stays_in_setup_and_leaving_it_is_a_choice() {
     let fixture = fixture_with_keyed_provider("quit-setup");
     let mut pty = fixture.spawn_tui(80, 24);
     wait_for(&mut pty, "Setup Checklist");
+    assert!(selects_provider(&pty), "{:?}", pty.reversed_text());
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Quit setup?");
+    pty.read_for(Duration::from_millis(200));
+    assert!(!selects_provider(&pty), "{:?}", pty.reversed_text());
     pty.write("\r").unwrap();
     wait_for_screen(
         &mut pty,

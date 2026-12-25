@@ -69,8 +69,8 @@ pub(super) fn draw_setup_hub(
         &PanelSpec {
             title: Some(&title),
             badge: None,
-            focused: true,
-            tone: PanelTone::Accent,
+            focused: flow.quit_question.is_none(),
+            tone: PanelTone::Default,
             fill_bg: Some(theme.surface_raised),
         },
         true,
@@ -278,6 +278,7 @@ fn draw_hub_rows(
         has_provider,
         has_model,
     } = *spec;
+    let focused_row = flow.quit_question.is_none().then_some(flow.content_index);
     let details = build_hub_details(status, has_model);
     let not_connected = rust_i18n::t!(strings::PROVIDER_NOT_CONNECTED).to_string();
     let not_selected = rust_i18n::t!(strings::HUB_NOT_SELECTED).to_string();
@@ -291,7 +292,7 @@ fn draw_hub_rows(
                 value,
                 meta,
                 inherited: false,
-                focused: flow.content_index == index,
+                focused: focused_row == Some(index),
                 muted_value: index < 2 && (value == &not_connected || value == &not_selected),
                 warning: false,
                 prefix: None,
@@ -327,7 +328,7 @@ fn draw_hub_rows(
                 value: &value,
                 meta: "",
                 inherited: false,
-                focused: flow.content_index == start_index,
+                focused: focused_row == Some(start_index),
                 muted_value: locked,
                 warning: false,
                 prefix: None,
