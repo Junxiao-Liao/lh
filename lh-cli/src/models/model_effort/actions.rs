@@ -96,6 +96,10 @@ impl ModelEffortPicker {
         }
     }
 
+    pub fn can_go_back_to_models(&self) -> bool {
+        self.in_effort_stage() && self.first_stage == ModelEffortStage::ChooseModel
+    }
+
     pub fn back_to_models(&mut self) {
         self.stage = ModelEffortStage::ChooseModel;
         self.numeric_mode = false;

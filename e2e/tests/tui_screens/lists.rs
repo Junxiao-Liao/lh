@@ -199,3 +199,18 @@ fn login_starts_with_the_text_after_the_command() {
     );
     assert!(!found.contains("first"), "{found}");
 }
+
+#[test]
+fn escape_closes_the_choice_of_an_effort_that_was_opened_directly() {
+    let fixture = configured("screens-effort");
+    let mut pty = fixture.spawn_tui(80, 24);
+    wait_for(&mut pty, "Quick Start");
+    press(&mut pty, "/effort\r");
+    wait_for(&mut pty, "enter select · esc cancel");
+    press(&mut pty, ESC);
+    wait_for_screen(
+        &mut pty,
+        |s| !s.contains("model · Primary") && s.contains("ask anything"),
+        "the conversation",
+    );
+}

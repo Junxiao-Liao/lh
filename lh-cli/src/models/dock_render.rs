@@ -159,11 +159,16 @@ fn dock_title(picker: &ModelEffortPicker, theme: &Theme) -> Vec<Span<'static>> {
 pub fn model_effort_hints(picker: &ModelEffortPicker) -> Vec<(&'static str, String)> {
     if picker.in_effort_stage() {
         let choose = (!picker.effort_is_number()).then(|| ("←→", t!(HINT_CHOOSE).to_string()));
+        let leave = if picker.can_go_back_to_models() {
+            HINT_BACK
+        } else {
+            HINT_CANCEL
+        };
         return choose
             .into_iter()
             .chain([
                 ("enter", t!(HINT_SELECT).to_string()),
-                ("esc", t!(HINT_BACK).to_string()),
+                ("esc", t!(leave).to_string()),
             ])
             .collect();
     }
