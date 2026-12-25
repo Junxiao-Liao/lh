@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use lh_e2e::mock_llm::MockLlmServer;
 use lh_e2e::pty::{line_containing, wait_for};
 use serde_json::json;
@@ -57,7 +59,12 @@ fn each_tool_row_tells_what_the_tool_did_and_looks_the_same_after_a_resume() {
     let fixture = fixture_with("tool-rows", &server);
     let mut pty = open(&fixture, 120, 40);
     pty.write("work\r").unwrap();
-    wait_for(&mut pty, "enter confirm");
+    pty.wait_for_screen(
+        |screen| screen.contains("enter confirm"),
+        "the question after the other tools",
+        Duration::from_secs(20),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     pty.write("\r").unwrap();
     let live = wait_for_end_of_turn(&mut pty, "ROWS_DONE");
 
