@@ -14,7 +14,7 @@ use crate::{
     },
     theme::Theme,
     transcript::{display_width, wrap_line},
-    ui::{PanelTone, box_lines},
+    ui::{PanelTone, box_lines, filled_style},
 };
 
 pub(super) struct TabHit {
@@ -113,10 +113,7 @@ fn render_tab_bar(
         }
         let start = col as u16;
         let style = if active {
-            Style::default()
-                .fg(theme.pill_active_fg)
-                .bg(theme.pill_active_bg)
-                .add_modifier(Modifier::BOLD)
+            filled_style(theme)
         } else if entry.is_answered() {
             Style::default().fg(theme.success)
         } else {
@@ -135,10 +132,7 @@ fn render_tab_bar(
     if col + submit_width + 3 <= width {
         let start = col as u16;
         let style = if submit_active {
-            Style::default()
-                .fg(theme.pill_active_fg)
-                .bg(theme.pill_active_bg)
-                .add_modifier(Modifier::BOLD)
+            filled_style(theme)
         } else {
             Style::default().fg(theme.text_muted)
         };

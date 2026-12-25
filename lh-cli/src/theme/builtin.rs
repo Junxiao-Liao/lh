@@ -1,6 +1,6 @@
 use ratatui::style::Color;
 
-use super::tokens::Theme;
+use super::tokens::{RowFocus, Theme};
 
 pub const BUILTIN_NAMES: &[&str] = &["auto", "dark", "light", "high-contrast", "16-color"];
 
@@ -24,7 +24,7 @@ fn auto() -> Theme {
         name: "auto".to_owned(),
         text: Color::Reset,
         text_strong: Color::Reset,
-        text_muted: Color::Gray,
+        text_muted: Color::Reset,
         text_faint: Color::DarkGray,
         accent: Color::Cyan,
         accent_secondary: Color::Magenta,
@@ -40,11 +40,11 @@ fn auto() -> Theme {
         surface_raised: Color::Reset,
         border: Color::DarkGray,
         border_focus: Color::Cyan,
-        row_focus_bg: Color::Indexed(238),
+        row_focus: RowFocus::Reversed,
         pill_active_bg: Color::Cyan,
-        pill_active_fg: Color::Black,
+        pill_active_fg: Color::Reset,
         scrollbar_track: Color::DarkGray,
-        scrollbar_thumb: Color::Gray,
+        scrollbar_thumb: Color::Reset,
     }
 }
 
@@ -69,7 +69,7 @@ fn dark() -> Theme {
         surface_raised: Color::Rgb(34, 37, 44),
         border: Color::Rgb(70, 74, 84),
         border_focus: Color::Rgb(120, 180, 255),
-        row_focus_bg: Color::Rgb(38, 44, 58),
+        row_focus: RowFocus::Filled(Color::Rgb(38, 44, 58)),
         pill_active_bg: Color::Rgb(120, 180, 255),
         pill_active_fg: Color::Rgb(16, 20, 28),
         scrollbar_track: Color::Rgb(52, 56, 66),
@@ -98,7 +98,7 @@ fn light() -> Theme {
         surface_raised: Color::Rgb(236, 238, 242),
         border: Color::Rgb(196, 200, 208),
         border_focus: Color::Rgb(18, 92, 198),
-        row_focus_bg: Color::Rgb(224, 232, 246),
+        row_focus: RowFocus::Filled(Color::Rgb(224, 232, 246)),
         pill_active_bg: Color::Rgb(18, 92, 198),
         pill_active_fg: Color::Rgb(250, 250, 252),
         scrollbar_track: Color::Rgb(210, 214, 222),
@@ -127,7 +127,7 @@ fn high_contrast() -> Theme {
         surface_raised: Color::Black,
         border: Color::White,
         border_focus: Color::Yellow,
-        row_focus_bg: Color::DarkGray,
+        row_focus: RowFocus::Filled(Color::DarkGray),
         pill_active_bg: Color::Yellow,
         pill_active_fg: Color::Black,
         scrollbar_track: Color::DarkGray,
@@ -156,7 +156,7 @@ fn sixteen_color() -> Theme {
         surface_raised: Color::Black,
         border: Color::DarkGray,
         border_focus: Color::Cyan,
-        row_focus_bg: Color::DarkGray,
+        row_focus: RowFocus::Filled(Color::DarkGray),
         pill_active_bg: Color::Cyan,
         pill_active_fg: Color::Black,
         scrollbar_track: Color::DarkGray,

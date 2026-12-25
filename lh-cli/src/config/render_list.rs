@@ -13,7 +13,7 @@ use crate::{
     theme::Theme,
     ui::viewport::{LineWindow, ViewportHit},
     ui::{
-        HitTarget, KvRow, PanelTone, display_width, glyphs, render_kv_row,
+        HitTarget, KvRow, PanelTone, display_width, fill_focused_row, glyphs, render_kv_row,
         render_section_header_wide, truncate_ellipsis,
     },
 };
@@ -68,16 +68,9 @@ pub(super) fn build_rail_window(
                 Style::default().fg(theme.text_muted)
             };
             let title = truncate_ellipsis(&page.title(), width.saturating_sub(2));
-            let title_width = display_width(&title);
-            let mut spans = vec![
-                gutter,
-                Span::styled(title, style),
-                Span::raw(" ".repeat(width.saturating_sub(2 + title_width))),
-            ];
-            if rail_focused && is_current && theme.row_focus_bg != ratatui::style::Color::Reset {
-                for span in &mut spans {
-                    span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
-                }
+            let mut spans = vec![gutter, Span::styled(title, style)];
+            if rail_focused && is_current {
+                spans = fill_focused_row(spans, width, theme);
             }
             lines.push(Line::from(spans));
             if surface.edit.is_none() {

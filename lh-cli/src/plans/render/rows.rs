@@ -15,10 +15,10 @@ use crate::{
         strings,
     },
     theme::Theme,
-    transcript::{display_width, wrap_line},
+    transcript::wrap_line,
     ui::{
-        HitMap, HitTarget, PanelSpec, PanelTone, ScrollZone, ScrollbarZone, glyphs,
-        render_section_box,
+        HitMap, HitTarget, PanelSpec, PanelTone, ScrollZone, ScrollbarZone, fill_focused_row,
+        glyphs, render_section_box,
         viewport::{LineWindow, LineWindowView, ViewportHit, draw_line_window},
     },
 };
@@ -235,19 +235,7 @@ fn plan_row_line(
     };
     spans.push(Span::styled(content.to_owned(), content_style));
     if focused {
-        for span in &mut spans {
-            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
-        }
-    }
-    let used: usize = spans
-        .iter()
-        .map(|span| display_width(span.content.as_ref()))
-        .sum();
-    if focused && used < width {
-        spans.push(Span::styled(
-            " ".repeat(width - used),
-            Style::default().bg(theme.row_focus_bg),
-        ));
+        spans = fill_focused_row(spans, width, theme);
     }
     Line::from(spans)
 }

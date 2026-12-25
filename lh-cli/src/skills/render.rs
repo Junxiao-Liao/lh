@@ -4,7 +4,7 @@ use lh_core::api::skills::SkillSource;
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
 };
 use rust_i18n::t;
@@ -12,10 +12,10 @@ use rust_i18n::t;
 use super::{strings, view::SkillsView};
 use crate::{
     theme::Theme,
-    transcript::{display_width, wrap_line},
+    transcript::wrap_line,
     ui::{
         Callout, CalloutTone, HitMap, HitTarget, KeyHint, PanelTone, ScreenFrame,
-        ScreenRenderMetrics, box_lines,
+        ScreenRenderMetrics, box_lines, fill_focused_row,
         glyphs::{EMPTY_GUTTER, FOCUS_GUTTER},
         render_action_bar_with_hits, render_screen_with_metrics_hits, render_section_header,
     },
@@ -318,28 +318,16 @@ fn skill_path_line(
 }
 
 fn apply_row_focus(
-    mut spans: Vec<Span<'static>>,
+    spans: Vec<Span<'static>>,
     selected: bool,
     row_width: usize,
     theme: &Theme,
 ) -> Vec<Span<'static>> {
-    if !selected || theme.row_focus_bg == Color::Reset {
-        return spans;
+    if selected {
+        fill_focused_row(spans, row_width, theme)
+    } else {
+        spans
     }
-    for span in &mut spans {
-        span.style = span.style.bg(theme.row_focus_bg);
-    }
-    let used: usize = spans
-        .iter()
-        .map(|span| display_width(span.content.as_ref()))
-        .sum();
-    if used < row_width {
-        spans.push(Span::styled(
-            " ".repeat(row_width - used),
-            Style::default().bg(theme.row_focus_bg),
-        ));
-    }
-    spans
 }
 
 fn source_label(source: SkillSource) -> String {

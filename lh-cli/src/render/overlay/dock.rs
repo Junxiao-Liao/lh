@@ -12,7 +12,7 @@ use crate::{
     selection::Selection,
     theme::Theme,
     ui::{
-        HitMap, HitTarget, KeyHint, ScrollZone, register_action_bar_keys,
+        HitMap, HitTarget, KeyHint, ScrollZone, filled_style, register_action_bar_keys,
         render_action_bar_with_hits,
     },
 };
@@ -49,13 +49,7 @@ fn render_numbered_choices(
         }
         let start = col as u16;
         if focused == Some(index) {
-            spans.push(Span::styled(
-                format!(" {text} "),
-                Style::default()
-                    .bg(theme.pill_active_bg)
-                    .fg(theme.pill_active_fg)
-                    .add_modifier(Modifier::BOLD),
-            ));
+            spans.push(Span::styled(format!(" {text} "), filled_style(theme)));
         } else {
             spans.push(Span::styled(
                 format!("[{}] ", index + 1),

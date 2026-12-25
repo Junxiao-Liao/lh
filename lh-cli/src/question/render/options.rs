@@ -13,7 +13,7 @@ use crate::{
     },
     theme::Theme,
     transcript::{display_width, wrap_line},
-    ui::{PanelTone, box_lines},
+    ui::{PanelTone, box_lines, filled_style},
 };
 
 pub(super) struct RowSpan {
@@ -181,10 +181,7 @@ fn push_extra_option_rows(
         if focused {
             option_lines.push(Line::from(Span::styled(
                 format!("▸ [ {label} ]"),
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
+                filled_style(theme),
             )));
         } else {
             option_lines.push(Line::from(vec![
@@ -224,13 +221,7 @@ fn push_option_lines(out: &mut Vec<Line<'static>>, spec: &OptionLineSpec<'_>, th
             } else {
                 format!("{indent}{segment}")
             };
-            out.push(Line::from(Span::styled(
-                text,
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
-            )));
+            out.push(Line::from(Span::styled(text, filled_style(theme))));
         } else if line_idx == 0 {
             let mut spans = vec![Span::raw(marker.to_owned())];
             if let Some(checked) = spec.checkbox {

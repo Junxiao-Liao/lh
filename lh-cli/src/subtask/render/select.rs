@@ -18,7 +18,8 @@ use crate::{
     transcript::{display_width, wrap_line},
     ui::{
         HitMap, HitTarget, InlineFieldSpec, OverlayInputMetrics, PanelSpec, PanelTone, ScrollZone,
-        ScrollbarZone, draw_inline_field, glyphs, render_section_box, truncate_ellipsis,
+        ScrollbarZone, draw_inline_field, fill_focused_row, glyphs, render_section_box,
+        truncate_ellipsis,
         viewport::{LineWindow, LineWindowView, ViewportHit, draw_line_window},
     },
 };
@@ -281,19 +282,7 @@ fn agent_description_line(
         Span::styled(wrapped, Style::default().fg(theme.text_muted)),
     ];
     if focused {
-        for span in &mut spans {
-            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
-        }
-        let used: usize = spans
-            .iter()
-            .map(|span| display_width(span.content.as_ref()))
-            .sum();
-        if used < width {
-            spans.push(Span::styled(
-                " ".repeat(width - used),
-                Style::default().bg(theme.row_focus_bg),
-            ));
-        }
+        spans = fill_focused_row(spans, width, theme);
     }
     Line::from(spans)
 }
@@ -369,19 +358,7 @@ fn agent_header_line(
         ));
     }
     if focused {
-        for span in &mut spans {
-            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
-        }
-        let used: usize = spans
-            .iter()
-            .map(|span| display_width(span.content.as_ref()))
-            .sum();
-        if used < width {
-            spans.push(Span::styled(
-                " ".repeat(width - used),
-                Style::default().bg(theme.row_focus_bg),
-            ));
-        }
+        spans = fill_focused_row(spans, width, theme);
     }
     Line::from(spans)
 }

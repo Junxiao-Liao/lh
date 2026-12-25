@@ -20,6 +20,7 @@ use crate::{
     },
     theme::Theme,
     ui::{
+        fill_focused_row,
         glyphs::{
             BACKGROUND, EMPTY_GUTTER, FAIL, FOCUS_GUTTER, HAIRLINE, INFO, INTERRUPTED, OK, QUEUED,
             SPINNER_FRAMES,
@@ -85,8 +86,6 @@ fn render_task_row(spec: &TaskRowSpec<'_>, theme: &Theme) -> Line<'static> {
     let fixed_w = marker.width() + glyph.width() + 1 + tag_text.width() + 2 + state_w;
     let label_budget = spec.width.saturating_sub(fixed_w).max(1);
     let fitted_label = truncate_ellipsis(spec.label, label_budget);
-    let fitted_label_width = fitted_label.width();
-    let tag_width = tag_text.width();
 
     let mut spans = vec![
         Span::styled(marker, marker_style),
@@ -104,23 +103,8 @@ fn render_task_row(spec: &TaskRowSpec<'_>, theme: &Theme) -> Line<'static> {
         spec.state_label.to_owned(),
         Style::default().fg(status_color(spec.state, theme)),
     ));
-    let used_width =
-        marker.width() + glyph.width() + 1 + tag_width + fitted_label_width + 2 + state_w;
-    let padding = spec.width.saturating_sub(used_width);
-    if padding > 0 {
-        spans.push(Span::styled(
-            " ".repeat(padding),
-            if spec.selected {
-                Style::default().bg(theme.row_focus_bg)
-            } else {
-                Style::default()
-            },
-        ));
-    }
-    if spec.selected && theme.row_focus_bg != ratatui::style::Color::Reset {
-        for span in &mut spans {
-            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
-        }
+    if spec.selected {
+        spans = fill_focused_row(spans, spec.width, theme);
     }
     Line::from(spans)
 }

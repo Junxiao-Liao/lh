@@ -1,9 +1,10 @@
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
 };
 
 use crate::ui::{
+    fill_focused_row,
     glyphs::{EMPTY_GUTTER, FOCUS_GUTTER, INHERIT},
     text::truncate_ellipsis,
 };
@@ -123,8 +124,8 @@ pub fn render_kv_row(
             Style::default().fg(color),
         ));
     }
-    if row.focused && theme.row_focus_bg != Color::Reset {
-        apply_kv_focus_bg(&mut spans, total_width, theme);
+    if row.focused {
+        spans = fill_focused_row(spans, total_width, theme);
     }
     Line::from(spans)
 }
@@ -188,20 +189,4 @@ fn push_kv_value(
     };
     spans.push(Span::styled(value_text, Style::default().fg(color)));
     cols
-}
-
-fn apply_kv_focus_bg(spans: &mut Vec<Span<'static>>, total_width: usize, theme: &Theme) {
-    for span in spans.iter_mut() {
-        span.style = span.style.bg(theme.row_focus_bg);
-    }
-    let used: usize = spans
-        .iter()
-        .map(|span| display_width(span.content.as_ref()))
-        .sum();
-    if used < total_width {
-        spans.push(Span::styled(
-            " ".repeat(total_width - used),
-            Style::default().bg(theme.row_focus_bg),
-        ));
-    }
 }

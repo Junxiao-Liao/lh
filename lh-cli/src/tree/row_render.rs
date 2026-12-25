@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     theme::Theme,
-    ui::{display_width, glyphs, tr, truncate_ellipsis, wrap_line},
+    ui::{display_width, fill_focused_row, glyphs, tr, truncate_ellipsis, wrap_line},
 };
 
 const MAX_PREVIEW_LINES: usize = 5;
@@ -119,7 +119,7 @@ pub(crate) fn render_tree_row(
         spans.extend(right_spans);
     }
     if focused {
-        apply_focus_fill(&mut spans, width, theme);
+        spans = fill_focused_row(spans, width, theme);
     }
     RenderedTreeRow {
         line: Line::from(spans),
@@ -257,22 +257,6 @@ fn push_tree_body(
         spans.push(Span::styled(summary, text_style));
     }
     used
-}
-
-fn apply_focus_fill(spans: &mut Vec<Span<'static>>, width: usize, theme: &Theme) {
-    for span in spans.iter_mut() {
-        span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
-    }
-    let used_width: usize = spans
-        .iter()
-        .map(|span| display_width(span.content.as_ref()))
-        .sum();
-    if used_width < width {
-        spans.push(Span::styled(
-            " ".repeat(width - used_width),
-            Style::default().bg(theme.row_focus_bg),
-        ));
-    }
 }
 
 fn row_styles(kind: TreeRowKind, focused: bool, theme: &Theme) -> (String, Style, Style) {

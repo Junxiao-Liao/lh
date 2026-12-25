@@ -37,6 +37,8 @@ mod smoke;
 mod streaming;
 #[path = "tui_core/tree.rs"]
 mod tree;
+#[path = "tui_core/visible_selection.rs"]
+mod visible_selection;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

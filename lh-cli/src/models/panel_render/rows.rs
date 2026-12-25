@@ -11,7 +11,7 @@ use crate::{
         strings::{INHERIT_ROW, REASONING, SLOT_PRIMARY, UNSET},
     },
     theme::Theme,
-    ui::{display_width, glyphs, truncate_ellipsis},
+    ui::{display_width, fill_focused_row, glyphs, truncate_ellipsis},
 };
 
 pub(super) fn render_inherit_row(
@@ -162,23 +162,7 @@ fn finish_selectable_row(
     if !focused {
         return line;
     }
-    let mut spans = line.spans;
-    if theme.row_focus_bg != ratatui::style::Color::Reset {
-        for span in &mut spans {
-            span.style = span.style.bg(theme.row_focus_bg);
-        }
-    }
-    let used: usize = spans
-        .iter()
-        .map(|span| display_width(span.content.as_ref()))
-        .sum();
-    if used < width {
-        spans.push(Span::styled(
-            " ".repeat(width - used),
-            Style::default().bg(theme.row_focus_bg),
-        ));
-    }
-    Line::from(spans)
+    Line::from(fill_focused_row(line.spans, width, theme))
 }
 
 pub(super) fn row_gutter(is_selected: bool, active_focus: bool, theme: &Theme) -> Span<'static> {

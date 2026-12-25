@@ -15,7 +15,7 @@ type ChoiceRender = (Vec<Line<'static>>, Vec<ChoiceHit>);
 use crate::{
     theme::Theme,
     transcript::{display_width, wrap_line},
-    ui::{PanelTone, box_lines},
+    ui::{PanelTone, box_lines, filled_style},
 };
 
 pub fn action_hints(scrollable: bool) -> Vec<(String, String)> {
@@ -128,13 +128,7 @@ pub fn render_pinned_choices(view: &ApprovalView, width: usize, theme: &Theme) -
         }
         let start = used;
         if focused {
-            current.push(Span::styled(
-                text,
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
-            ));
+            current.push(Span::styled(text, filled_style(theme)));
         } else if let Some(split) = label.find(']').map(|index| index + 1) {
             current.push(Span::styled(
                 format!(" {}", &label[..split]),

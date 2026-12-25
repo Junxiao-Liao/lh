@@ -5,7 +5,7 @@ use rust_i18n::t;
 
 use super::{
     strings::{EXPECTED_TABLE, INVALID_COLOR, INVALID_FILE, MISSING_TOKEN},
-    tokens::{TOKEN_NAMES, Theme},
+    tokens::{RowFocus, TOKEN_NAMES, Theme},
 };
 
 pub fn parse_theme(name: &str, text: &str) -> Result<Theme, String> {
@@ -73,7 +73,9 @@ fn optional_token_applications() -> Vec<OptionalTokenApplication> {
         ("accent-secondary", |theme, color| {
             theme.accent_secondary = color;
         }),
-        ("row-focus-bg", |theme, color| theme.row_focus_bg = color),
+        ("row-focus-bg", |theme, color| {
+            theme.row_focus = RowFocus::from_background(color);
+        }),
         ("pill-active-bg", |theme, color| {
             theme.pill_active_bg = color;
         }),
@@ -130,7 +132,7 @@ fn theme_from_colors(name: &str, colors: Vec<Color>) -> Theme {
         surface_raised,
         border,
         border_focus,
-        row_focus_bg: surface_raised,
+        row_focus: RowFocus::from_background(surface_raised),
         pill_active_bg: accent,
         pill_active_fg: if surface != Color::Reset {
             surface

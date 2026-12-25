@@ -12,7 +12,7 @@ use crate::{
         strings,
     },
     theme::Theme,
-    ui::{HitMap, HitTarget, display_width, glyphs, render_chip_group_with_hits},
+    ui::{HitMap, HitTarget, display_width, filled_style, glyphs, render_chip_group_with_hits},
 };
 
 pub(super) fn draw_step_progress(
@@ -75,10 +75,7 @@ pub(super) fn draw_step_progress(
         };
         let item_width = display_width(&text);
         let style = if status == StepStatus::Current {
-            Style::default()
-                .fg(theme.pill_active_fg)
-                .bg(theme.pill_active_bg)
-                .add_modifier(Modifier::BOLD)
+            filled_style(theme)
         } else if status == StepStatus::Done {
             Style::default().fg(theme.success)
         } else {

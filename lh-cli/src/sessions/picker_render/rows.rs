@@ -16,8 +16,8 @@ use crate::{
     theme::Theme,
     transcript::display_width,
     ui::{
-        HitMap, HitTarget, PanelSpec, PanelTone, ScrollZone, ScrollbarZone, glyphs,
-        render_section_box, truncate_ellipsis,
+        HitMap, HitTarget, PanelSpec, PanelTone, ScrollZone, ScrollbarZone, fill_focused_row,
+        filled_style, glyphs, render_section_box, truncate_ellipsis,
         viewport::{LineWindow, LineWindowView, ViewportHit, draw_line_window},
     },
 };
@@ -227,19 +227,7 @@ fn session_row(
         ));
     }
     if focused {
-        for span in &mut spans {
-            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
-        }
-        let used_width: usize = spans
-            .iter()
-            .map(|span| display_width(span.content.as_ref()))
-            .sum();
-        if used_width < width {
-            spans.push(Span::styled(
-                " ".repeat(width - used_width),
-                Style::default().bg(theme.row_focus_bg),
-            ));
-        }
+        spans = fill_focused_row(spans, width, theme);
     }
     Line::from(spans)
 }
@@ -262,13 +250,7 @@ fn push_row_metadata(
         ],
     );
     if open {
-        spans.push(Span::styled(
-            tr(strings::OPEN_BADGE),
-            Style::default()
-                .fg(theme.pill_active_fg)
-                .bg(theme.pill_active_bg)
-                .add_modifier(Modifier::BOLD),
-        ));
+        spans.push(Span::styled(tr(strings::OPEN_BADGE), filled_style(theme)));
         spans.push(Span::raw(" "));
     }
     let metadata_budget = if width < 72 { 16 } else { 24 };

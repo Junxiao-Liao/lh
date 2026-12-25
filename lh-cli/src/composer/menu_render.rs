@@ -1,7 +1,7 @@
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Clear, Paragraph},
 };
@@ -10,8 +10,8 @@ use crate::{
     app::state::AppState,
     theme::Theme,
     ui::{
-        HitMap, HitTarget, PanelSpec, PanelTone, ScrollZone, ScrollbarState, ScrollbarZone, glyphs,
-        render_scrollbar, render_section_box,
+        HitMap, HitTarget, PanelSpec, PanelTone, ScrollZone, ScrollbarState, ScrollbarZone,
+        fill_focused_row, glyphs, render_scrollbar, render_section_box,
         text::{display_width, truncate_ellipsis, wrap_line},
     },
 };
@@ -19,6 +19,7 @@ use crate::{
 use super::{Menu, MenuKind, strings};
 
 struct MenuLayout {
+    row_width: usize,
     text_width: usize,
     show_inline_desc: bool,
     label_width: usize,
@@ -123,6 +124,7 @@ fn compute_menu_layout(kind: MenuKind, width: u16, window: &[(usize, &str)]) -> 
         0
     };
     MenuLayout {
+        row_width: content_width,
         text_width,
         show_inline_desc,
         label_width,
@@ -250,10 +252,8 @@ fn build_menu_rows(
                     label_style,
                 ));
             }
-            if is_focused && theme.row_focus_bg != Color::Reset {
-                for span in &mut spans {
-                    span.style = span.style.bg(theme.row_focus_bg);
-                }
+            if is_focused {
+                spans = fill_focused_row(spans, layout.row_width, theme);
             }
             Line::from(spans)
         })

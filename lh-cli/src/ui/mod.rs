@@ -6,6 +6,7 @@ mod i18n;
 mod overlay_surface;
 mod panel;
 mod screen;
+mod selected;
 mod selection_render;
 pub(crate) mod strings;
 pub mod text;
@@ -33,6 +34,7 @@ pub use screen::{
     render_screen_with_metrics, render_screen_with_metrics_drag,
     render_screen_with_metrics_drag_hits, render_screen_with_metrics_hits, title_row_right_start,
 };
+pub use selected::{fill_focused_row, filled_style};
 pub use selection_render::{selection_lines, selection_lines_windowed};
 pub use text::{
     char_display_width, display_width, spans_display_width, truncate_ellipsis,

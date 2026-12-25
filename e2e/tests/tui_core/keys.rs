@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::MockChatServer;
-use lh_e2e::pty::{CellBg, mouse_move, status_line, wait_for, wait_for_screen};
+use lh_e2e::pty::{mouse_move, status_line, wait_for, wait_for_screen};
 
 use super::clear_composer;
 
@@ -167,14 +167,11 @@ fn running_foreground_bash_shows_ctrl_b_hint_and_hover_highlight_tracks_span() {
         .filter_map(|(i, c)| (!c.is_whitespace()).then_some(i))
         .collect();
     let (first, last) = (visible_cols[0], *visible_cols.last().unwrap());
-    let expected = Some(CellBg::Indexed(238));
+    let whole_span: Vec<usize> = (first..=last).collect();
     mouse_move(&mut hp, first + 3, row + 1);
     hp.wait_for_condition(
-        |p| {
-            let st = p.row_style(row);
-            st.len() > last && (first..=last).all(|c| st[c].0 == expected)
-        },
-        "hover paints span",
+        |p| p.underlined_columns(row) == whole_span,
+        "hover underlines the whole span",
         Duration::from_secs(3),
     )
     .unwrap();
@@ -186,10 +183,7 @@ fn running_foreground_bash_shows_ctrl_b_hint_and_hover_highlight_tracks_span() {
         .map_or(lines.len() - 2, |(i, _)| i);
     mouse_move(&mut hp, 4, composer_row + 1);
     hp.wait_for_condition(
-        |p| {
-            let st = p.row_style(row);
-            (first..=last).all(|c| st[c].0 != expected)
-        },
+        |p| p.underlined_columns(row).is_empty(),
         "hover clears",
         Duration::from_secs(3),
     )

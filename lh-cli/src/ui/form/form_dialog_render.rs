@@ -1,13 +1,14 @@
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::Paragraph,
 };
 
 use crate::ui::{
     FormControl, FormDialog, FormFieldState, FormFocus, HitMap, HitTarget, PanelSpec, PanelTone,
+    fill_focused_row, filled_style,
     glyphs::{CHECK_DONE, CHECK_TODO, EMPTY_GUTTER, FOCUS_GUTTER},
     render_input_line, render_panel, render_segmented_with_hits,
     strings::{CHARS_COUNT, FORM_DEFAULT, FORM_FIX_TO_CONTINUE, FORM_OPTIONAL},
@@ -389,37 +390,21 @@ fn push_form_buttons(ctx: &mut FormRowContext<'_>, form: &FormDialog, theme: &Th
 }
 
 fn padded_row(
-    mut spans: Vec<Span<'static>>,
+    spans: Vec<Span<'static>>,
     focused: bool,
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    if focused && theme.row_focus_bg != Color::Reset {
-        for span in &mut spans {
-            span.style = span.style.bg(theme.row_focus_bg);
-        }
+    if focused {
+        Line::from(fill_focused_row(spans, width, theme))
+    } else {
+        Line::from(spans)
     }
-    let used: usize = spans
-        .iter()
-        .map(|span| display_width(span.content.as_ref()))
-        .sum();
-    if used < width {
-        let style = if focused && theme.row_focus_bg != Color::Reset {
-            Style::default().bg(theme.row_focus_bg)
-        } else {
-            Style::default()
-        };
-        spans.push(Span::styled(" ".repeat(width - used), style));
-    }
-    Line::from(spans)
 }
 
 fn button_style(focused: bool, theme: &Theme) -> Style {
     if focused {
-        Style::default()
-            .fg(theme.pill_active_fg)
-            .bg(theme.pill_active_bg)
-            .add_modifier(Modifier::BOLD)
+        filled_style(theme)
     } else {
         Style::default()
             .fg(theme.text_strong)

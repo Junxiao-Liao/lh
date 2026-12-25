@@ -20,7 +20,7 @@ use crate::{
     },
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
-        ScreenRenderMetrics, ScrollZone, ScrollbarZone, display_width, glyphs,
+        ScreenRenderMetrics, ScrollZone, ScrollbarZone, display_width, filled_style, glyphs,
         register_action_bar_keys, render_action_bar_with_hits, render_chip_group_with_hits,
         render_input_line, render_screen_with_metrics_hits, render_section_box,
         title_row_right_start, tr, tr_replace, wrap_line,
@@ -203,10 +203,7 @@ fn draw_tree_search_box(
                     " {} ",
                     tr_replace(strings::ACTIVE_FILTER, &[("%{query}", query)])
                 ),
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
+                filled_style(theme),
             ),
         ])
     };

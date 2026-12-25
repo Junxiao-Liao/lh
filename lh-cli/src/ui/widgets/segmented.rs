@@ -3,7 +3,7 @@ use ratatui::{
     text::Span,
 };
 
-use crate::{theme::Theme, transcript::display_width};
+use crate::{theme::Theme, transcript::display_width, ui::filled_style};
 
 pub struct RenderedSegmented {
     pub spans: Vec<Span<'static>>,
@@ -37,13 +37,7 @@ pub fn render_segmented_with_hits(
         let start = column;
         if index == selected {
             let (text, style) = if focused {
-                (
-                    format!(" {option} "),
-                    Style::default()
-                        .fg(theme.pill_active_fg)
-                        .bg(theme.pill_active_bg)
-                        .add_modifier(Modifier::BOLD),
-                )
+                (format!(" {option} "), filled_style(theme))
             } else {
                 let mut style = Style::default()
                     .fg(theme.text_strong)

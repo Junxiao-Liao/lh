@@ -11,7 +11,7 @@ use crate::{
     theme::Theme,
     transcript::display_width,
     ui::{
-        HitMap, HitTarget,
+        HitMap, HitTarget, filled_style,
         glyphs::{FAIL, HAIRLINE, INFO, OK, WARN},
         truncate_ellipsis,
     },
@@ -175,10 +175,7 @@ pub(super) fn draw_composer_top_rule(
         theme.border
     };
     let border_style = Style::default().fg(border_color);
-    let button_style = Style::default()
-        .fg(theme.pill_active_fg)
-        .bg(theme.pill_active_bg)
-        .add_modifier(Modifier::BOLD);
+    let button_style = filled_style(theme);
     let label_width = display_width(&label);
     let right_margin = usize::from(width > label_width);
     let left_width = width.saturating_sub(label_width + right_margin);
@@ -224,10 +221,7 @@ pub(super) fn draw_scroll_bottom_button_overlay(
         .y
         .saturating_add(transcript_area.height.saturating_sub(1));
     let button_rect = Rect::new(x, y, label_width, 1);
-    let button_style = Style::default()
-        .fg(theme.pill_active_fg)
-        .bg(theme.pill_active_bg)
-        .add_modifier(Modifier::BOLD);
+    let button_style = filled_style(theme);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(label, button_style))),
         button_rect,

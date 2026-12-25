@@ -15,7 +15,7 @@ use crate::{
     theme::Theme,
     ui::{
         HitMap, HitTarget, KeyHint, KvRow, PanelSpec, PanelTone, ScreenFrame, ScreenRenderMetrics,
-        StatusBannerTone, display_width, glyphs, register_action_bar_keys,
+        StatusBannerTone, display_width, filled_style, glyphs, register_action_bar_keys,
         render_action_bar_with_hits, render_kv_row, render_screen_with_metrics_hits,
         render_section_box, render_status_banner, tr,
     },
@@ -135,13 +135,7 @@ fn draw_hub_chrome(
         area,
         ScreenFrame {
             breadcrumbs: &breadcrumbs,
-            right_chips: vec![Span::styled(
-                scope_text,
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
-            )],
+            right_chips: vec![Span::styled(scope_text, filled_style(theme))],
             body: Vec::new(),
             callout: None,
             bottom_line,

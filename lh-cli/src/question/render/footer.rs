@@ -1,5 +1,5 @@
 use ratatui::{
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 use rust_i18n::t;
@@ -15,7 +15,7 @@ use crate::{
     },
     theme::Theme,
     transcript::display_width,
-    ui::{PanelTone, box_lines, render_input_line},
+    ui::{PanelTone, box_lines, filled_style, render_input_line},
 };
 
 pub(super) struct PinnedChoiceHit {
@@ -176,13 +176,7 @@ fn render_review_footer(
         if focused {
             let text = format!(" ▸ {token} ");
             col += display_width(&text);
-            spans.push(Span::styled(
-                text,
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
-            ));
+            spans.push(Span::styled(text, filled_style(theme)));
         } else {
             let prefix = format!("[{}] ", index + 1);
             col += display_width(&prefix) + display_width(label);
