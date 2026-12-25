@@ -1,7 +1,7 @@
 use std::{
     path::PathBuf,
     process::{Command, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use lh_core::api::config::WriteScope;
@@ -56,6 +56,14 @@ fn record_count(fixture: &TestFixture) -> usize {
     std::fs::read_dir(records_directory(fixture)).map_or(0, |entries| entries.count())
 }
 
+fn wait_for_a_record(fixture: &TestFixture) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while record_count(fixture) == 0 {
+        assert!(Instant::now() < deadline, "the command was never recorded");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn next_start_stops_commands_left_behind_by_a_killed_process() {
     let fixture = TestFixture::new("orphan-bash-cleanup");
@@ -69,6 +77,7 @@ fn next_start_stops_commands_left_behind_by_a_killed_process() {
         .stderr(Stdio::piped());
     let mut child = ChildGuard::spawn(command).unwrap();
     let sleeper = sleeper_pid(&fixture);
+    wait_for_a_record(&fixture);
     child.kill().unwrap();
     let _ = child.wait().unwrap();
     assert!(
