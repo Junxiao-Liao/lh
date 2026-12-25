@@ -1,6 +1,6 @@
 name = "web_searcharvester"
 version = "0.1.0"
-description = "Self-hosted Searcharvester Tavily-compatible search and extraction API"
+description = "Self-hosted Searcharvester search and markdown page extraction"
 entry = "main.lua"
 default_enabled = false
 role_priority = 55
@@ -12,7 +12,7 @@ name = "base_url"
 label = "Searcharvester base URL"
 type = "url"
 required = true
-placeholder = "http://localhost:8085"
+placeholder = "http://localhost:8000"
 description = "Base URL of your self-hosted Searcharvester server"
 
 [[config]]
@@ -38,4 +38,4 @@ name = "secret_key"
 label = "Secret key"
 required = false
 hosts = ["localhost", "127.0.0.1", "::1", "$base_url"]
-description = "Optional API secret key for Searcharvester"
+description = "Optional key for an authenticating proxy in front of Searcharvester"

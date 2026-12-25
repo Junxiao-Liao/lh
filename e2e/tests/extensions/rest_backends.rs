@@ -1,0 +1,132 @@
+use lh_e2e::fixtures::{MockWebBackendServer, TestFixture, WebReply, WebRequest};
+use serde_json::{Value, json};
+
+use super::backend_support::{call_tools, enable_backend, parse_output};
+
+const LONG_ARTICLE_CHARACTERS: usize = 45_000;
+const SEARCHARVESTER_PAGE_CHARACTERS: usize = 25_000;
+
+fn long_article() -> String {
+    ('a'..='z').cycle().take(LONG_ARTICLE_CHARACTERS).collect()
+}
+
+fn searcharvester_page(url: &Value, page: usize) -> WebReply {
+    let content: String = long_article()
+        .chars()
+        .skip((page - 1) * SEARCHARVESTER_PAGE_CHARACTERS)
+        .take(SEARCHARVESTER_PAGE_CHARACTERS)
+        .collect();
+    let total_pages = LONG_ARTICLE_CHARACTERS.div_ceil(SEARCHARVESTER_PAGE_CHARACTERS);
+    let mut pages = json!({
+        "current": page,
+        "total": total_pages,
+        "page_size": SEARCHARVESTER_PAGE_CHARACTERS
+    });
+    if page < total_pages {
+        pages["next"] = json!(format!("/extract/0123456789abcdef/{}", page + 1));
+    }
+    WebReply::json(
+        200,
+        &json!({
+            "id": "0123456789abcdef",
+            "url": url,
+            "title": "Long article",
+            "format": "md",
+            "size": "f",
+            "content": content,
+            "chars": content.len(),
+            "total_chars": LONG_ARTICLE_CHARACTERS,
+            "pages": pages
+        }),
+    )
+}
+
+fn searcharvester(request: &WebRequest) -> WebReply {
+    let body = request.json();
+    if request.method == "POST" && request.header("x-searcharvester-client").is_none() {
+        return WebReply::raw_json(
+            403,
+            r#"{"detail":"x-searcharvester-client header required"}"#,
+        );
+    }
+    match (request.method.as_str(), request.path.as_str()) {
+        ("POST", "/search") => WebReply::json(
+            200,
+            &json!({
+                "query": body["query"],
+                "results": [{
+                    "url": "https://example.invalid/found",
+                    "title": "Found",
+                    "content": "short snippet",
+                    "score": 0.9,
+                    "raw_content": null
+                }]
+            }),
+        ),
+        ("POST", "/extract") if body["url"] == "https://example.invalid/empty" => {
+            WebReply::raw_json(422, r#"{"detail":"страница без содержимого"}"#)
+        }
+        ("POST", "/extract") if body["url"].is_string() && body["size"] == "f" => {
+            searcharvester_page(&body["url"], 1)
+        }
+        ("GET", "/extract/0123456789abcdef/2") => searcharvester_page(&Value::Null, 2),
+        _ => WebReply::raw_json(422, r#"{"detail":"Field required: url"}"#),
+    }
+}
+
+#[test]
+fn searcharvester_sends_the_client_header_and_reads_every_page_of_an_article() {
+    let fixture = TestFixture::new("searcharvester");
+    fixture.suppress_official_extensions();
+    let server = MockWebBackendServer::start(searcharvester);
+    enable_backend(
+        &fixture,
+        "web_searcharvester",
+        &[&format!("base_url={}", server.base_url())],
+    );
+
+    let outputs = call_tools(
+        &fixture,
+        &[
+            (
+                "searcharvester_search",
+                json!({ "query": "articles", "limit": 3 }),
+            ),
+            (
+                "searcharvester_fetch",
+                json!({ "url": "https://example.invalid/article" }),
+            ),
+            (
+                "searcharvester_fetch",
+                json!({ "url": "https://example.invalid/empty" }),
+            ),
+        ],
+    );
+
+    assert_eq!(
+        parse_output(&outputs[0]),
+        json!({
+            "backend": "searcharvester",
+            "results": [{
+                "title": "Found",
+                "url": "https://example.invalid/found",
+                "snippet": "short snippet"
+            }]
+        })
+    );
+    assert_eq!(
+        parse_output(&outputs[1]),
+        json!({
+            "backend": "searcharvester",
+            "final_url": "https://example.invalid/article",
+            "title": "Long article",
+            "text": long_article(),
+            "complete": true
+        })
+    );
+    assert!(
+        outputs[2].contains("HTTP 422") && outputs[2].contains("страница без содержимого"),
+        "{}",
+        outputs[2]
+    );
+}
