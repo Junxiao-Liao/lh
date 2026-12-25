@@ -156,7 +156,7 @@ impl ConfigSurface {
         self.rebuild_items(0);
     }
 
-    pub fn step_value(&mut self, forward: bool) -> ConfigOutcome {
+    pub fn step_value(&mut self, forward: bool, is_split: bool) -> ConfigOutcome {
         if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut self.edit {
             drawer.step_value(forward);
             return ConfigOutcome::None;
@@ -170,7 +170,7 @@ impl ConfigSurface {
             ConfigPane::Body if self.route == ConfigRoute::Hub => {}
             ConfigPane::Body => match self.step_choice_value(forward) {
                 Some(outcome) => return outcome,
-                None if !forward => self.pane = ConfigPane::Rail,
+                None if !forward => self.leave_page(is_split),
                 None => {}
             },
         }
@@ -195,6 +195,15 @@ impl ConfigSurface {
     pub fn normalize_layout(&mut self, is_split: bool) {
         if !is_split && self.route != ConfigRoute::Hub {
             self.pane = ConfigPane::Body;
+        }
+    }
+
+    pub(super) fn leave_page(&mut self, is_split: bool) {
+        self.pane = ConfigPane::Rail;
+        if !is_split {
+            self.route = ConfigRoute::Hub;
+            self.reset_scroll_offsets();
+            self.rebuild_items(self.rail_index);
         }
     }
 

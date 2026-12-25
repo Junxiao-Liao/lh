@@ -4,7 +4,7 @@ use crate::{
     composer::Editor,
     config::{
         extension_drawer::ExtensionConfigApply,
-        model::{ConfigEdit, ConfigOutcome, ConfigPane, ConfigRoute},
+        model::{ConfigEdit, ConfigOutcome, ConfigPane},
         number_settings::NumberSetting,
         strings,
         surface::ConfigSurface,
@@ -118,12 +118,7 @@ impl ConfigSurface {
         if self.pane == ConfigPane::Rail {
             return ConfigOutcome::Close;
         }
-        self.pane = ConfigPane::Rail;
-        if !is_split {
-            self.route = ConfigRoute::Hub;
-            self.reset_scroll_offsets();
-            self.rebuild_items(self.rail_index);
-        }
+        self.leave_page(is_split);
         ConfigOutcome::None
     }
 

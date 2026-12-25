@@ -1,4 +1,4 @@
-use crate::{CTRL_C, CTRL_S, DOWN, END, RIGHT, configured, press, selected_row};
+use crate::{CTRL_C, CTRL_S, DOWN, END, LEFT, RIGHT, configured, press, selected_row};
 use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::wait_for_project_config_value;
 use lh_e2e::pty::{Pty, focused_pane_column, line_containing, wait_for, wait_for_screen};
@@ -94,4 +94,19 @@ fn a_value_for_all_projects_says_when_this_project_keeps_its_own() {
         fixture.project_config_value("edit.mode").as_deref(),
         Some("patch")
     );
+}
+
+#[test]
+fn left_returns_to_the_list_of_pages_in_a_narrow_window() {
+    let fixture = configured("screens-left");
+    let mut pty = fixture.spawn_tui(60, 20);
+    wait_for(&mut pty, "Quick Start");
+    press(&mut pty, "/config\r");
+    wait_for(&mut pty, "enter open · esc close");
+    press(&mut pty, RIGHT);
+    wait_for(&mut pty, "enter change · esc back");
+    press(&mut pty, LEFT);
+    let pages = wait_for(&mut pty, "enter open · esc close");
+    assert!(pages.contains("Approvals"), "{pages}");
+    assert!(!pages.contains("API format"), "{pages}");
 }

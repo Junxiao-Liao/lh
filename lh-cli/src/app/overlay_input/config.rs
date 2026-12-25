@@ -52,8 +52,8 @@ fn handle_page(surface: &mut ConfigSurface, key: Key, is_split: bool) -> ConfigO
         return ConfigOutcome::None;
     }
     match key {
-        Key::Left => surface.step_value(false),
-        Key::Right => surface.step_value(true),
+        Key::Left => surface.step_value(false, is_split),
+        Key::Right => surface.step_value(true, is_split),
         Key::Esc => surface.cancel(is_split),
         Key::Ctrl('r') => surface.reset_selected(),
         Key::Char(' ') => surface.toggle_selected(),
@@ -118,8 +118,8 @@ fn handle_drawer(surface: &mut ConfigSurface, key: Key) -> ConfigOutcome {
     match key {
         Key::Esc => surface.cancel(false),
         Key::Enter => surface.confirm_edit(),
-        Key::Left => surface.step_value(false),
-        Key::Right | Key::Char(' ') => surface.step_value(true),
+        Key::Left => surface.step_value(false, false),
+        Key::Right | Key::Char(' ') => surface.step_value(true, false),
         Key::Ctrl('s') => {
             surface.toggle_scope();
             ConfigOutcome::None
