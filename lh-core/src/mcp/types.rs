@@ -1,25 +1,17 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
 
-use crate::{
-    configuration::WriteScope,
-    store::{DatabaseError, TimestampMs},
-};
+use crate::{configuration::WriteScope, store::TimestampMs};
 
-use super::strings::{
-    APPROVAL_DENIED, CONNECT_FAILED, EGRESS_DENIED, INTERRUPTED, INVALID_FIELD, INVALID_JSON,
-    INVALID_SERVER_NAME, INVALID_TRANSPORT, INVALID_URL, JSON_PARSE_ERROR, LUA_BUDGET,
-    LUA_CALL_LIMIT, LUA_CANCELLED, LUA_INVALID_ARGS, LUA_MEMORY, LUA_RUNTIME, LUA_TIMEOUT,
-    MISSING_COMMAND, MISSING_RESULT, PAGINATION_LIMIT, PROTOCOL_ERROR, RESPONSE_TOO_LARGE,
-    SCHEMA_MISMATCH, SECRET_INVALID_ENV, SECRET_NOT_CONFIGURED, SECRET_UNCLOSED, SERVER_NOT_FOUND,
-    TIMEOUT, TOOL_NOT_FOUND, TRANSPORT_CLOSED, TRUST_REQUIRED,
-};
+use super::error::McpError;
 
 pub const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 300;
+pub const INHERITED_IDLE_TIMEOUT_SECS: u64 = 0;
+pub const MIN_IDLE_TIMEOUT_SECS: u64 = 10;
 pub const MAX_IDLE_TIMEOUT_SECS: u64 = 3600;
 pub const DEFAULT_MAX_SUB_CALLS: usize = 32;
 pub const MAX_SUB_CALLS_LIMIT: usize = 128;
@@ -113,6 +105,23 @@ impl McpServerConfig {
         }
     }
 
+    pub fn idle_timeout(&self, extension_default: Duration) -> Duration {
+        match self.idle_timeout_secs {
+            INHERITED_IDLE_TIMEOUT_SECS => extension_default,
+            secs => Duration::from_secs(bounded_idle_timeout_secs(secs)),
+        }
+    }
+
+    pub(super) fn remote_host(&self) -> Result<String, McpError> {
+        self.url
+            .as_deref()
+            .and_then(|url| url::Url::parse(url).ok())
+            .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+            .ok_or_else(|| McpError::InvalidUrl {
+                name: self.name.clone(),
+            })
+    }
+
     pub fn trust_key(&self) -> String {
         format!("mcp:{}", self.name)
     }
@@ -140,8 +149,23 @@ impl McpServerConfig {
         if let Some(cwd) = &self.cwd {
             hasher.update(cwd.as_bytes());
         }
-        let digest = hasher.finalize();
-        digest.iter().map(|byte| format!("{byte:02x}")).collect()
+        hex_digest(hasher)
+    }
+
+    pub fn config_hash(&self) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(self.trust_hash().as_bytes());
+        if let Some(url) = &self.url {
+            hasher.update(url.as_bytes());
+        }
+        hasher.update(b"\0");
+        for (name, template) in &self.headers {
+            hasher.update(name.as_bytes());
+            hasher.update(b"=");
+            hasher.update(template.as_bytes());
+            hasher.update(b"\0");
+        }
+        hex_digest(hasher)
     }
 }
 
@@ -187,262 +211,37 @@ pub struct McpServerSummary {
     pub summary: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UnavailableServer {
+    pub server: String,
+    pub reason: String,
+}
+
+impl std::fmt::Display for UnavailableServer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "- {}: {}", self.server, self.reason)
+    }
+}
+
+pub(super) fn list_unavailable_servers(servers: &[UnavailableServer]) -> String {
+    servers
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(super) struct McpSearchResults {
+    pub(super) tools: Vec<McpToolDescriptor>,
+    pub(super) unavailable: Vec<UnavailableServer>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct McpToolCallResult {
     pub content: Json,
     pub text: String,
     pub is_error: bool,
-}
-
-#[derive(Debug)]
-pub enum McpError {
-    InvalidServerName {
-        name: String,
-    },
-    InvalidTransport {
-        transport: String,
-    },
-    MissingCommand {
-        name: String,
-    },
-    InvalidUrl {
-        name: String,
-    },
-    ServerNotFound {
-        name: String,
-    },
-    ToolNotFound {
-        server: String,
-        tool: String,
-    },
-    SchemaMismatch {
-        server: String,
-        tool: String,
-        error: String,
-        schema: String,
-    },
-    TrustRequired {
-        name: String,
-    },
-    ApprovalDenied {
-        reason: String,
-    },
-    EgressDenied {
-        host: String,
-        reason: String,
-    },
-    ConnectFailed {
-        name: String,
-        detail: String,
-    },
-    Protocol {
-        name: String,
-        detail: String,
-    },
-    TransportClosed {
-        name: String,
-    },
-    Timeout {
-        name: String,
-        seconds: u64,
-    },
-    Interrupted,
-    Database(DatabaseError),
-    InvalidJson {
-        detail: String,
-    },
-    InvalidField {
-        field: String,
-        detail: String,
-    },
-    SecretNotConfigured {
-        server: String,
-        secret: String,
-        env: String,
-    },
-    SecretUnclosed,
-    SecretInvalidEnv {
-        env: String,
-    },
-    ResponseTooLarge {
-        name: String,
-        limit: usize,
-    },
-    LuaCallLimit {
-        limit: usize,
-    },
-    LuaMemory,
-    LuaBudget,
-    LuaCancelled,
-    LuaTimeout {
-        ms: u64,
-    },
-    LuaRuntime {
-        detail: String,
-    },
-    LuaInvalidArgs {
-        function: String,
-        detail: String,
-    },
-    JsonParse {
-        name: String,
-        detail: String,
-    },
-    MissingResult {
-        name: String,
-    },
-    PaginationLimit {
-        name: String,
-    },
-}
-
-impl From<DatabaseError> for McpError {
-    fn from(source: DatabaseError) -> Self {
-        Self::Database(source)
-    }
-}
-
-impl McpError {
-    fn format_config_or_transport(&self) -> Option<String> {
-        let text = match self {
-            Self::InvalidServerName { name } => {
-                t!(INVALID_SERVER_NAME, name = name.as_str()).to_string()
-            }
-            Self::InvalidTransport { transport } => {
-                t!(INVALID_TRANSPORT, transport = transport.as_str()).to_string()
-            }
-            Self::MissingCommand { name } => t!(MISSING_COMMAND, name = name.as_str()).to_string(),
-            Self::InvalidUrl { name } => t!(INVALID_URL, name = name.as_str()).to_string(),
-            Self::ServerNotFound { name } => t!(SERVER_NOT_FOUND, name = name.as_str()).to_string(),
-            Self::ToolNotFound { server, tool } => t!(
-                TOOL_NOT_FOUND,
-                server = server.as_str(),
-                tool = tool.as_str()
-            )
-            .to_string(),
-            Self::SchemaMismatch {
-                server,
-                tool,
-                error,
-                schema,
-            } => t!(
-                SCHEMA_MISMATCH,
-                server = server.as_str(),
-                tool = tool.as_str(),
-                error = error.as_str(),
-                schema = schema.as_str()
-            )
-            .to_string(),
-            Self::TrustRequired { name } => t!(TRUST_REQUIRED, name = name.as_str()).to_string(),
-            Self::ApprovalDenied { reason } => {
-                t!(APPROVAL_DENIED, reason = reason.as_str()).to_string()
-            }
-            Self::EgressDenied { host, reason } => t!(
-                EGRESS_DENIED,
-                host = host.as_str(),
-                reason = reason.as_str()
-            )
-            .to_string(),
-            Self::ConnectFailed { name, detail } => t!(
-                CONNECT_FAILED,
-                name = name.as_str(),
-                detail = detail.as_str()
-            )
-            .to_string(),
-            Self::Protocol { name, detail } => t!(
-                PROTOCOL_ERROR,
-                name = name.as_str(),
-                detail = detail.as_str()
-            )
-            .to_string(),
-            Self::TransportClosed { name } => {
-                t!(TRANSPORT_CLOSED, name = name.as_str()).to_string()
-            }
-            Self::Timeout { name, seconds } => {
-                t!(TIMEOUT, name = name.as_str(), seconds = seconds.to_string()).to_string()
-            }
-            Self::Interrupted => t!(INTERRUPTED).to_string(),
-            Self::Database(source) => source.to_string(),
-            _ => return None,
-        };
-        Some(text)
-    }
-
-    fn format_data_or_lua(&self) -> String {
-        match self {
-            Self::InvalidJson { detail } => t!(INVALID_JSON, detail = detail.as_str()).to_string(),
-            Self::InvalidField { field, detail } => t!(
-                INVALID_FIELD,
-                field = field.as_str(),
-                detail = detail.as_str()
-            )
-            .to_string(),
-            Self::SecretNotConfigured {
-                server,
-                secret,
-                env,
-            } => t!(
-                SECRET_NOT_CONFIGURED,
-                server = server.as_str(),
-                secret = secret.as_str(),
-                env = env.as_str()
-            )
-            .to_string(),
-            Self::SecretUnclosed => t!(SECRET_UNCLOSED).to_string(),
-            Self::SecretInvalidEnv { env } => {
-                t!(SECRET_INVALID_ENV, env = env.as_str()).to_string()
-            }
-            Self::ResponseTooLarge { name, limit } => t!(
-                RESPONSE_TOO_LARGE,
-                name = name.as_str(),
-                limit = limit.to_string()
-            )
-            .to_string(),
-            Self::LuaCallLimit { limit } => {
-                t!(LUA_CALL_LIMIT, limit = limit.to_string()).to_string()
-            }
-            Self::LuaMemory => t!(LUA_MEMORY).to_string(),
-            Self::LuaBudget => t!(LUA_BUDGET).to_string(),
-            Self::LuaCancelled => t!(LUA_CANCELLED).to_string(),
-            Self::LuaTimeout { ms } => t!(LUA_TIMEOUT, ms = ms.to_string()).to_string(),
-            Self::LuaRuntime { detail } => t!(LUA_RUNTIME, detail = detail.as_str()).to_string(),
-            Self::LuaInvalidArgs { function, detail } => t!(
-                LUA_INVALID_ARGS,
-                function = function.as_str(),
-                detail = detail.as_str()
-            )
-            .to_string(),
-            Self::JsonParse { name, detail } => t!(
-                JSON_PARSE_ERROR,
-                name = name.as_str(),
-                detail = detail.as_str()
-            )
-            .to_string(),
-            Self::MissingResult { name } => t!(MISSING_RESULT, name = name.as_str()).to_string(),
-            Self::PaginationLimit { name } => {
-                t!(PAGINATION_LIMIT, name = name.as_str()).to_string()
-            }
-            _ => String::new(),
-        }
-    }
-}
-
-impl std::fmt::Display for McpError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let text = self
-            .format_config_or_transport()
-            .unwrap_or_else(|| self.format_data_or_lua());
-        formatter.write_str(&text)
-    }
-}
-
-impl std::error::Error for McpError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Database(source) => Some(source),
-            _ => None,
-        }
-    }
 }
 
 pub fn validate_server_name(name: &str) -> Result<(), McpError> {
@@ -458,6 +257,13 @@ pub fn validate_server_name(name: &str) -> Result<(), McpError> {
         });
     }
     Ok(())
+}
+
+pub(super) fn bounded_idle_timeout_secs(secs: u64) -> u64 {
+    match secs {
+        INHERITED_IDLE_TIMEOUT_SECS => INHERITED_IDLE_TIMEOUT_SECS,
+        _ => secs.clamp(MIN_IDLE_TIMEOUT_SECS, MAX_IDLE_TIMEOUT_SECS),
+    }
 }
 
 pub(super) fn is_valid_http_url(text: &str) -> bool {
@@ -490,6 +296,13 @@ pub(super) fn hash_json(value: &Json) -> String {
     let serialized = serde_json::to_string(value).unwrap_or_default();
     let mut hasher = Sha256::new();
     hasher.update(serialized.as_bytes());
-    let digest = hasher.finalize();
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    hex_digest(hasher)
+}
+
+fn hex_digest(hasher: Sha256) -> String {
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }

@@ -13,7 +13,7 @@ type = "integer"
 default = "300"
 min = 10
 max = 3600
-description = "Close idle MCP server connections after this many seconds"
+description = "Close idle MCP server connections after this many seconds, unless a server sets its own --idle-timeout"
 
 [[config]]
 name = "max_sub_calls"

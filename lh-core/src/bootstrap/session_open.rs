@@ -190,7 +190,7 @@ pub(super) async fn open_runner_from_runtime(
         .map_err(turn_loop::TurnLoopError::Session)?;
     let interrupt = Arc::new(AtomicBool::new(false));
     let mcp_manager = Arc::clone(runtime.mcp_manager());
-    let mcp_active = is_mcp_extension_enabled(runtime.extensions());
+    let mcp_active = has_usable_mcp_servers(runtime.extensions(), &mcp_manager).await;
     Box::pin(assemble_and_reconcile(AssembleRunnerRequest {
         workspace_root,
         sessions_dir: &sessions_dir,
@@ -262,7 +262,10 @@ async fn open_runner_with_policy(
                 None,
             ),
         };
-    let mcp_active = mcp_manager.is_some() && is_mcp_extension_enabled(&extensions);
+    let mcp_active = match &mcp_manager {
+        Some(manager) => has_usable_mcp_servers(&extensions, manager).await,
+        None => false,
+    };
     Box::pin(assemble_and_reconcile(AssembleRunnerRequest {
         workspace_root,
         sessions_dir: &sessions_dir,
@@ -296,11 +299,15 @@ fn map_ownership_error(error: SessionOwnershipError) -> turn_loop::TurnLoopError
     }
 }
 
-fn is_mcp_extension_enabled(extensions: &extensions::LoadedExtensions) -> bool {
-    extensions
+async fn has_usable_mcp_servers(
+    extensions: &extensions::LoadedExtensions,
+    manager: &mcp::McpClientManager,
+) -> bool {
+    let extension_enabled = extensions
         .extensions
         .iter()
-        .any(|ext| ext.name == "mcp" && ext.enabled)
+        .any(|ext| ext.name == "mcp" && ext.enabled);
+    extension_enabled && manager.has_enabled_servers().await
 }
 
 struct AssembleRunnerRequest<'a> {

@@ -236,10 +236,7 @@ impl Pty {
                 Ok(bytes) => self.process_terminal_bytes(&bytes),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    if let Some(status) = self.child.try_wait()? {
-                        return Ok(status);
-                    }
-                    return Err(self.wait_timeout("child exit after stream disconnect"));
+                    std::thread::sleep(remaining.min(Duration::from_millis(10)));
                 }
             }
         }

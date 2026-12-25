@@ -96,7 +96,7 @@ impl Tool for McpRunTool {
             call_entry: context.call_entry,
             now: context.now,
             cancel: &context.cancel,
-            idle_timeout_override: configured_idle_timeout(&self.configuration),
+            default_idle_timeout: configured_idle_timeout(&self.configuration),
         };
         match Box::pin(run_mcp_lua(
             &self.manager,

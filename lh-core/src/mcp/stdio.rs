@@ -19,8 +19,9 @@ use tokio_util::sync::CancellationToken;
 use crate::tools::bash::spawn_in_process_tree;
 
 use super::{
+    error::McpError,
     protocol::{MAX_MESSAGE_BYTES, McpTransport, extract_jsonrpc_result},
-    types::{McpError, McpServerConfig},
+    types::McpServerConfig,
 };
 
 type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Json, McpError>>>>>;
@@ -114,23 +115,20 @@ impl StdioMcpTransport {
     }
 
     fn send_line(&self, line: String) -> Result<(), McpError> {
-        if !self.alive.load(Ordering::Acquire) {
-            return Err(McpError::TransportClosed {
-                name: self.server_name.clone(),
-            });
-        }
-        let guard = self
-            .writer
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let Some(sender) = guard.as_ref() else {
-            return Err(McpError::TransportClosed {
-                name: self.server_name.clone(),
-            });
-        };
-        sender.send(line).map_err(|_| McpError::TransportClosed {
+        let not_sent = || McpError::TransportClosed {
             name: self.server_name.clone(),
-        })
+            request_sent: false,
+        };
+        if !self.alive.load(Ordering::Acquire) {
+            return Err(not_sent());
+        }
+        self.writer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .ok_or_else(not_sent)?
+            .send(line)
+            .map_err(|_| not_sent())
     }
 
     fn shutdown_child(&self) {
@@ -198,6 +196,7 @@ impl McpTransport for StdioMcpTransport {
             Ok(Ok(value)) => value,
             Ok(Err(_)) => Err(McpError::TransportClosed {
                 name: self.server_name.clone(),
+                request_sent: true,
             }),
             Err(_) => {
                 self.pending
@@ -362,6 +361,7 @@ fn fail_all_pending(pending: &PendingMap, server_name: &str) {
     for tx in waiters {
         let _ = tx.send(Err(McpError::TransportClosed {
             name: server_name.to_owned(),
+            request_sent: true,
         }));
     }
 }

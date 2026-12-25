@@ -1,185 +1,211 @@
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::sync::Arc;
 
 use rust_i18n::t;
+use tokio_util::sync::CancellationToken;
 
-use crate::mcp::{
-    http::HttpMcpTransport,
-    protocol::{McpTransport, initialize_session, list_all_tools},
-    stdio::StdioMcpTransport,
-    strings::TRUST_SUMMARY,
-    types::{McpError, McpServerConfig, McpToolDescriptor, McpTransportKind},
+use crate::{
+    configuration::WriteScope,
+    mcp::{
+        error::McpError,
+        http::HttpMcpTransport,
+        protocol::{McpTransport, initialize_session, list_all_tools},
+        stdio::StdioMcpTransport,
+        strings::TRUST_SUMMARY,
+        types::{McpServerConfig, McpToolDescriptor, McpTransportKind},
+    },
+    tools::{Action, Decision, EgressAction, ExecutionLocation},
 };
 
-use super::{ActiveConnection, McpCallContext, McpClientManager};
+use super::{
+    McpCallContext, McpClientManager, connection_pool::ConnectedServer,
+    failed_connections::RetryPause,
+};
 
 impl McpClientManager {
-    pub async fn evict_idle(&self) {
-        let now = Instant::now();
-        let evicted: Vec<Arc<dyn McpTransport>> = {
-            let mut active = self.connections.lock().await;
-            let stale_keys: Vec<String> = active
-                .iter()
-                .filter(|(_, conn)| {
-                    !conn.transport.is_alive()
-                        || now.saturating_duration_since(conn.last_used) >= conn.idle_timeout
-                })
-                .map(|(name, _)| name.clone())
-                .collect();
-            let mut removed = Vec::with_capacity(stale_keys.len());
-            for key in stale_keys {
-                if let Some(conn) = active.remove(&key) {
-                    removed.push(conn.transport);
-                }
-            }
-            removed
-        };
-        for transport in evicted {
-            transport.close().await;
-        }
-    }
-
     pub async fn close_all(&self) {
-        let drained: Vec<Arc<dyn McpTransport>> = {
-            let mut active = self.connections.lock().await;
-            active.drain().map(|(_, conn)| conn.transport).collect()
-        };
-        for transport in drained {
-            transport.close().await;
-        }
-    }
-
-    pub(super) async fn drop_connection(&self, server_name: &str) {
-        let removed = self.connections.lock().await.remove(server_name);
-        if let Some(conn) = removed {
-            conn.transport.close().await;
-        }
-    }
-
-    pub(super) async fn touch_connection(&self, server_name: &str) {
-        if let Some(conn) = self.connections.lock().await.get_mut(server_name) {
-            conn.last_used = Instant::now();
-        }
-    }
-
-    pub(super) async fn ensure_connected_and_tools(
-        &self,
-        server: &McpServerConfig,
-        context: &McpCallContext<'_>,
-    ) -> Result<Vec<McpToolDescriptor>, McpError> {
-        let (_, tools) = self.ensure_connection(server, context).await?;
-        Ok(tools)
-    }
-
-    pub(super) async fn connect_and_find_tool(
-        &self,
-        server: &McpServerConfig,
-        tool_name: &str,
-        context: &McpCallContext<'_>,
-    ) -> Result<(Arc<dyn McpTransport>, McpToolDescriptor), McpError> {
-        let (transport, tools) = self.ensure_connection(server, context).await?;
-        let descriptor = tools
-            .into_iter()
-            .find(|tool| tool.tool == tool_name)
-            .ok_or_else(|| McpError::ToolNotFound {
-                server: server.name.clone(),
-                tool: tool_name.to_owned(),
-            })?;
-        Ok((transport, descriptor))
+        self.connections.close_all().await;
+        self.failed_connections.forget_all().await;
     }
 
     pub(super) async fn ensure_connection(
         &self,
         server: &McpServerConfig,
         context: &McpCallContext<'_>,
-    ) -> Result<(Arc<dyn McpTransport>, Vec<McpToolDescriptor>), McpError> {
-        server.validate()?;
-        let hash = server.trust_hash();
-        let existing_stale = {
-            let mut active = self.connections.lock().await;
-            if let Some(conn) = active.get_mut(&server.name) {
-                if conn.config_hash == hash && conn.transport.is_alive() {
-                    conn.last_used = Instant::now();
-                    return Ok((Arc::clone(&conn.transport), conn.tools.clone()));
-                }
-                active.remove(&server.name).map(|stale| stale.transport)
-            } else {
-                None
-            }
+    ) -> Result<ConnectedServer, McpError> {
+        if let Some(connected) = self.reuse_connection(server, context).await? {
+            return Ok(connected);
+        }
+        self.wait_until_next_attempt(server, context).await?;
+        self.approve_connection(server, context).await?;
+        self.open_connection(server, context).await
+    }
+
+    pub(super) async fn reconnect(
+        &self,
+        server: &McpServerConfig,
+        context: &McpCallContext<'_>,
+    ) -> Result<ConnectedServer, McpError> {
+        if let Some(connected) = self.reuse_connection(server, context).await? {
+            return Ok(connected);
+        }
+        self.wait_until_next_attempt(server, context).await?;
+        self.open_connection(server, context).await
+    }
+
+    pub(super) async fn wait_until_next_attempt(
+        &self,
+        server: &McpServerConfig,
+        context: &McpCallContext<'_>,
+    ) -> Result<(), McpError> {
+        let Some(pause) = self.retry_pause(server).await else {
+            return Ok(());
         };
-        if let Some(stale) = existing_stale {
-            stale.close().await;
+        tokio::select! {
+            biased;
+            () = context.cancel.cancelled() => Err(McpError::Interrupted),
+            () = tokio::time::sleep(pause.remaining) => Ok(()),
         }
-        if server.scope == crate::configuration::WriteScope::Project
-            && server.transport == McpTransportKind::Stdio
-        {
-            let trust_key = server.trust_key();
-            let trusted = self
-                .trust_store
-                .is_trusted(&trust_key, &hash)
-                .await
-                .unwrap_or(false);
-            if !trusted {
-                let command = server.command.as_deref().unwrap_or("");
-                let summary = t!(
-                    TRUST_SUMMARY,
-                    name = server.name.as_str(),
-                    command = command
-                )
-                .to_string();
-                if !context.trust.decide(&server.name, &summary).await {
-                    return Err(McpError::TrustRequired {
-                        name: server.name.clone(),
-                    });
-                }
-                let _ = self.trust_store.trust(&trust_key, &hash, context.now).await;
+    }
+
+    pub(super) async fn retry_pause(&self, server: &McpServerConfig) -> Option<RetryPause> {
+        self.failed_connections
+            .pause(&server.name, &server.config_hash())
+            .await
+    }
+
+    pub(super) async fn reuse_connection(
+        &self,
+        server: &McpServerConfig,
+        context: &McpCallContext<'_>,
+    ) -> Result<Option<ConnectedServer>, McpError> {
+        server.validate()?;
+        let idle_timeout = server.idle_timeout(context.default_idle_timeout);
+        Ok(self
+            .connections
+            .reuse(&server.name, &server.config_hash(), idle_timeout)
+            .await)
+    }
+
+    pub(super) async fn approve_connection(
+        &self,
+        server: &McpServerConfig,
+        context: &McpCallContext<'_>,
+    ) -> Result<(), McpError> {
+        match server.transport {
+            McpTransportKind::Stdio if server.scope == WriteScope::Project => {
+                self.require_trusted_command(server, context).await
             }
+            McpTransportKind::Stdio => Ok(()),
+            McpTransportKind::Http => require_egress_approval(server, context).await,
         }
+    }
+
+    async fn require_trusted_command(
+        &self,
+        server: &McpServerConfig,
+        context: &McpCallContext<'_>,
+    ) -> Result<(), McpError> {
+        let trust_key = server.trust_key();
+        let trust_hash = server.trust_hash();
+        let trusted = self
+            .trust_store
+            .is_trusted(&trust_key, &trust_hash)
+            .await
+            .unwrap_or(false);
+        if trusted {
+            return Ok(());
+        }
+        let summary = t!(
+            TRUST_SUMMARY,
+            name = server.name.as_str(),
+            command = server.command.as_deref().unwrap_or("")
+        );
+        if !context.trust.decide(&server.name, &summary).await {
+            return Err(McpError::TrustRequired {
+                name: server.name.clone(),
+            });
+        }
+        let _ = self
+            .trust_store
+            .trust(&trust_key, &trust_hash, context.now)
+            .await;
+        Ok(())
+    }
+
+    pub(super) async fn open_connection(
+        &self,
+        server: &McpServerConfig,
+        context: &McpCallContext<'_>,
+    ) -> Result<ConnectedServer, McpError> {
+        let opened = self.start_and_list_tools(server, context).await;
+        if let Err(error) = &opened
+            && error.is_server_failure()
+        {
+            self.failed_connections
+                .record(&server.name, server.config_hash(), error.to_string())
+                .await;
+        }
+        opened
+    }
+
+    async fn start_and_list_tools(
+        &self,
+        server: &McpServerConfig,
+        context: &McpCallContext<'_>,
+    ) -> Result<ConnectedServer, McpError> {
         let transport: Arc<dyn McpTransport> = match server.transport {
             McpTransportKind::Stdio => {
                 Arc::new(StdioMcpTransport::connect(server, &self.workspace_root)?)
             }
-            McpTransportKind::Http => Arc::new(
-                HttpMcpTransport::connect(
-                    server,
-                    &self.credentials,
-                    Some(context.approver),
-                    context.call_entry,
-                    context.now,
-                    context.cancel,
-                )
-                .await?,
-            ),
+            McpTransportKind::Http => {
+                Arc::new(HttpMcpTransport::connect(server, &self.credentials).await?)
+            }
         };
-        if let Err(error) = initialize_session(transport.as_ref(), context.cancel).await {
-            transport.close().await;
-            return Err(error);
-        }
-        let tools = match list_all_tools(&server.name, transport.as_ref(), context.cancel).await {
+        let tools = match load_tools(server, transport.as_ref(), context.cancel).await {
             Ok(tools) => tools,
             Err(error) => {
                 transport.close().await;
                 return Err(error);
             }
         };
+        let config_hash = server.config_hash();
         self.catalog_cache
-            .save(&server.name, &hash, &tools, context.now);
-        let idle_timeout = context
-            .idle_timeout_override
-            .unwrap_or_else(|| Duration::from_secs(server.idle_timeout_secs));
-        let mut active = self.connections.lock().await;
-        active.insert(
-            server.name.clone(),
-            ActiveConnection {
-                config_hash: hash,
-                transport: Arc::clone(&transport),
-                tools: tools.clone(),
-                idle_timeout,
-                last_used: Instant::now(),
-            },
-        );
-        Ok((transport, tools))
+            .save(&server.name, &config_hash, &tools, context.now);
+        let connected = ConnectedServer { transport, tools };
+        self.connections
+            .insert(
+                &server.name,
+                config_hash,
+                connected.clone(),
+                server.idle_timeout(context.default_idle_timeout),
+            )
+            .await;
+        Ok(connected)
+    }
+}
+
+async fn load_tools(
+    server: &McpServerConfig,
+    transport: &dyn McpTransport,
+    cancel: &CancellationToken,
+) -> Result<Vec<McpToolDescriptor>, McpError> {
+    initialize_session(transport, cancel).await?;
+    list_all_tools(&server.name, transport, cancel).await
+}
+
+async fn require_egress_approval(
+    server: &McpServerConfig,
+    context: &McpCallContext<'_>,
+) -> Result<(), McpError> {
+    let host = server.remote_host()?;
+    let url = server.url.as_deref().unwrap_or_default();
+    let action = Action::Egress(EgressAction {
+        host: host.clone(),
+        command: Some(format!("MCP HTTP {url}")),
+        location: ExecutionLocation::Host,
+    });
+    match context.authorize(&action).await? {
+        Decision::Allowed { .. } => Ok(()),
+        Decision::Denied { reason } => Err(McpError::EgressDenied { host, reason }),
     }
 }

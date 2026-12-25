@@ -6,7 +6,7 @@
 
 - **State outside the workspace**: configuration, sessions, memory and caches live in the OS user directories, so `lh` never writes into a project's `.agents/` (see [State and storage](#state-and-storage))
 - **Lua extensions ([mlua](https://github.com/mlua-rs/mlua))**: model providers (Anthropic, OpenAI, Gemini, OpenRouter, or custom), MCP, web fetch, and web search are inspectable, overridable extensions with schema-validated config and secrets that toggle individually and hot-reload with `/reload`
-- **MCP client**: the `mcp` extension connects stdio and Streamable HTTP servers and does nothing until one is configured. The model sees a short catalog, looks up tool schemas with `mcp_search`, calls tools with `mcp_call`, and can combine several calls in a sandboxed Lua script with `mcp_run`; every call passes the approval gate
+- **MCP client**: the `mcp` extension connects stdio and Streamable HTTP servers and adds nothing to a request until a server is enabled. The model then sees a short catalog, looks up tool schemas with `mcp_search` (a server that cannot be reached is named in the result and does not hide the others), calls tools with `mcp_call`, and can combine several calls in a sandboxed Lua script with `mcp_run`; every call passes the approval gate. A server that stopped is started again on the next call, with growing pauses while it keeps failing; a call that was lost on the way is repeated only when the server marks the tool as read-only
 - **Web tools**: `web_fetch` and `web_search` (DuckDuckGo) are on by default. Alternative backends are off until enabled: search (`search_searxng`, `search_openserp`, `search_ddgs`), fetch (`fetch_trafilatura`, `fetch_scrapling`, `fetch_crawl4ai`, `fetch_firecrawl`), and both (`web_searxncrawl`, `web_searcharvester`)
 - **Durable subagents**: child agents can be spawned, resumed, cancelled and inspected; a resumed child continues its own stored conversation, and background children keep running when the parent turn is interrupted
 - **Optional Linux microVM sandbox**: isolate shell commands inside a [microsandbox](https://github.com/microsandbox/microsandbox) microVM (`bundled` build) with `lh` state kept outside the guest, no host credentials, and mediated egress
@@ -112,7 +112,7 @@ At most once a day `lh` removes old data from the current project: by default se
 | `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |
 | `lh list` | List installed and overridden user/project extensions |
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
-| `lh ext <list\|enable\|disable\|config\|mcp\|new\|copy\|sync\|diff\|revert\|verify\|inspect>` | Manage extension enablement, validated config, MCP servers (`add`/`remove`/`enable`/`disable`/`import`/`list`), starter scaffolds, overrides, sync (`--official`), diff, revert, verify, or inspect |
+| `lh ext <list\|enable\|disable\|config\|mcp\|new\|copy\|sync\|diff\|revert\|verify\|inspect>` | Manage extension enablement, validated config, MCP servers (`add`/`remove`/`enable`/`disable`/`import`/`list`, and `secret` for tokens that HTTP headers refer to as `{{secret:name}}`), starter scaffolds, overrides, sync (`--official`), diff, revert, verify, or inspect |
 | `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |
 
 ## ACP system instructions

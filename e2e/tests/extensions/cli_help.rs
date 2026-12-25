@@ -120,7 +120,15 @@ const HELP_CASES: &[(&[&str], &[&str])] = &[
     ),
     (
         &["ext", "mcp", "-h"],
-        &["lh ext mcp", "list", "add", "remove", "import"],
+        &[
+            "lh ext mcp",
+            "list",
+            "add",
+            "remove",
+            "import",
+            "lh ext mcp secret <name> <secret>",
+            "--idle-timeout <secs>   ",
+        ],
     ),
     (
         &["ext", "new", "-h"],

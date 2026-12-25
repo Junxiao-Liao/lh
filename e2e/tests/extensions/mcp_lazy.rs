@@ -5,8 +5,8 @@ use lh_e2e::mock_llm::{
 use serde_json::json;
 
 #[test]
-fn mcp_with_zero_servers_adds_no_prompt_catalog_and_spawns_nothing() {
-    let fixture = TestFixture::new("mcp-zero-servers");
+fn mcp_reaches_the_model_only_while_a_server_is_enabled() {
+    let fixture = TestFixture::new("no-servers");
     fixture.suppress_official_extensions();
     assert!(
         fixture
@@ -14,27 +14,64 @@ fn mcp_with_zero_servers_adds_no_prompt_catalog_and_spawns_nothing() {
             .status
             .success()
     );
+    let text_turn = |text: &str| MockTurnReply::Text {
+        text: text.to_owned(),
+        delay_ms: 0,
+    };
     let server = MockLlmServer::start(
-        vec![MockTurnReply::Text {
-            text: "zero mcp ok".to_owned(),
-            delay_ms: 0,
-        }],
+        vec![
+            text_turn("nothing configured"),
+            text_turn("server disabled"),
+            text_turn("server enabled"),
+        ],
         "ALLOW",
     );
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model_blocking("mock/m1");
-    fixture.run_exec(&["--json", "check empty mcp"]);
-    let req = &server.captured_json_requests()[0];
-    let tools = request_tool_names(req);
+
+    fixture.run_exec(&["--json", "first question"]);
+    let add = fixture.run_lh(&[
+        "ext",
+        "mcp",
+        "add",
+        "offline",
+        "--url",
+        "http://127.0.0.1:9/mcp",
+        "--disabled",
+    ]);
+    assert!(
+        add.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&add.stderr)
+    );
+    fixture.run_exec(&["--json", "second question"]);
+    assert!(
+        fixture
+            .run_lh(&["ext", "mcp", "enable", "offline"])
+            .status
+            .success()
+    );
+    fixture.run_exec(&["--json", "third question"]);
+
+    let requests = server.captured_json_requests();
+    assert_eq!(requests.len(), 3);
+    for request in &requests[..2] {
+        assert!(
+            !request.to_string().to_ascii_lowercase().contains("mcp"),
+            "a request without an enabled server mentions MCP: {request}"
+        );
+    }
+    let tools = request_tool_names(&requests[2]);
     for expected in ["mcp_search", "mcp_call", "mcp_run"] {
         assert!(
-            tools.iter().any(|t| t == expected),
+            tools.iter().any(|tool| tool == expected),
             "missing {expected}: {tools:?}"
         );
     }
+    let system = request_system_text(&requests[2]);
     assert!(
-        !request_system_text(req).contains("MCP servers:"),
-        "zero servers should add no catalog"
+        system.contains("MCP tools (") && system.contains("- offline (not yet indexed)"),
+        "missing MCP catalog: {system}"
     );
 }
 

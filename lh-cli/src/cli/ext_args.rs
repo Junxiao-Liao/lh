@@ -1,11 +1,7 @@
 use std::collections::BTreeMap;
 
 use clap::{Args, Subcommand};
-use lh_core::api::{
-    config::WriteScope,
-    extensions::InstallScope,
-    mcp::{DEFAULT_IDLE_TIMEOUT_SECS, McpTransportKind},
-};
+use lh_core::api::{config::WriteScope, extensions::InstallScope, mcp::McpTransportKind};
 use rust_i18n::t;
 
 use super::{
@@ -123,6 +119,15 @@ enum ExtMcpSubcommand {
     Enable(ExtMcpNamedArgs),
     Disable(ExtMcpNamedArgs),
     Import(ExtMcpNamedArgs),
+    Secret(ExtMcpSecretArgs),
+}
+
+#[derive(Debug, Args)]
+struct ExtMcpSecretArgs {
+    #[arg(long)]
+    remove: bool,
+    server: Option<String>,
+    secret: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -152,8 +157,8 @@ struct ExtMcpAddArgs {
     url: Option<String>,
     #[arg(long = "header")]
     headers: Vec<String>,
-    #[arg(long = "idle-timeout", default_value_t = DEFAULT_IDLE_TIMEOUT_SECS)]
-    idle_timeout_secs: u64,
+    #[arg(long = "idle-timeout")]
+    idle_timeout_secs: Option<u64>,
     #[arg(long)]
     description: Option<String>,
     name: Option<String>,
@@ -288,8 +293,21 @@ impl ExtMcpArgs {
                 path: require_name(args.target, t!("cli.usage_ext_mcp").as_ref())?,
                 scope: args.scope.write_scope(),
             },
+            ExtMcpSubcommand::Secret(args) => args.into_subcommand()?,
         };
         Ok(CliCommand::ExtMcp(sub))
+    }
+}
+
+impl ExtMcpSecretArgs {
+    fn into_subcommand(self) -> Result<McpSubcommand, CliParseError> {
+        let server = require_name(self.server, t!("cli.usage_ext_mcp_secret").as_ref())?;
+        let secret = require_name(self.secret, t!("cli.usage_ext_mcp_secret").as_ref())?;
+        Ok(if self.remove {
+            McpSubcommand::RemoveSecret { server, secret }
+        } else {
+            McpSubcommand::StoreSecret { server, secret }
+        })
     }
 }
 

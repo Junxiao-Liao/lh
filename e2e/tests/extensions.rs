@@ -8,7 +8,16 @@ mod cli_manage;
 mod enable_apply;
 #[path = "extensions/fetch_search.rs"]
 mod fetch_search;
+#[path = "extensions/mcp_connections.rs"]
+mod mcp_connections;
+#[cfg(unix)]
+#[path = "extensions/mcp_crash.rs"]
+mod mcp_crash;
 #[path = "extensions/mcp_lazy.rs"]
 mod mcp_lazy;
 #[path = "extensions/mcp_lua_codemode.rs"]
 mod mcp_lua_codemode;
+#[path = "extensions/mcp_search_failures.rs"]
+mod mcp_search_failures;
+#[path = "extensions/mcp_secrets.rs"]
+mod mcp_secrets;

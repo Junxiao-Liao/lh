@@ -15,9 +15,9 @@ use crate::lua::{InstructionBudget, LuaError, from_lua, to_lua};
 
 use super::{
     catalog::DEFAULT_SEARCH_LIMIT,
+    error::McpError,
     manager::{McpCallContext, McpClientManager, McpToolSearch},
     strings::{LUA_OUTPUT_TRUNCATED, UNAVAILABLE},
-    types::McpError,
 };
 
 pub const MCP_LUA_MEMORY_LIMIT: usize = 4 * 1024 * 1024;
@@ -289,7 +289,11 @@ fn build_mcp_search_fn(
                 },
             )
             .await?;
-            to_lua(&lua, &value).map_err(|error| mlua::Error::RuntimeError(error.to_string()))
+            let field = |name: &str| {
+                to_lua(&lua, value.get(name).unwrap_or(&Json::Null))
+                    .map_err(|error| mlua::Error::RuntimeError(error.to_string()))
+            };
+            Ok((field("tools")?, field("unavailable")?))
         }
     })
     .map_err(|error| runtime_err(&error))

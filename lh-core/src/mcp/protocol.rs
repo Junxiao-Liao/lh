@@ -3,12 +3,16 @@ use std::time::Duration;
 use serde_json::{Value as Json, json};
 use tokio_util::sync::CancellationToken;
 
-use super::types::{McpError, McpToolCallResult, McpToolDescriptor};
+use super::{
+    error::McpError,
+    types::{McpToolCallResult, McpToolDescriptor},
+};
 
 pub(super) const PROTOCOL_VERSION: &str = "2025-03-26";
 pub(super) const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_TOOL_LIST_PAGES: usize = 20;
 pub(super) const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const TOOL_CALL_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[async_trait::async_trait]
 pub(super) trait McpTransport: Send + Sync {

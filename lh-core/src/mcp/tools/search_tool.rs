@@ -9,7 +9,8 @@ use crate::{
     mcp::{
         catalog::{DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT},
         manager::{McpCallContext, McpClientManager, McpToolSearch},
-        strings::{INVALID_ARGUMENTS, TOOL_LIST_EMPTY},
+        strings::{INVALID_ARGUMENTS, TOOL_LIST_EMPTY, UNAVAILABLE_SERVERS},
+        types::{McpSearchResults, list_unavailable_servers},
     },
     provider::ToolCall,
     tools::{Tool, ToolCallContext, ToolResult},
@@ -123,7 +124,7 @@ impl Tool for McpSearchTool {
             call_entry: context.call_entry,
             now: context.now,
             cancel: &context.cancel,
-            idle_timeout_override: configured_idle_timeout(&self.configuration),
+            default_idle_timeout: configured_idle_timeout(&self.configuration),
         };
         match Box::pin(self.manager.search_tools(
             &McpToolSearch {
@@ -138,15 +139,24 @@ impl Tool for McpSearchTool {
         ))
         .await
         {
-            Ok(matches) => {
-                let body = if matches.is_empty() {
-                    t!(TOOL_LIST_EMPTY).to_string()
-                } else {
-                    serde_json::to_string_pretty(&matches).unwrap_or_else(|_| "[]".to_owned())
-                };
-                completed(call, "mcp_search", body)
-            }
+            Ok(results) => completed(call, "mcp_search", describe(&results)),
             Err(error) => failed(call, "mcp_search", error.to_string(), false),
         }
     }
+}
+
+fn describe(results: &McpSearchResults) -> String {
+    let matches = if results.tools.is_empty() {
+        t!(TOOL_LIST_EMPTY).to_string()
+    } else {
+        serde_json::to_string_pretty(&results.tools).unwrap_or_else(|_| "[]".to_owned())
+    };
+    if results.unavailable.is_empty() {
+        return matches;
+    }
+    let unavailable = t!(
+        UNAVAILABLE_SERVERS,
+        servers = list_unavailable_servers(&results.unavailable)
+    );
+    format!("{matches}\n\n{unavailable}")
 }

@@ -13,9 +13,10 @@ use crate::{
     configuration::SharedConfiguration,
     extension_trust::TrustDecider,
     mcp::{
+        error::McpError,
         manager::{McpCallContext, McpClientManager},
         strings::INVALID_ARGUMENTS,
-        types::{McpError, McpToolCallResult},
+        types::McpToolCallResult,
     },
     provider::ToolCall,
     store::SpoolCap,
@@ -90,7 +91,7 @@ impl Tool for McpCallTool {
             call_entry: context.call_entry,
             now: context.now,
             cancel: &context.cancel,
-            idle_timeout_override: configured_idle_timeout(&self.configuration),
+            default_idle_timeout: configured_idle_timeout(&self.configuration),
         };
         match Box::pin(self.manager.call_tool(&server, &tool, arguments, &mcp_ctx)).await {
             Ok(outcome) => self.build_success_result(call, context, outcome).await,
@@ -105,7 +106,12 @@ impl Tool for McpCallTool {
                 if is_rejected {
                     rejected(call, "mcp_call", error.to_string())
                 } else {
-                    failed(call, "mcp_call", error.to_string(), false)
+                    failed(
+                        call,
+                        "mcp_call",
+                        error.to_string(),
+                        error.may_have_changed_something(),
+                    )
                 }
             }
         }
