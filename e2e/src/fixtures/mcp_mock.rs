@@ -14,22 +14,48 @@ use axum::{
     response::Response,
     routing::post,
 };
+use futures_util::stream;
 use serde_json::{Value, json};
 
 use crate::mock_llm::{MockLlmServer, ServerHandle};
 
 use super::workspace::TestFixture;
 
+#[derive(Clone, Copy)]
+pub enum ConnectionLoss {
+    BeforeTheAnswer,
+    WithinTheAnswer,
+}
+
 struct McpMockState {
     calls: Mutex<Vec<Value>>,
+    next_connection_loss: Mutex<Option<ConnectionLoss>>,
     headers: Mutex<Vec<Vec<(String, String)>>>,
     session: AtomicU64,
+    token_checked_on_every_request: Mutex<Option<String>>,
     tools: Vec<Value>,
 }
 
 impl McpMockState {
-    fn session_id(&self) -> String {
-        format!("mock-session-{}", self.session.load(Ordering::SeqCst))
+    fn session_id(&self) -> Option<String> {
+        self.required_token()
+            .is_none()
+            .then(|| format!("mock-session-{}", self.session.load(Ordering::SeqCst)))
+    }
+
+    fn required_token(&self) -> Option<String> {
+        self.token_checked_on_every_request
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn accepts_token(&self, headers: &HeaderMap) -> bool {
+        self.required_token().is_none_or(|token| {
+            headers
+                .get(header::AUTHORIZATION)
+                .is_some_and(|sent| sent.as_bytes() == format!("Bearer {token}").as_bytes())
+        })
     }
 }
 
@@ -43,8 +69,10 @@ impl MockMcpHttpServer {
     pub fn start(tools: Vec<Value>) -> Self {
         let state = Arc::new(McpMockState {
             calls: Mutex::new(Vec::new()),
+            next_connection_loss: Mutex::new(None),
             headers: Mutex::new(Vec::new()),
             session: AtomicU64::new(1),
+            token_checked_on_every_request: Mutex::new(None),
             tools,
         });
         let app = axum::Router::new()
@@ -91,6 +119,22 @@ impl MockMcpHttpServer {
             .filter(|(header, _)| header.eq_ignore_ascii_case(name))
             .map(|(_, value)| value.clone())
             .collect()
+    }
+
+    pub fn lose_next_tool_call(&self, loss: ConnectionLoss) {
+        *self
+            .state
+            .next_connection_loss
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(loss);
+    }
+
+    pub fn check_token_instead_of_session(&self, token: &str) {
+        *self
+            .state
+            .token_checked_on_every_request
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(token.to_owned());
     }
 
     pub fn forget_sessions(&self) {
@@ -157,10 +201,17 @@ async fn mcp_http_handler(
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .push(request.clone());
 
+    if !state.accepts_token(&headers) {
+        return Response::builder()
+            .status(StatusCode::UNAUTHORIZED)
+            .body(Body::from("this token is not valid"))
+            .unwrap_or_else(|error| panic!("failed to build MCP 401 response: {error}"));
+    }
+
     let session_id = state.session_id();
     let uses_forgotten_session = headers
         .get("mcp-session-id")
-        .is_some_and(|sent| sent.as_bytes() != session_id.as_bytes());
+        .is_some_and(|sent| sent.to_str().ok() != session_id.as_deref());
     if uses_forgotten_session {
         return Response::builder()
             .status(StatusCode::NOT_FOUND)
@@ -186,6 +237,14 @@ async fn mcp_http_handler(
             "tools": state.tools,
         }),
         "tools/call" => {
+            let loss = state
+                .next_connection_loss
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
+            if let Some(loss) = loss {
+                return lose_connection(loss);
+            }
             let name = request["params"]["name"].as_str().unwrap_or("unknown");
             let arguments = &request["params"]["arguments"];
             json!({
@@ -202,7 +261,7 @@ async fn mcp_http_handler(
                 "id": id,
                 "error": { "code": -32601, "message": format!("unknown method: {other}") }
             });
-            return mcp_json_response(&payload, &session_id);
+            return mcp_json_response(&payload, session_id);
         }
     };
     mcp_json_response(
@@ -211,15 +270,33 @@ async fn mcp_http_handler(
             "id": id,
             "result": result
         }),
-        &session_id,
+        session_id,
     )
 }
 
-fn mcp_json_response(payload: &Value, session_id: &str) -> Response {
-    Response::builder()
+fn lose_connection(loss: ConnectionLoss) -> Response {
+    match loss {
+        ConnectionLoss::BeforeTheAnswer => std::panic::resume_unwind(Box::new("connection lost")),
+        ConnectionLoss::WithinTheAnswer => {
+            let start = Ok(Bytes::from_static(b"{\"jsonrpc\":\"2.0\","));
+            let failure = Err(std::io::Error::other("connection lost"));
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from_stream(stream::iter([start, failure])))
+                .unwrap_or_else(|error| panic!("failed to build MCP broken response: {error}"))
+        }
+    }
+}
+
+fn mcp_json_response(payload: &Value, session_id: Option<String>) -> Response {
+    session_id
+        .into_iter()
+        .fold(Response::builder(), |response, session_id| {
+            response.header("mcp-session-id", session_id)
+        })
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/json")
-        .header("mcp-session-id", session_id)
         .body(Body::from(payload.to_string()))
         .unwrap_or_else(|error| panic!("failed to build MCP JSON response: {error}"))
 }

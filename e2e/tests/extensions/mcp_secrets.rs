@@ -23,7 +23,11 @@ fn search_turn(call_id: &str) -> Vec<MockTurnReply> {
     ]
 }
 
-fn run_with_stdin(fixture: &TestFixture, args: &[&str], input: &str) -> std::process::Output {
+pub(crate) fn run_with_stdin(
+    fixture: &TestFixture,
+    args: &[&str],
+    input: &str,
+) -> std::process::Output {
     let mut child = fixture
         .command(args)
         .stdin(Stdio::piped())

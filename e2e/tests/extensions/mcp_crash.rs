@@ -5,7 +5,7 @@ use std::{
 };
 
 use lh_e2e::{
-    fixtures::TestFixture,
+    fixtures::{ConnectionLoss, MockMcpHttpServer, TestFixture},
     mock_llm::{MockLlmServer, MockTurnReply, tool_output},
 };
 use serde_json::{Value, json};
@@ -80,20 +80,50 @@ fn note_call(call_id: &str, tool: &str) -> MockTurnReply {
     )
 }
 
-fn run_against_crashing_server(
+fn run_with_notes_server<T>(
     fixture: &TestFixture,
-    crash_on: &str,
     mut turns: Vec<MockTurnReply>,
-) -> (CrashingServer, MockLlmServer) {
+    configure_notes_server: impl FnOnce() -> T,
+) -> (T, MockLlmServer) {
     turns.push(MockTurnReply::Text {
         text: "done".to_owned(),
         delay_ms: 0,
     });
     let server = MockLlmServer::start(turns, "ALLOW");
     fixture.configured_mcp(&server);
-    let crashing = CrashingServer::configure(fixture, crash_on);
+    let notes = configure_notes_server();
     fixture.run_exec(&["--json", "--allow-mutations", "use the notes server"]);
-    (crashing, server)
+    (notes, server)
+}
+
+fn run_against_crashing_server(
+    fixture: &TestFixture,
+    crash_on: &str,
+    turns: Vec<MockTurnReply>,
+) -> (CrashingServer, MockLlmServer) {
+    run_with_notes_server(fixture, turns, || {
+        CrashingServer::configure(fixture, crash_on)
+    })
+}
+
+fn run_against_lost_http_call(
+    fixture: &TestFixture,
+    loss: ConnectionLoss,
+    turn: MockTurnReply,
+) -> (MockMcpHttpServer, MockLlmServer) {
+    run_with_notes_server(fixture, vec![turn], || {
+        let remote = MockMcpHttpServer::start(vec![
+            json!({ "name": "save_note", "inputSchema": { "type": "object" } }),
+            json!({
+                "name": "read_note",
+                "inputSchema": { "type": "object" },
+                "annotations": { "readOnlyHint": true }
+            }),
+        ]);
+        remote.lose_next_tool_call(loss);
+        fixture.add_mcp_server("notes", &["--url", &remote.mcp_url()]);
+        remote
+    })
 }
 
 #[test]
@@ -117,6 +147,37 @@ fn a_read_only_call_lost_in_a_crash_is_repeated_once() {
     assert_eq!((crashing.logged("start"), crashing.logged("call")), (2, 2));
     let output = tool_output(&server, "read");
     assert!(output.contains("note-answered"), "output: {output}");
+}
+
+#[test]
+fn a_write_call_lost_over_http_is_reported_instead_of_repeated() {
+    for loss in [
+        ConnectionLoss::BeforeTheAnswer,
+        ConnectionLoss::WithinTheAnswer,
+    ] {
+        let fixture = TestFixture::new("mcp-http-lost-write");
+        let (remote, server) =
+            run_against_lost_http_call(&fixture, loss, note_call("write", "save_note"));
+        assert_eq!(remote.tool_call_count(), 1, "the write was sent twice");
+        let output = tool_output(&server, "write");
+        assert!(
+            output.contains("notes.save_note may already have taken effect"),
+            "the model is not warned: {output}"
+        );
+    }
+}
+
+#[test]
+fn a_read_only_call_lost_over_http_is_repeated_once() {
+    let fixture = TestFixture::new("mcp-http-lost-read");
+    let (remote, server) = run_against_lost_http_call(
+        &fixture,
+        ConnectionLoss::BeforeTheAnswer,
+        note_call("read", "read_note"),
+    );
+    assert_eq!(remote.tool_call_count(), 2);
+    let output = tool_output(&server, "read");
+    assert!(output.contains("mock-mcp:read_note"), "output: {output}");
 }
 
 #[test]

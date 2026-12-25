@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use reqwest::StatusCode;
 use rust_i18n::t;
 use serde_json::{Value as Json, json};
 use tokio::sync::Mutex;
@@ -42,6 +43,7 @@ pub(super) struct HttpMcpTransport {
     redacted_secrets: Vec<String>,
     session_id: Mutex<Option<String>>,
     next_id: AtomicU64,
+    has_been_accepted: AtomicBool,
     alive: AtomicBool,
 }
 
@@ -68,6 +70,7 @@ impl HttpMcpTransport {
             redacted_secrets,
             session_id: Mutex::new(None),
             next_id: AtomicU64::new(1),
+            has_been_accepted: AtomicBool::new(false),
             alive: AtomicBool::new(true),
         })
     }
@@ -78,6 +81,57 @@ impl HttpMcpTransport {
             out = out.replace(secret, "<redacted>");
         }
         out
+    }
+
+    fn explain_failure(&self, error: &reqwest::Error, timeout: Duration) -> McpError {
+        let name = self.server_name.clone();
+        if error.is_builder() || error.is_connect() {
+            McpError::ConnectFailed {
+                name,
+                detail: self.redact(&error.to_string()),
+            }
+        } else if error.is_timeout() {
+            McpError::Timeout {
+                name,
+                seconds: timeout.as_secs(),
+            }
+        } else {
+            McpError::TransportClosed {
+                name,
+                request_sent: true,
+            }
+        }
+    }
+
+    async fn explain_refusal(
+        &self,
+        status: StatusCode,
+        body: String,
+        had_session: bool,
+    ) -> McpError {
+        let name = self.server_name.clone();
+        let was_accepted_before = match status {
+            StatusCode::NOT_FOUND => had_session,
+            StatusCode::UNAUTHORIZED => self.has_been_accepted.load(Ordering::Acquire),
+            _ => false,
+        };
+        if was_accepted_before {
+            *self.session_id.lock().await = None;
+            McpError::SessionRejected {
+                name,
+                status: status.as_u16(),
+                body,
+            }
+        } else {
+            let detail = t!(
+                HTTP_STATUS,
+                name = name.as_str(),
+                status = status.as_u16().to_string(),
+                body = body.as_str()
+            )
+            .to_string();
+            McpError::Protocol { name, detail }
+        }
     }
 
     async fn send_post(
@@ -103,10 +157,9 @@ impl HttpMcpTransport {
         let response = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err(McpError::Interrupted),
-            response = req.send() => response.map_err(|error| McpError::ConnectFailed {
-                name: self.server_name.clone(),
-                detail: self.redact(&error.to_string()),
-            })?,
+            response = req.send() => {
+                response.map_err(|error| self.explain_failure(&error, timeout))?
+            }
         };
         let status = response.status();
         if status.is_redirection() {
@@ -115,13 +168,17 @@ impl HttpMcpTransport {
                 detail: t!(HTTP_REDIRECT_BLOCKED, name = self.server_name.as_str()).to_string(),
             });
         }
-        if session_id.is_some() && is_session_rejection(status) {
-            *self.session_id.lock().await = None;
-            return Err(McpError::SessionRejected {
-                name: self.server_name.clone(),
-                status: status.as_u16(),
-            });
+        if !status.is_success() {
+            let body_bytes = self
+                .read_bounded_body(response, 8192, timeout, cancel)
+                .await
+                .unwrap_or_default();
+            let body = self.redact(&String::from_utf8_lossy(&body_bytes));
+            return Err(self
+                .explain_refusal(status, body, session_id.is_some())
+                .await);
         }
+        self.has_been_accepted.store(true, Ordering::Release);
         if let Some(sid) = response
             .headers()
             .get("mcp-session-id")
@@ -130,26 +187,10 @@ impl HttpMcpTransport {
         {
             *self.session_id.lock().await = Some(sid.to_owned());
         }
-        if !status.is_success() {
-            let body_bytes = read_bounded_body(response, 8192, cancel)
-                .await
-                .unwrap_or_default();
-            let snippet = self.redact(&String::from_utf8_lossy(&body_bytes));
-            return Err(McpError::Protocol {
-                name: self.server_name.clone(),
-                detail: t!(
-                    HTTP_STATUS,
-                    name = self.server_name.as_str(),
-                    status = status.as_u16().to_string(),
-                    body = snippet.as_str()
-                )
-                .to_string(),
-            });
-        }
         let Some(target_id) = expected_id else {
             return Ok(None);
         };
-        if status == reqwest::StatusCode::ACCEPTED || status == reqwest::StatusCode::NO_CONTENT {
+        if status == StatusCode::ACCEPTED || status == StatusCode::NO_CONTENT {
             return Err(McpError::MissingResult {
                 name: self.server_name.clone(),
             });
@@ -161,10 +202,14 @@ impl HttpMcpTransport {
             .unwrap_or("")
             .to_ascii_lowercase();
         if content_type.contains("text/event-stream") {
-            let message = read_sse_response(response, target_id, &self.server_name, cancel).await?;
+            let message = self
+                .read_sse_response(response, target_id, timeout, cancel)
+                .await?;
             Ok(Some(extract_jsonrpc_result(&self.server_name, &message)?))
         } else {
-            let bytes = read_bounded_body(response, MAX_MESSAGE_BYTES, cancel).await?;
+            let bytes = self
+                .read_bounded_body(response, MAX_MESSAGE_BYTES, timeout, cancel)
+                .await?;
             let message: Json =
                 serde_json::from_slice(&bytes).map_err(|error| McpError::JsonParse {
                     name: self.server_name.clone(),
@@ -172,6 +217,80 @@ impl HttpMcpTransport {
                 })?;
             Ok(Some(extract_jsonrpc_result(&self.server_name, &message)?))
         }
+    }
+
+    async fn next_chunk(
+        &self,
+        response: &mut reqwest::Response,
+        timeout: Duration,
+        cancel: &CancellationToken,
+    ) -> Result<Option<impl AsRef<[u8]>>, McpError> {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(McpError::Interrupted),
+            chunk = response.chunk() => {
+                chunk.map_err(|error| self.explain_failure(&error, timeout))
+            }
+        }
+    }
+
+    async fn read_bounded_body(
+        &self,
+        mut response: reqwest::Response,
+        limit: usize,
+        timeout: Duration,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, McpError> {
+        let mut out = Vec::new();
+        while let Some(chunk) = self.next_chunk(&mut response, timeout, cancel).await? {
+            let chunk = chunk.as_ref();
+            if out.len().saturating_add(chunk.len()) > limit {
+                return Err(McpError::ResponseTooLarge {
+                    name: self.server_name.clone(),
+                    limit,
+                });
+            }
+            out.extend_from_slice(chunk);
+        }
+        Ok(out)
+    }
+
+    async fn read_sse_response(
+        &self,
+        mut response: reqwest::Response,
+        target_id: u64,
+        timeout: Duration,
+        cancel: &CancellationToken,
+    ) -> Result<Json, McpError> {
+        let mut buffer = String::new();
+        let mut data_lines = Vec::<String>::new();
+        let mut total_bytes = 0usize;
+        while let Some(chunk) = self.next_chunk(&mut response, timeout, cancel).await? {
+            let chunk = chunk.as_ref();
+            total_bytes = total_bytes.saturating_add(chunk.len());
+            if total_bytes > MAX_MESSAGE_BYTES {
+                return Err(McpError::ResponseTooLarge {
+                    name: self.server_name.clone(),
+                    limit: MAX_MESSAGE_BYTES,
+                });
+            }
+            buffer.push_str(&String::from_utf8_lossy(chunk));
+            while let Some(pos) = buffer.find('\n') {
+                let line = buffer[..pos].trim_end_matches('\r').to_owned();
+                buffer.drain(..=pos);
+                if line.is_empty() {
+                    if let Some(answer) = take_answer(&mut data_lines, target_id) {
+                        return Ok(answer);
+                    }
+                } else if let Some(rest) = line.strip_prefix("data:") {
+                    data_lines.push(rest.trim_start().to_owned());
+                }
+            }
+        }
+        take_answer(&mut data_lines, target_id).ok_or_else(|| McpError::TransportClosed {
+            name: self.server_name.clone(),
+            request_sent: true,
+        })
     }
 }
 
@@ -232,98 +351,9 @@ impl McpTransport for HttpMcpTransport {
     }
 }
 
-fn is_session_rejection(status: reqwest::StatusCode) -> bool {
-    matches!(
-        status,
-        reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::UNAUTHORIZED
-    )
-}
-
-async fn read_bounded_body(
-    mut response: reqwest::Response,
-    limit: usize,
-    cancel: &CancellationToken,
-) -> Result<Vec<u8>, McpError> {
-    let mut out = Vec::new();
-    loop {
-        let chunk = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return Err(McpError::Interrupted),
-            chunk = response.chunk() => chunk.map_err(|error| McpError::Protocol {
-                name: "http".to_owned(),
-                detail: error.to_string(),
-            })?,
-        };
-        let Some(chunk) = chunk else {
-            break;
-        };
-        if out.len().saturating_add(chunk.len()) > limit {
-            return Err(McpError::ResponseTooLarge {
-                name: "http".to_owned(),
-                limit,
-            });
-        }
-        out.extend_from_slice(&chunk);
-    }
-    Ok(out)
-}
-
-async fn read_sse_response(
-    mut response: reqwest::Response,
-    target_id: u64,
-    server_name: &str,
-    cancel: &CancellationToken,
-) -> Result<Json, McpError> {
-    let mut buffer = String::new();
-    let mut data_lines = Vec::<String>::new();
-    let mut total_bytes = 0usize;
-    loop {
-        let chunk = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return Err(McpError::Interrupted),
-            chunk = response.chunk() => chunk.map_err(|error| McpError::Protocol {
-                name: server_name.to_owned(),
-                detail: error.to_string(),
-            })?,
-        };
-        let Some(chunk) = chunk else {
-            break;
-        };
-        total_bytes = total_bytes.saturating_add(chunk.len());
-        if total_bytes > MAX_MESSAGE_BYTES {
-            return Err(McpError::ResponseTooLarge {
-                name: server_name.to_owned(),
-                limit: MAX_MESSAGE_BYTES,
-            });
-        }
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
-        while let Some(pos) = buffer.find('\n') {
-            let line = buffer[..pos].trim_end_matches('\r').to_owned();
-            buffer.drain(..=pos);
-            if line.is_empty() {
-                if !data_lines.is_empty() {
-                    let joined = data_lines.join("\n");
-                    data_lines.clear();
-                    if let Ok(value) = serde_json::from_str::<Json>(&joined)
-                        && value.get("id").and_then(Json::as_u64) == Some(target_id)
-                    {
-                        return Ok(value);
-                    }
-                }
-            } else if let Some(rest) = line.strip_prefix("data:") {
-                data_lines.push(rest.trim_start().to_owned());
-            }
-        }
-    }
-    if !data_lines.is_empty() {
-        let joined = data_lines.join("\n");
-        if let Ok(value) = serde_json::from_str::<Json>(&joined)
-            && value.get("id").and_then(Json::as_u64) == Some(target_id)
-        {
-            return Ok(value);
-        }
-    }
-    Err(McpError::MissingResult {
-        name: server_name.to_owned(),
-    })
+fn take_answer(data_lines: &mut Vec<String>, target_id: u64) -> Option<Json> {
+    let joined = std::mem::take(data_lines).join("\n");
+    serde_json::from_str::<Json>(&joined)
+        .ok()
+        .filter(|value| value.get("id").and_then(Json::as_u64) == Some(target_id))
 }

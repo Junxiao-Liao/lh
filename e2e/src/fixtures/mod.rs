@@ -11,7 +11,7 @@ pub use self::db::{
     user_texts, user_version, wait_for_child_session_id, wait_for_new_session_id,
     wait_for_project_config_condition, wait_for_project_config_value, wait_for_session_snapshot,
 };
-pub use self::mcp_mock::{MockMcpHttpServer, write_mock_mcp_stdio_script};
+pub use self::mcp_mock::{ConnectionLoss, MockMcpHttpServer, write_mock_mcp_stdio_script};
 pub use self::web_mock::MockWebBackendServer;
 pub use self::workspace::{
     DEFAULT_ENABLED_OFFICIAL, OFFICIAL_EXTENSION_NAMES, OPT_IN_OFFICIAL, TestFixture,

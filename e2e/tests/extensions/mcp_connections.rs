@@ -8,6 +8,8 @@ use lh_e2e::{
 };
 use serde_json::{Value, json};
 
+use crate::mcp_secrets::run_with_stdin;
+
 fn tool_call(call_id: &str, name: &str, args: Value) -> MockTurnReply {
     MockTurnReply::ToolCall {
         call_id: call_id.to_owned(),
@@ -235,5 +237,57 @@ async fn an_expired_http_session_is_reopened_without_an_error() {
         "the expired session was not reopened: {after}"
     );
     assert_eq!(remote.call_count("initialize"), 2);
+    client.close_session(&session_id).await;
+}
+
+#[tokio::test]
+async fn a_replaced_token_is_used_by_a_session_that_is_already_open() {
+    let fixture = TestFixture::new("mcp-replaced-token");
+    let private = MockMcpHttpServer::start(vec![tag_tool("ping")]);
+    let ping = |call_id: &str| {
+        tool_call(
+            call_id,
+            "mcp_call",
+            json!({ "server": "private", "tool": "ping", "arguments": { "tag": "one" } }),
+        )
+    };
+    let server = MockLlmServer::start(
+        vec![
+            ping("call-before"),
+            done(),
+            ping("call-refused"),
+            done(),
+            ping("call-after"),
+            done(),
+        ],
+        "ALLOW",
+    );
+    fixture.configured_mcp(&server);
+    let url = private.mcp_url();
+    let header = "Authorization=Bearer {{secret:token}}";
+    fixture.add_mcp_server("private", &["--url", &url, "--header", header]);
+    let store_token = |token: &str| {
+        let arguments = ["ext", "mcp", "secret", "private", "token"];
+        let stored = run_with_stdin(&fixture, &arguments, &format!("{token}\n"));
+        assert!(stored.status.success());
+    };
+
+    store_token("first-token");
+    private.check_token_instead_of_session("first-token");
+    let (mut client, session_id) = open_acp_session(&fixture).await;
+    prompt_allowing_everything(&mut client, &session_id).await;
+    assert!(tool_output(&server, "call-before").contains("mock-mcp:ping"));
+
+    private.check_token_instead_of_session("second-token");
+    prompt_allowing_everything(&mut client, &session_id).await;
+    assert!(tool_output(&server, "call-refused").contains("this token is not valid"));
+
+    store_token("second-token");
+    prompt_allowing_everything(&mut client, &session_id).await;
+    let after = tool_output(&server, "call-after");
+    assert!(
+        after.contains("mock-mcp:ping"),
+        "the open session kept the old token: {after}"
+    );
     client.close_session(&session_id).await;
 }
