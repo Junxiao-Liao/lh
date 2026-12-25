@@ -5,7 +5,7 @@ foreground (default) blocks until exit; background returns a task ID immediately
 notifies on completion; monitor is a long-lived watcher shown by description and exempt
 from stall notices. Use background for work needed later (builds, tests) and monitor for
 watchers (dev servers, log tails) instead of a trailing &: a process started that way is
-not a task and keeps running after lh has ended. Read a task with action query, task_id
+not a task and can keep running after lh has ended. Read a task with action query, task_id
 and an optional byte cursor; do not poll in a loop.
 """
 
