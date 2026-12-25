@@ -9,7 +9,7 @@ use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
 use super::{
-    focused_footer::{FooterActionHit, append_focused_footer},
+    focused_footer::{FooterActionHit, append_focused_footer, detail_rows},
     status_color,
 };
 use crate::{
@@ -27,6 +27,8 @@ use crate::{
         truncate_ellipsis,
     },
 };
+
+const MIN_FOCUSED_HEIGHT: usize = 3;
 
 struct TaskRowSpec<'a> {
     selected: bool,
@@ -148,12 +150,12 @@ pub fn footer_lines(spec: &FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Re
         max_height,
     } = *spec;
     let len = tasks.len() + children.len();
-    let show_detail = footer.focused && max_height >= 4;
-    let chrome_rows = if footer.focused {
-        2 + usize::from(show_detail)
+    let shown_detail_rows = if footer.focused {
+        detail_rows(tasks, children, width).min(max_height.saturating_sub(MIN_FOCUSED_HEIGHT))
     } else {
-        1
+        0
     };
+    let chrome_rows = 1 + usize::from(footer.focused) + shown_detail_rows;
     let item_budget = max_height.saturating_sub(chrome_rows).min(4);
     let follow = if len <= item_budget || item_budget == 0 {
         0
@@ -184,7 +186,7 @@ pub fn footer_lines(spec: &FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Re
         row.0 += 1;
     }
     let action_hits = if footer.focused {
-        append_focused_footer(&mut visible, spec, show_detail, theme)
+        append_focused_footer(&mut visible, spec, shown_detail_rows, theme)
     } else {
         Vec::new()
     };

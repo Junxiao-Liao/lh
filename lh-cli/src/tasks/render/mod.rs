@@ -4,6 +4,7 @@ mod output;
 
 use lh_core::api::session::TaskState;
 
+pub(crate) use self::focused_footer::detail_rows;
 pub use self::{
     footer::{FooterRenderSpec, RenderedFooter, footer_lines},
     output::output_lines,

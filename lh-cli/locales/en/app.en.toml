@@ -82,6 +82,7 @@
 "app.subtask_pending" = "subtask parked; it runs at the next turn boundary"
 "app.subtask_done" = "subtask report recorded"
 "app.subtask_detached" = "subtask moved to background: child %{child_id}"
+"app.child_unfinished" = "%{agent} %{state}: %{reason}"
 "app.dynamic_workflow_progress" = "dynamic workflow %{name} running %{phase}"
 "app.dynamic_workflow_result" = "Dynamic Workflow %{name} %{state}: %{result}"
 "app.dynamic_workflow_trust_refused" = "project dynamic workflow %{name} was not trusted; nothing ran"

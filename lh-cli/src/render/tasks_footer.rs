@@ -5,6 +5,15 @@ use crate::{
     ui::{HitMap, HitTarget, ScrollZone, ScrollbarState, ScrollbarZone, render_scrollbar},
 };
 
+pub(super) fn focus_rows(state: &AppState, session: &SessionState, width: u16) -> u16 {
+    if !state.footer.focused {
+        return 0;
+    }
+    let detail_rows =
+        crate::tasks::detail_rows(&session.tasks, &session.children, usize::from(width));
+    u16::try_from(detail_rows + 1).unwrap_or(u16::MAX)
+}
+
 pub(super) fn draw_tasks_footer(
     frame: &mut Frame<'_>,
     state: &AppState,

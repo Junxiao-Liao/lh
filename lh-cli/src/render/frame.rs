@@ -24,7 +24,7 @@ use crate::{
 use super::{
     chrome, hover,
     overlay::{self, OverlayRenderResult},
-    tasks_footer::draw_tasks_footer,
+    tasks_footer::{draw_tasks_footer, focus_rows},
     welcome,
 };
 
@@ -157,7 +157,9 @@ pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) ->
         height: area.height,
         composer_lines,
         task_count,
-        footer_focused: state.footer.focused,
+        footer_focus_rows: state
+            .active_session()
+            .map_or(0, |session| focus_rows(state, session, area.width)),
         has_toast: state.toast.is_some(),
         dock_lines,
     });

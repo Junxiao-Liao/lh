@@ -71,7 +71,7 @@ lh uninstall
 
 There is no `/setup` command: an unconfigured interactive launch opens onboarding automatically, and later changes belong in `/config`, `/login`, `/model`, and `/effort`.
 
-Running background commands and subagents are listed below the composer. Press `Down` there, or click `tasks`, to select one: `Enter` shows a command's output or opens a subagent's conversation read-only (`Esc` returns), `x` cancels a running subagent, and `r` resumes a failed or interrupted one.
+Running background commands and subagents are listed below the composer. Press `Down` there, or click `tasks`, to select one. Up to two lines show its full title and why it failed; `Enter` shows a command's output or opens a subagent's conversation read-only, with the whole reason (`Esc` returns), `x` cancels a running subagent, and `r` resumes a failed or interrupted one.
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 

@@ -145,3 +145,43 @@ fn cancelling_a_background_child_in_the_dock_stops_it_and_tells_the_parent() {
     assert!(request.contains("action=\\\"resume\\\""), "{request}");
     server.release_holds();
 }
+
+#[test]
+fn long_failure_reason_wraps_in_the_dock_and_is_complete_in_the_child_view() {
+    let reason = format!(
+        "FIRST_WORDS {} MIDDLE_WORDS {} LAST_WORDS",
+        "of the refusal ".repeat(4),
+        "with more detail ".repeat(12)
+    );
+    let server = MockLlmServer::start_texts(vec![
+        spawn_child(false),
+        MockTurnReply::Status {
+            status: 400,
+            content_type: "application/json",
+            body: json!({ "error": { "message": reason } }).to_string(),
+        },
+        text("parent saw the failure"),
+    ]);
+    let fixture = fixture_with("subagent-dock-detail", &server);
+    let mut pty = fixture.spawn_tui(120, 32);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("delegate\r").unwrap();
+    wait_for(&mut pty, "parent saw the failure");
+    pty.write("\x1b[B").unwrap();
+    let dock = wait_for(&mut pty, "r resume");
+    let rows: Vec<&str> = dock.lines().collect();
+    let first = rows
+        .iter()
+        .position(|row| row.contains("FIRST_WORDS"))
+        .unwrap();
+    let second = rows[first + 1].trim_end();
+    assert!(
+        second.contains("MIDDLE_WORDS") && second.ends_with('…'),
+        "{dock}"
+    );
+    assert!(rows[first + 2].contains("esc return"), "{dock}");
+
+    pty.write("\r").unwrap();
+    let child = wait_for(&mut pty, "LAST_WORDS");
+    assert!(child.contains("explore failed:"), "{child}");
+}

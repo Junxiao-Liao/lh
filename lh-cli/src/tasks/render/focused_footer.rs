@@ -13,8 +13,13 @@ use crate::{
     },
     terminal::Key,
     theme::Theme,
-    ui::{KeyHint, glyphs::EMPTY_GUTTER, render_action_bar_with_hits, wrap_line},
+    transcript::display_width,
+    ui::{
+        KeyHint, glyphs::EMPTY_GUTTER, render_action_bar_with_hits, truncate_ellipsis, wrap_line,
+    },
 };
+
+const MAX_DETAIL_ROWS: usize = 2;
 
 pub struct FooterActionHit {
     pub start: u16,
@@ -31,7 +36,7 @@ struct FooterAction {
 pub(super) fn append_focused_footer(
     visible: &mut Vec<Line<'static>>,
     spec: &FooterRenderSpec<'_>,
-    show_detail: bool,
+    shown_detail_rows: usize,
     theme: &Theme,
 ) -> Vec<FooterActionHit> {
     let selected_task = spec.tasks.get(spec.footer.selection);
@@ -40,16 +45,19 @@ pub(super) fn append_focused_footer(
         .selection
         .checked_sub(spec.tasks.len())
         .and_then(|index| spec.children.get(index));
-    if show_detail && let Some(detail) = selection_detail(selected_task, selected_child) {
-        let first_line = wrap_line(&detail, spec.width.saturating_sub(2).max(1))
+    let detail = selection_detail(selected_task, selected_child).unwrap_or_default();
+    visible.extend(
+        fit_detail(&detail, detail_width(spec.width), shown_detail_rows)
             .into_iter()
-            .next()
-            .unwrap_or_default();
-        visible.push(Line::from(vec![
-            Span::raw(EMPTY_GUTTER),
-            Span::styled(first_line, Style::default().fg(theme.text_muted)),
-        ]));
-    }
+            .chain(std::iter::repeat(String::new()))
+            .take(shown_detail_rows)
+            .map(|text| {
+                Line::from(vec![
+                    Span::raw(EMPTY_GUTTER),
+                    Span::styled(text, Style::default().fg(theme.text_muted)),
+                ])
+            }),
+    );
     let actions = footer_actions(selected_child);
     let hints: Vec<KeyHint<'_>> = actions
         .iter()
@@ -71,6 +79,30 @@ pub(super) fn append_focused_footer(
             })
         })
         .collect()
+}
+
+pub(crate) fn detail_rows(tasks: &[TaskSummary], children: &[ChildSummary], width: usize) -> usize {
+    let width = detail_width(width);
+    tasks
+        .iter()
+        .map(|task| task.label.clone())
+        .chain(children.iter().map(child_detail))
+        .map(|detail| wrap_line(&detail, width).len().min(MAX_DETAIL_ROWS))
+        .max()
+        .unwrap_or(0)
+}
+
+fn detail_width(width: usize) -> usize {
+    width.saturating_sub(display_width(EMPTY_GUTTER)).max(1)
+}
+
+fn fit_detail(detail: &str, width: usize, rows: usize) -> Vec<String> {
+    let mut lines = wrap_line(detail, width);
+    if lines.len() > rows && rows > 0 {
+        let rest = lines.split_off(rows - 1).join(" ");
+        lines.push(truncate_ellipsis(&rest, width));
+    }
+    lines
 }
 
 fn selection_detail(task: Option<&TaskSummary>, child: Option<&ChildSummary>) -> Option<String> {
