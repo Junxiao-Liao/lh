@@ -132,6 +132,9 @@ fn spawn_permissions_bridge(
                 .title(request.title.clone())
                 .kind(v1_tool_kind(request.kind))
                 .raw_input(request.raw_input.clone());
+            if let Some(details) = &request.details {
+                fields = fields.content(vec![schema::ToolCallContent::from(details.clone())]);
+            }
             if !request.locations.is_empty() {
                 fields = fields.locations(
                     request
@@ -142,7 +145,7 @@ fn spawn_permissions_bridge(
                 );
             }
             let tool_call = schema::ToolCallUpdate::new(format!("perm-{seq}"), fields);
-            let options = v1_permission_options(&request.scopes);
+            let options = v1_permission_options(&request);
             let rpc_req =
                 schema::RequestPermissionRequest::new(perm_session.id.clone(), tool_call, options);
             let offered_scopes = request.scopes.clone();

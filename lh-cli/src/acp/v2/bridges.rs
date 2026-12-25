@@ -163,8 +163,8 @@ fn spawn_permissions_bridge(
                     schema::RequiresActionStateUpdate::new(),
                 )),
             );
-            let subject = build_permission_subject(&request, &perm_session.cwd, seq);
-            let options = v2_permission_options(&request.scopes);
+            let subject = build_permission_subject(&request, seq);
+            let options = v2_permission_options(&request);
             let rpc_req = schema::RequestPermissionRequest::new(
                 perm_session.id.clone(),
                 request.title.clone(),
@@ -277,14 +277,13 @@ fn spawn_questions_bridge(
 
 fn build_permission_subject(
     request: &OwnedPermissionRequest,
-    cwd: &std::path::Path,
     seq: u64,
 ) -> schema::RequestPermissionSubject {
     match &request.command {
         Some(command) => {
             schema::RequestPermissionSubject::Command(schema::CommandPermissionSubject::new(
-                command.clone(),
-                schema::AbsolutePath::new(cwd.to_path_buf()),
+                command.text.clone(),
+                schema::AbsolutePath::new(command.working_directory.clone()),
             ))
         }
         None => {
