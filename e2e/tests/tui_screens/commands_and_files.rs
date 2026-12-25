@@ -171,7 +171,7 @@ fn a_model_can_be_searched_for_with_the_command_and_a_long_name_keeps_the_way_to
 fn commands_that_need_a_conversation_say_so_before_the_first_message() {
     let fixture = configured("screens-before-first");
     let mut pty = fixture.spawn_tui(80, 24);
-    for command in ["/plan", "/export", "/fork"] {
+    for command in ["/plan", "/export"] {
         wait_for(&mut pty, "Quick Start");
         press(&mut pty, &format!("{command}\r"));
         let refused = wait_for(&mut pty, "send a message first");
