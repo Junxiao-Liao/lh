@@ -4,6 +4,7 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    entry_tree::EntryOrdinal,
     prompts::{prompt_text, render_template},
     provider::{ModelMessage, ModelStreamEvent, Provider, ProviderErrorKind, ToolUse, Usage},
     session_debug_log::{CacheOutcome, DebugEventKind},
@@ -34,7 +35,31 @@ pub(crate) async fn run(
     cancel: CancellationToken,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<SideAnswer, TurnLoopError> {
-    let request = prepare_side_request(engine, question).await?;
+    let leaf = engine
+        .entry_tree
+        .active_leaf()
+        .await
+        .map_err(TurnLoopError::EntryTree)?;
+    match ask(engine, leaf, question, events.clone(), cancel.clone(), now).await {
+        Err(TurnLoopError::Provider(error))
+            if error.kind == ProviderErrorKind::RejectedReasoning =>
+        {
+            engine.context_cache.reject_reasoning_until(leaf);
+            ask(engine, leaf, question, events, cancel, now).await
+        }
+        outcome => outcome,
+    }
+}
+
+async fn ask(
+    engine: &SessionEngine,
+    leaf: Option<EntryOrdinal>,
+    question: &str,
+    events: UnboundedSender<ModelStreamEvent>,
+    cancel: CancellationToken,
+    now: &mut (dyn FnMut() -> TimestampMs + Send),
+) -> Result<SideAnswer, TurnLoopError> {
+    let request = prepare_side_request(engine, leaf, question).await?;
     let model = request.model.clone();
     let (inner_tx, last_usage, forwarder) = spawn_usage_forwarder(events);
     let start = now();
@@ -52,13 +77,9 @@ pub(crate) async fn run(
 
 async fn prepare_side_request(
     engine: &SessionEngine,
+    leaf: Option<EntryOrdinal>,
     question: &str,
 ) -> Result<crate::provider::ModelRequest, TurnLoopError> {
-    let leaf = engine
-        .entry_tree
-        .active_leaf()
-        .await
-        .map_err(TurnLoopError::EntryTree)?;
     let mut request = match leaf {
         Some(leaf) => assemble_request(engine, leaf).await?,
         None => assemble_request_from_entries(engine, &[]).await?,

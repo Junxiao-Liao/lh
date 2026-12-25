@@ -79,8 +79,8 @@ impl SessionContextCache {
         self.lock().reasoning_rejected_until
     }
 
-    pub(in crate::session::turn_loop) fn reject_reasoning_until(&self, leaf: EntryOrdinal) {
-        self.lock().reasoning_rejected_until = Some(leaf);
+    pub(in crate::session::turn_loop) fn reject_reasoning_until(&self, leaf: Option<EntryOrdinal>) {
+        self.lock().reasoning_rejected_until = leaf;
     }
 
     fn lock(&self) -> MutexGuard<'_, CacheInner> {

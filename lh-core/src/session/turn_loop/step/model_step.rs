@@ -39,7 +39,7 @@ pub(super) async fn execute_model_step(
         Err(TurnLoopError::Provider(error))
             if error.kind == ProviderErrorKind::RejectedReasoning =>
         {
-            engine.context_cache.reject_reasoning_until(leaf);
+            engine.context_cache.reject_reasoning_until(Some(leaf));
             request_model_step(engine, leaf, now).await
         }
         outcome => outcome,

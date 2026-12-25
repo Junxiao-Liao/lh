@@ -101,6 +101,29 @@ async fn refused_thinking_is_left_out_and_the_turn_goes_on() {
 }
 
 #[tokio::test]
+async fn a_side_question_is_answered_although_the_thinking_is_refused() {
+    let fixture = TestFixture::new("claude-side-question");
+    let mut session = ClaudeSession::start(
+        &fixture,
+        vec![
+            claude_reply(10, &[claude_thinking("SIGNATURE"), claude_text("done")]),
+            claude_refuses_replayed_thinking(),
+            claude_reply(10, &[claude_text("SIDE_ANSWER")]),
+        ],
+    )
+    .await;
+    session.prompt("read the notes").await;
+    session.prompt("/btw what did you read").await;
+
+    let sent = session.sent_messages();
+    let is_replayed: Vec<bool> = sent
+        .iter()
+        .map(|messages| messages.contains("SIGNATURE"))
+        .collect();
+    assert_eq!(is_replayed, [false, true, false], "{sent:#?}");
+}
+
+#[tokio::test]
 async fn a_compaction_leaves_out_the_thinking_of_the_messages_that_it_keeps() {
     let fixture = TestFixture::new("claude-compacted-thinking");
     let long_reply = format!("EARLY_REPLY {}", "early context ".repeat(600));
