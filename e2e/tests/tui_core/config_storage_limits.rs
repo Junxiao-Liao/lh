@@ -31,7 +31,17 @@ fn a_storage_limit_set_in_config_is_used_by_the_cleanup() {
     }
     pty.write("\r\x7f\x7f\x7f0\r").unwrap();
     wait_for(&mut pty, "Not saved: enter a whole number of at least 1");
-    pty.write("\x7f2\r").unwrap();
+    pty.write("\x1b").unwrap();
+    let page = wait_for_screen(
+        &mut pty,
+        |s| !s.contains("Not saved"),
+        "the closed number editor",
+    );
+    assert!(
+        line_containing(&page, "Sessions to keep").is_some_and(|line| line.contains("100")),
+        "one Esc closes the editor and stays on the page: {page}"
+    );
+    pty.write("\r\x7f\x7f\x7f2\r").unwrap();
     wait_for_screen(
         &mut pty,
         |s| {

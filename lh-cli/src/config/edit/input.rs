@@ -243,19 +243,19 @@ impl ConfigSurface {
         if matches!(self.edit, Some(ConfigEdit::ModelEffort(_))) {
             self.model_list_scroll = None;
         }
-        if let Some(ConfigEdit::ExtensionDrawer(mut drawer)) = self.edit.take() {
-            if drawer.close_inner_layer() {
-                self.edit = Some(ConfigEdit::ExtensionDrawer(drawer));
-                return ConfigOutcome::None;
+        match self.edit.take() {
+            Some(ConfigEdit::ExtensionDrawer(mut drawer)) => {
+                if drawer.close_inner_layer() {
+                    self.edit = Some(ConfigEdit::ExtensionDrawer(drawer));
+                    return ConfigOutcome::None;
+                }
+                self.editor_scroll = None;
+                return drawer
+                    .finish_on_exit()
+                    .map_or(ConfigOutcome::None, ConfigOutcome::ApplyExtensionConfig);
             }
-            self.editor_scroll = None;
-            return match drawer.finish_on_exit() {
-                Some(apply) => ConfigOutcome::ApplyExtensionConfig(apply),
-                None => ConfigOutcome::None,
-            };
-        }
-        if self.edit.take().is_some() {
-            return ConfigOutcome::None;
+            Some(_) => return ConfigOutcome::None,
+            None => {}
         }
         match &self.route {
             ConfigRoute::Page(page) => {
