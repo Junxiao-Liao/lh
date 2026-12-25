@@ -34,6 +34,8 @@ use crate::{
     },
 };
 
+use super::child_events::ChildEventSink;
+
 pub(super) type ChildDatabaseOpener = Arc<
     dyn Fn(
             SessionId,
@@ -247,7 +249,7 @@ fn assemble_child_runner(
         tools: ToolRegistry::new(),
         extensions: None,
         current_dir: None,
-        events: Arc::clone(&assembly.events),
+        events: Arc::new(ChildEventSink::new(Arc::clone(&assembly.events))),
         model: prepared.full_model,
         thinking: prepared.thinking,
         configuration: assembly.configuration.clone(),

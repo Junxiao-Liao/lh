@@ -6,6 +6,8 @@ mod cascade;
 mod durable_resume;
 #[path = "subagents/interrupt_isolation.rs"]
 mod interrupt_isolation;
+#[path = "subagents/parent_view.rs"]
+mod parent_view;
 #[path = "subagents/spawn_inspect.rs"]
 mod spawn_inspect;
 #[path = "subagents/task_dock.rs"]

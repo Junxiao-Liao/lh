@@ -1,3 +1,4 @@
+mod child_events;
 mod child_runner;
 mod completion;
 mod registry;

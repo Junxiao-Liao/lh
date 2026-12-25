@@ -1,4 +1,4 @@
-use lh_core::api::session::{SessionEvent, ToolOutcome};
+use lh_core::api::session::{RequestKind, SessionEvent, ToolOutcome};
 use rust_i18n::t;
 
 use super::{
@@ -23,9 +23,13 @@ pub(super) fn apply_session_event(
             session_state.running_turn = true;
         }
         SessionEvent::RequestCompleted {
-            usage, duration_ms, ..
+            kind,
+            usage,
+            duration_ms,
         } => {
-            session_state.record_request_usage(usage, duration_ms);
+            if kind == RequestKind::Turn {
+                session_state.record_request_usage(usage, duration_ms);
+            }
         }
         SessionEvent::CompactionCompleted { .. } => {
             session_state

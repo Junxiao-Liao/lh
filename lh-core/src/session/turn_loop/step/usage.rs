@@ -14,7 +14,6 @@ pub(in crate::session::turn_loop) struct UsageRecordInput<'a> {
     pub usage: Option<crate::provider::Usage>,
     pub duration_ms: u64,
     pub now: TimestampMs,
-    pub emit_completed: bool,
 }
 
 pub(in crate::session::turn_loop) async fn record_usage_best_effort(
@@ -29,7 +28,6 @@ pub(in crate::session::turn_loop) async fn record_usage_best_effort(
         usage,
         duration_ms,
         now,
-        emit_completed,
     } = record;
     if let Err(error) = usage_store
         .record(crate::session::UsageRecord {
@@ -56,13 +54,11 @@ pub(in crate::session::turn_loop) async fn record_usage_best_effort(
             message,
         });
     }
-    if emit_completed {
-        engine.events.emit(SessionEvent::RequestCompleted {
-            kind,
-            usage,
-            duration_ms,
-        });
-    }
+    engine.events.emit(SessionEvent::RequestCompleted {
+        kind,
+        usage,
+        duration_ms,
+    });
 }
 
 pub(super) async fn record_turn_usage_best_effort(
@@ -83,7 +79,6 @@ pub(super) async fn record_turn_usage_best_effort(
             usage,
             duration_ms,
             now,
-            emit_completed: true,
         },
     )
     .await;
@@ -98,7 +93,6 @@ pub(super) async fn record_turn_usage_best_effort(
                 usage,
                 duration_ms,
                 now,
-                emit_completed: false,
             },
         )
         .await;

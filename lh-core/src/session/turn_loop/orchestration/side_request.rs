@@ -236,7 +236,6 @@ async fn log_side_telemetry(
             usage,
             duration_ms,
             now: recorded_at,
-            emit_completed: false,
         },
     )
     .await;

@@ -115,7 +115,6 @@ pub(crate) async fn run_pass(
             usage: call.usage,
             duration_ms: call.duration_ms,
             now: now(),
-            emit_completed: true,
         },
     )
     .await;
