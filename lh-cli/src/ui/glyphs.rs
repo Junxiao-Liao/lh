@@ -18,7 +18,7 @@ pub const CHECK_DONE: &str = "[✓]";
 pub const INTERRUPTED: &str = "■";
 pub const QUEUED: &str = "…";
 pub const BACKGROUND: &str = "↻";
-pub const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 pub const SCROLL_TRACK: &str = "│";
 pub const SCROLL_THUMB: &str = "┃";
 pub const BOX_TOP_LEFT: &str = "╭";
@@ -51,3 +51,10 @@ pub const TREE_BRANCH: &str = "├─ ";
 pub const TREE_LAST: &str = "└─ ";
 pub const TREE_PIPE: &str = "│  ";
 pub const TREE_SPACE: &str = "   ";
+
+pub fn spinner(tick: u64) -> &'static str {
+    SPINNER_FRAMES
+        .get(tick as usize / 2 % SPINNER_FRAMES.len())
+        .copied()
+        .unwrap_or_default()
+}

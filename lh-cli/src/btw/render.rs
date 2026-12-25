@@ -8,7 +8,7 @@ use super::{overlay::BtwOverlay, strings};
 use crate::{
     theme::Theme,
     transcript::{render_markdown, wrap_line},
-    ui::glyphs::SPINNER_FRAMES,
+    ui::glyphs::spinner,
 };
 
 pub fn btw_lines(
@@ -31,9 +31,10 @@ pub fn btw_lines(
         let failure = t!(strings::FAILED, detail = error.as_str());
         lines.extend(colored_lines(&failure, theme.error, width));
     } else if overlay.pending {
-        let spinner = SPINNER_FRAMES.get(tick as usize / 2 % SPINNER_FRAMES.len());
-        let progress = spinner.copied().unwrap_or_default();
-        lines.push(Line::styled(progress, Style::default().fg(theme.accent)));
+        lines.push(Line::styled(
+            spinner(tick),
+            Style::default().fg(theme.accent),
+        ));
     } else if overlay.answer.trim().is_empty() {
         lines.extend(colored_lines(
             &t!(strings::WITHOUT_TEXT),

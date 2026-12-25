@@ -13,8 +13,7 @@ use crate::{
     ui::{
         fill_focused_row,
         glyphs::{
-            BACKGROUND, EMPTY_GUTTER, FAIL, FOCUS_GUTTER, INFO, INTERRUPTED, OK, QUEUED,
-            SPINNER_FRAMES,
+            BACKGROUND, EMPTY_GUTTER, FAIL, FOCUS_GUTTER, INFO, INTERRUPTED, OK, QUEUED, spinner,
         },
         on_one_line, truncate_ellipsis,
     },
@@ -140,10 +139,7 @@ impl TaskRow {
 fn status_glyph(state: TaskState, tick: u64, background: bool) -> &'static str {
     match state {
         TaskState::Running if background => BACKGROUND,
-        TaskState::Running => SPINNER_FRAMES
-            .get((tick as usize / 2) % SPINNER_FRAMES.len())
-            .copied()
-            .unwrap_or("⠋"),
+        TaskState::Running => spinner(tick),
         TaskState::Queued => QUEUED,
         TaskState::Completed => OK,
         TaskState::Failed => FAIL,

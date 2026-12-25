@@ -13,7 +13,7 @@ use crate::{
     },
     theme::Theme,
     transcript::wrap_line,
-    ui::glyphs::SPINNER_FRAMES,
+    ui::glyphs::spinner,
 };
 
 const COMMAND_PROMPT: &str = "$ ";
@@ -48,10 +48,7 @@ pub fn output_lines(task: &TaskOutput, width: usize, theme: &Theme) -> Vec<Line<
 
 pub fn state_note(task: &TaskOutput, tick: u64, theme: &Theme) -> (String, Color) {
     let state = task.summary.state;
-    let spinner = SPINNER_FRAMES
-        .get(tick as usize / 2 % SPINNER_FRAMES.len())
-        .filter(|_| state == TaskState::Running)
-        .map(|spinner| (*spinner).to_owned());
+    let spinner = (state == TaskState::Running).then(|| spinner(tick).to_owned());
     let exit_code = task
         .summary
         .exit_code

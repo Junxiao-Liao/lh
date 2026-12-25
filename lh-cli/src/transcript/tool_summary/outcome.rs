@@ -53,13 +53,7 @@ pub(super) fn outcome_glyph(
     tick: u64,
 ) -> (&'static str, ratatui::style::Color) {
     match outcome {
-        None => (
-            glyphs::SPINNER_FRAMES
-                .get((tick as usize / 2) % glyphs::SPINNER_FRAMES.len())
-                .copied()
-                .unwrap_or("⠋"),
-            theme.accent,
-        ),
+        None => (glyphs::spinner(tick), theme.accent),
         Some(outcome) => finished_outcome_glyph(outcome, theme),
     }
 }

@@ -8,10 +8,11 @@ use rust_i18n::t;
 
 use crate::{
     theme::Theme,
-    ui::{HitTarget, format_tokens, glyphs::SKIP},
+    ui::{
+        HitTarget, format_tokens,
+        glyphs::{SKIP, spinner},
+    },
 };
-
-const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 const MARGINS: usize = 2;
 const SIDE_GAP: usize = 2;
@@ -177,10 +178,7 @@ fn build_left_segments(
                 .add_modifier(Modifier::BOLD),
         ));
     } else if info.running {
-        let frame = SPINNER
-            .get((info.tick as usize) % SPINNER.len())
-            .copied()
-            .unwrap_or("⠋");
+        let frame = spinner(info.tick);
         let elapsed = info
             .elapsed_ms
             .map_or_default(|elapsed| format!(" {}", format_elapsed(elapsed)));
