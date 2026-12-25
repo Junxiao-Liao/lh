@@ -41,8 +41,8 @@ fn tui_ask_single_select_supports_note_via_n_key() {
     assert!(with_note.contains("n edit note"));
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Refactor module") && !text.contains("review…"),
-        "grace period expires",
+        |text| text.contains("Refactor module") && text.contains("enter confirm"),
+        "the question can be answered",
     );
     pty.write("\x1b[B\r").unwrap();
     wait_for(&mut pty, "Noted and refactoring.");
@@ -89,15 +89,15 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
     let mut pty = spawn_with_prompt(&fixture, "Configure release checks", 100, 32);
     wait_for_screen(
         &mut pty,
-        |text| text.contains("select multiple") && text.contains("0 selected"),
-        "multi-select question visible",
+        |text| text.contains("select multiple · 0 selected") && text.contains("enter toggle"),
+        "multi-select question can be answered",
     );
     pty.write("\r").unwrap();
     assert!(wait_for(&mut pty, "1 selected").contains("[x] [1] Lint"));
     pty.write("\r").unwrap();
     assert!(wait_for(&mut pty, "0 selected").contains("[ ] [1] Lint"));
     pty.write("\x1b[B\x1b[B\x1b[B\x1b[B").unwrap();
-    wait_for(&mut pty, "▸ [ Next → ]");
+    wait_for(&mut pty, "▶ [ Next → ]");
     pty.write("\r").unwrap();
     wait_for(
         &mut pty,
@@ -122,12 +122,12 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
     assert!(wait_for(&mut pty, "Note: run in CI only (n to edit)").contains("n edit note"));
 
     pty.write("\x1b[B").unwrap();
-    wait_for(&mut pty, "▸ [ Next → ]");
+    wait_for(&mut pty, "▶ [ Next → ]");
     pty.write("\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Review your answers") && !text.contains("review…"),
-        "review screen visible past grace",
+        |text| text.contains("Review your answers") && text.contains("enter confirm"),
+        "review can be answered",
     );
     pty.write("\r").unwrap();
     wait_for(&mut pty, "Checks scheduled.");
@@ -185,10 +185,11 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
             text.contains("Which auth method?")
                 && text.contains("□ Auth")
                 && text.contains("□ Checks")
+                && text.contains("enter confirm")
         },
         "multi-question dock renders tab bar",
     );
-    assert!(q1.contains("✓ Submit"));
+    assert!(q1.contains("question 1 of 2") && q1.contains("□ Checks   Submit"));
     pty.write("\t").unwrap();
     wait_for(&mut pty, "Which checks to enable?");
     pty.write("\x1b[Z").unwrap();
@@ -210,13 +211,17 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
     pty.write("\x1b[B ").unwrap();
     wait_for(&mut pty, "2 selected");
     pty.write("\x1b[B").unwrap();
-    wait_for(&mut pty, "▸ [ Next → ]");
+    wait_for(&mut pty, "▶ [ Next → ]");
     pty.write("\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Review your answers") && !text.contains("review…"),
-        "multi-question review screen visible",
+        |text| text.contains("Review your answers") && text.contains("enter confirm"),
+        "multi-question review can be answered",
     );
+    pty.write("\x1b[C").unwrap();
+    wait_for(&mut pty, "▶ [2] Cancel");
+    pty.write("\x1b[D").unwrap();
+    wait_for(&mut pty, "▶ [1] Submit answers");
     pty.write("\r").unwrap();
     wait_for(&mut pty, "Batch configuration saved.");
 
@@ -232,4 +237,61 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
             .1
             .contains("Q: Which checks to enable?\nA:\n- Lint\n- Tests")
     );
+}
+
+#[test]
+fn tui_ask_text_question_can_be_left_with_tab_and_keeps_the_text() {
+    let fixture = TestFixture::new("question-text-tab");
+    let server = MockLlmServer::start_texts(vec![
+        MockTurnReply::ToolCall {
+            call_id: "ask_mixed".to_owned(),
+            name: "ask".to_owned(),
+            args: json!({
+                "questions": [
+                    {
+                        "header": "Color",
+                        "question": "Which color?",
+                        "options": [{ "label": "Red" }, { "label": "Blue" }],
+                        "allow_freeform": false
+                    },
+                    { "header": "Name", "question": "Which name?" }
+                ]
+            }),
+        },
+        MockTurnReply::Text {
+            text: "Named.".to_owned(),
+            delay_ms: 0,
+        },
+    ]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = spawn_with_prompt(&fixture, "Name it", 100, 32);
+    wait_for(&mut pty, "enter confirm");
+    pty.write("\r").unwrap();
+    let name = wait_for(&mut pty, "Which name?");
+    assert!(name.contains("enter next · tab questions"), "{name}");
+    pty.write("sky").unwrap();
+    wait_for(&mut pty, "sky");
+    pty.write("\x1b[Z").unwrap();
+    wait_for(&mut pty, "enter confirm");
+    pty.write("\x1b[B\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |text| text.contains("Which name?") && text.contains("sky"),
+        "the text is still there",
+    );
+
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "esc again discards your answers");
+    pty.write("\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |text| text.contains("Review your answers") && text.contains("enter confirm"),
+        "enter goes on after a single esc",
+    );
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "Named.");
+    let requests = server.recorded_json_requests();
+    let tools = tool_messages(&requests[1]);
+    assert!(tools[0].1.contains("Q: Which color?\nA: Blue"));
+    assert!(tools[0].1.contains("Q: Which name?\nA: sky"));
 }

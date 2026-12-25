@@ -306,23 +306,42 @@ impl Pty {
         }
     }
 
-    pub fn row_style(&self, row: usize) -> Vec<(Option<CellBg>, bool)> {
-        let (_, cols) = self.parser.screen().size();
-        let Ok(row_index) = u16::try_from(row) else {
-            return Vec::new();
-        };
-        (0..cols.get())
-            .filter_map(|col| {
-                self.parser.screen().cell(row_index, col).map(|cell| {
-                    let bg = match cell.bgcolor() {
-                        vt100::Color::Default => None,
-                        vt100::Color::Idx(index) => Some(CellBg::Indexed(index)),
-                        vt100::Color::Rgb(red, green, blue) => Some(CellBg::Rgb(red, green, blue)),
-                    };
-                    (bg, cell.underline())
-                })
-            })
+    pub fn underlined_columns(&self, row: usize) -> Vec<usize> {
+        self.screen_rows()
+            .nth(row)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter_map(|(col, cell)| cell.underline().then_some(col))
             .collect()
+    }
+
+    pub fn reversed_text(&self) -> Vec<String> {
+        self.screen_rows()
+            .map(|row| {
+                row.into_iter()
+                    .filter(|cell| cell.inverse())
+                    .map(vt100::Cell::contents)
+                    .collect::<String>()
+            })
+            .filter(|text| !text.trim().is_empty())
+            .collect()
+    }
+
+    pub fn shows_colors(&self) -> bool {
+        self.screen_rows().flatten().any(|cell| {
+            cell.fgcolor() != vt100::Color::Default || cell.bgcolor() != vt100::Color::Default
+        })
+    }
+
+    fn screen_rows(&self) -> impl Iterator<Item = Vec<&vt100::Cell>> {
+        let screen = self.parser.screen();
+        let (rows, cols) = screen.size();
+        (0..rows.get()).map(move |row| {
+            (0..cols.get())
+                .filter_map(|col| screen.cell(row, col))
+                .collect()
+        })
     }
 
     pub fn kill(&mut self) {
@@ -470,10 +489,4 @@ impl vt100::Callbacks for ClipboardCallbacks {
         self.osc52_payloads
             .push(String::from_utf8_lossy(data).into_owned());
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum CellBg {
-    Indexed(u8),
-    Rgb(u8, u8, u8),
 }

@@ -1,12 +1,10 @@
-use std::io::{self, BufRead, IsTerminal};
-
 use lh_core::api::{
     config::WriteScope,
     mcp::{McpServerSecrets, McpServerStore, SecretsOfRemovedServer},
 };
 use rust_i18n::t;
 
-use crate::{engine::now_ms, terminal::read_hidden_line};
+use crate::{engine::now_ms, terminal::read_secret};
 
 use super::strings::{
     MCP_NOT_CONFIGURED, MCP_SECRET_CANCELLED, MCP_SECRET_EMPTY, MCP_SECRET_MISSING,
@@ -79,19 +77,10 @@ pub(super) async fn clean_up_after_server_removal(
     })
 }
 fn read_secret_value(server: &str, secret: &str) -> Result<String, String> {
-    let entered = if io::stdin().is_terminal() {
-        let prompt = t!(MCP_SECRET_PROMPT, secret = secret, server = server);
-        read_hidden_line(&prompt)
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| t!(MCP_SECRET_CANCELLED).to_string())?
-    } else {
-        let mut line = String::new();
-        io::stdin()
-            .lock()
-            .read_line(&mut line)
-            .map_err(|error| error.to_string())?;
-        line
-    };
+    let prompt = t!(MCP_SECRET_PROMPT, secret = secret, server = server);
+    let entered = read_secret(&prompt)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| t!(MCP_SECRET_CANCELLED).to_string())?;
     match entered.trim() {
         "" => Err(t!(MCP_SECRET_EMPTY).to_string()),
         value => Ok(value.to_owned()),

@@ -1,209 +1,159 @@
-use std::path::Path;
+use std::{cell::RefCell, path::Path, rc::Rc};
 
-use lh_core::api::tools::{Action, Answer, ExecutionLocation, GrantScope, StoredGrantScope};
+use lh_core::api::tools::{Answer, GrantScope, StoredGrantScope};
+use ratatui::text::Line;
 use rust_i18n::t;
+use tokio::sync::oneshot;
 
 use super::{
     answerer::ApprovalRequest,
-    strings::{
-        ACTION_CONNECT, ACTION_DYNAMIC_WORKFLOW_FANOUT, ACTION_DYNAMIC_WORKFLOW_SCRIPT,
-        ACTION_MCP_TOOL_CALL, ACTION_MEMORY_WRITE, ACTION_MEMORY_WRITE_TITLED, ACTION_READ,
-        ACTION_SUBAGENT_SPAWN, ACTION_SUBAGENT_WRITE, ACTION_WRITE, ALLOW_ONCE, ALLOW_PROJECT,
-        ALLOW_SESSION, DENY, NO_REASON, PANEL_COMMAND, PANEL_DYNAMIC_WORKFLOW, PANEL_EGRESS,
-        PANEL_MCP_TOOL, PANEL_MEMORY_ENTRY, PANEL_MEMORY_WRITE, PANEL_READ_PATH, PANEL_SCRIPT,
-        PANEL_SUBAGENT, PANEL_WRITE_PATH, RUNS_HOST, RUNS_SANDBOX, TITLE,
-    },
+    content::{ActionDetails, describe_action, describe_always},
+    hidden_characters::visible_line,
+    render::{lines_left_out, render_details},
+    strings::{ALLOW_ONCE, ALLOW_PROJECT, ALLOW_SESSION, ALLOW_TRUST, DENY, TRUST, TRUST_NOTICE},
 };
-use crate::selection::Selection;
+use crate::theme::Theme;
 
 pub struct ApprovalView {
-    pub title: String,
-    pub action_line: String,
-    pub location: ExecutionLocation,
-    pub location_line: String,
-    pub reason_line: String,
-    pub review_body: Option<String>,
-    pub action_kind: String,
-    pub action_panel_title: String,
-    pub review_panel_title: Option<String>,
-    pub working_directory: Option<String>,
-    pub selection: Selection,
-    options: Vec<Answer>,
+    pub question: String,
+    pub reason: String,
+    pub remark: Option<String>,
+    pub always: Option<String>,
+    pub scroll: usize,
+    details: ActionDetails,
+    choices: Vec<(String, Answer)>,
+    selected: usize,
+    reply: ApprovalReply,
+    rendered: RefCell<Option<RenderedDetails>>,
+}
+
+enum ApprovalReply {
+    Action(oneshot::Sender<Answer>),
+    Trust(oneshot::Sender<bool>),
+}
+
+struct RenderedDetails {
+    width: usize,
+    theme: Theme,
+    lines: Rc<Vec<Line<'static>>>,
 }
 
 impl ApprovalView {
-    pub fn new(request: &ApprovalRequest, workspace_root: &Path) -> Self {
-        let mut labels = Vec::new();
-        let mut options = Vec::new();
-        for scope in &request.scopes {
-            let (label, answer) = match scope {
-                GrantScope::Once => (t!(ALLOW_ONCE).to_string(), Answer::Once),
-                GrantScope::Session => (
-                    t!(ALLOW_SESSION).to_string(),
-                    Answer::Forever(StoredGrantScope::Session),
-                ),
-                GrantScope::Project => (
-                    t!(ALLOW_PROJECT).to_string(),
-                    Answer::Forever(StoredGrantScope::Project),
-                ),
-            };
-            labels.push(label);
-            options.push(answer);
-        }
-        labels.push(t!(DENY).to_string());
-        options.push(Answer::Reject);
-
-        let numbered_labels: Vec<String> = labels
+    pub fn for_action(
+        request: &ApprovalRequest,
+        workspace_root: &Path,
+        reply: oneshot::Sender<Answer>,
+    ) -> Self {
+        let content = describe_action(&request.action, workspace_root);
+        let choices = request
+            .scopes
             .iter()
-            .enumerate()
-            .map(|(index, label)| format!("[{}] {label}", index + 1))
+            .map(|scope| match scope {
+                GrantScope::Once => (ALLOW_ONCE, Answer::Once),
+                GrantScope::Session => (ALLOW_SESSION, Answer::Forever(StoredGrantScope::Session)),
+                GrantScope::Project => (ALLOW_PROJECT, Answer::Forever(StoredGrantScope::Project)),
+            })
+            .chain([(DENY, Answer::Reject)])
+            .map(|(label, answer)| (t!(label).to_string(), answer))
             .collect();
-        let selection = Selection::new(numbered_labels);
-
-        let location_line = match request.location {
-            ExecutionLocation::Host => t!(RUNS_HOST).to_string(),
-            ExecutionLocation::Sandbox => t!(RUNS_SANDBOX).to_string(),
-        };
-        let reason_line = if request.reason.is_empty() {
-            t!(NO_REASON).to_string()
-        } else {
-            request.reason.clone()
-        };
-        let review_body = match &request.action {
-            Action::Egress(egress) => egress.command.clone(),
-            Action::DynamicWorkflowScript(script) => Some(script.script.clone()),
-            Action::MemoryWrite(write) => Some(write.entry_text.clone()),
-            _ => None,
-        };
-        let (action_panel_title, review_panel_title) = panel_titles(&request.action);
-        let working_directory = match &request.action {
-            Action::Command(command) if command.working_directory != workspace_root => {
-                Some(command.working_directory.display().to_string())
-            }
-            _ => None,
-        };
         Self {
-            title: t!(TITLE, kind = request.action.kind()).to_string(),
-            action_kind: request.action.kind().to_owned(),
-            action_panel_title,
-            review_panel_title,
-            working_directory,
-            action_line: action_line(&request.action),
-            location: request.location,
-            location_line,
-            reason_line,
-            review_body,
-            selection,
-            options,
-        }
-    }
-
-    pub fn answer(&self) -> Answer {
-        self.selection
-            .selected_index()
-            .and_then(|index| self.options.get(index).copied())
-            .unwrap_or(Answer::Reject)
-    }
-
-    pub fn quick_answer(&self, ch: char) -> Option<Answer> {
-        let lower = ch.to_ascii_lowercase();
-        if lower == 'n' {
-            return Some(Answer::Reject);
-        }
-        if let Some(digit) = lower.to_digit(10)
-            && digit >= 1
-        {
-            return self.options.get((digit - 1) as usize).copied();
-        }
-        None
-    }
-}
-
-fn panel_titles(action: &Action) -> (String, Option<String>) {
-    match action {
-        Action::Command(_) => (t!(PANEL_COMMAND).to_string(), None),
-        Action::PathRead(_) => (t!(PANEL_READ_PATH).to_string(), None),
-        Action::PathWrite(_) => (t!(PANEL_WRITE_PATH).to_string(), None),
-        Action::Egress(egress) => (
-            t!(PANEL_EGRESS).to_string(),
-            egress
-                .command
+            question: content.question,
+            reason: request.reason.clone(),
+            remark: content.remark,
+            always: request
+                .always
                 .as_ref()
-                .map(|_| t!(PANEL_COMMAND).to_string()),
-        ),
-        Action::MemoryWrite(_) => (
-            t!(PANEL_MEMORY_WRITE).to_string(),
-            Some(t!(PANEL_MEMORY_ENTRY).to_string()),
-        ),
-        Action::SubagentSpawn(_) | Action::SubagentWrite(_) => {
-            (t!(PANEL_SUBAGENT).to_string(), None)
+                .map(|key| describe_always(key, workspace_root)),
+            scroll: 0,
+            details: content.details,
+            choices,
+            selected: 0,
+            reply: ApprovalReply::Action(reply),
+            rendered: RefCell::new(None),
         }
-        Action::DynamicWorkflowScript(_) => (
-            t!(PANEL_DYNAMIC_WORKFLOW).to_string(),
-            Some(t!(PANEL_SCRIPT).to_string()),
-        ),
-        Action::DynamicWorkflowFanout(_) => (t!(PANEL_DYNAMIC_WORKFLOW).to_string(), None),
-        Action::McpToolCall(_) => (t!(PANEL_MCP_TOOL).to_string(), None),
     }
-}
 
-fn action_line(action: &Action) -> String {
-    match action {
-        Action::Command(command) => command.command.clone(),
-        Action::PathRead(read) => {
-            t!(ACTION_READ, path = read.path.display().to_string()).to_string()
+    pub fn for_trust(name: &str, summary: String, reply: oneshot::Sender<bool>) -> Self {
+        Self {
+            question: visible_line(&t!(TRUST, name = name)),
+            reason: t!(TRUST_NOTICE).to_string(),
+            remark: None,
+            always: None,
+            scroll: 0,
+            details: ActionDetails::Text(summary),
+            choices: vec![
+                (t!(ALLOW_TRUST).to_string(), Answer::Once),
+                (t!(DENY).to_string(), Answer::Reject),
+            ],
+            selected: 1,
+            reply: ApprovalReply::Trust(reply),
+            rendered: RefCell::new(None),
         }
-        Action::PathWrite(write) => {
-            t!(ACTION_WRITE, path = write.path.display().to_string()).to_string()
-        }
-        Action::Egress(egress) => t!(ACTION_CONNECT, host = egress.host.clone()).to_string(),
-        Action::MemoryWrite(write) => {
-            let title = write
-                .entry_text
-                .lines()
-                .find_map(|line| line.strip_prefix("title: "))
-                .unwrap_or_default();
-            if title.is_empty() {
-                t!(ACTION_MEMORY_WRITE, path = write.path.display().to_string()).to_string()
-            } else {
-                t!(
-                    ACTION_MEMORY_WRITE_TITLED,
-                    path = write.path.display().to_string(),
-                    title = title
-                )
-                .to_string()
+    }
+
+    pub fn choice_labels(&self) -> impl Iterator<Item = &str> {
+        self.choices.iter().map(|(label, _)| label.as_str())
+    }
+
+    pub fn choice_count(&self) -> usize {
+        self.choices.len()
+    }
+
+    pub fn selected(&self) -> usize {
+        self.selected
+    }
+
+    pub fn select(&mut self, index: usize) {
+        self.selected = index.min(self.choices.len().saturating_sub(1));
+    }
+
+    pub fn answer_selected(self) {
+        let answer = self
+            .choices
+            .get(self.selected)
+            .map_or(Answer::Reject, |(_, answer)| *answer);
+        self.answer(answer);
+    }
+
+    pub fn deny(self) {
+        self.answer(Answer::Reject);
+    }
+
+    fn answer(self, answer: Answer) {
+        match self.reply {
+            ApprovalReply::Action(reply) => {
+                let _ = reply.send(answer);
+            }
+            ApprovalReply::Trust(reply) => {
+                let _ = reply.send(answer != Answer::Reject);
             }
         }
-        Action::SubagentSpawn(spawn) => t!(
-            ACTION_SUBAGENT_SPAWN,
-            agent = spawn.agent.clone(),
-            model = spawn.model.clone(),
-            task = spawn.task_label.clone()
-        )
-        .to_string(),
-        Action::SubagentWrite(write) => t!(
-            ACTION_SUBAGENT_WRITE,
-            agent = write.agent.clone(),
-            task = write.task_label.clone()
-        )
-        .to_string(),
-        Action::DynamicWorkflowScript(script) => t!(
-            ACTION_DYNAMIC_WORKFLOW_SCRIPT,
-            name = script.name.clone(),
-            arguments = script.arguments.clone()
-        )
-        .to_string(),
-        Action::DynamicWorkflowFanout(fanout) => t!(
-            ACTION_DYNAMIC_WORKFLOW_FANOUT,
-            name = fanout.name.clone(),
-            count = fanout.child_count
-        )
-        .to_string(),
-        Action::McpToolCall(call) => t!(
-            ACTION_MCP_TOOL_CALL,
-            server = call.server.clone(),
-            tool = call.tool.clone()
-        )
-        .to_string(),
+    }
+
+    pub fn is_withdrawn(&self) -> bool {
+        match &self.reply {
+            ApprovalReply::Action(reply) => reply.is_closed(),
+            ApprovalReply::Trust(reply) => reply.is_closed(),
+        }
+    }
+
+    pub fn lines_left_out(&self) -> usize {
+        lines_left_out(&self.details)
+    }
+
+    pub fn detail_lines(&self, width: usize, theme: &Theme) -> Rc<Vec<Line<'static>>> {
+        if let Some(rendered) = self.rendered.borrow().as_ref()
+            && rendered.width == width
+            && rendered.theme == *theme
+        {
+            return Rc::clone(&rendered.lines);
+        }
+        let lines = Rc::new(render_details(&self.details, width, theme));
+        *self.rendered.borrow_mut() = Some(RenderedDetails {
+            width,
+            theme: theme.clone(),
+            lines: Rc::clone(&lines),
+        });
+        lines
     }
 }

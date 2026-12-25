@@ -7,15 +7,18 @@ use ratatui::{
 };
 
 use crate::{
-    app::state::{AppState, ToastKind},
+    app::state::{AppState, Toast, ToastKind},
     theme::Theme,
     transcript::display_width,
     ui::{
-        HitMap, HitTarget,
+        HitMap, HitTarget, filled_style,
         glyphs::{FAIL, HAIRLINE, INFO, OK, WARN},
+        text::wrap_line,
         truncate_ellipsis,
     },
 };
+
+const TOAST_MARK_WIDTH: usize = 3;
 
 pub(super) fn draw_header(frame: &mut Frame<'_>, state: &AppState, area: Rect) {
     if area.height == 0 || area.width == 0 {
@@ -175,10 +178,7 @@ pub(super) fn draw_composer_top_rule(
         theme.border
     };
     let border_style = Style::default().fg(border_color);
-    let button_style = Style::default()
-        .fg(theme.pill_active_fg)
-        .bg(theme.pill_active_bg)
-        .add_modifier(Modifier::BOLD);
+    let button_style = filled_style(theme);
     let label_width = display_width(&label);
     let right_margin = usize::from(width > label_width);
     let left_width = width.saturating_sub(label_width + right_margin);
@@ -224,10 +224,7 @@ pub(super) fn draw_scroll_bottom_button_overlay(
         .y
         .saturating_add(transcript_area.height.saturating_sub(1));
     let button_rect = Rect::new(x, y, label_width, 1);
-    let button_style = Style::default()
-        .fg(theme.pill_active_fg)
-        .bg(theme.pill_active_bg)
-        .add_modifier(Modifier::BOLD);
+    let button_style = filled_style(theme);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(label, button_style))),
         button_rect,
@@ -235,35 +232,50 @@ pub(super) fn draw_scroll_bottom_button_overlay(
     hit_map.push_target(button_rect, HitTarget::ScrollBottomButton);
 }
 
-pub(super) fn draw_toast(
-    frame: &mut Frame<'_>,
-    text: &str,
-    kind: ToastKind,
-    area: Rect,
-    theme: &Theme,
-) -> u16 {
-    if area.height == 0 || area.width == 0 {
-        return 0;
-    }
-    let (prefix, color) = match kind {
-        ToastKind::Info => (format!("{INFO} "), theme.accent),
-        ToastKind::Success => (format!("{OK} "), theme.success),
-        ToastKind::Warning => (format!("{WARN} "), theme.warning),
-        ToastKind::Error => (format!("{FAIL} "), theme.error),
+fn toast_text_width(width: u16) -> usize {
+    (width as usize).saturating_sub(TOAST_MARK_WIDTH + 1).max(1)
+}
+
+pub(super) fn toast_rows(text: &str, width: u16) -> u16 {
+    wrap_line(text, toast_text_width(width)).len() as u16
+}
+
+fn toast_lines(text: &str, area: Rect) -> Vec<String> {
+    let width = toast_text_width(area.width);
+    let lines = wrap_line(text, width);
+    let Some(rest) = lines.get((area.height as usize).saturating_sub(1)..) else {
+        return lines;
     };
-    let width = area.width as usize;
-    let content_width = width.saturating_sub(2).max(1);
-    let prefix_width = display_width(&prefix);
-    let fitted = truncate_ellipsis(text, content_width.saturating_sub(prefix_width).max(1));
-    let used_width = (2 + prefix_width + display_width(&fitted)).min(width);
-    let line = Line::from(vec![
-        Span::raw(" "),
-        Span::styled(
-            prefix,
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(fitted, Style::default().fg(color)),
-    ]);
-    frame.render_widget(Paragraph::new(line), area);
-    used_width as u16
+    let last = truncate_ellipsis(&rest.join(" "), width);
+    let shown = lines.len() - rest.len();
+    lines.into_iter().take(shown).chain([last]).collect()
+}
+
+pub(super) fn draw_toast(frame: &mut Frame<'_>, toast: &Toast, area: Rect, theme: &Theme) -> Rect {
+    let (mark, color) = match toast.kind {
+        ToastKind::Info => (INFO, theme.accent),
+        ToastKind::Success => (OK, theme.success),
+        ToastKind::Warning => (WARN, theme.warning),
+        ToastKind::Error => (FAIL, theme.error),
+    };
+    let lines = toast_lines(&toast.text, area)
+        .into_iter()
+        .enumerate()
+        .map(|(row, text)| {
+            let mark = if row == 0 { mark } else { " " };
+            Line::from(vec![
+                Span::styled(
+                    format!(" {mark} "),
+                    Style::default().fg(color).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(text, Style::default().fg(color)),
+            ])
+        })
+        .collect::<Vec<_>>();
+    let widest = lines.iter().map(Line::width).max().unwrap_or(0) + 1;
+    frame.render_widget(Paragraph::new(lines), area);
+    Rect {
+        width: (widest as u16).min(area.width),
+        ..area
+    }
 }

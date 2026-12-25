@@ -1,8 +1,9 @@
 use crate::{
-    prompts::{prompt_text, render_template},
-    session_events::ChildSummary,
+    prompts::{on_one_line, prompt_text, render_template},
+    session_events::{ChildSummary, SessionNotice, TaskState},
 };
 
+const EXCERPT_LINES: usize = 3;
 const RESUME_HINT: &str = include_str!("../../prompts/agents/child_resume_hint.md");
 const CANCELLED_BY_USER: &str = include_str!("../../prompts/agents/child_cancelled_by_user.md");
 const INTERRUPTED_BY_SESSION_CLOSE: &str =
@@ -34,4 +35,28 @@ fn unfinished_child_notice(template: &str, child: &ChildSummary) -> String {
     } else {
         notice
     }
+}
+
+pub(crate) fn child_notice(text: &str) -> Option<SessionNotice> {
+    let (header, body) = text
+        .split_once(")]\n")
+        .or_else(|| Some((text.strip_suffix(")]")?, "")))?;
+    let (title, _child_id) = header.strip_prefix("[subagent ")?.rsplit_once(" (child ")?;
+    let (_agent, state) = title.split_once(' ')?;
+    let excerpt_lines = if state.starts_with(TaskState::Completed.as_str()) {
+        EXCERPT_LINES
+    } else {
+        usize::from(state.starts_with(TaskState::Failed.as_str()))
+    };
+    let excerpt = body
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .take(excerpt_lines)
+        .collect::<Vec<_>>()
+        .join("\n");
+    Some(SessionNotice {
+        title: on_one_line(title),
+        excerpt,
+        body: body.to_owned(),
+    })
 }

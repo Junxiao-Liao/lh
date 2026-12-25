@@ -7,7 +7,7 @@ use super::blocks::{render_block, render_thinking};
 use crate::{
     theme::Theme,
     transcript::{
-        block::{Block, BlockId, ToolStatus},
+        block::{Block, BlockId},
         markdown::render_markdown,
         model::{DEFAULT_BLOCK_LIMIT, Transcript},
         rendered_line::RenderedLine,
@@ -19,6 +19,7 @@ const MAX_CACHED_BLOCKS: usize = 2 * DEFAULT_BLOCK_LIMIT;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct BlockAppearance {
     version: u64,
+    follows_another_block: bool,
     width: usize,
     brief_mode: bool,
     theme_id: u64,
@@ -34,6 +35,7 @@ struct StreamingPrefixKey {
 }
 
 pub(super) struct BlockRenderContext<'a> {
+    pub(super) follows_another_block: bool,
     pub(super) width: usize,
     pub(super) brief_mode: bool,
     pub(super) theme: &'a Theme,
@@ -74,19 +76,14 @@ impl RenderCache {
         if let Block::Streaming { thinking, text } = block {
             return self.render_streaming_block(block_id, thinking, text, ctx);
         }
-        let tick_bucket = if matches!(
-            block,
-            Block::Tool {
-                status: ToolStatus::Running,
-                ..
-            }
-        ) {
+        let tick_bucket = if matches!(block, Block::Tool { outcome: None, .. }) {
             ctx.tick / 2
         } else {
             0
         };
         let appearance = BlockAppearance {
             version,
+            follows_another_block: ctx.follows_another_block,
             width: ctx.width,
             brief_mode: ctx.brief_mode,
             theme_id: ctx.theme_id,
@@ -97,13 +94,7 @@ impl RenderCache {
         {
             return Arc::clone(&rendered.lines);
         }
-        let lines: Arc<[RenderedLine]> = Arc::from(render_block(
-            block,
-            ctx.width,
-            ctx.brief_mode,
-            ctx.theme,
-            ctx.tick,
-        ));
+        let lines: Arc<[RenderedLine]> = Arc::from(render_block(block, ctx));
         self.blocks.insert(
             block_id,
             RenderedBlock {

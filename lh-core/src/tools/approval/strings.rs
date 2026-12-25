@@ -1,6 +1,6 @@
 pub(super) const REVIEW_UNAVAILABLE: &str = "approval.review_unavailable";
 pub(super) const ANSWER_UNAVAILABLE: &str = "approval.answer_unavailable";
-pub(super) const REJECTED_WITH_REASON: &str = "approval.rejected_with_reason";
+pub(super) const REJECTED_BY_USER: &str = "approval.rejected_by_user";
 pub(super) const GRANT_UNAVAILABLE: &str = "approval.grant_unavailable";
 pub(super) const GRANT_STORE_UNAVAILABLE: &str = "approval.grant_store_unavailable";
 pub(super) const AUDIT_UNAVAILABLE: &str = "approval.audit_unavailable";

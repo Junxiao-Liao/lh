@@ -8,14 +8,14 @@ use crate::{
     provider::{Provider, ToolCall},
     session_debug_log::SessionDebugLog,
     tools::{
-        Action, Decision, ExecutionLocation, PathWriteAction, Tool, ToolCallContext,
+        ExecutionLocation, Tool, ToolCallContext,
         edit::{
             edit_arguments, edit_result,
             hashline::EditSnapshots,
             mode::{EditMode, EditModeKey},
             schema,
         },
-        files::{FileAccess, FullReads, PathWriteLocks, ReadFailure},
+        files::{FileAccess, FullReads, PathWriteLocks, ReadFailure, WriteApproval},
         results::ToolResult,
     },
 };
@@ -100,27 +100,23 @@ impl EditTool {
             .map(|target| target.display.clone())
             .collect::<Vec<_>>()
             .join(", ");
-        for target in &targets {
-            let action = Action::PathWrite(PathWriteAction {
-                path: target.resolved.clone(),
-                location: self.file_access.location(),
-            });
-            let decision = tokio::select! {
-                biased;
-                _ = context.cancel.cancelled() => {
-                    return crate::tools::interrupted_tool_result(call, self.file_access.location());
-                }
-                decision = context.approval.authorize(&action, context.call_entry, context.now, &context.cancel) => decision,
-            };
-            if let Decision::Denied { reason } = decision {
-                return edit_result::rejected(call, operation, reason);
-            }
-        }
+        let approval = WriteApproval {
+            call,
+            context,
+            location: self.file_access.location(),
+            operation: &operation,
+        };
         let mut prepared = Vec::new();
         for target in targets {
+            let path = target.resolved.clone();
             match self.prepare(call, target, context.now).await {
                 Ok(file) => prepared.push(file),
-                Err(result) => return *result,
+                Err(failure) => return *approval.reveal_failure(&path, failure).await,
+            }
+        }
+        for file in &prepared {
+            if let Err(refusal) = approval.authorize(file.as_write()).await {
+                return *refusal;
             }
         }
         self.commit(call, operation, mode, prepared, context).await

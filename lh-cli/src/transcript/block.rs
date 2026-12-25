@@ -1,25 +1,7 @@
-use lh_core::api::session::PlanEntry;
+use lh_core::api::session::{PlanEntry, SessionNotice, ToolOutcome};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BlockId(pub u64);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ToolStatus {
-    Running,
-    Background,
-    Completed,
-    Failed,
-    Rejected,
-    Interrupted,
-    Unknown,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SystemVisibility {
-    LocalNotSent,
-    SentToModel,
-    CompactionDivider,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
@@ -29,6 +11,7 @@ pub enum Block {
     Assistant {
         thinking: Option<String>,
         text: String,
+        interrupted: bool,
     },
     Streaming {
         thinking: String,
@@ -38,17 +21,19 @@ pub enum Block {
         call_id: String,
         tool_name: String,
         operation: String,
-        status: ToolStatus,
-        duration_ms: u64,
+        outcome: Option<ToolOutcome>,
+        duration_ms: Option<u64>,
         output: Option<String>,
         output_file: Option<String>,
         live_tail: Option<String>,
         masked: bool,
     },
-    System {
+    Notice(SessionNotice),
+    Message {
         text: String,
-        visibility: SystemVisibility,
+        is_error: bool,
     },
+    CompactionDivider,
     Plan {
         entries: Vec<PlanEntry>,
     },

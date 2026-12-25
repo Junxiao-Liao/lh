@@ -36,7 +36,6 @@ pub const EXEC_TOOL_EXECUTION_FAILED: &str = "cli.exec.tool_execution_failed";
 pub const PASTED_LINES: &str = "composer.pasted_lines";
 pub const PASTED_CHARS: &str = "composer.pasted_chars";
 pub const HEADER_SUBAGENT_BACK: &str = "app.header_subagent_back";
-pub const PLACEHOLDER_SUBAGENT_READONLY: &str = "app.placeholder_subagent_readonly";
 pub const PLACEHOLDER_READONLY: &str = "app.placeholder_readonly";
 pub const PLACEHOLDER_EMPTY: &str = "app.placeholder_empty";
 pub const WELCOME_NO_PROVIDER_TITLE: &str = "app.welcome_no_provider_title";

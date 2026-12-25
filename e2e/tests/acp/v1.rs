@@ -200,7 +200,7 @@ async fn verify_v1_prompt_permissions_and_elicitation(
                     if raw.contains("v1-denied") {
                         json!({ "outcome": { "outcome": "selected", "optionId": "reject_once" } })
                     } else {
-                        json!({ "outcome": { "outcome": "selected", "optionId": "allow_session" } })
+                        json!({ "outcome": { "outcome": "selected", "optionId": "allow_once" } })
                     }
                 }
                 _ => json!({}),
@@ -224,14 +224,7 @@ async fn verify_v1_prompt_permissions_and_elicitation(
             .iter()
             .any(|p| p.ends_with("v1.txt") && Path::new(p).is_absolute())
     );
-    for option in [
-        "allow_once",
-        "allow_session",
-        "allow_project",
-        "reject_once",
-    ] {
-        assert!(saw_perm_options.contains(&option.to_owned()));
-    }
+    assert_eq!(saw_perm_options, ["allow_once", "reject_once"]);
     assert_eq!(
         fs::read_to_string(fixture.root.join("v1.txt")).unwrap(),
         "blue\n"
@@ -257,9 +250,14 @@ async fn verify_v1_modes_list_and_close(
         .call(
             "session/prompt",
             json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "Run touch twice" }] }),
-            |method, _| {
+            |method, params| {
                 if method == "session/request_permission" {
                     perm_count += 1;
+                    let offered = params["options"].as_array().unwrap().iter();
+                    assert_eq!(
+                        offered.map(|option| &option["optionId"]).collect::<Vec<_>>(),
+                        ["allow_once", "allow_session", "allow_project", "reject_once"]
+                    );
                     return json!({ "outcome": { "outcome": "selected", "optionId": "allow_project" } });
                 }
                 json!({})

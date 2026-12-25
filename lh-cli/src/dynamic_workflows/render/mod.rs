@@ -1,12 +1,7 @@
 mod args;
 mod select;
 
-use ratatui::{
-    Frame,
-    layout::Rect,
-    style::{Modifier, Style},
-    text::Span,
-};
+use ratatui::{Frame, layout::Rect, text::Span};
 use rust_i18n::t;
 
 use self::{
@@ -20,7 +15,7 @@ use crate::{
     },
     theme::Theme,
     ui::{
-        HitMap, KeyHint, OverlayInputMetrics, ScreenFrame, ScreenRenderMetrics,
+        HitMap, KeyHint, OverlayInputMetrics, ScreenFrame, ScreenRenderMetrics, filled_style,
         register_action_bar_keys, render_action_bar_with_hits, render_screen_with_metrics_hits,
     },
 };
@@ -58,15 +53,8 @@ pub fn draw_dynamic_workflow_screen(
             (tr(strings::STEP_ARGUMENTS), Some(file.name.clone()))
         }
     };
-    let right_chips = selected_name.map_or_default(|name| {
-        vec![Span::styled(
-            format!(" {name} "),
-            Style::default()
-                .fg(theme.pill_active_fg)
-                .bg(theme.pill_active_bg)
-                .add_modifier(Modifier::BOLD),
-        )]
-    });
+    let right_chips = selected_name
+        .map_or_default(|name| vec![Span::styled(format!(" {name} "), filled_style(theme))]);
     let title = tr(strings::DYNAMIC_WORKFLOW_TITLE);
     let metrics = render_screen_with_metrics_hits(
         frame,

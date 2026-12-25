@@ -4,7 +4,7 @@ use std::{
 };
 
 use lh_core::api::models::Usage;
-use lh_core::api::session::{EventSink, SessionEvent, ToolOutcome};
+use lh_core::api::session::{EventSink, SessionEvent};
 use lh_core::api::tools::ExecutionLocation;
 
 use super::{
@@ -128,6 +128,7 @@ impl EventSink for HeadlessEventSink {
                     tool_name,
                     operation: self.clean_opt(Some(&operation)),
                     outcome: None,
+                    exit_code: None,
                     execution_location: current_execution_location(),
                     bounded_output: None,
                     output_file: None,
@@ -148,7 +149,7 @@ impl EventSink for HeadlessEventSink {
                         crate::strings::EXEC_TOOL_FINISHED,
                         tool = tool_name.as_str(),
                         call = call_id.as_str(),
-                        outcome = tool_outcome_name(outcome)
+                        outcome = outcome.as_str()
                     )
                     .as_ref(),
                 );
@@ -157,7 +158,8 @@ impl EventSink for HeadlessEventSink {
                     call_id,
                     tool_name,
                     operation: None,
-                    outcome: Some(tool_outcome_name(outcome)),
+                    outcome: Some(outcome.as_str()),
+                    exit_code: outcome.exit_code(),
                     execution_location: current_execution_location(),
                     bounded_output: self.clean_opt(bounded_output.as_deref()),
                     output_file: self.clean_opt(output_file.as_deref()),
@@ -206,17 +208,6 @@ impl From<Usage> for UsageOutput {
             output: value.output,
             reasoning: value.reasoning,
         }
-    }
-}
-
-fn tool_outcome_name(outcome: ToolOutcome) -> &'static str {
-    match outcome {
-        ToolOutcome::Completed => "completed",
-        ToolOutcome::Running => "running",
-        ToolOutcome::Failed => "failed",
-        ToolOutcome::Rejected => "rejected",
-        ToolOutcome::Interrupted => "interrupted",
-        ToolOutcome::Unknown => "unknown",
     }
 }
 

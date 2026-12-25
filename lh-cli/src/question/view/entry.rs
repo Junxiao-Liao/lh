@@ -124,6 +124,13 @@ impl QuestionEntryState {
         }
     }
 
+    pub fn has_input(&self) -> bool {
+        self.chosen_single.is_some()
+            || self.checked.contains(&true)
+            || self.trimmed_custom().is_some()
+            || self.trimmed_note().is_some()
+    }
+
     pub fn is_answered(&self) -> bool {
         !self.selected_answer_items().is_empty()
     }

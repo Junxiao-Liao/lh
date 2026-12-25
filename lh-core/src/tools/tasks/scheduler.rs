@@ -44,6 +44,14 @@ impl TaskRegistry {
             .unwrap_or(DEFAULT_MAX_CONCURRENT)
     }
 
+    fn waited_for_a_slot(&self, task_id: &TaskId) -> bool {
+        self.live
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(task_id)
+            .is_some_and(|entry| entry.state == TaskState::Queued)
+    }
+
     fn running_background_count(&self) -> u32 {
         self.live
             .lock()
@@ -107,7 +115,7 @@ impl TaskRegistry {
                     output_file_id: Some(id),
                     output_path: Some(recorded),
                     foreground: false,
-                    terminating: false,
+                    stop: None,
                     stall_notified: false,
                 },
             );
@@ -154,6 +162,15 @@ impl TaskRegistry {
     ) -> Result<BackgroundStart, BackgroundTaskError> {
         let output_file = self.output_reference(&task_id);
         match self.executor.spawn(request).await {
+            CommandStart::Failed(run) if self.waited_for_a_slot(&task_id) => {
+                completion::finish(Arc::clone(self), task_id.clone(), run).await;
+                Ok(BackgroundStart {
+                    task_id,
+                    state: TaskState::Failed,
+                    output_file,
+                    failure: None,
+                })
+            }
             CommandStart::Failed(run) => {
                 let exit = run.exit;
                 self.finish_failed_spawn(&task_id, &exit).await?;
@@ -178,6 +195,9 @@ impl TaskRegistry {
                             .ok_or_else(|| BackgroundTaskError::UnknownTask {
                                 task_id: task_id.clone(),
                             })?;
+                    if entry.stop.is_some() {
+                        control.kill();
+                    }
                     entry.control = Some(control);
                     entry.state = TaskState::Running;
                     entry.pending = None;

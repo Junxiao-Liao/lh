@@ -5,8 +5,11 @@ use std::collections::HashMap;
 use lh_core::api::agents::{payload_subtask_report, render_subtask_report};
 use lh_core::api::models::{ReasoningBlock, ToolCall};
 use lh_core::api::project_state::ProjectStatePaths;
-use lh_core::api::session::{EntryKind, MessageEntry, TaskState, payload_partial_assistant};
-use lh_core::api::tools::{ExecutionOutcome, Termination, ToolResult};
+use lh_core::api::session::{
+    EntryKind, MessageEntry, SessionNotice, TaskState, ToolOutcome, payload_partial_assistant,
+    session_notice,
+};
+use lh_core::api::tools::ToolResult;
 use rust_i18n::t;
 use serde::Deserialize;
 
@@ -15,7 +18,7 @@ use crate::{
     transcript::summarize_tool,
     tree::{
         strings::{
-            COMPACTED, COMPACTED_ENTRIES, INTERRUPTED_SUFFIX, REWIND_INCOMPLETE_TOOL_REASON,
+            COMPACTED, COMPACTED_ENTRIES, REWIND_INCOMPLETE_TOOL_REASON,
             REWIND_INTERMEDIATE_REASON, SUMMARY_SUBTASK_FALLBACK, SUMMARY_TOOL_RESULT_FALLBACK,
             SUMMARY_TURN_BOUNDARY,
         },
@@ -71,22 +74,10 @@ fn build_entry_node(
     match entry.kind {
         EntryKind::UserMessage => {
             let text = serde_json::from_str::<String>(&entry.payload).unwrap_or_default();
-            let display = crate::skills::display_text(&text).into_owned();
-            TreeNode {
-                ordinal: entry.ordinal,
-                parent: entry.parent,
-                kind: TreeRowKind::User,
-                summary: compact_line(&display, 120),
-                preview: display.clone(),
-                full_text: display.clone(),
-                timestamp_ms: entry.created_at.0,
-                tool_ok: None,
-                rewind: RewindAction::EditUser {
-                    parent: entry.parent,
-                    prefill: display,
-                },
-                children: Vec::new(),
-            }
+            session_notice(&text).map_or_else(
+                || build_user_node(entry, &text),
+                |notice| build_notice_node(entry, notice),
+            )
         }
         EntryKind::AssistantMessage => {
             let text = serde_json::from_str::<String>(&entry.payload).unwrap_or_default();
@@ -98,7 +89,7 @@ fn build_entry_node(
                 preview: text.clone(),
                 full_text: text,
                 timestamp_ms: entry.created_at.0,
-                tool_ok: None,
+                outcome: None,
                 rewind: RewindAction::RewindTo(entry.ordinal),
                 children: Vec::new(),
             }
@@ -115,7 +106,7 @@ fn build_entry_node(
             preview: String::new(),
             full_text: t!(SUMMARY_TURN_BOUNDARY).to_string(),
             timestamp_ms: entry.created_at.0,
-            tool_ok: None,
+            outcome: None,
             rewind: RewindAction::Unavailable(REWIND_INTERMEDIATE_REASON),
             children: Vec::new(),
         },
@@ -124,18 +115,42 @@ fn build_entry_node(
     }
 }
 
-fn build_partial_assistant_node(entry: &MessageEntry) -> TreeNode {
-    let suffix = t!(INTERRUPTED_SUFFIX);
-    let text = payload_partial_assistant(&entry.payload).map_or_else(
-        |_| suffix.to_string(),
-        |partial| {
-            if partial.text.trim().is_empty() {
-                suffix.to_string()
-            } else {
-                format!("{}\n{suffix}", partial.text)
-            }
+fn build_user_node(entry: &MessageEntry, text: &str) -> TreeNode {
+    let display = crate::skills::display_text(text).into_owned();
+    TreeNode {
+        ordinal: entry.ordinal,
+        parent: entry.parent,
+        kind: TreeRowKind::User,
+        summary: compact_line(&display, 120),
+        preview: display.clone(),
+        full_text: display.clone(),
+        timestamp_ms: entry.created_at.0,
+        outcome: None,
+        rewind: RewindAction::EditUser {
+            parent: entry.parent,
+            prefill: display,
         },
-    );
+        children: Vec::new(),
+    }
+}
+
+fn build_notice_node(entry: &MessageEntry, notice: SessionNotice) -> TreeNode {
+    TreeNode {
+        ordinal: entry.ordinal,
+        parent: entry.parent,
+        kind: TreeRowKind::Notice,
+        full_text: format!("{}\n{}", notice.title, notice.body),
+        summary: notice.title,
+        preview: notice.body,
+        timestamp_ms: entry.created_at.0,
+        outcome: None,
+        rewind: RewindAction::RewindTo(entry.ordinal),
+        children: Vec::new(),
+    }
+}
+
+fn build_partial_assistant_node(entry: &MessageEntry) -> TreeNode {
+    let text = payload_partial_assistant(&entry.payload).map_or_default(|partial| partial.text);
     TreeNode {
         ordinal: entry.ordinal,
         parent: entry.parent,
@@ -144,7 +159,7 @@ fn build_partial_assistant_node(entry: &MessageEntry) -> TreeNode {
         preview: text.clone(),
         full_text: text,
         timestamp_ms: entry.created_at.0,
-        tool_ok: Some(false),
+        outcome: Some(ToolOutcome::Interrupted),
         rewind: RewindAction::RewindTo(entry.ordinal),
         children: Vec::new(),
     }
@@ -172,7 +187,7 @@ fn build_reasoning_node(entry: &MessageEntry) -> TreeNode {
         preview: text.clone(),
         full_text: text,
         timestamp_ms: entry.created_at.0,
-        tool_ok: None,
+        outcome: None,
         rewind: RewindAction::Unavailable(REWIND_INTERMEDIATE_REASON),
         children: Vec::new(),
     }
@@ -204,7 +219,7 @@ fn build_tool_call_node(
         preview: arguments,
         full_text,
         timestamp_ms: entry.created_at.0,
-        tool_ok: None,
+        outcome: None,
         rewind: RewindAction::Unavailable(REWIND_INCOMPLETE_TOOL_REASON),
         children: Vec::new(),
     }
@@ -216,19 +231,18 @@ fn build_tool_result_node(
     call_to_idx: &HashMap<String, usize>,
 ) -> TreeNode {
     let parsed = serde_json::from_str::<ToolResult>(&entry.payload).ok();
-    let (ok, summary, preview, call_id) = match parsed {
+    let (outcome, summary, preview, call_id) = match parsed {
         Some(result) => {
-            let ok = result.execution_outcome == ExecutionOutcome::Completed
-                && !matches!(result.termination, Some(Termination::Interrupted));
+            let outcome = Some(result.outcome());
             let summary = summarize_tool(&result.tool_name, &result.operation);
             let preview = result
                 .bounded_output
                 .clone()
                 .unwrap_or_else(|| result.operation.clone());
-            (ok, summary, preview, Some(result.call_id))
+            (outcome, summary, preview, Some(result.call_id))
         }
         None => (
-            false,
+            Some(ToolOutcome::Unknown),
             t!(SUMMARY_TOOL_RESULT_FALLBACK).to_string(),
             entry.payload.clone(),
             None,
@@ -238,7 +252,7 @@ fn build_tool_result_node(
         && let Some(&call_idx) = call_to_idx.get(id)
         && let Some(call_node) = nodes.get_mut(call_idx)
     {
-        call_node.tool_ok = Some(ok);
+        call_node.outcome = outcome;
         call_node.rewind = RewindAction::RewindTo(entry.ordinal);
         if !preview.trim().is_empty() {
             call_node.preview = preview.clone();
@@ -253,7 +267,7 @@ fn build_tool_result_node(
         preview: preview.clone(),
         full_text: preview,
         timestamp_ms: entry.created_at.0,
-        tool_ok: Some(ok),
+        outcome,
         rewind: RewindAction::RewindTo(entry.ordinal),
         children: Vec::new(),
     }
@@ -278,19 +292,20 @@ fn build_compaction_node(entry: &MessageEntry) -> TreeNode {
         preview: text.clone(),
         full_text: text,
         timestamp_ms: entry.created_at.0,
-        tool_ok: None,
+        outcome: None,
         rewind: RewindAction::RewindTo(entry.ordinal),
         children: Vec::new(),
     }
 }
 
 fn build_subtask_report_node(entry: &MessageEntry, project: &ProjectStatePaths) -> TreeNode {
-    let (ok, summary, preview, full_text) = match payload_subtask_report(&entry.payload) {
+    let (outcome, summary, preview, full_text) = match payload_subtask_report(&entry.payload) {
         Ok(report) => {
-            let ok = match report.status {
-                TaskState::Completed => Some(true),
-                TaskState::Failed | TaskState::Interrupted => Some(false),
-                TaskState::Queued | TaskState::Running | TaskState::Unknown => None,
+            let outcome = match report.status {
+                TaskState::Completed => ToolOutcome::Completed,
+                TaskState::Failed => ToolOutcome::Failed,
+                TaskState::Interrupted => ToolOutcome::Interrupted,
+                TaskState::Queued | TaskState::Running | TaskState::Unknown => ToolOutcome::Unknown,
             };
             let label = compact_line(&report.label, 60);
             let summary = if label.is_empty() {
@@ -300,7 +315,7 @@ fn build_subtask_report_node(entry: &MessageEntry, project: &ProjectStatePaths) 
             };
             let preview = report.report.clone();
             let full_text = render_subtask_report(&report.with_output_file_resolved_in(project));
-            (ok, summary, preview, full_text)
+            (Some(outcome), summary, preview, full_text)
         }
         Err(_) => (
             None,
@@ -317,19 +332,14 @@ fn build_subtask_report_node(entry: &MessageEntry, project: &ProjectStatePaths) 
         preview,
         full_text,
         timestamp_ms: entry.created_at.0,
-        tool_ok: ok,
+        outcome,
         rewind: RewindAction::RewindTo(entry.ordinal),
         children: Vec::new(),
     }
 }
 
 fn compact_line(text: &str, max_chars: usize) -> String {
-    let single: String = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let single = crate::ui::on_one_line(text);
     if single.chars().count() <= max_chars {
         single
     } else {

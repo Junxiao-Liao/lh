@@ -18,14 +18,18 @@ use crate::{
         config_keys::{extension_config_key_name, resolve_config_json},
         lua::EffectHandler,
         manifest::{ConfigKeyDecl, Primitive, SecretDecl},
-        strings::{EFFECT_DENIED, EFFECT_FAILED, EFFECT_UNAVAILABLE, EFFECT_UNDECLARED},
+        strings::{
+            EFFECT_DENIED, EFFECT_FAILED, EFFECT_UNAVAILABLE, EFFECT_UNDECLARED,
+            EFFECT_WRITE_FILE_STALE,
+        },
     },
     provider::CredentialStore,
     session_events::{EventSink, SessionEvent, ToolProgress},
     store::TimestampMs,
     tools::{
         Action, Approver, DEFAULT_OUTPUT_LIMITS, Decision, ExecutionLocation, OutputRecorder,
-        PathReadAction, PathWriteAction, PathWriteLocks,
+        PathReadAction, PathWriteAction, PathWriteKind, PathWriteLocks,
+        files::{self, FileAccess, HostFileAccess},
     },
 };
 
@@ -284,22 +288,44 @@ impl EffectDispatcher<'_> {
             .get(1)
             .and_then(Json::as_str)
             .ok_or_else(|| t!(crate::extensions::strings::EFFECT_WRITE_FILE_CONTENT).to_string())?;
-        let action = Action::PathWrite(PathWriteAction {
+        let existing = match read_existing(&path).await {
+            Ok(existing) => existing,
+            Err(detail) => {
+                let read = Action::PathRead(PathReadAction {
+                    path,
+                    location: ExecutionLocation::Host,
+                });
+                context.authorize(&read).await?;
+                return Err(write_file_failure(&detail));
+            }
+        };
+        let shown_path = path.strip_prefix(&context.workspace_root).unwrap_or(&path);
+        let write = Action::PathWrite(PathWriteAction {
             path: path.clone(),
             location: ExecutionLocation::Host,
+            kind: if existing.is_some() {
+                PathWriteKind::Change
+            } else {
+                PathWriteKind::Create
+            },
+            diff: files::unified_diff(
+                &shown_path.display().to_string(),
+                &String::from_utf8_lossy(existing.as_deref().unwrap_or_default()),
+                content,
+            ),
         });
-        context.authorize(&action).await?;
+        context.authorize(&write).await?;
         let _guard = context.write_locks.lock(&path).await;
-        crate::project_state::write_atomic(&path, content.as_bytes()).map_err(|error| {
-            t!(
-                EFFECT_FAILED,
-                name = "write-file",
-                detail = error.to_string()
-            )
-            .to_string()
-        })?;
+        if read_existing(&path).await.as_ref() != Ok(&existing) {
+            return Err(write_file_failure(
+                t!(EFFECT_WRITE_FILE_STALE, path = path.display().to_string()).as_ref(),
+            ));
+        }
+        crate::project_state::write_atomic(&path, content.as_bytes())
+            .map_err(|error| write_file_failure(&error.to_string()))?;
         Ok(Json::Bool(true))
     }
+
     fn log(&self, items: &[Json]) -> Result<Json, String> {
         let message = items
             .first()
@@ -323,6 +349,22 @@ impl EffectDispatcher<'_> {
         }
         Ok(Json::Bool(true))
     }
+}
+
+async fn read_existing(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    let stat = HostFileAccess.stat(path).await?;
+    if let Some(problem) = stat.why_not_a_file(&path.display().to_string()) {
+        return Err(problem);
+    }
+    match tokio::fs::read(path).await {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn write_file_failure(detail: &str) -> String {
+    t!(EFFECT_FAILED, name = "write-file", detail = detail).to_string()
 }
 
 fn resolve_path(workspace_root: &Path, items: &[Json]) -> Result<PathBuf, String> {

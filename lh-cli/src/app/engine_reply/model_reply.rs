@@ -65,18 +65,6 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             }
             Vec::new()
         }
-        EngineMessage::ModelWindowLoaded {
-            session,
-            model,
-            window,
-        } => {
-            if let Some(session_state) = state.sessions.get_mut(&session)
-                && session_state.model == model
-            {
-                session_state.ctx_window = window;
-            }
-            Vec::new()
-        }
         EngineMessage::ModelSet {
             reference,
             scope,

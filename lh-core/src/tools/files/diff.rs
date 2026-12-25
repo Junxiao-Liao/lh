@@ -1,4 +1,8 @@
+use std::time::Duration;
+
 use similar::TextDiff;
+
+const CLOSEST_DIFF_LIMIT: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LineRun {
@@ -28,7 +32,9 @@ pub(crate) fn line_runs(old: &str, new: &str) -> Vec<LineRun> {
 }
 
 pub(crate) fn unified_diff(path: &str, old: &str, new: &str) -> String {
-    let diff = TextDiff::from_lines(old, new);
+    let diff = TextDiff::configure()
+        .timeout(CLOSEST_DIFF_LIMIT)
+        .diff_lines(old, new);
     let mut text = format!("--- {path}\n+++ {path}\n");
     for hunk in diff.unified_diff().context_radius(3).iter_hunks() {
         text.push_str(&hunk.to_string());

@@ -61,10 +61,10 @@ fn clicking_the_dock_actions_does_what_their_labels_say() {
     wait_for(&mut pty, "parent saw the failure");
 
     click_text(&mut pty, "↓ tasks");
-    click_text(&mut pty, "esc return");
+    click_text(&mut pty, "esc back");
     wait_for_screen(
         &mut pty,
-        |screen| !screen.contains("esc return"),
+        |screen| !screen.contains("esc back"),
         "dock loses focus after clicking return",
     );
 
@@ -132,7 +132,7 @@ fn cancelling_a_background_child_in_the_dock_stops_it_and_tells_the_parent() {
     pty.write("\x1b").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| !screen.contains("esc return"),
+        |screen| !screen.contains("esc back"),
         "dock closed",
     );
     pty.write("continue without it\r").unwrap();
@@ -169,7 +169,10 @@ fn long_failure_reason_wraps_in_the_dock_and_is_complete_in_the_child_view() {
     wait_for(&mut pty, "parent saw the failure");
     pty.write("\x1b[B").unwrap();
     let dock = wait_for(&mut pty, "r resume");
-    let rows: Vec<&str> = dock.lines().collect();
+    let rows: Vec<&str> = dock
+        .lines()
+        .skip_while(|row| !row.contains("Tasks (1)"))
+        .collect();
     let first = rows
         .iter()
         .position(|row| row.contains("FIRST_WORDS"))
@@ -179,9 +182,93 @@ fn long_failure_reason_wraps_in_the_dock_and_is_complete_in_the_child_view() {
         second.contains("MIDDLE_WORDS") && second.ends_with('…'),
         "{dock}"
     );
-    assert!(rows[first + 2].contains("esc return"), "{dock}");
+    assert!(rows[first + 2].contains("esc back"), "{dock}");
 
     pty.write("\r").unwrap();
-    let child = wait_for(&mut pty, "LAST_WORDS");
-    assert!(child.contains("explore failed:"), "{child}");
+    let child = wait_for(&mut pty, "explore failed:");
+    assert!(child.contains("LAST_WORDS"), "{child}");
+}
+
+#[test]
+fn a_running_subagent_is_shown_as_running_and_not_as_interrupted() {
+    let part = || MockTurnReply::GatedPartialText {
+        prefix: "PART_OF_AN_ANSWER".to_owned(),
+    };
+    let server = MockLlmServer::start_texts(vec![spawn_child(true), part(), part()]);
+    let fixture = fixture_with("subagent-running-view", &server);
+    let mut pty = fixture.spawn_tui(120, 32);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("delegate\r").unwrap();
+    server.wait_for_requests(3, Duration::from_secs(8));
+    pty.write("\x1b[B").unwrap();
+    wait_for(&mut pty, "enter inspect");
+    pty.write("\r").unwrap();
+    let child = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("read-only") && screen.contains("PART_OF_AN_ANSWER"),
+        "the unfinished answer of the subagent",
+    );
+    assert!(child.contains("running"), "{child}");
+    assert!(!child.contains("interrupted"), "{child}");
+
+    server.release_holds();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("PART_OF_AN_ANSWER") && !screen.contains("running"),
+        "the finished subagent",
+    );
+}
+
+#[test]
+fn background_commands_are_stopped_in_the_dock_and_the_model_is_told() {
+    let start = |call_id: &str, seconds: u32| MockTurnReply::ToolCall {
+        call_id: call_id.to_owned(),
+        name: "bash".to_owned(),
+        args: json!({
+            "command": format!("echo ready; sleep {seconds}"),
+            "description": format!("wait {seconds}"),
+            "disposition": "background",
+        }),
+    };
+    let server = MockLlmServer::start_texts(vec![
+        start("first", 301),
+        start("second", 302),
+        text("BOTH_STARTED"),
+        text("FIRST_GONE"),
+        text("SECOND_GONE"),
+    ]);
+    let fixture = fixture_with("command-dock-stop", &server);
+    fixture.configure_scoped_value("bash.background.max_concurrent", "1", WriteScope::Project);
+    let mut pty = fixture.spawn_tui(120, 32);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("start both\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("BOTH_STARTED") && !screen.contains("esc stop"),
+        "the turn ended",
+    );
+    pty.write("/fork\r").unwrap();
+    wait_for(&mut pty, "cannot copy the conversation while tasks run");
+    pty.write("/new\r").unwrap();
+    wait_for(&mut pty, "cancel the running tasks before switching");
+
+    pty.write("\x1b[B").unwrap();
+    wait_for(&mut pty, "x cancel");
+    pty.write("\x1b[Bx").unwrap();
+    wait_for(&mut pty, "FIRST_GONE");
+    let told = server.captured_requests().pop().unwrap();
+    assert!(told.contains("was stopped by the user: wait 302"), "{told}");
+
+    click_text(&mut pty, "x cancel");
+    let ended = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("SECOND_GONE") && !screen.contains("Tasks ("),
+        "no command is left",
+    );
+    assert!(
+        ended.contains("Background task was stopped by the user: wait 301"),
+        "{ended}"
+    );
+    let told = server.captured_requests().pop().unwrap();
+    assert!(told.contains("was stopped by the user: wait 301"), "{told}");
 }

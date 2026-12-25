@@ -7,25 +7,26 @@ use ratatui::{
 };
 
 use crate::{
-    app::state::{AppState, SessionState},
+    app::state::{AppState, Overlay, SessionState},
     composer, layout,
     status_line::{StatusInfo, status_line_with_hits},
     terminal::{apply_screen_highlight, set_crash_session_directory},
     transcript::{
-        RenderCache, RenderedLineIndex, ToolStatus, ViewportSpec, apply_highlight,
-        backgroundable_tool, render_viewport,
+        RenderCache, RenderedLineIndex, ViewportSpec, apply_highlight, backgroundable_tool,
+        render_viewport,
     },
     ui::{
         HitMap, HitTarget, OverlayInputMetrics, ScrollZone, ScrollbarState, ScrollbarZone,
         render_scrollbar,
     },
+    user_requests::{RequestFocus, draw_covered_notice, draw_request_dock, request_dock_height},
 };
 
 use super::{
     chrome, hover,
     overlay::{self, OverlayRenderResult},
     tasks_footer::{draw_tasks_footer, focus_rows},
-    welcome,
+    waiting_prompts, welcome,
 };
 
 #[derive(Default)]
@@ -90,7 +91,7 @@ fn has_backgroundable_running(session: &SessionState) -> bool {
             crate::transcript::Block::Tool {
                 tool_name,
                 operation,
-                status: ToolStatus::Running,
+                outcome: None,
                 ..
             } if backgroundable_tool(tool_name, operation)
         )
@@ -126,9 +127,20 @@ pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) ->
     if let Some(active_overlay) = state.active_overlay()
         && active_overlay.is_full_screen()
     {
-        let result = overlay::draw_screen(frame, state, active_overlay, area, &mut metrics.hit_map);
+        let notice_rows = u16::from(!state.user_requests.is_empty()).min(area.height);
+        let screen = Rect {
+            height: area.height - notice_rows,
+            ..area
+        };
+        let result =
+            overlay::draw_screen(frame, state, active_overlay, screen, &mut metrics.hit_map);
         metrics.overlay_input = result.input;
-        register_overlay_hits(&mut metrics.hit_map, area, &result);
+        register_overlay_hits(&mut metrics.hit_map, screen, &result);
+        draw_covered_notice(
+            frame,
+            state,
+            Rect::new(area.x, screen.bottom(), area.width, notice_rows),
+        );
         hover::apply_hover_highlight(
             frame.buffer_mut(),
             &metrics.hit_map,
@@ -151,7 +163,8 @@ pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) ->
         area.width,
         area.height,
         &state.theme,
-    );
+    )
+    .max(request_dock_height(state, area.width, area.height));
     let regions = layout::compute(&layout::LayoutSpec {
         width: area.width,
         height: area.height,
@@ -160,8 +173,12 @@ pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) ->
         footer_focus_rows: state
             .active_session()
             .map_or(0, |session| focus_rows(state, session, area.width)),
-        has_toast: state.toast.is_some(),
+        toast_rows: state
+            .toast
+            .as_ref()
+            .map_or(0, |toast| chrome::toast_rows(&toast.text, area.width)),
         dock_lines,
+        waiting_prompt_rows: state.active_session().map_or(0, waiting_prompts::row_count),
     });
     metrics.transcript_area = regions.transcript;
     metrics.composer_area = regions.composer;
@@ -190,6 +207,9 @@ fn register_layout_selection_regions(hit_map: &mut HitMap, regions: &layout::Lay
         hit_map.push_selection_region(rule);
     }
     hit_map.push_selection_region(regions.transcript);
+    if let Some(waiting) = regions.waiting_prompts {
+        hit_map.push_selection_region(waiting);
+    }
     if let Some(dock) = regions.dock {
         hit_map.push_selection_region(dock);
     }
@@ -222,23 +242,23 @@ fn draw_session_body(
     } else {
         draw_transcript(frame, state, session, regions.transcript, cache, metrics);
     }
-    if let (Some(dock_area), Some(active_overlay)) = (regions.dock, state.active_overlay()) {
-        let result = overlay::draw_dock(
-            frame,
-            state,
-            active_overlay,
-            dock_area,
-            &mut metrics.hit_map,
-        );
-        metrics.overlay_input = result.input;
+    if let Some(area) = regions.waiting_prompts {
+        waiting_prompts::draw(frame, session, area, &state.theme);
+    }
+    if let Some(dock_area) = regions.dock {
+        let hit_map = &mut metrics.hit_map;
+        metrics.overlay_input = match state.active_overlay() {
+            Some(Overlay::ModelEffort(picker)) => {
+                overlay::draw_model_dock(frame, state, picker, dock_area, hit_map)
+            }
+            _ => draw_request_dock(frame, state, dock_area, hit_map),
+        };
     }
     if let (Some(toast_area), Some(toast)) = (regions.toast, &state.toast) {
-        let toast_width =
-            chrome::draw_toast(frame, &toast.text, toast.kind, toast_area, &state.theme);
-        metrics.hit_map.push_target(
-            Rect::new(toast_area.x, toast_area.y, toast_width, 1),
-            HitTarget::ToastDismiss,
-        );
+        let covered = chrome::draw_toast(frame, toast, toast_area, &state.theme);
+        metrics
+            .hit_map
+            .push_target(covered, HitTarget::ToastDismiss);
     }
     draw_composer(frame, state, session, regions, metrics);
     draw_status_bar(frame, state, session, regions.status, metrics);
@@ -329,7 +349,10 @@ fn draw_composer(
     regions: &layout::Layout,
     metrics: &mut RenderMetrics,
 ) {
-    let composer_focused = !state.has_overlay() && !state.footer.focused;
+    let request_focus = state.request_focus(crate::engine::unix_ms());
+    let composer_focused = !state.has_overlay()
+        && !state.footer.focused
+        && matches!(request_focus, None | Some(RequestFocus::Elsewhere));
     if let Some(rule) = regions.composer_top_rule {
         chrome::draw_composer_top_rule(
             frame,
@@ -348,9 +371,7 @@ fn draw_composer(
             &mut metrics.hit_map,
         );
     }
-    let placeholder = if session.read_only && state.viewing_child() {
-        Some(rust_i18n::t!(crate::strings::PLACEHOLDER_SUBAGENT_READONLY).to_string())
-    } else if session.read_only {
+    let placeholder = if session.read_only {
         Some(rust_i18n::t!(crate::strings::PLACEHOLDER_READONLY).to_string())
     } else if session.transcript.is_empty() {
         Some(rust_i18n::t!(crate::strings::PLACEHOLDER_EMPTY).to_string())
@@ -394,16 +415,15 @@ fn draw_status_bar(
         model: session.model.clone(),
         effort: crate::models::effort_label(state.thinking).to_owned(),
         generation_rate: session.generation.rate(),
-        running: session.running_turn || session.active_slash_runs > 0,
+        running: session.is_working() || state.is_running_child(&session.id),
+        stoppable: session.is_working(),
         backgroundable_running: has_backgroundable_running(session),
         elapsed_ms: session
             .turn_started_ms
             .map(|start| crate::engine::now_ms().0.saturating_sub(start).max(0) as u64),
-        queued: session.queued,
+        waiting_for_user: !state.user_requests.is_empty(),
         sandbox: sandbox_status_label(session),
-        scroll_offset: metrics.clamped_scroll_offset,
         brief_mode: state.brief_mode,
-        read_only: session.read_only,
         tick: state.tick,
         ctx_used: session.ctx_used,
         ctx_window: session.ctx_window,

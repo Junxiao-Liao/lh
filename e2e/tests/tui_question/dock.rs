@@ -42,15 +42,17 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
         },
         "question dock renders first option description",
     );
-    assert!(screen.contains("question"));
+    assert!(screen.contains("waiting for you") && !screen.contains("esc stop"));
     assert!(screen.contains("Narrow scope - docs sync"));
     assert!(screen.contains("esc cancel"));
     assert_eq!(server.request_count(), 1);
 
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Proceed with the next release step?") && !text.contains("review…"),
-        "question grace period expires",
+        |text| {
+            text.contains("Proceed with the next release step?") && text.contains("enter confirm")
+        },
+        "the question can be answered",
     );
     pty.write("\x1b[B\x1b[B\x1b[B").unwrap();
     let scrolled = wait_for(&mut pty, "Other (type custom answer)");
@@ -119,7 +121,9 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
     wait_for_screen(
         &mut pty,
         |text| {
-            text.contains("Which rollout strategy?") && text.contains("Other (type custom answer)")
+            text.contains("Which rollout strategy?")
+                && text.contains("Other (type custom answer)")
+                && text.contains("enter confirm")
         },
         "question dock renders custom other option",
     );
@@ -144,7 +148,7 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
     pty.write("custom staging rollout\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Enter the target release tag") && text.contains("Your Answer"),
+        |text| text.contains("Enter the target release tag") && text.contains("enter submit"),
         "freeform-only question dock opens in input mode",
     );
     pty.write("v1.2.3\r").unwrap();

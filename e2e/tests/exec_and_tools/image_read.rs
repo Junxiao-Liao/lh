@@ -49,6 +49,7 @@ fn image_read_by_a_vision_model_is_sent_with_the_next_request() {
         vec![
             tool_reply("read-image", "read", json!({ "path": "picture.png" })),
             text_reply("image seen"),
+            text_reply("image gone"),
         ],
         "ALLOW",
     );
@@ -76,5 +77,16 @@ fn image_read_by_a_vision_model_is_sent_with_the_next_request() {
     assert_eq!(
         STANDARD.decode(encoded).unwrap(),
         fs::read(&stored).unwrap()
+    );
+
+    fs::remove_file(&stored).unwrap();
+    fixture.run_exec(&["--json", "--session", &session_id(&output), "look again"]);
+    let requests = server.recorded_json_requests();
+    let last = requests.last().unwrap();
+    assert!(image_urls(last).is_empty(), "{last}");
+    assert!(
+        last.to_string()
+            .contains("its stored copy no longer exists"),
+        "{last}"
     );
 }

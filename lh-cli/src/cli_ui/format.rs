@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 pub fn colors_enabled(is_terminal: bool) -> bool {
-    is_terminal && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
+    is_terminal && !crate::terminal::colors_unwanted()
 }
 
 pub fn format_bytes(bytes: u64) -> String {

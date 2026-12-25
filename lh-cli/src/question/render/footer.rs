@@ -1,5 +1,5 @@
 use ratatui::{
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 use rust_i18n::t;
@@ -15,7 +15,10 @@ use crate::{
     },
     theme::Theme,
     transcript::display_width,
-    ui::{PanelTone, box_lines, render_input_line},
+    ui::{
+        PanelTone, box_lines, filled_style, glyphs::FOCUS_GUTTER, render_input_line,
+        truncate_ellipsis,
+    },
 };
 
 pub(super) struct PinnedChoiceHit {
@@ -34,6 +37,7 @@ pub(super) struct PinnedFooter {
 
 pub(super) fn render_pinned_footer(
     view: &QuestionView,
+    ready: bool,
     width: usize,
     theme: &Theme,
 ) -> PinnedFooter {
@@ -49,7 +53,7 @@ pub(super) fn render_pinned_footer(
         )));
     }
     if view.is_in_review() {
-        return render_review_footer(lines, view, theme);
+        return render_review_footer(lines, view, ready, theme);
     }
     let Some(entry) = view.current_entry() else {
         return PinnedFooter {
@@ -94,6 +98,7 @@ pub(super) fn render_pinned_footer(
                     width,
                     inner,
                     note_preview_row_offset,
+                    ready,
                 },
                 theme,
             )
@@ -107,6 +112,7 @@ pub(super) fn render_pinned_footer(
                 width,
                 inner,
                 note_preview_row_offset: None,
+                ready,
             },
             theme,
         ),
@@ -120,6 +126,7 @@ struct InputBoxFooterSpec<'a> {
     width: usize,
     inner: usize,
     note_preview_row_offset: Option<u16>,
+    ready: bool,
 }
 
 fn push_input_box_footer(
@@ -129,22 +136,26 @@ fn push_input_box_footer(
 ) -> PinnedFooter {
     let input_row_offset = Some(lines.len() as u16 + 1);
     let placeholder = t!(spec.placeholder_key).to_string();
-    let input_line = render_input_line(
-        INPUT_PREFIX,
-        Some(&placeholder),
-        spec.editor,
-        false,
-        spec.inner,
-        theme,
-    );
+    let input_line = if spec.ready {
+        render_input_line(
+            INPUT_PREFIX,
+            Some(&placeholder),
+            spec.editor,
+            false,
+            spec.inner,
+            theme,
+        )
+    } else {
+        waiting_input_line(spec.editor.text(), placeholder, spec.inner, theme)
+    };
     let title = t!(spec.title_key).to_string();
     lines.extend(box_lines(
         Some(&title),
         None,
         vec![input_line],
         spec.width,
-        true,
-        PanelTone::Accent,
+        spec.ready,
+        PanelTone::Default,
         theme,
     ));
     PinnedFooter {
@@ -155,9 +166,27 @@ fn push_input_box_footer(
     }
 }
 
+fn waiting_input_line(
+    text: String,
+    placeholder: String,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let (shown, color) = if text.is_empty() {
+        (placeholder, theme.text_faint)
+    } else {
+        (text, theme.text)
+    };
+    Line::from(Span::styled(
+        truncate_ellipsis(&format!("{INPUT_PREFIX}{shown}"), width),
+        Style::default().fg(color),
+    ))
+}
+
 fn render_review_footer(
     mut lines: Vec<Line<'static>>,
     view: &QuestionView,
+    ready: bool,
     theme: &Theme,
 ) -> PinnedFooter {
     let row = lines.len() as u16;
@@ -170,19 +199,13 @@ fn render_review_footer(
             spans.push(Span::raw("  "));
             col += 2;
         }
-        let focused = view.review_selected == index;
+        let focused = ready && view.review_selected == index;
         let token = format!("[{}] {}", index + 1, label);
         let start = col as u16;
         if focused {
-            let text = format!(" ▸ {token} ");
+            let text = format!(" {FOCUS_GUTTER}{token} ");
             col += display_width(&text);
-            spans.push(Span::styled(
-                text,
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
-            ));
+            spans.push(Span::styled(text, filled_style(theme)));
         } else {
             let prefix = format!("[{}] ", index + 1);
             col += display_width(&prefix) + display_width(label);

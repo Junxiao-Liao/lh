@@ -54,11 +54,11 @@ lh uninstall
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id; resumes replace the active session in place (single-session TUI, no tabs) |
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit without touching workspace files |
-| `/fork`, `/clone` | Aliases: copy the full conversation tree (preserving the active leaf) into a new independent session without touching workspace files |
+| `/fork`, `/clone` | Aliases: copy the full conversation tree (preserving the active leaf) into a new independent session, titled `copy: …`, and continue there without touching workspace files |
 | `/plan` | Edit the session plan checklist |
 | `/btw <question>` | Ask a side question without interrupting the turn, also while a command runs |
 | `/compact [instructions]` | Summarize the older messages at the next boundary; the latest ones stay as they are |
-| `/context` | Show the next request's sections and free space |
+| `/context` | Show how full the context window is and what fills it |
 | `/copy` | Copy the last assistant message |
 | `/export` | Export the session transcript as a Markdown file under `<LH_DATA_DIR>/exports/` by default |
 | `/subtask` | Delegate a task to a subagent |
@@ -71,7 +71,9 @@ lh uninstall
 
 There is no `/setup` command: an unconfigured interactive launch opens onboarding automatically, and later changes belong in `/config`, `/login`, `/model`, and `/effort`.
 
-Running background commands and subagents are listed below the composer. Press `Down` there, or click `tasks`, to select one. Up to two lines show its full title and why it failed; `Enter` shows a command's output or opens a subagent's conversation read-only, with the whole reason (`Esc` returns), `x` cancels a running subagent, and `r` resumes a failed or interrupted one.
+Approvals and questions open above the composer. The arrow keys or a digit choose, and only `Enter` or a click answers; anything else you type goes to the composer, and `Esc` leaves the draft to answer. An approval shows the whole command, diff, task or arguments, and names what an `always` choice remembers; `/config` (Approvals) lists what is remembered and revokes it. The `manual` mode asks every time and remembers nothing.
+
+Running background commands and subagents are listed below the composer. Press `Down` there, or click `tasks`, to select one. A title that is cut off, and why a subagent failed, stands in up to two lines below; `Enter` shows a command's output or opens a subagent's conversation read-only, with the whole reason (`Esc` goes back), `x` stops a running command or subagent, and the model is told, and `r` resumes a failed or interrupted one.
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 

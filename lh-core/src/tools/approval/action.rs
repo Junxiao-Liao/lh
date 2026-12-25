@@ -31,6 +31,15 @@ pub struct PathReadAction {
 pub struct PathWriteAction {
     pub path: PathBuf,
     pub location: ExecutionLocation,
+    pub kind: PathWriteKind,
+    pub diff: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathWriteKind {
+    Create,
+    Change,
+    Delete,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,20 +52,28 @@ pub struct EgressAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemoryWriteAction {
     pub path: PathBuf,
+    pub kind: MemoryWriteKind,
     pub entry_text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoryWriteKind {
+    Remember,
+    Update,
+    Forget,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubagentSpawnAction {
     pub agent: String,
     pub model: String,
-    pub task_label: String,
+    pub task: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubagentWriteAction {
     pub agent: String,
-    pub task_label: String,
+    pub task: String,
     pub policy_revision: String,
 }
 
@@ -78,6 +95,7 @@ pub struct DynamicWorkflowFanoutAction {
 pub struct McpToolCallAction {
     pub server: String,
     pub tool: String,
+    pub arguments: serde_json::Value,
     pub read_only_hint: bool,
 }
 
@@ -150,4 +168,24 @@ fn command_resource(command: &str) -> String {
         .chars()
         .take(200)
         .collect()
+}
+
+pub fn program_command_line(program: &str, args: &[String]) -> String {
+    std::iter::once(program)
+        .chain(args.iter().map(String::as_str))
+        .map(quoted_word)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn quoted_word(word: &str) -> String {
+    if !word.is_empty()
+        && word.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b'-' | b'_' | b'.' | b'/' | b':' | b'=' | b'@')
+        })
+    {
+        return word.to_owned();
+    }
+    format!("'{}'", word.replace('\'', "'\"'\"'"))
 }

@@ -3,6 +3,7 @@ use lh_core::api::tools::{Answer, QuestionAnswer, QuestionPrompt};
 use tokio::sync::oneshot;
 
 use crate::{
+    app::background::LoadedBranch,
     models::{LoadedModelCatalog, ModelPickerTarget, ModelSlot},
     terminal::Input,
     ui::{HitTarget, ScrollZone},
@@ -110,11 +111,6 @@ pub enum EngineMessage {
         scope: lh_core::api::config::WriteScope,
         result: Result<(), String>,
     },
-    ModelWindowLoaded {
-        session: String,
-        model: String,
-        window: Option<u64>,
-    },
     TreeLoaded {
         session: String,
         entries: Vec<lh_core::api::session::MessageEntry>,
@@ -130,13 +126,14 @@ pub enum EngineMessage {
         entries: Vec<lh_core::api::session::PlanEntry>,
     },
     PlanWritten(Result<(), String>),
-    BtwDelta {
+    BtwReplied {
         session: String,
-        text: String,
+        reply: BtwReply,
     },
-    BtwFinished {
+    ContextMeasured {
         session: String,
-        result: Result<lh_core::api::session::SideAnswer, String>,
+        model: String,
+        usage: lh_core::api::session::ContextUsage,
     },
     ContextLoaded {
         session: String,
@@ -185,14 +182,7 @@ pub enum EngineMessage {
         session: String,
         result: Result<Box<lh_core::api::deep_research::DeepResearchOutcome>, String>,
     },
-    ReadOnlyLoaded {
-        session: String,
-        blocks: Vec<crate::transcript::Block>,
-        rewound_to_start: bool,
-        model: String,
-        as_child_view: bool,
-        generation: u64,
-    },
+    ReadOnlyLoaded(ReadOnlySession),
     TrustPrompt {
         name: String,
         summary: String,
@@ -207,16 +197,28 @@ pub enum EngineMessage {
     ExportFinished(Result<std::path::PathBuf, String>),
 }
 
+pub struct ReadOnlySession {
+    pub session: String,
+    pub branch: LoadedBranch,
+    pub model: String,
+    pub as_child_view: bool,
+    pub generation: u64,
+}
+
 pub struct RewoundTranscript {
-    pub blocks: Vec<crate::transcript::Block>,
-    pub rewound_to_start: bool,
+    pub branch: LoadedBranch,
     pub plan: Vec<lh_core::api::session::PlanEntry>,
+}
+
+pub enum BtwReply {
+    Text(String),
+    Restarted,
+    Finished(Result<lh_core::api::session::SideAnswer, String>),
 }
 
 pub struct SessionOpened {
     pub id: String,
     pub result: Result<crate::engine::SessionBridge, String>,
-    pub after: PendingSessionAction,
 }
 
 pub enum PendingSessionAction {

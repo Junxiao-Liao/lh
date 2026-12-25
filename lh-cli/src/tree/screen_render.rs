@@ -20,12 +20,15 @@ use crate::{
     },
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
-        ScreenRenderMetrics, ScrollZone, ScrollbarZone, display_width, glyphs,
+        ScreenRenderMetrics, ScrollZone, ScrollbarZone, display_width, filled_style, glyphs,
         register_action_bar_keys, render_action_bar_with_hits, render_chip_group_with_hits,
         render_input_line, render_screen_with_metrics_hits, render_section_box,
-        title_row_right_start, tr, tr_replace, wrap_line,
+        title_row_right_start, tr, tr_replace,
     },
 };
+
+const MIN_HEIGHT_WITH_PREVIEW: u16 = 12;
+const MAX_PREVIEW_HEIGHT: u16 = 7;
 
 pub struct TreeOverlayRender {
     pub input: Option<OverlayInputMetrics>,
@@ -94,7 +97,7 @@ pub fn draw_tree_screen(
     let input = draw_tree_search_box(frame, search_area, state, &query, theme, hit_map);
 
     let mut remaining_y = body.y.saturating_add(search_area.height);
-    let mut remaining_height = body.height.saturating_sub(search_area.height);
+    let remaining_height = body.height.saturating_sub(search_area.height);
     if remaining_height == 0 {
         return TreeOverlayRender {
             input,
@@ -102,31 +105,11 @@ pub fn draw_tree_screen(
         };
     }
 
-    let banner_height = draw_unavailable_banner(
-        frame,
-        Rect::new(body.x, remaining_y, body.width, remaining_height),
-        state,
-        theme,
-    );
-    remaining_y = remaining_y.saturating_add(banner_height);
-    remaining_height = remaining_height.saturating_sub(banner_height);
-    if remaining_height == 0 {
-        return TreeOverlayRender {
-            input,
-            screen: metrics,
-        };
-    }
-
-    let preview_lines = build_preview_lines(state, body.width as usize, theme);
-    let preview_candidate = (preview_lines.len() as u16 + 2)
-        .min(7)
-        .min(remaining_height / 3);
-    let preview_height =
-        if preview_lines.is_empty() || remaining_height < 10 || preview_candidate < 4 {
-            0
-        } else {
-            preview_candidate
-        };
+    let preview_height = if state.rows.is_empty() || remaining_height < MIN_HEIGHT_WITH_PREVIEW {
+        0
+    } else {
+        (remaining_height / 3).min(MAX_PREVIEW_HEIGHT)
+    };
     let list_height = remaining_height.saturating_sub(preview_height);
     draw_tree_list(
         frame,
@@ -138,7 +121,8 @@ pub fn draw_tree_screen(
     );
     remaining_y = remaining_y.saturating_add(list_height);
 
-    if preview_height >= 4 && remaining_y < body.y + body.height {
+    if preview_height > 0 {
+        let preview_lines = build_preview_lines(state, body.width as usize, theme);
         let preview_area = Rect::new(body.x, remaining_y, body.width, preview_height);
         draw_tree_preview(frame, preview_area, preview_lines, theme, hit_map);
     }
@@ -203,10 +187,7 @@ fn draw_tree_search_box(
                     " {} ",
                     tr_replace(strings::ACTIVE_FILTER, &[("%{query}", query)])
                 ),
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
+                filled_style(theme),
             ),
         ])
     };
@@ -223,50 +204,6 @@ fn draw_tree_search_box(
         HitTarget::InlineInput(input),
     );
     Some(input)
-}
-
-fn draw_unavailable_banner(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &TreeState,
-    theme: &Theme,
-) -> u16 {
-    let Some(reason) = state.selected_node().and_then(|node| match &node.rewind {
-        RewindAction::Unavailable(reason) => Some(tr(reason)),
-        _ => None,
-    }) else {
-        return 0;
-    };
-    let message = tr_replace(
-        strings::UNAVAILABLE_BANNER,
-        &[("{reason}", reason.as_str())],
-    );
-    let wrapped = wrap_line(&message, area.width.saturating_sub(2).max(1) as usize);
-    let banner_height = (wrapped.len() as u16).min(2).min(area.height);
-    let banner_lines: Vec<Line<'static>> = wrapped
-        .into_iter()
-        .take(banner_height as usize)
-        .enumerate()
-        .map(|(index, segment)| {
-            let prefix = if index == 0 {
-                Span::styled(
-                    format!("{} ", glyphs::WARN),
-                    Style::default().fg(theme.warning),
-                )
-            } else {
-                Span::raw("  ")
-            };
-            Line::from(vec![
-                prefix,
-                Span::styled(segment, Style::default().fg(theme.warning)),
-            ])
-        })
-        .collect();
-    frame.render_widget(
-        Paragraph::new(banner_lines),
-        Rect::new(area.x, area.y, area.width, banner_height),
-    );
-    banner_height
 }
 
 fn draw_tree_preview(
@@ -314,11 +251,13 @@ fn tree_hint_pairs(state: &TreeState) -> Vec<(&'static str, String)> {
         ];
     }
     let mut hints = Vec::new();
-    if !state.rows.is_empty() {
-        hints.push(("enter", tr(strings::HINT_REWIND)));
+    match state.selected_node().map(|node| &node.rewind) {
+        Some(RewindAction::EditUser { .. }) => {
+            hints.push(("enter", tr(strings::HINT_EDIT_AGAIN)));
+        }
+        Some(RewindAction::RewindTo(_)) => hints.push(("enter", tr(strings::HINT_CONTINUE))),
+        Some(RewindAction::Unavailable(_)) | None => {}
     }
-    hints.push(("tab", tr(strings::HINT_FILTER)));
-    hints.push(("/", tr(strings::HINT_SEARCH)));
     let esc_label = if state.search_editor.text().is_empty() {
         tr(strings::HINT_CLOSE)
     } else {

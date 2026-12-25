@@ -63,6 +63,7 @@ impl From<UsageTotals> for UsageSummary {
             totals.turn,
             totals.side,
             totals.summary,
+            totals.child,
             totals.deep_research,
         ];
         let reasoning = kinds
@@ -145,6 +146,8 @@ pub(super) enum ExecJsonlEvent {
         operation: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         outcome: Option<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i32>,
         execution_location: &'static str,
         #[serde(skip_serializing_if = "Option::is_none")]
         bounded_output: Option<String>,

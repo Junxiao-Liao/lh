@@ -47,6 +47,28 @@ impl SpecialFileKind {
     }
 }
 
+impl FileStat {
+    pub(crate) fn why_not_a_file(&self, shown_path: &str) -> Option<String> {
+        match self {
+            Self::Directory => {
+                Some(t!(super::super::strings::IS_DIRECTORY, path = shown_path).to_string())
+            }
+            Self::SpecialFile { kind } => Some(
+                t!(
+                    super::super::strings::SPECIAL_FILE,
+                    path = shown_path,
+                    kind = kind.as_str()
+                )
+                .to_string(),
+            ),
+            Self::RegularFile
+            | Self::NotFound
+            | Self::BrokenSymlink { .. }
+            | Self::PermissionDenied => None,
+        }
+    }
+}
+
 #[async_trait::async_trait]
 pub(crate) trait FileAccess: Send + Sync {
     fn location(&self) -> ExecutionLocation;

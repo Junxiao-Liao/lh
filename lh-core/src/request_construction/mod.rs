@@ -9,7 +9,9 @@ mod skills_section;
 mod strings;
 mod system_sections;
 
-pub use context_report::{ContextReport, ContextSection, ContextSectionKind, UsageBaseline};
+pub use context_report::{
+    ContextReport, ContextSection, ContextSectionKind, ContextUsage, UsageBaseline,
+};
 pub(crate) use context_report::{ContextReportInput, assemble_context_report};
 pub(crate) use conversation::conversation_messages;
 pub use error::RequestConstructionError;

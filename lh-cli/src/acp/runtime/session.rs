@@ -257,7 +257,9 @@ impl AcpSession {
                 SlashDisposition::Handled { output } => {
                     Ok(PromptRunOutcome::CommandOutput { text: output })
                 }
-                SlashDisposition::Failed { message } => Err(Error::invalid_params().data(message)),
+                SlashDisposition::Failed { message } => {
+                    Err(Error::new(Error::invalid_params().code, message.clone()).data(message))
+                }
                 SlashDisposition::ForwardPrompt { text } => {
                     Box::pin(self.execute_model_turn(&text)).await
                 }

@@ -85,7 +85,7 @@ fn custom_provider_created(
             .to_string();
             state.set_toast(notice.clone(), ToastKind::Success);
             if let Some(session) = state.active_session_mut() {
-                session.transcript.push_local_system(notice.clone());
+                session.transcript.push_message(notice.clone());
             }
             let mut effects = vec![Effect::ReloadExtensions];
             apply_login_continuation(state, continuation, Some(notice), &mut effects);

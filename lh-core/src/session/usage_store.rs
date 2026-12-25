@@ -22,6 +22,7 @@ pub(crate) struct RequestUsage {
     pub created_at: TimestampMs,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct UsageRecord<'a> {
     pub kind: RequestKind,
     pub model: &'a str,

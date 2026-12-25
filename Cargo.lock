@@ -3604,6 +3604,7 @@ dependencies = [
  "futures-util",
  "hex",
  "ignore",
+ "jiff 1.0.2",
  "lh-core",
  "nix 0.31.3",
  "nucleo-matcher",

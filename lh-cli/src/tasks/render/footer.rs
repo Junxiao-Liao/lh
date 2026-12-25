@@ -1,6 +1,4 @@
-use lh_core::api::session::{
-    ChildDisposition, ChildSummary, TaskDisposition, TaskState, TaskSummary,
-};
+use lh_core::api::session::{ChildSummary, TaskSummary};
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -10,120 +8,18 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{
     focused_footer::{FooterActionHit, append_focused_footer, detail_rows},
-    status_color,
+    row::{TaskRow, TaskRowView},
 };
 use crate::{
     tasks::{
         FooterState,
-        child_actions::can_resume,
-        strings::{HEADER, HEADER_MORE, RESUMABLE_BADGE},
+        strings::{HEADER, HEADER_MORE},
     },
     theme::Theme,
-    ui::{
-        glyphs::{
-            BACKGROUND, EMPTY_GUTTER, FAIL, FOCUS_GUTTER, HAIRLINE, INFO, INTERRUPTED, OK, QUEUED,
-            SPINNER_FRAMES,
-        },
-        truncate_ellipsis,
-    },
+    ui::{glyphs::HAIRLINE, truncate_ellipsis},
 };
 
 const MIN_FOCUSED_HEIGHT: usize = 3;
-
-struct TaskRowSpec<'a> {
-    selected: bool,
-    state: TaskState,
-    state_label: &'a str,
-    prefix_tag: Option<&'a str>,
-    label: &'a str,
-    width: usize,
-    tick: u64,
-    background: bool,
-}
-
-fn status_glyph(state: TaskState, tick: u64, background: bool) -> &'static str {
-    match state {
-        TaskState::Running if background => BACKGROUND,
-        TaskState::Running => SPINNER_FRAMES
-            .get((tick as usize / 2) % SPINNER_FRAMES.len())
-            .copied()
-            .unwrap_or("⠋"),
-        TaskState::Queued => QUEUED,
-        TaskState::Completed => OK,
-        TaskState::Failed => FAIL,
-        TaskState::Interrupted => INTERRUPTED,
-        TaskState::Unknown => INFO,
-    }
-}
-
-fn render_task_row(spec: &TaskRowSpec<'_>, theme: &Theme) -> Line<'static> {
-    let color = status_color(spec.state, theme);
-    let glyph = status_glyph(spec.state, spec.tick, spec.background);
-    let marker = if spec.selected {
-        FOCUS_GUTTER
-    } else {
-        EMPTY_GUTTER
-    };
-    let marker_style = if spec.selected {
-        Style::default()
-            .fg(theme.accent)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default()
-    };
-    let glyph_style = Style::default().fg(color).add_modifier(Modifier::BOLD);
-    let label_style = if spec.selected {
-        Style::default()
-            .fg(theme.text_strong)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(theme.text)
-    };
-
-    let state_w = spec.state_label.width();
-    let tag_text = spec.prefix_tag.map_or_default(|tag| format!("{tag}  "));
-    let fixed_w = marker.width() + glyph.width() + 1 + tag_text.width() + 2 + state_w;
-    let label_budget = spec.width.saturating_sub(fixed_w).max(1);
-    let fitted_label = truncate_ellipsis(spec.label, label_budget);
-    let fitted_label_width = fitted_label.width();
-    let tag_width = tag_text.width();
-
-    let mut spans = vec![
-        Span::styled(marker, marker_style),
-        Span::styled(format!("{glyph} "), glyph_style),
-    ];
-    if !tag_text.is_empty() {
-        spans.push(Span::styled(
-            tag_text,
-            Style::default().fg(theme.text_faint),
-        ));
-    }
-    spans.push(Span::styled(fitted_label, label_style));
-    spans.push(Span::raw("  "));
-    spans.push(Span::styled(
-        spec.state_label.to_owned(),
-        Style::default().fg(status_color(spec.state, theme)),
-    ));
-    let used_width =
-        marker.width() + glyph.width() + 1 + tag_width + fitted_label_width + 2 + state_w;
-    let padding = spec.width.saturating_sub(used_width);
-    if padding > 0 {
-        spans.push(Span::styled(
-            " ".repeat(padding),
-            if spec.selected {
-                Style::default().bg(theme.row_focus_bg)
-            } else {
-                Style::default()
-            },
-        ));
-    }
-    if spec.selected && theme.row_focus_bg != ratatui::style::Color::Reset {
-        for span in &mut spans {
-            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
-        }
-    }
-    Line::from(spans)
-}
 
 pub struct RenderedFooter {
     pub lines: Vec<Line<'static>>,
@@ -207,80 +103,30 @@ fn render_visible_items(
     theme: &Theme,
     tick: u64,
 ) -> (Vec<(usize, usize)>, Vec<Line<'static>>) {
-    let mut visible_items = Vec::new();
-    for (index, task) in spec
-        .tasks
-        .iter()
+    dock_rows(spec.tasks, spec.children)
         .enumerate()
         .skip(start)
         .take(visible_count)
-    {
-        let selected = spec.footer.focused && index == spec.footer.selection;
-        visible_items.push((
-            index,
-            render_task_row(
-                &TaskRowSpec {
-                    selected,
-                    state: task.state,
-                    state_label: task.state.as_str(),
-                    prefix_tag: None,
-                    label: &task.label,
-                    width: row_width,
-                    tick,
-                    background: matches!(task.disposition, TaskDisposition::Background),
-                },
-                theme,
-            ),
-        ));
-    }
-    let child_start = start.saturating_sub(spec.tasks.len());
-    let child_end = start
-        .saturating_add(visible_count)
-        .saturating_sub(spec.tasks.len())
-        .min(spec.children.len());
-    for (child_index, child) in spec
-        .children
-        .iter()
         .enumerate()
-        .skip(child_start)
-        .take(child_end.saturating_sub(child_start))
-    {
-        let index = spec.tasks.len() + child_index;
-        let selected = spec.footer.focused && index == spec.footer.selection;
-        let tag = if child.attempt > 1 {
-            format!("{} #{}", child.agent, child.attempt)
-        } else {
-            child.agent.clone()
-        };
-        let state_label = if can_resume(child) {
-            format!("{} ({})", child.state.as_str(), t!(RESUMABLE_BADGE))
-        } else {
-            child.state.as_str().to_owned()
-        };
-        visible_items.push((
-            index,
-            render_task_row(
-                &TaskRowSpec {
-                    selected,
-                    state: child.state,
-                    state_label: &state_label,
-                    prefix_tag: Some(&tag),
-                    label: &child.label,
-                    width: row_width,
-                    tick,
-                    background: matches!(child.disposition, ChildDisposition::Background),
-                },
-                theme,
-            ),
-        ));
-    }
-    let rows = visible_items
+        .map(|(row, (index, item))| {
+            let view = TaskRowView {
+                selected: spec.footer.focused && index == spec.footer.selection,
+                width: row_width,
+                tick,
+            };
+            ((row, index), item.render(&view, theme))
+        })
+        .unzip()
+}
+
+pub(super) fn dock_rows(
+    tasks: &[TaskSummary],
+    children: &[ChildSummary],
+) -> impl Iterator<Item = TaskRow> {
+    tasks
         .iter()
-        .enumerate()
-        .map(|(row, (index, _))| (row, *index))
-        .collect();
-    let lines = visible_items.into_iter().map(|(_, line)| line).collect();
-    (rows, lines)
+        .map(TaskRow::from)
+        .chain(children.iter().map(TaskRow::from))
 }
 
 fn footer_header_line(

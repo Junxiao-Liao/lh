@@ -1,8 +1,4 @@
-use crate::{
-    theme::Theme,
-    transcript::{block::ToolStatus, markdown::display_width},
-    ui::glyphs,
-};
+use crate::{diff, transcript::markdown::display_width};
 
 pub(super) fn str_field<'a>(
     object: &'a serde_json::Map<String, serde_json::Value>,
@@ -10,6 +6,26 @@ pub(super) fn str_field<'a>(
 ) -> Option<&'a str> {
     keys.iter()
         .find_map(|key| object.get(*key).and_then(serde_json::Value::as_str))
+}
+
+pub(super) fn written_paths(object: &serde_json::Map<String, serde_json::Value>) -> String {
+    let files = object.get("files").and_then(serde_json::Value::as_array);
+    if let Some(files) = files {
+        return files
+            .iter()
+            .filter_map(|file| file.get("path").and_then(serde_json::Value::as_str))
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
+    if let Some(diff) = str_field(object, &["diff"]) {
+        return diff::parse(diff)
+            .files
+            .into_iter()
+            .map(|file| file.path)
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
+    first_line_trimmed(str_field(object, &["path", "file_path", "input"]).unwrap_or_default())
 }
 
 pub(super) fn first_line_trimmed(text: &str) -> String {
@@ -34,28 +50,6 @@ pub(super) fn truncate_with_ellipsis(text: &str, width: usize) -> String {
         return format!("{text}…");
     }
     truncate(text, width)
-}
-
-pub(super) fn status_glyph(
-    status: ToolStatus,
-    theme: &Theme,
-    tick: u64,
-) -> (&'static str, ratatui::style::Color) {
-    match status {
-        ToolStatus::Running => (
-            glyphs::SPINNER_FRAMES
-                .get((tick as usize / 2) % glyphs::SPINNER_FRAMES.len())
-                .copied()
-                .unwrap_or("⠋"),
-            theme.accent,
-        ),
-        ToolStatus::Background => (glyphs::BACKGROUND, theme.text_muted),
-        ToolStatus::Completed => (glyphs::OK, theme.success),
-        ToolStatus::Failed => (glyphs::FAIL, theme.error),
-        ToolStatus::Rejected => (glyphs::FAIL, theme.warning),
-        ToolStatus::Interrupted => (glyphs::INTERRUPTED, theme.warning),
-        ToolStatus::Unknown => (glyphs::INFO, theme.text_muted),
-    }
 }
 
 pub(super) fn format_duration(duration_ms: u64) -> String {

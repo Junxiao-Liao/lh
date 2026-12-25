@@ -1,9 +1,11 @@
+use std::path::Path;
+
 use rust_i18n::t;
 
 use lh_core::api::extensions::{TrustRecord, TrustStore};
-use lh_core::api::tools::{
-    GrantColumns, GrantId, GrantKind, ProjectGrantStore, SessionGrants, StoredGrantScope,
-};
+use lh_core::api::tools::{GrantId, GrantRow, ProjectGrantStore, SessionGrants, StoredGrantScope};
+
+use crate::approval::describe_always;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GrantTarget {
@@ -29,14 +31,14 @@ pub async fn load_grants(
     project: &ProjectGrantStore,
     trust: &TrustStore,
     session: &SessionGrants,
+    workspace_root: &Path,
 ) -> Vec<GrantEntry> {
-    let mut entries = load_project_grants(project, trust).await;
+    let mut entries = load_project_grants(project, trust, workspace_root).await;
     if let Ok(rows) = session.grants().await {
-        entries.extend(rows.into_iter().map(|row| GrantEntry {
-            target: GrantTarget::Grant(row.id),
-            scope: StoredGrantScope::Session,
-            label: grant_label(&row.columns),
-        }));
+        entries.extend(
+            rows.iter()
+                .map(|row| grant_entry(row, StoredGrantScope::Session, workspace_root)),
+        );
     }
     entries
 }
@@ -44,14 +46,14 @@ pub async fn load_grants(
 pub async fn load_project_grants(
     project: &ProjectGrantStore,
     trust: &TrustStore,
+    workspace_root: &Path,
 ) -> Vec<GrantEntry> {
     let mut entries = Vec::new();
     if let Ok(rows) = project.grants().await {
-        entries.extend(rows.into_iter().map(|row| GrantEntry {
-            target: GrantTarget::Grant(row.id),
-            scope: StoredGrantScope::Project,
-            label: grant_label(&row.columns),
-        }));
+        entries.extend(
+            rows.iter()
+                .map(|row| grant_entry(row, StoredGrantScope::Project, workspace_root)),
+        );
     }
     if let Ok(records) = trust.list().await {
         entries.extend(records.into_iter().map(|record| GrantEntry {
@@ -95,60 +97,14 @@ pub(super) fn trust_label(record: &TrustRecord) -> String {
     .to_string()
 }
 
-pub fn grant_label(columns: &GrantColumns) -> String {
-    match columns.kind {
-        GrantKind::Command => {
-            let program = columns.program.as_deref().unwrap_or("").trim();
-            let prefix = columns.argument_prefix.as_deref().unwrap_or("").trim();
-            let path = columns.path_scope.as_deref().unwrap_or("").trim();
-            let mut label = t!(super::strings::GRANT_COMMAND, program = program).to_string();
-            if !prefix.is_empty() {
-                label.push(' ');
-                label.push_str(prefix);
-            }
-            if !path.is_empty() {
-                label.push_str(&format!(" ({path})"));
-            }
-            label
-        }
-        GrantKind::Path => t!(
-            super::strings::GRANT_PATH,
-            path = columns.path_scope.as_deref().unwrap_or("")
-        )
-        .to_string(),
-        GrantKind::PathWrite => t!(
-            super::strings::GRANT_PATH_WRITE,
-            path = columns.path_scope.as_deref().unwrap_or("")
-        )
-        .to_string(),
-        GrantKind::Egress => t!(
-            super::strings::GRANT_EGRESS,
-            host = columns.host.as_deref().unwrap_or("")
-        )
-        .to_string(),
-        GrantKind::SubagentModel => t!(
-            super::strings::GRANT_SUBAGENT_MODEL,
-            agent = columns.agent.as_deref().unwrap_or(""),
-            model = columns.model.as_deref().unwrap_or("")
-        )
-        .to_string(),
-        GrantKind::SubagentWrite => t!(
-            super::strings::GRANT_SUBAGENT_WRITE,
-            agent = columns.agent.as_deref().unwrap_or(""),
-            revision = columns.revision.as_deref().unwrap_or("")
-        )
-        .to_string(),
-        GrantKind::DynamicWorkflowScript => t!(
-            super::strings::GRANT_WORKFLOW_SCRIPT,
-            digest = columns.digest.as_deref().unwrap_or("")
-        )
-        .to_string(),
-        GrantKind::DynamicWorkflowFanout => t!(super::strings::GRANT_WORKFLOW_FANOUT).to_string(),
-        GrantKind::McpToolCall => t!(
-            super::strings::GRANT_MCP_TOOL,
-            server = columns.host.as_deref().unwrap_or(""),
-            tool = columns.program.as_deref().unwrap_or("")
-        )
-        .to_string(),
+fn grant_entry(row: &GrantRow, scope: StoredGrantScope, workspace_root: &Path) -> GrantEntry {
+    let label = row.key().map_or_else(
+        || t!(super::strings::GRANT_UNREADABLE).to_string(),
+        |key| describe_always(&key, workspace_root),
+    );
+    GrantEntry {
+        target: GrantTarget::Grant(row.id),
+        scope,
+        label,
     }
 }

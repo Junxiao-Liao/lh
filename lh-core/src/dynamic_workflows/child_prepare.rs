@@ -136,7 +136,7 @@ pub(super) async fn prepare_child(
             &SpawnApprovalRequest {
                 configuration: &configuration,
                 agent,
-                task_label: &label,
+                task: prompt,
                 providers: &state.providers,
                 catalog: &state.catalog,
             },

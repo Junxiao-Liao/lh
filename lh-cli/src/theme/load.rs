@@ -4,6 +4,7 @@ use std::{
 };
 
 use super::{builtin, file::parse_theme, tokens::Theme};
+use crate::terminal::colors_unwanted;
 
 pub fn themes_directory(workspace_root: &Path) -> PathBuf {
     lh_core::api::project_state::project_themes_directory(workspace_root)
@@ -58,6 +59,7 @@ pub fn load_theme(workspace_root: &Path, name: &str) -> Result<Theme, String> {
 
 pub fn active_theme(workspace_root: &Path, configured: &str) -> (Theme, Option<String>) {
     match load_theme(workspace_root, configured) {
+        Ok(theme) if colors_unwanted() => (theme.without_backgrounds(), None),
         Ok(theme) => (theme, None),
         Err(error) => (builtin::default_theme(), Some(error)),
     }

@@ -3,22 +3,15 @@ use crate::{entry_tree::EntryOrdinal, provider::Usage, session_plan::PlanEntry, 
 use super::{
     child::ChildSummary, deep_research::DeepResearchSummary,
     dynamic_workflow::DynamicWorkflowSummary, request_kind::RequestKind, task::TaskState,
-    task::TaskSummary,
+    task::TaskSummary, tool_outcome::ToolOutcome,
 };
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ToolOutcome {
-    Completed,
-    Running,
-    Failed,
-    Rejected,
-    Interrupted,
-    Unknown,
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SessionEvent {
     TurnStarted,
+    InputsDelivered {
+        texts: Vec<String>,
+    },
     RequestCompleted {
         kind: RequestKind,
         usage: Option<Usage>,
@@ -30,6 +23,7 @@ pub enum SessionEvent {
     CompactionFailed {
         message: String,
     },
+    AssistantAnswerRestarted,
     AssistantTextDelta {
         delta: String,
     },

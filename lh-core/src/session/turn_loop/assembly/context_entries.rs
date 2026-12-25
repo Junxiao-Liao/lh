@@ -21,6 +21,20 @@ pub(in crate::session::turn_loop) async fn context_entries(
     Ok(entries)
 }
 
+pub(in crate::session::turn_loop) async fn active_context_entries(
+    engine: &SessionEngine,
+) -> Result<Arc<Vec<MessageEntry>>, TurnLoopError> {
+    let leaf = engine
+        .entry_tree
+        .active_leaf()
+        .await
+        .map_err(TurnLoopError::EntryTree)?;
+    match leaf {
+        Some(leaf) => context_entries(engine, leaf).await,
+        None => Ok(Arc::default()),
+    }
+}
+
 pub(in crate::session::turn_loop) async fn record_context_start(
     engine: &SessionEngine,
     leaf: EntryOrdinal,

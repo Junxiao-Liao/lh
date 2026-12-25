@@ -4,15 +4,21 @@ mod model_step;
 mod tool_batch;
 mod usage;
 
+use rust_i18n::t;
+
 use crate::{
-    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, text_payload},
+    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text, text_payload},
     input_admission::ClaimedInput,
-    provider::ModelResponse,
+    provider::{FinishReason, ModelResponse},
     session::{
         ensure_title,
         turn_loop::{
-            completed_turn::CompletedTurn, context_entries::record_context_start,
-            engine::SessionEngine, error::TurnLoopError, subtask,
+            completed_turn::CompletedTurn,
+            context_entries::record_context_start,
+            engine::SessionEngine,
+            error::TurnLoopError,
+            strings::{ANSWER_HIT_OUTPUT_LIMIT, ANSWER_STOPPED_BY_PROVIDER},
+            subtask,
             system_prefix::check_prefix_sources_again,
         },
     },
@@ -28,7 +34,7 @@ use self::{
     usage::record_turn_usage_best_effort,
 };
 
-pub(in crate::session::turn_loop) use usage::{UsageRecordInput, record_usage_best_effort};
+pub(in crate::session::turn_loop) use usage::record_usage_best_effort;
 
 pub(in crate::session::turn_loop) async fn rebuild_memory(engine: &SessionEngine) {
     if let Err(error) = engine.memory.rebuild().await {
@@ -59,6 +65,7 @@ pub(in crate::session::turn_loop) async fn run_turn(
     if engine.child_prompt.is_none() {
         engine.events.emit(SessionEvent::TurnStarted);
     }
+    announce_delivery(engine, &claimed);
     let mut user_entries: Vec<MessageEntry> =
         claimed.iter().map(|input| input.entry.clone()).collect();
     for entry in &user_entries {
@@ -102,6 +109,7 @@ async fn complete_final_turn(
         text,
         usage,
         reasoning,
+        finish_reason,
         ..
     } = response;
     let text = text.unwrap_or_default();
@@ -110,6 +118,9 @@ async fn complete_final_turn(
     let Some(assistant_entry) = assistant_entry else {
         return Ok(None);
     };
+    if let Some(message) = finish_reason.as_ref().and_then(early_end_message) {
+        engine.events.emit(SessionEvent::SystemNotice { message });
+    }
     record_turn_usage_best_effort(
         engine,
         &request_model,
@@ -144,6 +155,25 @@ async fn complete_final_turn(
         assistant_entry,
         boundary_entry,
     }))
+}
+
+fn announce_delivery(engine: &SessionEngine, claimed: &[ClaimedInput]) {
+    if claimed.is_empty() {
+        return;
+    }
+    let texts = claimed
+        .iter()
+        .filter_map(|input| entry_text(&input.entry).ok())
+        .collect();
+    engine.events.emit(SessionEvent::InputsDelivered { texts });
+}
+
+fn early_end_message(reason: &FinishReason) -> Option<String> {
+    match reason {
+        FinishReason::Length => Some(t!(ANSWER_HIT_OUTPUT_LIMIT).to_string()),
+        FinishReason::ContentFilter => Some(t!(ANSWER_STOPPED_BY_PROVIDER).to_string()),
+        FinishReason::Stop | FinishReason::ToolCalls | FinishReason::Other(_) => None,
+    }
 }
 
 async fn run_tool_step(
@@ -203,6 +233,7 @@ async fn run_tool_step(
         .claim_pending_inputs(now())
         .await
         .map_err(TurnLoopError::InputAdmission)?;
+    announce_delivery(engine, &claimed_at_step);
     for input in claimed_at_step {
         engine.context_cache.push_entry(input.entry.clone());
         leaf = input.entry.ordinal;

@@ -18,7 +18,7 @@ use crate::{
     session_events::{EventSink, TaskDisposition, TaskId, TaskState, TaskSummary},
     store::{SessionDatabase, TimestampMs},
     tools::{
-        BashExecutor, ExecutionLocation, OwnedBashRequest, TaskControl,
+        BashExecutor, ExecutionLocation, OwnedBashRequest, RawExit, TaskControl,
         results::{
             ByteCount, OutputFile, OutputFileId, OutputFileReference, OutputFiles, OutputRecorder,
         },
@@ -26,7 +26,7 @@ use crate::{
 };
 
 use super::{
-    error::BackgroundTaskError, keys::BackgroundStallSecondsKey, notification, stall,
+    completion, error::BackgroundTaskError, keys::BackgroundStallSecondsKey, notification, stall,
     store::TaskStore, watchdog,
 };
 
@@ -36,6 +36,12 @@ pub(crate) fn current_timestamp() -> TimestampMs {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |duration| duration.as_millis() as i64),
     )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TaskStop {
+    ByUser,
+    WithSession,
 }
 
 pub(crate) struct LiveTask {
@@ -48,7 +54,7 @@ pub(crate) struct LiveTask {
     pub(crate) output_file_id: Option<OutputFileId>,
     pub(crate) output_path: Option<String>,
     pub(crate) foreground: bool,
-    pub(crate) terminating: bool,
+    pub(crate) stop: Option<TaskStop>,
     pub(crate) stall_notified: bool,
 }
 
@@ -270,7 +276,7 @@ impl TaskRegistry {
                 if !permanent && !entry.foreground {
                     continue;
                 }
-                entry.terminating = true;
+                entry.stop = Some(TaskStop::WithSession);
                 if let Some(control) = &entry.control {
                     control.kill();
                 }
@@ -285,6 +291,31 @@ impl TaskRegistry {
                 .store
                 .set_state(&task_id, TaskState::Interrupted, None, None, Some(now))
                 .await;
+        }
+    }
+
+    pub async fn stop_for_user(self: &Arc<Self>, task_id: &TaskId) {
+        let waits_for_a_slot = {
+            let mut live = self
+                .live
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(entry) = live.get_mut(task_id) else {
+                return;
+            };
+            entry.stop = Some(TaskStop::ByUser);
+            if let Some(control) = &entry.control {
+                control.kill();
+            }
+            entry.pending.take().is_some()
+        };
+        if waits_for_a_slot {
+            completion::finish(
+                Arc::clone(self),
+                task_id.clone(),
+                completion::run_without_output(RawExit::Interrupted { started: false }),
+            )
+            .await;
         }
     }
 

@@ -6,8 +6,8 @@ use super::file_results::{FileWrite, ImageRecord, ServedFile};
 use super::output_files::OutputFileId;
 use super::task_report::TaskReport;
 use crate::project_state::ProjectStatePaths;
-use crate::provider::ToolCall;
 use crate::tools::approval::ExecutionLocation;
+use crate::{provider::ToolCall, session_events::ToolOutcome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -153,6 +153,22 @@ impl ToolResult {
         Self {
             bounded_output: Some(output),
             ..self
+        }
+    }
+
+    pub fn outcome(&self) -> ToolOutcome {
+        match (self.termination, self.exit_code) {
+            (Some(Termination::Interrupted), _) => ToolOutcome::Interrupted,
+            (Some(Termination::TimedOut { seconds }), _) => ToolOutcome::TimedOut { seconds },
+            (Some(Termination::Signaled { signal }), _) => ToolOutcome::Signaled { signal },
+            (None, Some(code)) => ToolOutcome::Exited { code },
+            (None, None) => match self.execution_outcome {
+                ExecutionOutcome::Completed => ToolOutcome::Completed,
+                ExecutionOutcome::Running => ToolOutcome::Running,
+                ExecutionOutcome::Failed => ToolOutcome::Failed,
+                ExecutionOutcome::Rejected => ToolOutcome::Rejected,
+                ExecutionOutcome::Unknown => ToolOutcome::Unknown,
+            },
         }
     }
 

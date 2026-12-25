@@ -16,7 +16,8 @@ use crate::{
     commands,
     keymap::Action,
     tasks::{can_cancel, can_resume},
-    terminal::{Input, Key, MouseAction},
+    terminal::{Input, Key},
+    user_requests,
 };
 
 const DOUBLE_ESC_WINDOW_MS: u64 = 500;
@@ -35,34 +36,16 @@ pub(crate) fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
             if state.has_overlay() {
                 return overlay_input::handle_overlay_paste(state, &text);
             }
+            if user_requests::paste_into_request(state, &text) {
+                return Vec::new();
+            }
             if let Some(session) = state.active_session_mut() {
                 session.composer.paste(&text);
                 return sync_inline_menu(state);
             }
             Vec::new()
         }
-        Input::Mouse(mouse) => {
-            if state.has_overlay() {
-                return overlay_input::handle_overlay_mouse(state, mouse.action);
-            }
-            match mouse.action {
-                MouseAction::ScrollUp => {
-                    if let Some(session) = state.active_session_mut() {
-                        session.transcript.scroll_up(3);
-                    }
-                    Vec::new()
-                }
-                MouseAction::ScrollDown => {
-                    if let Some(session) = state.active_session_mut() {
-                        session.transcript.scroll_down(3);
-                    }
-                    Vec::new()
-                }
-                MouseAction::Down | MouseAction::Drag | MouseAction::Up | MouseAction::Move => {
-                    Vec::new()
-                }
-            }
-        }
+        Input::Mouse(_) => Vec::new(),
         Input::Key(key) => {
             if key != Key::Esc {
                 state.last_empty_esc_ms = None;
@@ -71,10 +54,10 @@ pub(crate) fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
                 state.last_ctrl_c_ms = None;
             }
             if state.has_overlay() {
-                overlay_input::handle_overlay(state, key)
-            } else {
-                handle_composer(state, key)
+                return overlay_input::handle_overlay(state, key);
             }
+            user_requests::handle_request_key(state, key)
+                .unwrap_or_else(|| handle_composer(state, key))
         }
     }
 }
@@ -194,21 +177,28 @@ fn handle_footer_key(state: &mut AppState, key: Key, count: usize) -> Option<Vec
             }
             Some(resume.into_iter().collect())
         }
-        Key::Char('x') => Some(
-            selected_child(state)
-                .filter(|child| can_cancel(child))
-                .map(|child| Effect::CancelChild {
-                    session: state.active_id.clone(),
-                    child_id: child.child_id.clone(),
-                })
-                .into_iter()
-                .collect(),
-        ),
+        Key::Char('x') => Some(cancel_selected(state).into_iter().collect()),
         _ => {
             state.footer.exit();
             None
         }
     }
+}
+
+fn cancel_selected(state: &AppState) -> Option<Effect> {
+    let session = state.active_session()?;
+    if let Some(task) = session.tasks.get(state.footer.selection) {
+        return Some(Effect::StopBackgroundCommand {
+            session: session.id.clone(),
+            task_id: task.task_id.clone(),
+        });
+    }
+    selected_child(state)
+        .filter(|child| can_cancel(child))
+        .map(|child| Effect::CancelChild {
+            session: session.id.clone(),
+            child_id: child.child_id.clone(),
+        })
 }
 
 fn selected_child(state: &AppState) -> Option<&ChildSummary> {
@@ -227,9 +217,7 @@ fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
         }
         return Vec::new();
     }
-    let running = state.active_session().is_some_and(|session| {
-        session.running_turn || session.turn_started_ms.is_some() || session.active_slash_runs > 0
-    });
+    let running = state.active_session().is_some_and(SessionState::is_working);
     if running {
         let now = crate::engine::now_ms().0.max(0) as u64;
         if state
@@ -279,9 +267,7 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
         state.last_empty_esc_ms = None;
         return Vec::new();
     }
-    let running = state.active_session().is_some_and(|session| {
-        session.running_turn || session.turn_started_ms.is_some() || session.active_slash_runs > 0
-    });
+    let running = state.active_session().is_some_and(SessionState::is_working);
     if running {
         let session = state.active_id.clone();
         state.set_toast(t!("app.interrupting"), ToastKind::Info);
@@ -304,7 +290,7 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
     state.last_empty_esc_ms = Some(now);
     if state
         .active_session()
-        .is_some_and(|session| !session.transcript.is_empty())
+        .is_some_and(|session| !session.transcript.is_empty() && !session.read_only)
     {
         state.set_toast(t!("app.esc_rewind_hint"), ToastKind::Info);
     }
@@ -376,7 +362,6 @@ pub fn submit_composer(state: &mut AppState) -> Vec<Effect> {
         return execute_command_with_typed(state, &invocation.name, &args, Some(&typed));
     }
     if session.read_only {
-        session.composer.clear();
         state.set_toast(t!("app.read_only_send"), ToastKind::Warning);
         return Vec::new();
     }
@@ -394,25 +379,12 @@ pub(crate) fn queue_user_prompt_for_session(
     let Some(session_state) = state.sessions.get_mut(session) else {
         return Vec::new();
     };
-    let is_first_prompt = !session_state.transcript.has_user_message();
-    session_state.queued += 1;
-    session_state.transcript.push_user(text.clone());
-    if is_first_prompt {
-        session_state.title = make_session_title(title_text);
+    session_state.send_prompt(text.clone());
+    if session_state.title.is_empty() {
+        session_state.title = crate::sessions::title_line(title_text);
     }
     vec![Effect::Submit {
         session: session.to_owned(),
         text,
     }]
-}
-
-pub(crate) fn make_session_title(text: &str) -> String {
-    let display = crate::skills::display_text(text);
-    let first_line = display.lines().next().unwrap_or("").trim();
-    if first_line.chars().count() <= 32 {
-        first_line.to_owned()
-    } else {
-        let prefix: String = first_line.chars().take(31).collect();
-        format!("{prefix}…")
-    }
 }

@@ -1,8 +1,11 @@
 mod answerer;
+mod content;
+mod hidden_characters;
 mod render;
 mod strings;
 mod view;
 
-pub use answerer::{ApprovalChannel, ApprovalRequest, InteractiveAnswerer};
-pub use render::{action_hints, render_pinned_choices, render_scrollable_panels};
+pub use answerer::{ApprovalChannel, ApprovalRequest, InteractiveAnswerer, always_key};
+pub use content::{ActionContent, ActionDetails, describe_action, describe_always};
+pub use render::{ApprovalDockSpec, approval_dock_height, draw_approval_dock};
 pub use view::ApprovalView;

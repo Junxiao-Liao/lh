@@ -216,7 +216,7 @@ fn quitting_with_a_running_background_child_is_reported_when_the_session_continu
     pty.write("delegate\r").unwrap();
     server.wait_for_requests(3, Duration::from_secs(8));
     pty.write("\x1b").unwrap();
-    wait_for(&mut pty, "turn interrupted");
+    wait_for(&mut pty, "│ interrupted");
     pty.write("\x03").unwrap();
     pty.write("\x03").unwrap();
     pty.wait_for_exit(Duration::from_secs(8)).unwrap();

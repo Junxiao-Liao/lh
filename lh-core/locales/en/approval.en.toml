@@ -1,6 +1,6 @@
 "approval.review_unavailable" = "the reviewer is unavailable; the action was not run"
 "approval.answer_unavailable" = "no user answer is available; the action was not run"
-"approval.rejected_with_reason" = "the user rejected the action: %{reason}"
+"approval.rejected_by_user" = "the user rejected the action"
 "approval.grant_unavailable" = "this action cannot be granted forever; the action was not run"
 "approval.grant_store_unavailable" = "the grant store is unavailable; the action was not run"
 "approval.audit_unavailable" = "the approval decision could not be recorded; the action was not run"

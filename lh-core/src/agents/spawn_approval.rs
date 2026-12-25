@@ -52,7 +52,7 @@ pub(crate) struct SpawnApprover<'a> {
 pub(crate) struct SpawnApprovalRequest<'a> {
     pub configuration: &'a Configuration,
     pub agent: &'a AgentDefinition,
-    pub task_label: &'a str,
+    pub task: &'a str,
     pub providers: &'a ProviderSet,
     pub catalog: &'a CatalogStore,
 }
@@ -75,7 +75,7 @@ impl SpawnApprover<'_> {
         let SpawnApprovalRequest {
             configuration,
             agent,
-            task_label,
+            task,
             providers,
             catalog,
         } = *request;
@@ -101,7 +101,7 @@ impl SpawnApprover<'_> {
         if agent.access == crate::session_events::ChildAccess::Write {
             let action = Action::SubagentWrite(SubagentWriteAction {
                 agent: agent.name.to_owned(),
-                task_label: task_label.to_owned(),
+                task: task.to_owned(),
                 policy_revision: POLICY_REVISION.to_owned(),
             });
             self.authorize_action(&action).await?;
@@ -110,7 +110,7 @@ impl SpawnApprover<'_> {
             let action = Action::SubagentSpawn(SubagentSpawnAction {
                 agent: agent.name.to_owned(),
                 model: model.as_str().to_owned(),
-                task_label: task_label.to_owned(),
+                task: task.to_owned(),
             });
             self.authorize_action(&action).await?;
         }

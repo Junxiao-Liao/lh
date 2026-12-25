@@ -10,6 +10,7 @@ use crate::{
         PanelTone, box_lines, display_width,
         glyphs::{
             BOX_BOTTOM_LEFT, BOX_BOTTOM_RIGHT, BOX_TOP_LEFT, BOX_TOP_RIGHT, BOX_VERTICAL, HAIRLINE,
+            SKIPPED_LINES,
         },
         spans_display_width, wrap_line, wrap_spans,
     },
@@ -20,18 +21,7 @@ pub fn render(diff: &Diff, width: usize, theme: &Theme) -> Vec<Line<'static>> {
     let inner_width = width.saturating_sub(4).max(1);
     let mut lines = Vec::new();
     for file in &diff.files {
-        let additions = file
-            .hunks
-            .iter()
-            .flat_map(|hunk| hunk.lines.iter())
-            .filter(|line| line.kind == LineKind::Add)
-            .count();
-        let removals = file
-            .hunks
-            .iter()
-            .flat_map(|hunk| hunk.lines.iter())
-            .filter(|line| line.kind == LineKind::Remove)
-            .count();
+        let (additions, removals) = file.changed_lines();
         let mut body = Vec::new();
         for hunk in &file.hunks {
             body.extend(render_hunk_header(&hunk.header, inner_width, theme));
@@ -41,6 +31,20 @@ pub fn render(diff: &Diff, width: usize, theme: &Theme) -> Vec<Line<'static>> {
             &file.path, additions, removals, body, width, theme,
         ));
         lines.push(Line::default());
+    }
+    lines
+}
+
+pub fn render_changes(diff: &Diff, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    for hunk in diff.files.iter().flat_map(|file| &file.hunks) {
+        if !lines.is_empty() {
+            lines.push(Line::styled(
+                format!("{:>9}", SKIPPED_LINES),
+                Style::default().fg(theme.text_faint),
+            ));
+        }
+        render_hunk_lines(hunk, width, theme, &mut lines);
     }
     lines
 }

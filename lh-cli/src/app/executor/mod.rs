@@ -32,6 +32,7 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         | Effect::SideRequest { .. }
         | Effect::OpenChildSession { .. }
         | Effect::ResumeChild { .. }
+        | Effect::StopBackgroundCommand { .. }
         | Effect::CancelChild { .. } => {
             Box::pin(session_effects::execute(effect, state, handles)).await;
         }
@@ -98,6 +99,12 @@ fn execute_background_or_ui(effect: Effect, state: &mut AppState, handles: &mut 
         Effect::LoadConfig(target) => background::spawn_load_config(handles, state, target),
         Effect::LoadTree { session } => background::spawn_load_tree(handles, session),
         Effect::LoadPlan { session } => background::spawn_load_plan(handles, session),
+        Effect::MeasureContext { session } => {
+            if let Some(session_state) = state.sessions.get(&session) {
+                let model = session_state.model.clone();
+                background::spawn_measure_context(handles, session, model);
+            }
+        }
         Effect::LoadContext { session } => background::spawn_load_context(handles, session),
         Effect::RequestCompaction {
             session,

@@ -5,16 +5,13 @@ mod onboarding;
 mod pointer;
 mod pointer_click;
 mod pointer_targets;
-mod prompt;
 mod workflow_flows;
 
 pub(crate) use onboarding::maybe_load_onboarding_step_models;
 pub(crate) use pointer::{
-    clamp_overlay_primary_scroll, handle_overlay_mouse, set_overlay_list_scroll,
-    set_overlay_primary_scroll,
+    clamp_overlay_primary_scroll, set_overlay_list_scroll, set_overlay_primary_scroll,
 };
 pub(crate) use pointer_click::handle_overlay_click;
-pub(crate) use prompt::prune_closed_interactions;
 
 use crate::{
     app::{
@@ -25,7 +22,6 @@ use crate::{
     keymap::Action,
     models::handle_model_effort_paste,
     onboarding::{OnboardingStep, SetupFocus},
-    question::handle_question_paste,
     terminal::Key,
 };
 
@@ -33,7 +29,6 @@ pub(super) fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effe
     let cleaned = text.replace("\r\n", "\n").replace('\r', "\n");
     let single_line = cleaned.replace('\n', " ");
     match state.active_overlay_mut() {
-        Some(Overlay::Question { view, .. }) => handle_question_paste(view, text),
         Some(Overlay::Login(flow)) => flow.input(&cleaned.replace('\n', "")),
         Some(Overlay::ExtensionSetup(flow)) => flow.handle_paste(&cleaned),
         Some(Overlay::Config(surface)) => {
@@ -70,9 +65,18 @@ pub(super) fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effe
     Vec::new()
 }
 
-pub(super) fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
+pub(super) fn active_input_mut(state: &mut AppState) -> Option<&mut Editor> {
+    match state.overlay_stack.last_mut() {
+        Some(overlay) => active_overlay_editor_mut(overlay),
+        None => {
+            state.user_requests.draft_left = true;
+            state.user_requests.active_editor_mut()
+        }
+    }
+}
+
+fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
     match overlay {
-        Overlay::Question { view, .. } => view.active_editor_mut(),
         Overlay::Config(surface) => surface.active_editor_mut(),
         Overlay::Login(flow) => flow.active_editor_mut(),
         Overlay::ModelEffort(picker) => {
@@ -110,34 +114,6 @@ pub(super) fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
     let is_interrupt = matches!(action, Some(Action::Interrupt));
 
     match state.pop_overlay() {
-        Some(Overlay::Approval {
-            view,
-            answer,
-            scroll,
-            opened_at_ms,
-        }) => prompt::handle_approval(state, view, answer, scroll, opened_at_ms, key),
-        Some(Overlay::Question {
-            view,
-            answer,
-            opened_at_ms,
-        }) => prompt::handle_question(state, view, answer, opened_at_ms, key, action),
-        Some(Overlay::Trust {
-            name,
-            summary,
-            answer,
-            selection,
-            scroll,
-        }) => prompt::handle_trust(
-            state,
-            prompt::TrustOverlay {
-                name,
-                summary,
-                answer,
-                selection,
-                scroll,
-            },
-            key,
-        ),
         Some(Overlay::Help { scroll }) => flows::handle_help(state, scroll, key, is_interrupt),
         Some(Overlay::Skills(view)) => flows::handle_skills(state, view, key, is_interrupt),
         Some(Overlay::Context {

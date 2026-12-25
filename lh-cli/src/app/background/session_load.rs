@@ -1,4 +1,4 @@
-use lh_core::api::session::MessageEntry;
+use lh_core::api::session::{ContextUsage, MessageEntry};
 
 use crate::{
     app::state::EngineMessage,
@@ -13,7 +13,9 @@ const PAGE_SIZE: std::num::NonZeroU16 = match std::num::NonZeroU16::new(200) {
     None => std::num::NonZeroU16::MIN,
 };
 
+#[derive(Default)]
 pub struct LoadedBranch {
+    pub title: String,
     pub blocks: Vec<Block>,
     pub rewound_to_start: bool,
 }
@@ -118,6 +120,35 @@ pub fn spawn_load_plan(handles: &Handles, session: String) {
     });
 }
 
+pub fn spawn_measure_context(handles: &Handles, session: String, model: String) {
+    let runner = handles
+        .bridges
+        .get(&session)
+        .map(|bridge| std::sync::Arc::clone(bridge.runner()));
+    let catalog_store = handles.catalog_store().clone();
+    let providers = handles.providers().clone();
+    let tx = handles.engine_tx.clone();
+    tokio::spawn(async move {
+        let usage = match runner {
+            Some(runner) => runner.context_usage().await.ok(),
+            None => {
+                let entry = providers.find_model(&catalog_store, &model).await;
+                Some(ContextUsage {
+                    tokens: None,
+                    window: entry.and_then(|entry| entry.context_window),
+                })
+            }
+        };
+        if let Some(usage) = usage {
+            let _ = tx.send(EngineMessage::ContextMeasured {
+                session,
+                model,
+                usage,
+            });
+        }
+    });
+}
+
 pub fn spawn_load_context(handles: &Handles, session: String) {
     let runner = handles
         .bridges
@@ -161,7 +192,7 @@ pub fn spawn_request_compaction(handles: &Handles, session: String, instructions
                     .await
                     .map_err(|error| error.to_string())
             }
-            None => Err(rust_i18n::t!("app.no_active_session_yet").to_string()),
+            None => Err(rust_i18n::t!("app.no_active_session_yet_send").to_string()),
         };
         let _ = tx.send(EngineMessage::CompactionRequested { session, result });
     });
@@ -203,10 +234,28 @@ pub async fn load_active_branch(runner: &lh_core::api::session::SessionRunner) -
             .history_page(None, std::num::NonZeroU16::MIN)
             .await
             .is_ok_and(|page| !page.is_empty());
+    let stored_title = runner
+        .metadata()
+        .await
+        .ok()
+        .and_then(|metadata| metadata.title);
+    let blocks = entries_to_blocks(&entries, &runner.project_state());
     LoadedBranch {
-        blocks: entries_to_blocks(&entries, &runner.project_state()),
+        title: session_title(stored_title.as_deref(), &blocks),
+        blocks,
         rewound_to_start,
     }
+}
+
+pub fn session_title(stored: Option<&str>, blocks: &[Block]) -> String {
+    stored
+        .or_else(|| {
+            blocks.iter().find_map(|block| match block {
+                Block::User { text } => Some(text.as_str()),
+                _ => None,
+            })
+        })
+        .map_or_default(sessions::title_line)
 }
 
 pub async fn load_history_blocks(runner: &lh_core::api::session::SessionRunner) -> Vec<Block> {

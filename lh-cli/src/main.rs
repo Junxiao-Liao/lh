@@ -273,6 +273,7 @@ fn run_tui(
         .await?;
 
         let mut raw = terminal::RawMode::enter(alt_screen).map_err(|error| error.to_string())?;
+        terminal::keep_text_attributes();
         let backend = CrosstermBackend::new(raw.stdout());
         let mut terminal = Terminal::new(backend).map_err(|error| error.to_string())?;
         spawn_input_reader(input_tx);

@@ -26,8 +26,8 @@ use crate::{
     theme::Theme,
     ui::{
         HitMap, KeyHint, PanelSpec, PanelTone, ScreenFrame, ScreenRenderMetrics, ScrollbarZone,
-        box_lines, glyphs, register_action_bar_keys, register_box_line_regions,
-        render_action_bar_with_hits, render_screen_with_metrics_hits, render_section_box, tr,
+        glyphs, register_action_bar_keys, register_box_line_regions, render_action_bar_with_hits,
+        render_screen_with_metrics_hits, render_section_box, tr,
     },
 };
 
@@ -87,52 +87,29 @@ pub struct OnboardingDrawSpec<'a> {
     pub dragging_scrollbar: Option<ScrollbarZone>,
 }
 
-fn draw_quit_and_status(
+fn draw_status_message(
     frame: &mut Frame<'_>,
     middle: Rect,
-    mut cursor_y: u16,
+    top: u16,
     flow: &OnboardingFlow,
     theme: &Theme,
-    hit_map: &mut HitMap,
 ) -> u16 {
-    if flow.confirm_quit {
-        let title = rust_i18n::t!(strings::QUIT_TITLE).to_string();
-        let body = rust_i18n::t!(strings::QUIT_BODY).to_string();
-        let lines = box_lines(
-            Some(&title),
-            None,
-            vec![Line::from(Span::styled(
-                body,
-                Style::default().fg(theme.text),
-            ))],
-            middle.width as usize,
-            false,
-            PanelTone::Warning,
-            theme,
-        );
-        let height = lines.len().min(middle.height as usize) as u16;
-        let box_area = Rect::new(middle.x, cursor_y, middle.width, height);
-        register_box_line_regions(hit_map, &lines, box_area, 0);
-        frame.render_widget(Paragraph::new(lines), box_area);
-        cursor_y = cursor_y.saturating_add(height);
-    }
-    if let Some((message, is_error)) = &flow.status_message {
-        let glyph = if *is_error { glyphs::OFF } else { glyphs::ON };
-        let color = if *is_error {
-            theme.error
-        } else {
-            theme.success
-        };
-        frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::raw(glyphs::EMPTY_GUTTER),
-                Span::styled(format!("{glyph} {message}"), Style::default().fg(color)),
-            ])),
-            Rect::new(middle.x, cursor_y, middle.width, 1),
-        );
-        cursor_y = cursor_y.saturating_add(1);
-    }
-    cursor_y
+    let Some((message, is_error)) = &flow.status_message else {
+        return top;
+    };
+    let (glyph, color) = if *is_error {
+        (glyphs::FAIL, theme.error)
+    } else {
+        (glyphs::OK, theme.success)
+    };
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::raw(glyphs::EMPTY_GUTTER),
+            Span::styled(format!("{glyph} {message}"), Style::default().fg(color)),
+        ])),
+        Rect::new(middle.x, top, middle.width, 1),
+    );
+    top.saturating_add(1)
 }
 
 pub fn draw_onboarding_screen(
@@ -203,7 +180,7 @@ pub fn draw_onboarding_screen(
     );
 
     let mut cursor_y = middle.y.saturating_add(header_height as u16);
-    cursor_y = draw_quit_and_status(frame, middle, cursor_y, flow, theme, hit_map);
+    cursor_y = draw_status_message(frame, middle, cursor_y, flow, theme);
 
     let card_height = middle
         .y

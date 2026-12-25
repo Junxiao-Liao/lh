@@ -2,25 +2,20 @@ mod body;
 mod footer;
 mod options;
 
-use ratatui::{
-    Frame,
-    layout::Rect,
-    style::{Modifier, Style},
-    text::Span,
-};
+use ratatui::{Frame, layout::Rect, style::Style, text::Span};
 use rust_i18n::t;
 
 use self::{
-    body::{RenderedBody, render_scrollable_body},
+    body::{RenderedBody, question_lines, question_style, render_scrollable_body},
     footer::render_pinned_footer,
 };
 use super::{
     strings::{
         HINT_BACK, HINT_CANCEL, HINT_CHOOSE, HINT_CONFIRM, HINT_DONE, HINT_EDIT_NOTE, HINT_NOTE,
-        HINT_SCROLL, HINT_SUBMIT, HINT_TABS, HINT_TOGGLE, NEXT_BUTTON, QUEUE_POSITION,
-        REVIEW_SUFFIX, REVIEW_TITLE, SELECT_MULTIPLE, TITLE,
+        HINT_QUESTIONS, HINT_SCROLL, HINT_SUBMIT, HINT_TOGGLE, NEXT_BUTTON, QUESTION_POSITION,
+        REVIEW_TITLE, SELECT_MULTIPLE, SELECTED_COUNT,
     },
-    view::{QuestionFocus, QuestionView},
+    view::{QuestionEntryState, QuestionFocus, QuestionView},
 };
 use crate::{
     theme::Theme,
@@ -30,136 +25,156 @@ use crate::{
         ScrollbarZone, register_action_bar_keys, render_action_bar_with_hits,
         render_dock_with_pinned,
     },
+    user_requests::{RequestFocus, focus_hints, position_label},
 };
 
-pub(super) const INPUT_PREFIX: &str = "› ";
+const FRAME_ROWS: usize = 4;
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct RenderedQuestionDock {
-    pub input: Option<OverlayInputMetrics>,
-}
+pub(super) const INPUT_PREFIX: &str = "› ";
 
 pub struct QuestionDockSpec<'a> {
     pub area: Rect,
     pub view: &'a QuestionView,
-    pub pending_count: usize,
-    pub in_grace: bool,
+    pub waiting: usize,
+    pub focus: RequestFocus,
     pub theme: &'a Theme,
-    pub dragging_scrollbar: Option<ScrollbarZone>,
+    pub dragging_scrollbar: bool,
 }
 
-pub fn action_hints(view: &QuestionView, scrollable: bool) -> Vec<(String, String)> {
-    let mut hints = Vec::new();
-    if view.is_in_review() {
-        hints.push(("↑↓".to_owned(), t!(HINT_CHOOSE).to_string()));
-        hints.push(("tab".to_owned(), t!(HINT_TABS).to_string()));
-        hints.push(("enter".to_owned(), t!(HINT_CONFIRM).to_string()));
-        hints.push(("esc".to_owned(), t!(HINT_CANCEL).to_string()));
-        if scrollable {
-            hints.push(("pgup/pgdn".to_owned(), t!(HINT_SCROLL).to_string()));
-        }
-        return hints;
+fn action_hints(
+    view: &QuestionView,
+    focus: RequestFocus,
+    scrollable: bool,
+) -> Vec<(String, String)> {
+    if focus == RequestFocus::Elsewhere {
+        return focus_hints();
     }
-    let Some(entry) = view.current_entry() else {
-        return hints;
-    };
-    match view.focus {
-        QuestionFocus::Note => {
-            hints.push(("enter".to_owned(), t!(HINT_DONE).to_string()));
-            hints.push(("esc".to_owned(), t!(HINT_BACK).to_string()));
-        }
-        QuestionFocus::CustomAnswer => {
-            let enter_label = if entry.item.allow_multiple && entry.has_options() {
-                t!(HINT_DONE).to_string()
-            } else {
-                t!(HINT_SUBMIT).to_string()
-            };
-            hints.push(("enter".to_owned(), enter_label));
-            let esc_key = if entry.has_options() {
-                HINT_BACK
-            } else {
-                HINT_CANCEL
-            };
-            hints.push(("esc".to_owned(), t!(esc_key).to_string()));
-        }
-        QuestionFocus::Options => options_action_hints(view, entry, &mut hints),
-    }
-    if scrollable {
-        hints.push(("pgup/pgdn".to_owned(), t!(HINT_SCROLL).to_string()));
+    let mut hints = question_hints(view, scrollable);
+    if focus == RequestFocus::JustOpened {
+        hints.retain(|(key, _)| !key.contains("enter") && key != "n");
     }
     hints
 }
 
-fn options_action_hints(
-    view: &QuestionView,
-    entry: &crate::question::view::QuestionEntryState,
-    hints: &mut Vec<(String, String)>,
-) {
-    if entry.item.allow_multiple {
-        if entry.is_next_focused() {
-            hints.push(("enter".to_owned(), t!(NEXT_BUTTON).to_ascii_lowercase()));
-        } else {
-            hints.push(("space/enter".to_owned(), t!(HINT_TOGGLE).to_string()));
-        }
-    } else {
-        let choose_key = if entry.choice_count() > 0 {
-            format!("↑↓/1-{}", entry.choice_count().min(9))
-        } else {
-            "↑↓".to_owned()
-        };
-        hints.push((choose_key, t!(HINT_CHOOSE).to_string()));
+fn question_hints(view: &QuestionView, scrollable: bool) -> Vec<(String, String)> {
+    let mut hints = match view.current_entry() {
+        None => vec![
+            hint("←→", HINT_CHOOSE),
+            hint("tab", HINT_QUESTIONS),
+            hint("enter", HINT_CONFIRM),
+            hint("esc", HINT_CANCEL),
+        ],
+        Some(entry) => match view.focus {
+            QuestionFocus::Note => vec![hint("enter", HINT_DONE), hint("esc", HINT_BACK)],
+            QuestionFocus::CustomAnswer => custom_answer_hints(view, entry),
+            QuestionFocus::Options => options_hints(view, entry),
+        },
+    };
+    if scrollable {
+        hints.push(hint("pgup/pgdn", HINT_SCROLL));
     }
-    let note_key = if entry.trimmed_note().is_some() {
+    hints
+}
+
+fn hint(key: &str, label_key: &str) -> (String, String) {
+    (key.to_owned(), t!(label_key).to_ascii_lowercase())
+}
+
+fn custom_answer_hints(view: &QuestionView, entry: &QuestionEntryState) -> Vec<(String, String)> {
+    let enter_label = match (entry.has_options(), view.hide_submit_tab()) {
+        (true, _) if entry.item.allow_multiple => HINT_DONE,
+        (_, true) => HINT_SUBMIT,
+        (_, false) => NEXT_BUTTON,
+    };
+    let esc_label = if entry.has_options() {
+        HINT_BACK
+    } else {
+        HINT_CANCEL
+    };
+    std::iter::once(hint("enter", enter_label))
+        .chain(
+            view.can_switch_question()
+                .then(|| hint("tab", HINT_QUESTIONS)),
+        )
+        .chain(std::iter::once(hint("esc", esc_label)))
+        .collect()
+}
+
+fn options_hints(view: &QuestionView, entry: &QuestionEntryState) -> Vec<(String, String)> {
+    let choose = match entry.choice_count().min(9) {
+        _ if entry.is_next_focused() => hint("enter", NEXT_BUTTON),
+        _ if entry.item.allow_multiple => hint("space/enter", HINT_TOGGLE),
+        0 => hint("↑↓", HINT_CHOOSE),
+        count => hint(&format!("↑↓/1-{count}"), HINT_CHOOSE),
+    };
+    let note = if entry.trimmed_note().is_some() {
         HINT_EDIT_NOTE
     } else {
         HINT_NOTE
     };
-    hints.push(("n".to_owned(), t!(note_key).to_string()));
-    if !entry.item.allow_multiple {
-        hints.push(("enter".to_owned(), t!(HINT_CONFIRM).to_string()));
-    }
-    if !view.hide_submit_tab() {
-        hints.push(("tab".to_owned(), t!(HINT_TABS).to_string()));
-    }
-    hints.push(("esc".to_owned(), t!(HINT_CANCEL).to_string()));
+    let confirm = (!entry.item.allow_multiple).then(|| hint("enter", HINT_CONFIRM));
+    let questions = view
+        .can_switch_question()
+        .then(|| hint("tab", HINT_QUESTIONS));
+    [choose, hint("n", note)]
+        .into_iter()
+        .chain(confirm)
+        .chain(questions)
+        .chain(std::iter::once(hint("esc", HINT_CANCEL)))
+        .collect()
 }
 
-pub fn question_dock_content_height(view: &QuestionView, width: usize, theme: &Theme) -> usize {
+pub fn question_dock_height(
+    view: &QuestionView,
+    waiting: usize,
+    width: usize,
+    theme: &Theme,
+) -> usize {
     let body_width = width.saturating_sub(1).max(1);
-    let body = render_scrollable_body(view, body_width, theme);
-    let pinned = render_pinned_footer(view, width, theme);
-    body.lines.len() + pinned.lines.len() + 4
+    let question_width = question_width(view, waiting, width, theme);
+    let body = render_scrollable_body(view, true, body_width, question_width, theme);
+    let pinned = render_pinned_footer(view, true, width, theme);
+    body.lines.len() + pinned.lines.len() + FRAME_ROWS
+}
+
+fn question_width(view: &QuestionView, waiting: usize, width: usize, theme: &Theme) -> usize {
+    let beside_question = if view.hide_submit_tab() {
+        position_label(waiting, theme)
+            .iter()
+            .map(|span| display_width(&span.content) + 2)
+            .sum()
+    } else {
+        0
+    };
+    width.saturating_sub(beside_question + 3).max(8)
 }
 
 pub fn draw_question_dock(
     frame: &mut Frame<'_>,
     spec: &QuestionDockSpec<'_>,
     hit_map: &mut HitMap,
-) -> RenderedQuestionDock {
+) -> Option<OverlayInputMetrics> {
     let QuestionDockSpec {
         area,
         view,
-        pending_count,
-        in_grace,
+        waiting,
+        focus,
         theme,
         dragging_scrollbar,
     } = *spec;
-    if area.height < 4 || area.width < 12 {
-        return RenderedQuestionDock::default();
-    }
     let width = area.width as usize;
+    let ready = focus == RequestFocus::Ready;
     let body_width = width.saturating_sub(1).max(1);
-    let title_left = build_title_left(view, pending_count, in_grace, theme);
-    let body = render_scrollable_body(view, body_width, theme);
-    let mut pinned = render_pinned_footer(view, width, theme);
+    let question_width = question_width(view, waiting, width, theme);
+    let body = render_scrollable_body(view, ready, body_width, question_width, theme);
+    let mut pinned = render_pinned_footer(view, ready, width, theme);
 
-    let middle_height = area.height.saturating_sub(4);
-    let pinned_height = (pinned.lines.len() as u16).min(middle_height);
-    let body_height = middle_height.saturating_sub(pinned_height) as usize;
-    let scrollable = body.lines.len() > body_height;
-    let effective_scroll = compute_effective_scroll(view, &body, body_height);
+    let middle_rows = (area.height as usize).saturating_sub(FRAME_ROWS);
+    let body_rows = middle_rows.saturating_sub(pinned.lines.len());
+    let scrollable = body.lines.len() > body_rows;
+    let effective_scroll = compute_effective_scroll(view, &body, body_rows);
 
-    let owned_hints = action_hints(view, scrollable);
+    let owned_hints = action_hints(view, focus, scrollable);
     let hints: Vec<KeyHint<'_>> = owned_hints
         .iter()
         .map(|(key, label)| KeyHint {
@@ -168,19 +183,18 @@ pub fn draw_question_dock(
         })
         .collect();
     let action_bar = render_action_bar_with_hits(&hints, width, theme);
-    let bottom = action_bar.line.clone();
 
     let metrics = render_dock_with_pinned(
         frame,
         area,
         PinnedDockFrame {
-            title_left,
-            title_right: Vec::new(),
+            title_left: build_title_left(view, question_width, theme),
+            title_right: position_label(waiting, theme),
             body: body.lines,
             pinned_footer: std::mem::take(&mut pinned.lines),
-            bottom_line: bottom,
+            bottom_line: action_bar.line.clone(),
             scroll: effective_scroll,
-            dragging_scrollbar: dragging_scrollbar == Some(ScrollbarZone::OverlayPrimary),
+            dragging_scrollbar,
         },
         theme,
         hit_map,
@@ -203,8 +217,7 @@ pub fn draw_question_dock(
     );
     register_pinned_hits(&pinned, &metrics, hit_map);
     register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
-    let input = pinned_input_metrics(&pinned, &metrics, width, hit_map);
-    RenderedQuestionDock { input }
+    pinned_input_metrics(&pinned, &metrics, width, hit_map)
 }
 
 fn register_pinned_hits(
@@ -317,50 +330,47 @@ fn register_body_hits(
 
 fn build_title_left(
     view: &QuestionView,
-    pending_count: usize,
-    in_grace: bool,
+    question_width: usize,
     theme: &Theme,
 ) -> Vec<Span<'static>> {
-    let mut title_left = vec![Span::styled(
-        t!(TITLE).to_string(),
-        Style::default()
-            .fg(theme.accent)
-            .add_modifier(Modifier::BOLD),
-    )];
+    if view.hide_submit_tab() {
+        return question_lines(view, question_width)
+            .into_iter()
+            .take(1)
+            .map(|segment| Span::styled(segment, question_style(theme)))
+            .collect();
+    }
     if view.is_in_review() {
-        title_left.push(Span::styled(" · ", Style::default().fg(theme.text_faint)));
-        title_left.push(Span::styled(
+        return vec![Span::styled(
             t!(REVIEW_TITLE).to_string(),
-            Style::default().fg(theme.text_strong),
-        ));
-    } else if let Some(entry) = view.current_entry() {
-        if view.items.len() > 1 {
-            title_left.push(Span::styled(
-                format!(" · {}/{}", view.current + 1, view.items.len()),
-                Style::default().fg(theme.text_muted),
-            ));
-        }
-        if entry.item.allow_multiple {
-            title_left.push(Span::styled(" · ", Style::default().fg(theme.text_faint)));
-            title_left.push(Span::styled(
-                t!(SELECT_MULTIPLE).to_string(),
-                Style::default().fg(theme.text_strong),
-            ));
-        }
+            question_style(theme),
+        )];
     }
-    if pending_count > 0 {
-        title_left.push(Span::styled(
-            t!(QUEUE_POSITION, total = (pending_count + 1).to_string()).to_string(),
-            Style::default().fg(theme.text_muted),
-        ));
-    }
-    if in_grace && !view.is_editing_text() && (view.hide_submit_tab() || view.is_in_review()) {
-        title_left.push(Span::styled(
-            t!(REVIEW_SUFFIX).to_string(),
-            Style::default().fg(theme.text_faint),
-        ));
-    }
-    title_left
+    let Some(entry) = view.current_entry() else {
+        return Vec::new();
+    };
+    let position = (view.items.len() > 1).then(|| {
+        t!(
+            QUESTION_POSITION,
+            current = view.current + 1,
+            total = view.items.len()
+        )
+        .to_string()
+    });
+    let selection = entry.item.allow_multiple.then(|| {
+        [
+            t!(SELECT_MULTIPLE).to_string(),
+            t!(SELECTED_COUNT, count = entry.checked_count()).to_string(),
+        ]
+    });
+    let parts = position
+        .into_iter()
+        .chain(selection.into_iter().flatten())
+        .collect::<Vec<_>>();
+    vec![Span::styled(
+        parts.join(" · "),
+        Style::default().fg(theme.text_muted),
+    )]
 }
 
 fn compute_effective_scroll(

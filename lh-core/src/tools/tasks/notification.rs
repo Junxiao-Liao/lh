@@ -1,19 +1,45 @@
 use rust_i18n::t;
 
+use super::registry::TaskStop;
 use super::strings::{
     FULL_OUTPUT, LAST_OUTPUT, NOTIFICATION_BACKGROUND, NOTIFICATION_MONITOR, NOTIFICATION_STALLED,
-    STALL_HINT, STATUS_COMPLETED_EXIT, STATUS_FAILED_EXIT, STATUS_SIGNALED, STATUS_STOPPED,
-    STATUS_TIMED_OUT, STATUS_UNKNOWN, TAIL_EMPTY,
+    STALL_HINT, STATUS_COMPLETED_EXIT, STATUS_FAILED_EXIT, STATUS_NOT_STARTED, STATUS_SIGNALED,
+    STATUS_STOPPED, STATUS_STOPPED_BY_USER, STATUS_TIMED_OUT, STATUS_UNKNOWN, TAIL_EMPTY,
 };
-use crate::{session_events::TaskDisposition, tools::RawExit};
+use crate::{
+    prompts::on_one_line,
+    session_events::{SessionNotice, TaskDisposition},
+    tools::RawExit,
+};
 
 const BACKGROUND_MARKER: &str = "Background task ";
 const MONITOR_MARKER: &str = "Monitor ";
+const EXCERPT_LINES: usize = 3;
 const TAIL_LINES: usize = 20;
 const TAIL_BYTES: usize = 2048;
 
-pub fn is_task_notification(text: &str) -> bool {
-    text.starts_with(BACKGROUND_MARKER) || text.starts_with(MONITOR_MARKER)
+pub(crate) fn task_notice(text: &str) -> Option<SessionNotice> {
+    let (header, output) = text.split_once(&format!("\n{}\n", t!(LAST_OUTPUT)))?;
+    let title = [BACKGROUND_MARKER, MONITOR_MARKER]
+        .into_iter()
+        .find_map(|marker| {
+            let (_task_id, status) = header.strip_prefix(marker)?.split_once(' ')?;
+            Some(on_one_line(&format!("{marker}{status}")))
+        })?;
+    let full_output = t!(FULL_OUTPUT, path = "").to_string();
+    let lines = output
+        .lines()
+        .take_while(|line| !line.starts_with(&full_output))
+        .collect::<Vec<_>>();
+    let excerpt = lines
+        .get(lines.len().saturating_sub(EXCERPT_LINES)..)
+        .unwrap_or_default()
+        .join("\n");
+    Some(SessionNotice {
+        title,
+        excerpt,
+        body: output.to_owned(),
+    })
 }
 
 pub(super) fn bounded_tail(window: &[u8]) -> String {
@@ -31,14 +57,20 @@ pub(super) fn bounded_tail(window: &[u8]) -> String {
     tail
 }
 
-fn status_clause(exit: &RawExit) -> String {
+pub(super) fn end_status(exit: &RawExit, stop: Option<TaskStop>) -> String {
+    if stop == Some(TaskStop::ByUser) {
+        return t!(STATUS_STOPPED_BY_USER).to_string();
+    }
     match exit {
         RawExit::Exited { code: 0 } => t!(STATUS_COMPLETED_EXIT, exit_code = 0).to_string(),
         RawExit::Exited { code } => t!(STATUS_FAILED_EXIT, exit_code = code).to_string(),
         RawExit::TimedOut { seconds } => t!(STATUS_TIMED_OUT, seconds = seconds).to_string(),
         RawExit::Signaled { signal } => t!(STATUS_SIGNALED, signal = signal).to_string(),
         RawExit::Interrupted { .. } => t!(STATUS_STOPPED).to_string(),
-        _ => t!(STATUS_UNKNOWN).to_string(),
+        RawExit::SpawnFailed { source } => {
+            t!(STATUS_NOT_STARTED, reason = source.to_string()).to_string()
+        }
+        RawExit::Unobserved => t!(STATUS_UNKNOWN).to_string(),
     }
 }
 
@@ -46,22 +78,21 @@ pub(super) fn completion_notification(
     task_id: &str,
     label: &str,
     disposition: TaskDisposition,
-    exit: &RawExit,
+    status: &str,
     window: &[u8],
     output_path: Option<&str>,
 ) -> String {
-    let status = status_clause(exit);
     let header = match disposition {
         TaskDisposition::Background => t!(
             NOTIFICATION_BACKGROUND,
             task_id = task_id,
-            status = status.as_str(),
+            status = status,
             label = label
         ),
         TaskDisposition::Monitor => t!(
             NOTIFICATION_MONITOR,
             task_id = task_id,
-            status = status.as_str(),
+            status = status,
             label = label
         ),
     }

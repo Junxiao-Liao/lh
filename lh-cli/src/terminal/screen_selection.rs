@@ -141,7 +141,7 @@ pub fn apply_screen_highlight(buffer: &mut Buffer, selection: Option<&ScreenSele
         let (col_from, col_to) = range.columns(row);
         for col in col_from..=col_to {
             if let Some(cell) = buffer.cell_mut((col, row)) {
-                cell.modifier.insert(Modifier::REVERSED);
+                cell.modifier.toggle(Modifier::REVERSED);
             }
         }
     }

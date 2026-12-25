@@ -9,13 +9,13 @@ use ratatui::{
 use crate::{
     onboarding::{
         catalog::OnboardingStatus,
-        steps::{OnboardingFlow, OnboardingStep},
+        steps::{OnboardingFlow, OnboardingStep, QuitChoice},
         strings,
     },
     theme::Theme,
     ui::{
         HitMap, HitTarget, KeyHint, KvRow, PanelSpec, PanelTone, ScreenFrame, ScreenRenderMetrics,
-        StatusBannerTone, display_width, glyphs, register_action_bar_keys,
+        StatusBannerTone, display_width, filled_style, glyphs, register_action_bar_keys,
         render_action_bar_with_hits, render_kv_row, render_screen_with_metrics_hits,
         render_section_box, render_status_banner, tr,
     },
@@ -69,8 +69,8 @@ pub(super) fn draw_setup_hub(
         &PanelSpec {
             title: Some(&title),
             badge: None,
-            focused: true,
-            tone: PanelTone::Accent,
+            focused: flow.quit_question.is_none(),
+            tone: PanelTone::Default,
             fill_bg: Some(theme.surface_raised),
         },
         true,
@@ -96,10 +96,11 @@ pub(super) fn draw_setup_hub(
 }
 
 fn hub_hint_pairs(flow: &OnboardingFlow) -> Vec<(&'static str, String)> {
-    if flow.confirm_quit {
+    if flow.quit_question.is_some() {
         vec![
-            ("enter", tr(strings::QUIT_EXIT)),
-            ("esc", tr(strings::QUIT_STAY)),
+            ("←→", tr(strings::HINT_CHOOSE)),
+            ("enter", tr(strings::HINT_CONFIRM)),
+            ("esc", tr(strings::HINT_BACK)),
         ]
     } else {
         vec![
@@ -135,13 +136,7 @@ fn draw_hub_chrome(
         area,
         ScreenFrame {
             breadcrumbs: &breadcrumbs,
-            right_chips: vec![Span::styled(
-                scope_text,
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
-            )],
+            right_chips: vec![Span::styled(scope_text, filled_style(theme))],
             body: Vec::new(),
             callout: None,
             bottom_line,
@@ -150,6 +145,39 @@ fn draw_hub_chrome(
         theme,
         hit_map,
     )
+}
+
+fn draw_quit_buttons(
+    frame: &mut Frame<'_>,
+    row: Rect,
+    choice: QuitChoice,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
+    let labels = [
+        (QuitChoice::Stay, strings::QUIT_STAY),
+        (QuitChoice::Exit, strings::QUIT_EXIT),
+    ];
+    let mut spans = vec![Span::raw(glyphs::EMPTY_GUTTER)];
+    let mut column = display_width(glyphs::EMPTY_GUTTER) as u16;
+    for (button, label) in labels {
+        let text = format!("[ {} ]", tr(label));
+        let width = display_width(&text) as u16;
+        let style = if button == choice {
+            filled_style(theme)
+        } else {
+            Style::default()
+                .fg(theme.text_strong)
+                .add_modifier(Modifier::BOLD)
+        };
+        hit_map.push_target(
+            Rect::new(row.x + column, row.y, width, 1),
+            HitTarget::OnboardingQuit(button),
+        );
+        spans.extend([Span::styled(text, style), Span::raw("  ")]);
+        column += width + 2;
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), row);
 }
 
 pub(super) struct HubBannerSpec<'a> {
@@ -171,56 +199,26 @@ fn draw_hub_banner(
         has_model,
     } = *spec;
     let mut y = body.y;
-    if flow.confirm_quit {
-        let text = format!(
-            "{} {}",
-            rust_i18n::t!(strings::QUIT_TITLE),
-            rust_i18n::t!(strings::QUIT_BODY)
+    if let Some(choice) = flow.quit_question {
+        let question = format!("{} {}", tr(strings::QUIT_TITLE), tr(strings::QUIT_BODY));
+        let banner = render_status_banner(
+            &question,
+            StatusBannerTone::Warning,
+            body.width as usize,
+            theme,
         );
-        for line in
-            render_status_banner(&text, StatusBannerTone::Warning, body.width as usize, theme)
-        {
-            frame.render_widget(Paragraph::new(line), Rect::new(body.x, y, body.width, 1));
-            y = y.saturating_add(1);
-        }
-        let stay_text = format!("[ {} ]", tr(strings::QUIT_STAY));
-        let exit_text = format!("[ {} ]", tr(strings::QUIT_EXIT));
-        let stay_width = display_width(&stay_text).min(u16::MAX as usize) as u16;
-        let exit_width = display_width(&exit_text).min(u16::MAX as usize) as u16;
+        let banner_rows = banner.len().min(body.height as usize) as u16;
         frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::raw(glyphs::EMPTY_GUTTER),
-                Span::styled(
-                    stay_text,
-                    Style::default()
-                        .fg(theme.accent)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("  "),
-                Span::styled(
-                    exit_text,
-                    Style::default()
-                        .fg(theme.warning)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            ])),
+            Paragraph::new(banner),
+            Rect::new(body.x, y, body.width, banner_rows),
+        );
+        y = y.saturating_add(banner_rows);
+        draw_quit_buttons(
+            frame,
             Rect::new(body.x, y, body.width, 1),
-        );
-        let button_x = body
-            .x
-            .saturating_add(display_width(glyphs::EMPTY_GUTTER) as u16);
-        hit_map.push_target(
-            Rect::new(button_x, y, stay_width, 1),
-            HitTarget::OnboardingQuitStay,
-        );
-        hit_map.push_target(
-            Rect::new(
-                button_x.saturating_add(stay_width).saturating_add(2),
-                y,
-                exit_width,
-                1,
-            ),
-            HitTarget::OnboardingQuitExit,
+            choice,
+            theme,
+            hit_map,
         );
         return y.saturating_add(1);
     }
@@ -280,6 +278,7 @@ fn draw_hub_rows(
         has_provider,
         has_model,
     } = *spec;
+    let focused_row = flow.quit_question.is_none().then_some(flow.content_index);
     let details = build_hub_details(status, has_model);
     let not_connected = rust_i18n::t!(strings::PROVIDER_NOT_CONNECTED).to_string();
     let not_selected = rust_i18n::t!(strings::HUB_NOT_SELECTED).to_string();
@@ -293,7 +292,7 @@ fn draw_hub_rows(
                 value,
                 meta,
                 inherited: false,
-                focused: flow.content_index == index,
+                focused: focused_row == Some(index),
                 muted_value: index < 2 && (value == &not_connected || value == &not_selected),
                 warning: false,
                 prefix: None,
@@ -329,7 +328,7 @@ fn draw_hub_rows(
                 value: &value,
                 meta: "",
                 inherited: false,
-                focused: flow.content_index == start_index,
+                focused: focused_row == Some(start_index),
                 muted_value: locked,
                 warning: false,
                 prefix: None,

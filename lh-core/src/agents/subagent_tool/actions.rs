@@ -73,7 +73,7 @@ impl SubagentTool {
                 &SpawnApprovalRequest {
                     configuration: &configuration,
                     agent,
-                    task_label: &label,
+                    task: &task,
                     providers: &self.providers,
                     catalog: &self.catalog,
                 },
@@ -153,7 +153,7 @@ impl SubagentTool {
                 &SpawnApprovalRequest {
                     configuration: &configuration,
                     agent,
-                    task_label: &label,
+                    task: &task,
                     providers: &self.providers,
                     catalog: &self.catalog,
                 },

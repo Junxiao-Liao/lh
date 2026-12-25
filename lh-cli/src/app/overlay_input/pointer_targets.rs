@@ -1,6 +1,6 @@
 use lh_core::api::config::WriteScope;
 
-use super::{handle_overlay, prompt::finish_question};
+use super::handle_overlay;
 use crate::{
     app::{
         effect::Effect,
@@ -8,75 +8,8 @@ use crate::{
     },
     config::ConfigEdit,
     terminal::Key,
-    ui::{HitTarget, is_approval_in_grace},
+    ui::HitTarget,
 };
-
-pub(super) fn handle_prompt_click(
-    state: &mut AppState,
-    target: &HitTarget,
-    mut activate: bool,
-) -> Vec<Effect> {
-    match *target {
-        HitTarget::ApprovalChoice(index) => {
-            let now = crate::engine::now_ms().0.max(0) as u64;
-            if let Some(Overlay::Approval {
-                view, opened_at_ms, ..
-            }) = state.active_overlay_mut()
-            {
-                view.selection.select_position(index);
-                activate = !is_approval_in_grace(*opened_at_ms, now);
-            }
-        }
-        HitTarget::QuestionTab(index) => {
-            if let Some(Overlay::Question { view, .. }) = state.active_overlay_mut() {
-                view.go_to_tab(index);
-            }
-            activate = false;
-        }
-        HitTarget::QuestionOption(index) => {
-            let now = crate::engine::now_ms().0.max(0) as u64;
-            if let Some(Overlay::Question {
-                mut view,
-                answer,
-                opened_at_ms,
-            }) = state.pop_overlay()
-            {
-                match crate::question::handle_question_click(&mut view, index, opened_at_ms, now) {
-                    crate::question::QuestionInputOutcome::Answer(reply) => {
-                        let _ = answer.send(reply);
-                        finish_question(state);
-                    }
-                    crate::question::QuestionInputOutcome::Pending => {
-                        state.push_overlay(Overlay::Question {
-                            view,
-                            answer,
-                            opened_at_ms,
-                        });
-                    }
-                }
-            }
-            return Vec::new();
-        }
-        HitTarget::QuestionNote => {
-            if let Some(Overlay::Question { view, .. }) = state.active_overlay_mut() {
-                view.open_note();
-            }
-            return Vec::new();
-        }
-        HitTarget::TrustChoice(index) => {
-            if let Some(Overlay::Trust { selection, .. }) = state.active_overlay_mut() {
-                selection.select_position(index);
-            }
-            activate = true;
-        }
-        _ => {}
-    }
-    if activate {
-        handle_overlay(state, Key::Enter)
-    } else {
-        Vec::new()
-    }
-}
 
 pub(super) fn handle_config_click(
     state: &mut AppState,

@@ -34,6 +34,12 @@ impl DraftState {
         }
     }
 
+    pub(super) fn restart(&mut self) {
+        self.text.clear();
+        self.thinking.clear();
+        self.saved_len = 0;
+    }
+
     fn total_len(&self) -> usize {
         self.text.len().saturating_add(self.thinking.len())
     }

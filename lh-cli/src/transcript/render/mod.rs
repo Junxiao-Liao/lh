@@ -133,6 +133,7 @@ pub fn render_viewport(spec: &ViewportSpec<'_>, cache: &mut RenderCache) -> Rend
         let block_brief = transcript.is_block_brief(block_index, brief_mode);
         let block_start = total_lines;
         let toggleable = matches!(block, Block::Tool { .. })
+            || matches!(block, Block::Notice(notice) if notice.body.trim() != notice.excerpt.trim())
             || matches!(
                 block,
                 Block::Assistant {
@@ -148,6 +149,7 @@ pub fn render_viewport(spec: &ViewportSpec<'_>, cache: &mut RenderCache) -> Rend
             toggleable_rows.push((block_start, block_index));
         }
         let block_ctx = BlockRenderContext {
+            follows_another_block: block_index > 0,
             width,
             brief_mode: block_brief,
             theme,

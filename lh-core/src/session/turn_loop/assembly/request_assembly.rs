@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use crate::{
     compaction::plan_mask,
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry},
@@ -11,8 +9,12 @@ use crate::{
 };
 
 use crate::session::turn_loop::{
-    compaction_pass, compaction_plan::usage_baseline, context_entries::context_entries,
-    engine::SessionEngine, error::TurnLoopError, system_prefix::system_sections,
+    compaction_pass,
+    compaction_plan::usage_baseline,
+    context_entries::{active_context_entries, context_entries},
+    engine::SessionEngine,
+    error::TurnLoopError,
+    system_prefix::system_sections,
 };
 
 pub(in crate::session::turn_loop) async fn assemble_request_from_entries(
@@ -73,15 +75,7 @@ pub(in crate::session::turn_loop) async fn assemble_request(
 pub(in crate::session::turn_loop) async fn build_context_report(
     engine: &SessionEngine,
 ) -> Result<ContextReport, TurnLoopError> {
-    let leaf = engine
-        .entry_tree
-        .active_leaf()
-        .await
-        .map_err(TurnLoopError::EntryTree)?;
-    let entries = match leaf {
-        Some(leaf) => context_entries(engine, leaf).await?,
-        None => Arc::default(),
-    };
+    let entries = active_context_entries(engine).await?;
     let request = assemble_request_from_entries(engine, &entries).await?;
     let system = system_sections(engine, context_start(&entries)).await?;
     let last_turn = engine

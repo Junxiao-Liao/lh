@@ -5,11 +5,11 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::footer::FooterRenderSpec;
+use super::footer::{FooterRenderSpec, dock_rows};
 use crate::{
     tasks::{
         child_actions::{can_cancel, can_resume},
-        strings::{HINT_CANCEL, HINT_EXPAND, HINT_INSPECT, HINT_RESUME, HINT_RETURN},
+        strings::{HINT_BACK, HINT_CANCEL, HINT_EXPAND, HINT_INSPECT, HINT_RESUME},
     },
     terminal::Key,
     theme::Theme,
@@ -20,6 +20,7 @@ use crate::{
 };
 
 const MAX_DETAIL_ROWS: usize = 2;
+const SCROLLBAR_WIDTH: usize = 1;
 
 pub struct FooterActionHit {
     pub start: u16,
@@ -45,7 +46,9 @@ pub(super) fn append_focused_footer(
         .selection
         .checked_sub(spec.tasks.len())
         .and_then(|index| spec.children.get(index));
-    let detail = selection_detail(selected_task, selected_child).unwrap_or_default();
+    let detail = dock_rows(spec.tasks, spec.children)
+        .nth(spec.footer.selection)
+        .map_or_default(|row| row.text_the_row_cannot_show(row_width(spec.width)));
     visible.extend(
         fit_detail(&detail, detail_width(spec.width), shown_detail_rows)
             .into_iter()
@@ -58,7 +61,7 @@ pub(super) fn append_focused_footer(
                 ])
             }),
     );
-    let actions = footer_actions(selected_child);
+    let actions = footer_actions(selected_task, selected_child);
     let hints: Vec<KeyHint<'_>> = actions
         .iter()
         .map(|action| KeyHint {
@@ -82,14 +85,20 @@ pub(super) fn append_focused_footer(
 }
 
 pub(crate) fn detail_rows(tasks: &[TaskSummary], children: &[ChildSummary], width: usize) -> usize {
-    let width = detail_width(width);
-    tasks
-        .iter()
-        .map(|task| task.label.clone())
-        .chain(children.iter().map(child_detail))
-        .map(|detail| wrap_line(&detail, width).len().min(MAX_DETAIL_ROWS))
+    dock_rows(tasks, children)
+        .map(|row| row.text_the_row_cannot_show(row_width(width)))
+        .filter(|detail| !detail.is_empty())
+        .map(|detail| {
+            wrap_line(&detail, detail_width(width))
+                .len()
+                .min(MAX_DETAIL_ROWS)
+        })
         .max()
         .unwrap_or(0)
+}
+
+fn row_width(width: usize) -> usize {
+    width.saturating_sub(SCROLLBAR_WIDTH)
 }
 
 fn detail_width(width: usize) -> usize {
@@ -105,27 +114,7 @@ fn fit_detail(detail: &str, width: usize, rows: usize) -> Vec<String> {
     lines
 }
 
-fn selection_detail(task: Option<&TaskSummary>, child: Option<&ChildSummary>) -> Option<String> {
-    task.map(|task| task.label.clone())
-        .or_else(|| child.map(child_detail))
-}
-
-fn child_detail(child: &ChildSummary) -> String {
-    let attempt = if child.attempt > 1 {
-        format!(" #{}", child.attempt)
-    } else {
-        String::new()
-    };
-    let reason = child
-        .failure_reason
-        .as_deref()
-        .map(str::trim)
-        .filter(|reason| !reason.is_empty())
-        .map_or_default(|reason| format!(" — {reason}"));
-    format!("{}{attempt}  {}{reason}", child.agent, child.label)
-}
-
-fn footer_actions(child: Option<&ChildSummary>) -> Vec<FooterAction> {
+fn footer_actions(task: Option<&TaskSummary>, child: Option<&ChildSummary>) -> Vec<FooterAction> {
     let enter_label = if child.is_some() {
         t!(HINT_INSPECT)
     } else {
@@ -134,8 +123,7 @@ fn footer_actions(child: Option<&ChildSummary>) -> Vec<FooterAction> {
     let resume = child
         .is_some_and(can_resume)
         .then(|| action(Key::Char('r'), "r", t!(HINT_RESUME).to_string()));
-    let cancel = child
-        .is_some_and(can_cancel)
+    let cancel = (task.is_some() || child.is_some_and(can_cancel))
         .then(|| action(Key::Char('x'), "x", t!(HINT_CANCEL).to_string()));
     std::iter::once(action(Key::Enter, "enter", enter_label.to_string()))
         .chain(resume)
@@ -143,7 +131,7 @@ fn footer_actions(child: Option<&ChildSummary>) -> Vec<FooterAction> {
         .chain(std::iter::once(action(
             Key::Esc,
             "esc",
-            t!(HINT_RETURN).to_string(),
+            t!(HINT_BACK).to_string(),
         )))
         .collect()
 }

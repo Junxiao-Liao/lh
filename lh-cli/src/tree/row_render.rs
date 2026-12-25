@@ -10,7 +10,8 @@ use super::{
 };
 use crate::{
     theme::Theme,
-    ui::{display_width, glyphs, tr, truncate_ellipsis, wrap_line},
+    transcript::finished_outcome_glyph,
+    ui::{display_width, fill_focused_row, glyphs, local_time, tr, truncate_ellipsis, wrap_line},
 };
 
 const MAX_PREVIEW_LINES: usize = 5;
@@ -32,17 +33,14 @@ pub(crate) fn build_preview_lines(
     let wrap_width = width.saturating_sub(6).max(12);
     let mut lines = Vec::new();
     let mut remaining = MAX_PREVIEW_LINES;
-    if let Some(rationale) = rewind_rationale(node) {
-        for segment in wrap_line(&rationale, wrap_width).into_iter().take(2) {
-            if remaining == 0 {
-                return lines;
-            }
+    if let RewindAction::Unavailable(reason) = &node.rewind {
+        for segment in wrap_line(&tr(reason), wrap_width).into_iter().take(2) {
             remaining -= 1;
-            lines.push(preview_line(segment, theme.accent_secondary, theme));
+            lines.push(preview_line(segment, theme.warning, theme));
         }
     }
     let summary = node.summary.trim();
-    if !summary.is_empty() && summary != node.preview.trim() {
+    if !summary.is_empty() && has_own_summary(node.kind) {
         for segment in wrap_line(summary, wrap_width) {
             if remaining == 0 {
                 return lines;
@@ -76,12 +74,11 @@ fn preview_line(segment: String, color: Color, theme: &Theme) -> Line<'static> {
     ])
 }
 
-fn rewind_rationale(node: &TreeNode) -> Option<String> {
-    match &node.rewind {
-        RewindAction::EditUser { .. } => Some(tr(strings::REWIND_EDIT)),
-        RewindAction::RewindTo(_) => Some(tr(strings::REWIND_CONTINUE)),
-        RewindAction::Unavailable(reason) => Some(tr(reason)),
-    }
+fn has_own_summary(kind: TreeRowKind) -> bool {
+    !matches!(
+        kind,
+        TreeRowKind::User | TreeRowKind::Assistant | TreeRowKind::Thinking
+    )
 }
 
 pub(crate) fn render_tree_row(
@@ -119,7 +116,7 @@ pub(crate) fn render_tree_row(
         spans.extend(right_spans);
     }
     if focused {
-        apply_focus_fill(&mut spans, width, theme);
+        spans = fill_focused_row(spans, width, theme);
     }
     RenderedTreeRow {
         line: Line::from(spans),
@@ -179,6 +176,9 @@ fn build_tree_prefix(
         };
         spans.push(Span::styled(fold_glyph, Style::default().fg(color)));
         used += display_width(fold_glyph);
+    } else {
+        spans.push(Span::raw(glyphs::EMPTY_GUTTER));
+        used += display_width(glyphs::EMPTY_GUTTER);
     }
     let chevron_end = used;
     if row.on_active_path {
@@ -208,7 +208,7 @@ fn build_tree_right_meta(
         right_spans.push(Span::styled(here, Style::default().fg(theme.accent)));
         right_spans.push(Span::raw("    "));
     }
-    let time_text = format_hh_mm(node.timestamp_ms);
+    let time_text = local_time(node.timestamp_ms);
     right_width += display_width(&time_text);
     right_spans.push(Span::styled(
         time_text,
@@ -234,15 +234,13 @@ fn push_tree_body(
     let (tag_label, tag_style, text_style) = row_styles(node.kind, focused, theme);
     let mut used = display_width(&tag_label);
     spans.push(Span::styled(tag_label, tag_style));
-    if matches!(
-        node.kind,
-        TreeRowKind::Tool | TreeRowKind::ToolResult | TreeRowKind::SubtaskReport
-    ) {
-        let (status_glyph, status_color) = match node.tool_ok {
-            Some(true) => (glyphs::OK, theme.success),
-            Some(false) => (glyphs::FAIL, theme.error),
-            None => (glyphs::INFO, theme.text_muted),
-        };
+    let mark = match (node.kind, node.outcome) {
+        (_, Some(outcome)) => Some(finished_outcome_glyph(outcome, theme)),
+        (TreeRowKind::Notice, None) => Some((glyphs::BACKGROUND, theme.text_muted)),
+        (TreeRowKind::Tool, None) => Some((glyphs::INFO, theme.text_muted)),
+        _ => None,
+    };
+    if let Some((status_glyph, status_color)) = mark {
         let status_token = format!("{status_glyph} ");
         used += display_width(&status_token);
         spans.push(Span::styled(
@@ -257,22 +255,6 @@ fn push_tree_body(
         spans.push(Span::styled(summary, text_style));
     }
     used
-}
-
-fn apply_focus_fill(spans: &mut Vec<Span<'static>>, width: usize, theme: &Theme) {
-    for span in spans.iter_mut() {
-        span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
-    }
-    let used_width: usize = spans
-        .iter()
-        .map(|span| display_width(span.content.as_ref()))
-        .sum();
-    if used_width < width {
-        spans.push(Span::styled(
-            " ".repeat(width - used_width),
-            Style::default().bg(theme.row_focus_bg),
-        ));
-    }
 }
 
 fn row_styles(kind: TreeRowKind, focused: bool, theme: &Theme) -> (String, Style, Style) {
@@ -319,7 +301,7 @@ fn row_styles(kind: TreeRowKind, focused: bool, theme: &Theme) -> (String, Style
                 Style::default().fg(theme.text_muted)
             },
         ),
-        TreeRowKind::SubtaskReport => (
+        TreeRowKind::SubtaskReport | TreeRowKind::Notice => (
             role_label(strings::ROLE_TASK),
             Style::default().fg(theme.accent_secondary),
             if focused {
@@ -349,13 +331,4 @@ fn role_label(key: &str) -> String {
     } else {
         format!("{label}{}", " ".repeat(7 - width))
     }
-}
-
-fn format_hh_mm(timestamp_ms: i64) -> String {
-    if timestamp_ms < 0 {
-        return "--:--".to_owned();
-    }
-    let total_secs = timestamp_ms / 1000;
-    let secs_in_day = total_secs.rem_euclid(86_400);
-    format!("{:02}:{:02}", secs_in_day / 3600, (secs_in_day % 3600) / 60)
 }

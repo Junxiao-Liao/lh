@@ -3,9 +3,9 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use lh_core::api::session::PlanEntry;
+use lh_core::api::session::{PlanEntry, ToolOutcome};
 
-use super::block::{Block, BlockId, SystemVisibility, ToolStatus};
+use super::block::{Block, BlockId};
 
 pub const DEFAULT_BLOCK_LIMIT: usize = 2000;
 
@@ -60,19 +60,9 @@ impl Transcript {
         self.blocks.is_empty()
     }
 
-    pub fn has_user_message(&self) -> bool {
-        self.blocks
-            .iter()
-            .any(|block| matches!(block, Block::User { .. }))
-    }
-
     pub fn push(&mut self, block: Block) {
-        self.push_with_id(block, next_block_id());
-    }
-
-    fn push_with_id(&mut self, block: Block, id: BlockId) {
         self.blocks.push(block);
-        self.ids.push(id);
+        self.ids.push(next_block_id());
         self.versions.push(0);
         if self.blocks.len() > self.limit {
             let excess = self.blocks.len() - self.limit;
@@ -84,17 +74,17 @@ impl Transcript {
         }
     }
 
-    fn pop_last(&mut self) -> Option<Block> {
-        let (block, id) = self.pop_last_with_id()?;
+    fn remove(&mut self, index: usize) {
+        self.blocks.remove(index);
+        self.versions.remove(index);
+        let id = self.ids.remove(index);
         self.fold_overrides.remove(&id);
-        Some(block)
     }
 
-    fn pop_last_with_id(&mut self) -> Option<(Block, BlockId)> {
-        let block = self.blocks.pop()?;
-        let id = self.ids.pop()?;
-        self.versions.pop();
-        Some((block, id))
+    fn streaming_index(&self) -> Option<usize> {
+        self.blocks
+            .iter()
+            .rposition(|block| matches!(block, Block::Streaming { .. }))
     }
 
     fn bump_version(&mut self, index: usize) {
@@ -108,127 +98,127 @@ impl Transcript {
         self.scroll_to_bottom();
     }
 
-    pub fn push_local_system(&mut self, text: String) {
-        self.push(Block::System {
+    pub fn push_message(&mut self, text: String) {
+        self.push(Block::Message {
             text,
-            visibility: SystemVisibility::LocalNotSent,
+            is_error: false,
         });
     }
 
-    pub fn push_model_system(&mut self, text: String) {
-        self.push(Block::System {
+    pub fn push_error(&mut self, text: String) {
+        self.push(Block::Message {
             text,
-            visibility: SystemVisibility::SentToModel,
-        });
-    }
-
-    pub fn push_compaction_divider(&mut self, text: String) {
-        self.push(Block::System {
-            text,
-            visibility: SystemVisibility::CompactionDivider,
+            is_error: true,
         });
     }
 
     pub fn pop_last_user_if(&mut self, text: &str) {
         if matches!(self.blocks.last(), Some(Block::User { text: last }) if last == text) {
-            self.pop_last();
+            self.remove(self.blocks.len() - 1);
         }
     }
 
     pub fn assistant_text_delta(&mut self, delta: &str) {
-        if delta.is_empty() {
-            return;
-        }
-        if let Some(Block::Streaming { text, .. }) = self.blocks.last_mut() {
-            text.push_str(delta);
-            let last = self.blocks.len() - 1;
-            self.bump_version(last);
-        } else {
-            self.push(Block::Streaming {
-                thinking: String::new(),
-                text: delta.to_owned(),
-            });
-        }
+        self.extend_streaming("", delta);
     }
 
     pub fn assistant_thinking_delta(&mut self, delta: &str) {
-        if delta.is_empty() {
+        self.extend_streaming(delta, "");
+    }
+
+    fn extend_streaming(&mut self, thinking_delta: &str, text_delta: &str) {
+        if thinking_delta.is_empty() && text_delta.is_empty() {
             return;
         }
-        if let Some(Block::Streaming { thinking, .. }) = self.blocks.last_mut() {
-            thinking.push_str(delta);
-            let last = self.blocks.len() - 1;
-            self.bump_version(last);
-        } else {
+        let index = self.streaming_index().unwrap_or_else(|| {
             self.push(Block::Streaming {
-                thinking: delta.to_owned(),
+                thinking: String::new(),
                 text: String::new(),
+            });
+            self.blocks.len() - 1
+        });
+        if let Some(Block::Streaming { thinking, text }) = self.blocks.get_mut(index) {
+            thinking.push_str(thinking_delta);
+            text.push_str(text_delta);
+        }
+        self.bump_version(index);
+    }
+
+    pub fn clear_streaming(&mut self) {
+        if let Some(index) = self.streaming_index() {
+            self.remove(index);
+        }
+    }
+
+    pub fn stop_unfinished_blocks(&mut self) -> bool {
+        if self.finish_streaming(None, true) {
+            return true;
+        }
+        let mut stopped = false;
+        for index in (0..self.blocks.len()).rev() {
+            let Some(Block::Tool {
+                outcome, live_tail, ..
+            }) = self.blocks.get_mut(index)
+            else {
+                break;
+            };
+            if outcome.is_none() {
+                *outcome = Some(ToolOutcome::Interrupted);
+                *live_tail = None;
+                stopped = true;
+                self.bump_version(index);
+            } else {
+                stopped |= *outcome == Some(ToolOutcome::Interrupted);
+            }
+        }
+        stopped
+    }
+
+    pub fn commit_assistant_message(&mut self, text: String) {
+        if self.streaming_index().is_some() {
+            self.finish_streaming(Some(text), false);
+        } else {
+            self.push(Block::Assistant {
+                thinking: None,
+                text,
+                interrupted: false,
             });
         }
     }
 
-    pub fn clear_streaming(&mut self) {
-        if matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
-            self.pop_last();
+    fn finish_streaming(&mut self, final_text: Option<String>, interrupted: bool) -> bool {
+        let Some(index) = self.streaming_index() else {
+            return false;
+        };
+        let Some(Block::Streaming { thinking, text }) = self.blocks.get_mut(index) else {
+            return false;
+        };
+        let thinking =
+            Some(std::mem::take(thinking)).filter(|thinking| !thinking.trim().is_empty());
+        let text = final_text.unwrap_or_else(|| std::mem::take(text));
+        if thinking.is_none() && text.trim().is_empty() {
+            self.remove(index);
+            return false;
         }
-    }
-
-    pub fn flush_streaming_before_tool(&mut self) {
-        if !matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
-            return;
-        }
-        if let Some((Block::Streaming { thinking, text }, id)) = self.pop_last_with_id() {
-            if !thinking.trim().is_empty() || !text.trim().is_empty() {
-                let kept_thinking = (!thinking.trim().is_empty()).then_some(thinking);
-                let preserved_id = if kept_thinking.is_some() {
-                    id
-                } else {
-                    self.fold_overrides.remove(&id);
-                    next_block_id()
-                };
-                self.push_with_id(
-                    Block::Assistant {
-                        thinking: kept_thinking,
-                        text,
-                    },
-                    preserved_id,
-                );
-            } else {
-                self.fold_overrides.remove(&id);
-            }
-        }
-    }
-
-    pub fn commit_assistant_message(&mut self, text: String) {
-        let (thinking, preserved_id) =
-            if matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
-                match self.pop_last_with_id() {
-                    Some((Block::Streaming { thinking, .. }, id))
-                        if !thinking.trim().is_empty() =>
-                    {
-                        (Some(thinking), Some(id))
-                    }
-                    Some((_, id)) => {
-                        self.fold_overrides.remove(&id);
-                        (None, None)
-                    }
-                    None => (None, None),
-                }
-            } else {
-                (None, None)
+        if let Some(slot) = self.blocks.get_mut(index) {
+            *slot = Block::Assistant {
+                thinking,
+                text,
+                interrupted,
             };
-        let id = preserved_id.unwrap_or_else(next_block_id);
-        self.push_with_id(Block::Assistant { thinking, text }, id);
+        }
+        self.bump_version(index);
+        true
     }
 
     pub fn tool_started(&mut self, call_id: &str, tool_name: &str, operation: &str) {
-        self.flush_streaming_before_tool();
+        self.finish_streaming(None, false);
         self.push(Block::Tool {
             call_id: call_id.to_owned(),
             tool_name: tool_name.to_owned(),
             operation: operation.to_owned(),
-            status: ToolStatus::Running,
-            duration_ms: 0,
+            outcome: None,
+            duration_ms: None,
             output: None,
             output_file: None,
             live_tail: None,
@@ -248,14 +238,14 @@ impl Transcript {
     pub fn tool_finished(
         &mut self,
         call_id: &str,
-        status: ToolStatus,
+        outcome: ToolOutcome,
         duration_ms: u64,
         output: Option<String>,
         output_file: Option<String>,
     ) {
         if let Some(index) = self.tool_index(call_id) {
             if let Some(Block::Tool {
-                status: slot_status,
+                outcome: slot_outcome,
                 duration_ms: slot_duration,
                 output: slot_output,
                 output_file: slot_file,
@@ -263,8 +253,8 @@ impl Transcript {
                 ..
             }) = self.blocks.get_mut(index)
             {
-                *slot_status = status;
-                *slot_duration = duration_ms;
+                *slot_outcome = Some(outcome);
+                *slot_duration = Some(duration_ms);
                 *slot_output = output;
                 *slot_file = output_file;
                 *live_tail = None;

@@ -9,7 +9,7 @@ use crate::{
         strings,
         surface::ConfigSurface,
     },
-    theme::Theme,
+    theme::{RowFocus, Theme},
     ui::{
         HitMap, OverlayInputMetrics, PanelSpec, PanelTone, ScrollZone, ScrollbarState,
         ScrollbarZone, render_scrollbar, render_split_panes, tr,
@@ -32,7 +32,7 @@ fn dimmed_theme(theme: &Theme) -> Theme {
     dimmed.text_strong = theme.text_muted;
     dimmed.accent = theme.text_muted;
     dimmed.title = theme.text_muted;
-    dimmed.row_focus_bg = ratatui::style::Color::Reset;
+    dimmed.row_focus = RowFocus::Hidden;
     dimmed
 }
 

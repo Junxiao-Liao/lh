@@ -37,22 +37,6 @@ pub fn spawn_load_models(
     });
 }
 
-pub fn spawn_load_model_window(handles: &Handles, session: &str, model: &str) {
-    let catalog_store = handles.catalog_store().clone();
-    let providers = handles.providers().clone();
-    let tx = handles.engine_tx.clone();
-    let session = session.to_owned();
-    let model = model.to_owned();
-    tokio::spawn(async move {
-        let entry = providers.find_model(&catalog_store, &model).await;
-        let _ = tx.send(EngineMessage::ModelWindowLoaded {
-            session,
-            model,
-            window: entry.and_then(|entry| entry.context_window),
-        });
-    });
-}
-
 pub fn spawn_load_config_model_slot(handles: &Handles, slot: ModelSlot, scope: WriteScope) {
     let fetcher = handles.catalog().clone();
     let providers = handles.providers().clone();

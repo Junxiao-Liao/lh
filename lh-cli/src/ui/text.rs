@@ -251,3 +251,20 @@ pub fn wrap_with_joins(text: &str, width: usize) -> Vec<(String, Option<&'static
     lines.push((current, pending_join));
     lines
 }
+
+pub fn on_one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn format_tokens(tokens: u64) -> String {
+    let scaled = |value: f64, unit: &str| {
+        let digits = format!("{value:.1}");
+        format!("{}{unit}", digits.strip_suffix(".0").unwrap_or(&digits))
+    };
+    match tokens {
+        999_500.. => scaled(tokens as f64 / 1_000_000.0, "M"),
+        9_950.. => format!("{}k", (tokens + 500) / 1000),
+        1_000.. => scaled(tokens as f64 / 1000.0, "k"),
+        _ => tokens.to_string(),
+    }
+}

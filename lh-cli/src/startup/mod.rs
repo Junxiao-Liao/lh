@@ -23,8 +23,8 @@ pub use self::initial_state::summarize_extensions;
 use self::initial_state::{InitialStateInputs, build_initial_state};
 use crate::{
     app::{
-        background::{resolve_provider_choices, spawn_load_model_window},
-        state::{AppState, EngineMessage},
+        background::resolve_provider_choices,
+        state::{AppState, EngineMessage, PendingSessionAction},
     },
     approval::InteractiveAnswerer,
     engine::{ChannelEventSink, SessionBridge, now_ms},
@@ -62,7 +62,7 @@ pub struct Handles {
     pub file_completion_job: Option<tokio_util::sync::CancellationToken>,
     pub storage_cleanup_started: bool,
     pub extension_reload_pending: bool,
-    pub submits_during_reopen: HashMap<String, Vec<String>>,
+    pub actions_after_open: HashMap<String, Vec<PendingSessionAction>>,
 }
 
 impl Handles {
@@ -369,11 +369,8 @@ pub async fn initialize(
         file_completion_job: None,
         storage_cleanup_started: false,
         extension_reload_pending: false,
-        submits_during_reopen: HashMap::new(),
+        actions_after_open: HashMap::new(),
     };
-    if let Some(model) = &handles.default_model {
-        spawn_load_model_window(&handles, &state.active_id, model);
-    }
     Ok((state, handles))
 }
 

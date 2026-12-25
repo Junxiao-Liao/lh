@@ -3,69 +3,38 @@ use rust_i18n::t;
 use crate::{
     app::{
         effect::Effect,
-        overlay_input,
         slash_command::{finish_skill_command, split_first_token},
         state::{AppState, EngineMessage, Overlay, ToastKind},
     },
+    approval::ApprovalView,
     composer::MenuKind,
-    selection::Selection,
+    question::QuestionView,
+    user_requests::UserRequest,
 };
 
 pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
     match message {
         EngineMessage::Approval { request, answer } => {
-            if answer.is_closed() {
-                return Vec::new();
-            }
-            let view = crate::approval::ApprovalView::new(&request, &state.workspace_root);
-            if matches!(state.active_overlay(), Some(Overlay::Approval { .. })) {
-                state.pending_approvals.push_back((view, answer));
-            } else {
-                let opened_at_ms = crate::engine::now_ms().0.max(0) as u64;
-                state.push_overlay(Overlay::Approval {
-                    view,
-                    answer,
-                    scroll: 0,
-                    opened_at_ms,
-                });
-            }
-            Vec::new()
-        }
-        EngineMessage::Question { prompt, answer } => {
-            if answer.is_closed() {
-                return Vec::new();
-            }
-            let view = crate::question::QuestionView::new(&prompt);
-            if matches!(state.active_overlay(), Some(Overlay::Question { .. })) {
-                state.pending_questions.push_back((view, answer));
-            } else {
-                let opened_at_ms = crate::engine::now_ms().0.max(0) as u64;
-                state.push_overlay(Overlay::Question {
-                    view: Box::new(view),
-                    answer,
-                    opened_at_ms,
-                });
-            }
-            Vec::new()
+            let view = ApprovalView::for_action(&request, &state.workspace_root, answer);
+            open_request(state, UserRequest::Approval(Box::new(view)))
         }
         EngineMessage::TrustPrompt {
             name,
             summary,
             answer,
         } => {
-            let mut selection = Selection::new(vec![
-                t!("app.trust_allow").to_string(),
-                t!("app.trust_deny").to_string(),
-            ]);
-            selection.move_down();
-            state.push_overlay(Overlay::Trust {
-                name,
-                summary,
-                answer,
-                selection,
-                scroll: 0,
-            });
-            Vec::new()
+            let view = ApprovalView::for_trust(&name, summary, answer);
+            open_request(state, UserRequest::Approval(Box::new(view)))
+        }
+        EngineMessage::Question { prompt, answer } => {
+            let view = Box::new(QuestionView::new(&prompt));
+            open_request(
+                state,
+                UserRequest::Question {
+                    view,
+                    reply: answer,
+                },
+            )
         }
         EngineMessage::AgentsLoaded {
             agents,
@@ -93,6 +62,14 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         }
         _ => Vec::new(),
     }
+}
+
+fn open_request(state: &mut AppState, request: UserRequest) -> Vec<Effect> {
+    if !request.is_withdrawn() {
+        state.footer.exit();
+        state.user_requests.push(request, crate::engine::unix_ms());
+    }
+    Vec::new()
 }
 
 fn agents_loaded(
@@ -172,7 +149,6 @@ fn subtask_finished(
     session: &str,
     result: Result<Box<lh_core::api::session::SubtaskOutcome>, String>,
 ) -> Vec<Effect> {
-    overlay_input::prune_closed_interactions(state);
     if let Some(session_state) = state.sessions.get_mut(session) {
         session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
     }
@@ -202,12 +178,11 @@ fn dynamic_workflow_finished(
     session: &str,
     result: Result<lh_core::api::dynamic_workflows::DynamicWorkflowOutcome, String>,
 ) -> Vec<Effect> {
-    overlay_input::prune_closed_interactions(state);
     if let Some(session_state) = state.sessions.get_mut(session) {
         session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
         match result {
             Ok(outcome) => {
-                session_state.transcript.push_local_system(
+                session_state.transcript.push_message(
                     t!(
                         "app.dynamic_workflow_result",
                         name = outcome.run_id.as_str(),
@@ -219,7 +194,7 @@ fn dynamic_workflow_finished(
                 state.toast = None;
             }
             Err(error) => {
-                session_state.transcript.push_local_system(error);
+                session_state.transcript.push_error(error);
                 state.toast = None;
             }
         }
@@ -232,13 +207,12 @@ fn deep_research_finished(
     session: &str,
     result: Result<Box<lh_core::api::deep_research::DeepResearchOutcome>, String>,
 ) -> Vec<Effect> {
-    overlay_input::prune_closed_interactions(state);
     if let Some(session_state) = state.sessions.get_mut(session) {
         session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
         match result {
             Ok(outcome) => {
                 let outcome = *outcome;
-                session_state.transcript.push_local_system(
+                session_state.transcript.push_message(
                     t!(
                         "app.deep_research_result",
                         run_id = outcome.run_id.as_str(),
@@ -251,7 +225,7 @@ fn deep_research_finished(
                 state.toast = None;
             }
             Err(error) => {
-                session_state.transcript.push_local_system(error);
+                session_state.transcript.push_error(error);
                 state.toast = None;
             }
         }

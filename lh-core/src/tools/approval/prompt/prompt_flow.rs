@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
 
@@ -10,9 +12,7 @@ use crate::tools::approval::{
     gate::ApprovalGate,
     grant_key::{GrantKey, GrantKeyError},
     prepare::{self, GrantPaths, PreparedAction},
-    strings::{
-        ANSWER_UNAVAILABLE, GRANT_STORE_UNAVAILABLE, GRANT_UNAVAILABLE, REJECTED_WITH_REASON,
-    },
+    strings::{ANSWER_UNAVAILABLE, GRANT_STORE_UNAVAILABLE, GRANT_UNAVAILABLE, REJECTED_BY_USER},
     verdict::{AllowBasis, AuditVerdict, Decision, GrantScope, StoredGrantScope, Verdict},
 };
 
@@ -20,6 +20,7 @@ pub(in crate::tools::approval) struct PromptRequest<'a> {
     pub action: &'a Action,
     pub prepared: &'a PreparedAction,
     pub verdict: &'a Verdict,
+    pub grants_apply: bool,
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
     pub cancel: &'a CancellationToken,
@@ -31,7 +32,7 @@ impl ApprovalGate {
         request: PromptRequest<'_>,
     ) -> Decision {
         let grant_key = resolve_grant_key(request.action, request.prepared);
-        let scopes = available_scopes(request.action, grant_key.is_ok());
+        let scopes = available_scopes(request.action, request.grants_apply && grant_key.is_ok());
         let prompt = ApprovalPrompt {
             action: request.action,
             verdict: request.verdict,
@@ -39,6 +40,7 @@ impl ApprovalGate {
             scopes,
             grant_key: grant_key.as_ref().ok(),
         };
+        let asked_at = Instant::now();
         let answer = tokio::select! {
             biased;
             _ = request.cancel.cancelled() => Err(crate::tools::approval::answerer::AnswerError::new(
@@ -46,6 +48,7 @@ impl ApprovalGate {
             )),
             answer = self.answerer.decide(&prompt, request.cancel) => answer,
         };
+        self.add_user_wait(request.call_entry, asked_at.elapsed());
         let Ok(answer) = answer else {
             return self
                 .deny(
@@ -63,7 +66,7 @@ impl ApprovalGate {
                     request.call_entry,
                     request.action,
                     audit_verdict(request.verdict),
-                    t!(REJECTED_WITH_REASON, reason = request.verdict.reason()).to_string(),
+                    t!(REJECTED_BY_USER).to_string(),
                     request.now,
                 )
                 .await
@@ -83,6 +86,27 @@ impl ApprovalGate {
             }
             Answer::Forever(scope) => self.grant_forever(&request, grant_key, scopes, scope).await,
         }
+    }
+
+    pub(in crate::tools::approval) fn add_user_wait(
+        &self,
+        call_entry: EntryOrdinal,
+        waited: Duration,
+    ) {
+        *self
+            .user_waits
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(call_entry)
+            .or_default() += waited;
+    }
+
+    pub(crate) fn take_user_wait(&self, call_entry: EntryOrdinal) -> Duration {
+        self.user_waits
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&call_entry)
+            .unwrap_or_default()
     }
 
     async fn grant_forever(
@@ -183,8 +207,8 @@ fn resolve_grant_key(
     }
 }
 
-fn available_scopes(action: &Action, has_grant_key: bool) -> &'static [GrantScope] {
-    if !has_grant_key {
+fn available_scopes(action: &Action, can_be_remembered: bool) -> &'static [GrantScope] {
+    if !can_be_remembered {
         &[GrantScope::Once]
     } else if prepare::is_harness_state_write(action) {
         &[GrantScope::Once, GrantScope::Session]

@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 
 use crossterm::{
     event,
@@ -26,7 +26,16 @@ impl Drop for WithoutEcho {
     }
 }
 
-pub fn read_hidden_line(prompt: &str) -> io::Result<Option<String>> {
+pub fn read_secret(prompt: &str) -> io::Result<Option<String>> {
+    if io::stdin().is_terminal() {
+        return read_hidden_line(prompt);
+    }
+    let mut line = String::new();
+    io::stdin().lock().read_line(&mut line)?;
+    Ok(Some(line))
+}
+
+fn read_hidden_line(prompt: &str) -> io::Result<Option<String>> {
     let _without_echo = WithoutEcho::enter()?;
     let mut stderr = io::stderr().lock();
     write!(stderr, "{prompt}")?;

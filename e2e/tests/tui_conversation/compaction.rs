@@ -3,11 +3,9 @@ use std::time::Duration;
 use lh_e2e::{
     fixtures::TestFixture,
     mock_llm::{MockLlmServer, MockTurnReply},
-    pty::{Pty, line_containing, status_line, wait_for, wait_for_screen},
+    pty::{Pty, line_containing, status_line, submit_prompt, wait_for, wait_for_screen},
 };
 use serde_json::{Value, json};
-
-use super::submit_prompt;
 
 fn reply(text: &str, input_tokens: u64) -> MockTurnReply {
     let frame = json!({
@@ -124,7 +122,7 @@ fn a_copied_session_keeps_the_latest_messages_of_a_compaction() {
     let fixture = TestFixture::new("compaction-copied-session");
     let (server, mut pty) = compact_after_two_turns(&fixture, ["NEXT_REPLY", "UNUSED_REPLY"]);
     pty.write("/fork\r\r").unwrap();
-    wait_for(&mut pty, "copied session");
+    wait_for(&mut pty, "you are now in the copy");
     submit_prompt(&mut pty, "NEXT_PROMPT", "NEXT_REPLY");
     assert_only_the_early_turn_is_summarized(&server.recorded_json_requests()[3]);
 }
@@ -163,25 +161,6 @@ fn a_running_compaction_is_shown_and_can_be_stopped_and_repeated() {
     );
     pty.write("/compact\r\r").unwrap();
     wait_for(&mut pty, "compacted · above summarized");
-}
-
-#[test]
-fn a_model_with_a_declared_window_is_compacted_before_the_window_is_full() {
-    let fixture = TestFixture::new("compaction-declared-window");
-    let server = MockLlmServer::start_texts(vec![
-        reply(&"early context ".repeat(3_000), 8_000),
-        reply("RECENT_REPLY", 25_000),
-        summary(),
-        reply("NEXT_REPLY", 6_000),
-    ]);
-    fixture.configured_mock_server(&server.base_url());
-    let mut pty = fixture.spawn_tui(120, 40);
-    wait_for(&mut pty, "Quick Start");
-    submit_prompt(&mut pty, "EARLY_PROMPT", "early context");
-    pty.write("RECENT_PROMPT\r").unwrap();
-    wait_for(&mut pty, "compacted · above summarized");
-    submit_prompt(&mut pty, "NEXT_PROMPT", "NEXT_REPLY");
-    wait_for(&mut pty, "ctx 18% 6k/33k");
 }
 
 #[test]

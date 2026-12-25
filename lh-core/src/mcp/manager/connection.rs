@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
 use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
@@ -10,10 +10,10 @@ use crate::{
         http::HttpMcpTransport,
         protocol::{McpTransport, initialize_session, list_all_tools},
         stdio::StdioMcpTransport,
-        strings::TRUST_SUMMARY,
+        strings::{TRUST_DIRECTORY, TRUST_ENVIRONMENT, TRUST_SUMMARY},
         types::{McpServerConfig, McpToolDescriptor, McpTransportKind},
     },
-    tools::{Action, Decision, EgressAction, ExecutionLocation},
+    tools::{Action, Decision, EgressAction, ExecutionLocation, program_command_line},
 };
 
 use super::{
@@ -115,12 +115,15 @@ impl McpClientManager {
         if trusted {
             return Ok(());
         }
-        let summary = t!(
-            TRUST_SUMMARY,
-            name = server.name.as_str(),
-            command = server.command.as_deref().unwrap_or("")
-        );
-        if !context.trust.decide(&server.name, &summary).await {
+        let asked_at = Instant::now();
+        let accepted = context
+            .trust
+            .decide(&server.name, &started_program(server))
+            .await;
+        context
+            .approver
+            .add_user_wait(context.call_entry, asked_at.elapsed());
+        if !accepted {
             return Err(McpError::TrustRequired {
                 name: server.name.clone(),
             });
@@ -234,4 +237,26 @@ async fn require_egress_approval(
         Decision::Allowed { .. } => Ok(()),
         Decision::Denied { reason } => Err(McpError::EgressDenied { host, reason }),
     }
+}
+
+fn started_program(server: &McpServerConfig) -> String {
+    let command = program_command_line(server.command.as_deref().unwrap_or_default(), &server.args);
+    let directory = server
+        .cwd
+        .as_deref()
+        .map(|directory| t!(TRUST_DIRECTORY, directory = directory));
+    let environment = (!server.env.is_empty()).then(|| {
+        let names = server.env.keys().map(String::as_str).collect::<Vec<_>>();
+        t!(TRUST_ENVIRONMENT, names = names.join(", "))
+    });
+    [t!(
+        TRUST_SUMMARY,
+        name = server.name.as_str(),
+        command = command
+    )]
+    .into_iter()
+    .chain(directory)
+    .chain(environment)
+    .collect::<Vec<_>>()
+    .join("\n")
 }

@@ -1,6 +1,9 @@
 use std::time::{Duration, Instant};
 
-use super::{harness::Pty, screen::visible};
+use super::{
+    harness::Pty,
+    screen::{status_line, visible},
+};
 
 pub const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_secs(6);
 
@@ -20,6 +23,16 @@ pub fn wait_for_screen(
     pty.wait_for_screen(predicate, description, DEFAULT_WAIT_TIMEOUT)
         .unwrap_or_else(|error| panic!("{error}"));
     pty.screen_text()
+}
+
+pub fn submit_prompt(pty: &mut Pty, prompt: &str, reply: &str) {
+    pty.write(&format!("{prompt}\r"))
+        .unwrap_or_else(|error| panic!("failed to submit {prompt:?}: {error}"));
+    wait_for_screen(
+        pty,
+        |screen| screen.contains(reply) && !status_line(screen).contains("running"),
+        "prompt reply",
+    );
 }
 
 pub fn write_command_once_input_settles(

@@ -7,10 +7,11 @@ use lh_e2e::fixtures::{
 };
 use lh_e2e::mock_llm::{GatedStreamingChatServer, MockChatServer};
 use lh_e2e::pty::{
-    status_line, visible, wait_for, wait_for_screen, write_command_once_input_settles,
+    status_line, submit_prompt, visible, wait_for, wait_for_screen,
+    write_command_once_input_settles,
 };
 
-use super::{create_branching_conversation, submit_prompt};
+use super::create_branching_conversation;
 
 #[test]
 fn fork_and_clone_copy_the_full_tree_and_preserve_the_source() {
@@ -116,7 +117,7 @@ fn fork_preserves_compaction_boundaries_and_plan_entries_and_blocks_while_busy()
     pty.write("aPLAN_KEEP\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| s.contains("PLAN_KEEP") && s.contains("in system prompt"),
+        |s| s.contains("PLAN_KEEP") && s.contains("plan - 0/1"),
         "plan saved",
     );
     pty.write("\x1b").unwrap();
@@ -141,7 +142,7 @@ fn fork_preserves_compaction_boundaries_and_plan_entries_and_blocks_while_busy()
         },
         "fork compaction",
     );
-    wait_for(&mut pty, "copied session");
+    wait_for(&mut pty, "you are now in the copy");
     submit_prompt(&mut pty, "FOLLOWUP_AFTER_FORK", "FOLLOWUP_AFTER_FORK_REPLY");
     let followup = &server.recorded_requests()[3];
     assert!(
@@ -217,7 +218,18 @@ fn verify_clone_isolates_grants() {
         ),
         (0, 1)
     );
-    wait_for(&mut pty, "copied session");
+    wait_for(&mut pty, "you are now in the copy");
+    let header = pty.screen_text().lines().next().unwrap().to_owned();
+    assert!(header.contains("copy: "), "{header}");
+    pty.write("/resume\r").unwrap();
+    let list = wait_for(&mut pty, "showing 1-2 of 2");
+    assert_eq!(list.matches("copy: ").count(), 1, "{list}");
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("showing 1-2 of 2"),
+        "the list of sessions is closed",
+    );
     submit_prompt(&mut pty, "CLONE_FOLLOWUP", "CLONE_FOLLOWUP_REPLY");
     assert!(
         fixture
@@ -249,7 +261,7 @@ fn verify_clone_empty_session() {
     wait_for(&mut ep, "Quick Start");
     assert!(empty.session_ids().is_empty());
     ep.write("/clone\r").unwrap();
-    wait_for(&mut ep, "copied session");
+    wait_for(&mut ep, "you are now in the copy");
     ep.wait_for_condition(
         |_| empty.session_ids().len() == 2,
         "empty clone ids",

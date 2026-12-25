@@ -1,6 +1,8 @@
-use lh_core::api::session::{ContextReport, ContextSectionKind, UsageTotals};
+use std::cmp::Reverse;
+
+use lh_core::api::session::{ContextReport, ContextSection, ContextSectionKind, UsageTotals};
 use ratatui::{
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
 };
 use rust_i18n::t;
@@ -8,8 +10,12 @@ use rust_i18n::t;
 use super::strings;
 use crate::{
     theme::Theme,
-    ui::{PanelTone, box_lines, display_width, glyphs::SKIP, wrap_line},
+    ui::{PanelTone, box_lines, display_width, format_tokens, glyphs::SKIP},
 };
+
+const BAR_WIDTH: usize = 10;
+const BAR_AND_PERCENT_WIDTH: usize = BAR_WIDTH + 5;
+const COLUMN_GAP: usize = 2;
 
 pub fn action_hints() -> Vec<(String, String)> {
     vec![
@@ -18,374 +24,232 @@ pub fn action_hints() -> Vec<(String, String)> {
     ]
 }
 
-pub fn render(report: &ContextReport, width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    render_with_totals(report, None, width, theme)
-}
-
-pub fn render_with_totals(
+pub fn render(
     report: &ContextReport,
     totals: Option<&UsageTotals>,
     width: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    let width = width.max(1);
-    let section_labels: Vec<String> = report
-        .sections
-        .iter()
-        .map(|section| section_label(section.kind))
-        .collect();
-    let usage_labels = [
-        t!("context.usage_requests"),
-        t!("context.usage_input"),
-        t!("context.usage_output"),
-        t!("context.usage_cache"),
-    ];
-    let label_width = section_labels
-        .iter()
-        .map(|label| label.len())
-        .chain(usage_labels.iter().map(|label| label.len()))
-        .chain(
-            [
-                t!("context.label_baseline"),
-                t!("context.label_estimated"),
-                t!("context.label_window"),
-            ]
-            .iter()
-            .map(|label| label.len()),
-        )
-        .max()
-        .unwrap_or(14)
-        .saturating_add(2)
-        .min(22);
-
-    let denom = report
-        .window
-        .filter(|&w| w > 0)
-        .unwrap_or_else(|| report.total_estimated.max(1));
-    let mut lines = render_breakdown_box(report, &section_labels, denom, label_width, width, theme);
-    lines.push(Line::default());
-    lines.extend(render_summary_box(report, label_width, width, theme));
-    if let Some(totals) = totals {
+    let request = request_rows(report, theme);
+    let session = totals.map_or_default(session_rows);
+    let columns = Columns::of(request.iter().chain(&session));
+    let mut lines = render_box("context.request_title", &request, columns, width, theme);
+    if !session.is_empty() {
         lines.push(Line::default());
-        lines.extend(render_usage_box(totals, label_width, width, theme));
+        lines.extend(render_box(
+            "context.session_title",
+            &session,
+            columns,
+            width,
+            theme,
+        ));
     }
     lines
 }
 
-fn render_breakdown_box(
-    report: &ContextReport,
-    section_labels: &[String],
-    denom: u64,
-    label_width: usize,
-    width: usize,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
-    let inner_width = width.saturating_sub(4).max(1);
-    let mut breakdown = Vec::new();
-    let mut absent = Vec::new();
-    for (section, label) in report.sections.iter().zip(section_labels.iter()) {
-        if section.present {
-            let value = t!(
-                "context.tokens_compact",
-                tokens = format_tokens(section.estimated_tokens)
-            )
-            .to_string();
-            breakdown.extend(measure_rows(
-                &MeasureRowSpec {
-                    label,
-                    value: &value,
-                    part: section.estimated_tokens,
-                    total: denom,
-                    label_width,
-                    width: inner_width,
-                },
-                theme,
-            ));
-        } else {
-            absent.push(label.clone());
-        }
-    }
-    if !absent.is_empty() {
-        let text = format!("{}: {}", t!(strings::SECTION_ABSENT), absent.join(", "));
-        for segment in crate::transcript::wrap_line(&text, inner_width.saturating_sub(2).max(1)) {
-            breakdown.push(Line::from(vec![
-                Span::raw("  "),
-                Span::styled(segment, Style::default().fg(theme.text_muted)),
-            ]));
-        }
-    }
-    box_lines(
-        Some(t!("context.breakdown_title").as_ref()),
-        None,
-        breakdown,
-        width,
-        false,
-        PanelTone::Default,
-        theme,
-    )
+struct Row {
+    label: String,
+    value: String,
+    share: Option<Share>,
+    is_total: bool,
 }
 
-fn render_summary_box(
-    report: &ContextReport,
-    label_width: usize,
-    width: usize,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
-    let inner_width = width.saturating_sub(4).max(1);
-    let mut summary = Vec::new();
-    let baseline_label = t!("context.label_baseline").to_string();
-    let estimated_label = t!("context.label_estimated").to_string();
-    let window_label = t!("context.label_window").to_string();
-    let (est_label, est_value) = match &report.baseline {
-        Some(baseline) => (
-            baseline_label.as_str(),
-            t!(
-                "context.baseline",
-                reported =
-                    format_tokens(baseline.reported.total_input() + baseline.reported.output),
-                trailing = format_tokens(baseline.trailing_estimate)
-            )
-            .to_string(),
-        ),
-        None => (
-            estimated_label.as_str(),
-            t!(
-                "context.estimated",
-                tokens = format_tokens(report.total_estimated)
-            )
-            .to_string(),
-        ),
-    };
-    summary.extend(text_rows(
-        est_label,
-        &est_value,
-        false,
-        label_width,
-        inner_width,
-        theme,
-    ));
-    match (report.window, report.free_space) {
-        (Some(window), Some(free)) => {
-            let window_value = t!(
-                "context.window",
-                window = format_tokens(window),
-                free = format_tokens(free)
-            )
-            .to_string();
-            summary.extend(measure_rows(
-                &MeasureRowSpec {
-                    label: &window_label,
-                    value: &window_value,
-                    part: report.total_estimated,
-                    total: window,
-                    label_width,
-                    width: inner_width,
-                },
-                theme,
-            ));
-        }
-        _ => {
-            let unavailable = t!(strings::WINDOW_UNAVAILABLE).to_string();
-            summary.extend(text_rows(
-                &window_label,
-                &unavailable,
-                true,
-                label_width,
-                inner_width,
-                theme,
-            ));
-        }
-    }
-    if report.window.is_none() {
-        summary.push(Line::from(Span::styled(
-            format!("  {}", t!("context.read_only_estimate")),
-            Style::default().fg(theme.text_faint),
-        )));
-    }
-    box_lines(
-        Some(t!("context.summary_title").as_ref()),
-        None,
-        summary,
-        width,
-        false,
-        PanelTone::Default,
-        theme,
-    )
+struct Share {
+    ratio: f64,
+    color: Color,
 }
 
-fn render_usage_box(
-    totals: &UsageTotals,
-    label_width: usize,
-    width: usize,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
-    let inner_width = width.saturating_sub(4).max(1);
-    let requests = totals.requests().to_string();
-    let input = format_tokens(totals.total_input());
-    let output = format_tokens(totals.total_output());
-    let cache = totals.cache_share().map_or_else(
-        || SKIP.to_owned(),
-        |ratio| format!("{}%", (ratio.clamp(0.0, 1.0) * 100.0).round() as u64),
-    );
-    let requests_label = t!("context.usage_requests").to_string();
-    let input_label = t!("context.usage_input").to_string();
-    let output_label = t!("context.usage_output").to_string();
-    let cache_label = t!("context.usage_cache").to_string();
-    let rows = [
-        (requests_label.as_str(), requests.as_str(), false),
-        (input_label.as_str(), input.as_str(), false),
-        (output_label.as_str(), output.as_str(), false),
-        (
-            cache_label.as_str(),
-            cache.as_str(),
-            totals.cache_share().is_none(),
-        ),
-    ];
-    let usage = rows
+#[derive(Clone, Copy)]
+struct Columns {
+    label: usize,
+    value: usize,
+}
+
+impl Columns {
+    fn of<'a>(rows: impl Iterator<Item = &'a Row>) -> Self {
+        rows.fold(Self { label: 0, value: 0 }, |columns, row| Self {
+            label: columns.label.max(display_width(&row.label)),
+            value: columns.value.max(display_width(&row.value)),
+        })
+    }
+}
+
+fn request_rows(report: &ContextReport, theme: &Theme) -> Vec<Row> {
+    let mut sections = report
+        .sections
         .iter()
-        .flat_map(|(label, value, muted)| {
-            text_rows(label, value, *muted, label_width, inner_width, theme)
-        })
-        .collect();
-    box_lines(
-        Some(t!("context.usage_title").as_ref()),
-        None,
-        usage,
-        width,
-        false,
-        PanelTone::Default,
-        theme,
-    )
-}
-
-fn text_rows(
-    label: &str,
-    value: &str,
-    muted: bool,
-    label_width: usize,
-    width: usize,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
-    let value_style = Style::default().fg(if muted { theme.text_muted } else { theme.text });
-    let value_budget = width.saturating_sub(label_width + 3).max(1);
-    let indent = " ".repeat(label_width + 2);
-    wrap_line(value, value_budget)
-        .into_iter()
-        .enumerate()
-        .map(|(index, segment)| {
-            if index == 0 {
-                Line::from(vec![
-                    Span::raw("  "),
-                    Span::styled(
-                        format!("{label:<label_width$}"),
-                        Style::default().fg(theme.text_muted),
-                    ),
-                    Span::styled(segment, value_style),
-                ])
-            } else {
-                Line::from(vec![
-                    Span::raw(indent.clone()),
-                    Span::styled(segment, value_style),
-                ])
-            }
-        })
+        .filter(|section| section.present)
+        .collect::<Vec<_>>();
+    sections.sort_by_key(|section| Reverse(section.estimated_tokens));
+    let whole = report.window.unwrap_or_else(|| {
+        sections
+            .iter()
+            .map(|section| section.estimated_tokens)
+            .sum()
+    });
+    std::iter::once(in_use_row(report, theme))
+        .chain(
+            sections
+                .into_iter()
+                .map(|section| section_row(section, whole, theme)),
+        )
         .collect()
 }
 
-struct MeasureRowSpec<'a> {
-    label: &'a str,
-    value: &'a str,
-    part: u64,
-    total: u64,
-    label_width: usize,
-    width: usize,
-}
-
-fn measure_rows(spec: &MeasureRowSpec<'_>, theme: &Theme) -> Vec<Line<'static>> {
-    let MeasureRowSpec {
-        label,
-        value,
-        part,
-        total,
-        label_width,
-        width,
-    } = *spec;
-    let ratio = if total == 0 {
-        0
-    } else {
-        ((part as f64 / total as f64).clamp(0.0, 1.0) * 100.0).round() as u64
-    };
-    let meter_style = if ratio >= 90 {
-        Style::default()
-            .fg(theme.error)
-            .add_modifier(Modifier::BOLD)
-    } else if ratio >= 70 {
-        Style::default().fg(theme.warning)
-    } else {
-        Style::default().fg(theme.success)
-    };
-    let meter = meter_bar(part, total, 10);
-    let meter_width = display_width(&meter);
-    let value_budget_with_meter = width.saturating_sub(label_width + meter_width + 5).max(1);
-    let value_fits_inline = display_width(value) <= value_budget_with_meter;
-    if value_fits_inline {
-        return vec![Line::from(vec![
-            Span::raw("  "),
-            Span::styled(
-                format!("{label:<label_width$}"),
-                Style::default().fg(theme.text_muted),
-            ),
-            Span::styled(value.to_owned(), Style::default().fg(theme.text)),
-            Span::raw(" "),
-            Span::styled(meter, meter_style),
-        ])];
+fn in_use_row(report: &ContextReport, theme: &Theme) -> Row {
+    let estimated = if report.baseline.is_some() { "" } else { "~" };
+    let tokens = format!("{estimated}{}", format_tokens(report.total_estimated));
+    Row {
+        label: t!("context.in_use").to_string(),
+        value: match report.window {
+            Some(window) => t!(
+                "context.in_use_of",
+                tokens = tokens,
+                window = format_tokens(window)
+            )
+            .to_string(),
+            None => tokens,
+        },
+        share: report.window.map(|window| {
+            let ratio = ratio(report.total_estimated, window);
+            Share {
+                ratio,
+                color: fill_color(ratio, theme),
+            }
+        }),
+        is_total: true,
     }
-    let mut lines = text_rows(label, value, false, label_width, width, theme);
-    lines.push(Line::from(vec![
-        Span::raw(" ".repeat(label_width + 2)),
-        Span::styled(meter, meter_style),
-    ]));
-    lines
 }
 
-fn section_label(kind: ContextSectionKind) -> String {
-    let key = match kind {
+fn section_row(section: &ContextSection, whole: u64, theme: &Theme) -> Row {
+    Row {
+        label: t!(section_label(section.kind)).to_string(),
+        value: format!("~{}", format_tokens(section.estimated_tokens)),
+        share: Some(Share {
+            ratio: ratio(section.estimated_tokens, whole),
+            color: theme.text_muted,
+        }),
+        is_total: false,
+    }
+}
+
+fn session_rows(totals: &UsageTotals) -> Vec<Row> {
+    let cache_hit = totals.cache_share().map_or_else(
+        || SKIP.to_owned(),
+        |ratio| format!("{}%", percent(ratio.clamp(0.0, 1.0))),
+    );
+    [
+        (t!("context.usage_requests"), totals.requests().to_string()),
+        (
+            t!("context.usage_input"),
+            format_tokens(totals.total_input()),
+        ),
+        (
+            t!("context.usage_output"),
+            format_tokens(totals.total_output()),
+        ),
+        (t!("context.usage_cache"), cache_hit),
+    ]
+    .into_iter()
+    .map(|(label, value)| Row {
+        label: label.to_string(),
+        value,
+        share: None,
+        is_total: false,
+    })
+    .collect()
+}
+
+fn render_box(
+    title_key: &str,
+    rows: &[Row],
+    columns: Columns,
+    width: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let inner_width = width.saturating_sub(4).max(1);
+    let has_room_for_bars =
+        columns.label + columns.value + BAR_AND_PERCENT_WIDTH + 3 * COLUMN_GAP <= inner_width;
+    box_lines(
+        Some(t!(title_key).as_ref()),
+        None,
+        rows.iter()
+            .map(|row| render_row(row, columns, has_room_for_bars, theme))
+            .collect(),
+        width.max(1),
+        false,
+        PanelTone::Default,
+        theme,
+    )
+}
+
+fn render_row(row: &Row, columns: Columns, shows_bar: bool, theme: &Theme) -> Line<'static> {
+    let gap = " ".repeat(COLUMN_GAP);
+    let (label_style, value_style) = if row.is_total {
+        let strong = Style::default().fg(theme.text).add_modifier(Modifier::BOLD);
+        (strong, strong)
+    } else {
+        (
+            Style::default().fg(theme.text_muted),
+            Style::default().fg(theme.text),
+        )
+    };
+    let padding = |text: &str, column: usize| " ".repeat(column - display_width(text));
+    let mut spans = vec![
+        Span::raw(gap.clone()),
+        Span::styled(row.label.clone(), label_style),
+        Span::raw(padding(&row.label, columns.label)),
+        Span::raw(gap.clone()),
+        Span::raw(padding(&row.value, columns.value)),
+        Span::styled(row.value.clone(), value_style),
+    ];
+    if let Some(share) = row.share.as_ref().filter(|_| shows_bar) {
+        let filled = ((share.ratio * BAR_WIDTH as f64).round() as usize).min(BAR_WIDTH);
+        spans.extend([
+            Span::raw(gap),
+            Span::styled(
+                format!(
+                    "{}{} {:>3}%",
+                    "█".repeat(filled),
+                    "░".repeat(BAR_WIDTH - filled),
+                    percent(share.ratio)
+                ),
+                Style::default().fg(share.color),
+            ),
+        ]);
+    }
+    Line::from(spans)
+}
+
+fn ratio(part: u64, whole: u64) -> f64 {
+    if whole == 0 {
+        0.0
+    } else {
+        part as f64 / whole as f64
+    }
+}
+
+fn percent(ratio: f64) -> u64 {
+    (ratio * 100.0).round() as u64
+}
+
+fn fill_color(ratio: f64, theme: &Theme) -> Color {
+    match percent(ratio) {
+        90.. => theme.error,
+        70.. => theme.warning,
+        _ => theme.success,
+    }
+}
+
+fn section_label(kind: ContextSectionKind) -> &'static str {
+    match kind {
         ContextSectionKind::AcpSystemPrompt => strings::SECTION_ACP_SYSTEM_PROMPT,
+        ContextSectionKind::AgentPrompt => strings::SECTION_AGENT_PROMPT,
         ContextSectionKind::Skills => strings::SECTION_SKILLS,
         ContextSectionKind::Mcp => strings::SECTION_MCP,
         ContextSectionKind::MemoryIndex => strings::SECTION_MEMORY,
         ContextSectionKind::Plan => strings::SECTION_PLAN,
-        ContextSectionKind::AgentPrompt => strings::SECTION_AGENT_PROMPT,
         ContextSectionKind::ToolSchemas => strings::SECTION_TOOLS,
         ContextSectionKind::Conversation => strings::SECTION_CONVERSATION,
-    };
-    t!(key).to_string()
-}
-
-fn meter_bar(part: u64, total: u64, bar_width: usize) -> String {
-    if total == 0 || bar_width == 0 {
-        return String::new();
-    }
-    let ratio = (part as f64 / total as f64).clamp(0.0, 1.0);
-    let filled = ((ratio * bar_width as f64).round() as usize).min(bar_width);
-    let empty = bar_width.saturating_sub(filled);
-    let pct = (ratio * 100.0).round() as u64;
-    format!("{}{} {:>3}%", "█".repeat(filled), "░".repeat(empty), pct)
-}
-
-fn format_tokens(tokens: u64) -> String {
-    if tokens >= 999_500 {
-        format!("{:.1}M", tokens as f64 / 1_000_000.0)
-    } else if tokens >= 9_950 {
-        format!("{}k", (tokens + 500) / 1000)
-    } else if tokens >= 1_000 {
-        let tenths = (tokens + 50) / 100;
-        if tenths.is_multiple_of(10) {
-            format!("{}k", tenths / 10)
-        } else {
-            format!("{:.1}k", tokens as f64 / 1000.0)
-        }
-    } else {
-        tokens.to_string()
     }
 }

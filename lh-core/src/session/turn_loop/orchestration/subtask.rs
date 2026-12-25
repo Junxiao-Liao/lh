@@ -70,7 +70,7 @@ pub(in crate::session::turn_loop) async fn run(
             &SpawnApprovalRequest {
                 configuration: &configuration,
                 agent,
-                task_label: &label,
+                task: &request.task,
                 providers: factory.providers(),
                 catalog: &engine.catalog,
             },

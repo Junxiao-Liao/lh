@@ -235,15 +235,13 @@ async fn log_side_telemetry(
     }
     crate::session::turn_loop::turn_step::record_usage_best_effort(
         engine,
-        crate::session::turn_loop::turn_step::UsageRecordInput {
-            usage_store: &engine.usage,
+        crate::session::UsageRecord {
             kind: RequestKind::Side,
             model,
             leaf: None,
             usage,
             duration_ms,
             now: recorded_at,
-            emit_completed: false,
         },
     )
     .await;

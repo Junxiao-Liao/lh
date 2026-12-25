@@ -1,9 +1,17 @@
 use std::sync::{Arc, Mutex};
 
-use lh_core::api::tools::{Answer, AnswerError, Answerer, ApprovalPrompt};
+use lh_core::api::tools::{Action, Answer, AnswerError, Answerer, ApprovalPrompt};
 use tokio_util::sync::CancellationToken;
 
 use super::output::{PendingApproval, redact_text};
+
+fn whole_resource(action: &Action) -> String {
+    match action {
+        Action::Command(command) => command.command.clone(),
+        Action::McpToolCall(call) => format!("{} {}", action.resource(), call.arguments),
+        _ => action.resource(),
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct HeadlessAnswerer {
@@ -36,7 +44,7 @@ impl Answerer for HeadlessAnswerer {
     ) -> Result<Answer, AnswerError> {
         let recorded = PendingApproval {
             action_kind: prompt.action.kind().to_owned(),
-            resource: redact_text(&prompt.action.resource(), &self.secrets),
+            resource: redact_text(&whole_resource(prompt.action), &self.secrets),
             location: match prompt.location {
                 lh_core::api::tools::ExecutionLocation::Host => "host",
                 lh_core::api::tools::ExecutionLocation::Sandbox => "sandbox",

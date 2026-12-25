@@ -5,7 +5,7 @@ use lh_e2e::pty::{line_containing, status_line, wait_for, wait_for_screen};
 use super::wait_for_exported_transcript;
 
 #[test]
-fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch() {
+fn tree_rewind_shrinks_rendered_transcript_measures_ctx_and_exports_active_branch() {
     let fixture = TestFixture::new("tree-rewind-shrink");
     let server = MockChatServer::start(vec!["ALPHA_REPLY", "BETA_REPLY"]);
     fixture.configured_mock_server(&server.base_url());
@@ -55,9 +55,13 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
         "rewound transcript",
     );
     assert!(
-        rewound.contains("FIRST_PROMPT")
-            && !status_line(&rewound).contains("ctx")
-            && !status_line(&rewound).contains("cache")
+        rewound.contains("FIRST_PROMPT") && !status_line(&rewound).contains("cache"),
+        "{rewound}"
+    );
+    wait_for_screen(
+        &mut pty,
+        |screen| status_line(screen).contains("ctx"),
+        "the context share of the shorter conversation",
     );
 
     pty.write("/export\r").unwrap();
@@ -89,4 +93,5 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
         "rewound to start",
     );
     assert!(!at_start.contains("Quick Start") && at_start.contains("FIRST_PROMPT"));
+    assert!(!status_line(&at_start).contains("ctx"), "{at_start}");
 }

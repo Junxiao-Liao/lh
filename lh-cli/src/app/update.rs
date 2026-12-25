@@ -12,6 +12,17 @@ pub use super::{
 };
 
 pub fn update(state: &mut AppState, event: Event) -> Vec<Effect> {
+    let now = crate::engine::unix_ms();
+    state.drop_withdrawn_requests(now);
+    let covered = state.has_overlay();
+    let effects = handle_event(state, event);
+    if covered && !state.has_overlay() {
+        state.user_requests.restart_grace(now);
+    }
+    effects
+}
+
+fn handle_event(state: &mut AppState, event: Event) -> Vec<Effect> {
     match event {
         Event::Engine(message) => handle_engine(state, message),
         Event::Input(input) => handle_input(state, input),
@@ -38,16 +49,7 @@ fn child_view_refresh(state: &mut AppState) -> Vec<Effect> {
     if now.saturating_sub(state.child_view_refreshed_ms) < 1_000 {
         return Vec::new();
     }
-    let running = state
-        .sessions
-        .get(state.root_session_id())
-        .is_some_and(|root| {
-            root.children.iter().any(|child| {
-                child.child_id.as_str() == state.active_id
-                    && child.state == lh_core::api::session::TaskState::Running
-            })
-        });
-    if !running {
+    if !state.is_running_child(&state.active_id) {
         return Vec::new();
     }
     let following = state

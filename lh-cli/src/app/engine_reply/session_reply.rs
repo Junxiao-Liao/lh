@@ -1,11 +1,10 @@
 use rust_i18n::t;
 
-use super::first_user_title;
 use crate::{
     app::{
         effect::Effect,
-        overlay_input,
-        session_open::populate_transcript,
+        event::{BtwReply, ReadOnlySession},
+        session_open::show_branch,
         state::{AppState, EngineMessage, Overlay, SessionState, ToastKind, TurnOutcome},
     },
     composer::{Menu, MenuKind, detect_trigger},
@@ -24,8 +23,7 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             error,
         } => {
             if let Some(session_state) = state.sessions.get_mut(&session) {
-                session_state.queued = session_state.queued.saturating_sub(1);
-                session_state.transcript.pop_last_user_if(&text);
+                session_state.take_back_prompts(&[text]);
             }
             state.set_toast(error, ToastKind::Error);
             Vec::new()
@@ -36,24 +34,7 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             )));
             Vec::new()
         }
-        EngineMessage::ReadOnlyLoaded {
-            session,
-            blocks,
-            rewound_to_start,
-            model,
-            as_child_view,
-            generation,
-        } => read_only_loaded(
-            state,
-            ReadOnlyLoad {
-                session,
-                blocks,
-                rewound_to_start,
-                model,
-                as_child_view,
-                generation,
-            },
-        ),
+        EngineMessage::ReadOnlyLoaded(load) => read_only_loaded(state, load),
         EngineMessage::SessionOpened(_) => Vec::new(),
         EngineMessage::ExportFinished(result) => export_finished(state, result),
         EngineMessage::TreeLoaded {
@@ -84,15 +65,20 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             Vec::new()
         }
         EngineMessage::PlanWritten(result) => plan_written(state, result),
-        EngineMessage::BtwDelta { session, text } => {
-            if state.active_id == session
-                && let Some(Overlay::Btw(overlay)) = state.active_overlay_mut()
+        EngineMessage::BtwReplied { session, reply } => btw_replied(state, &session, reply),
+        EngineMessage::ContextMeasured {
+            session,
+            model,
+            usage,
+        } => {
+            if let Some(session_state) = state.sessions.get_mut(&session)
+                && session_state.model == model
             {
-                overlay.delta(&text);
+                session_state.ctx_window = usage.window;
+                session_state.ctx_used = usage.tokens.or(session_state.ctx_used);
             }
             Vec::new()
         }
-        EngineMessage::BtwFinished { session, result } => btw_finished(state, &session, result),
         EngineMessage::ContextLoaded { report, totals, .. } => {
             context_loaded(state, report, totals)
         }
@@ -159,15 +145,6 @@ fn task_output_loaded(
     Vec::new()
 }
 
-struct ReadOnlyLoad {
-    session: String,
-    blocks: Vec<crate::transcript::Block>,
-    rewound_to_start: bool,
-    model: String,
-    as_child_view: bool,
-    generation: u64,
-}
-
 fn unfinished_child_note(state: &AppState, child_id: &str) -> Option<String> {
     let child = state
         .sessions
@@ -190,16 +167,18 @@ fn unfinished_child_note(state: &AppState, child_id: &str) -> Option<String> {
     )
 }
 
-fn read_only_loaded(state: &mut AppState, load: ReadOnlyLoad) -> Vec<Effect> {
+fn read_only_loaded(state: &mut AppState, mut load: ReadOnlySession) -> Vec<Effect> {
     if load.as_child_view && load.generation != state.child_view_generation {
         return Vec::new();
+    }
+    if load.as_child_view && state.is_running_child(&load.session) {
+        crate::transcript::show_as_running(&mut load.branch.blocks);
     }
     let unfinished_note = load
         .as_child_view
         .then(|| unfinished_child_note(state, &load.session))
         .flatten();
     let refreshing = load.as_child_view && state.active_id == load.session;
-    let title = first_user_title(&load.blocks);
     if load.as_child_view && !refreshing {
         state.view_stack.push(state.active_id.clone());
     }
@@ -212,17 +191,9 @@ fn read_only_loaded(state: &mut AppState, load: ReadOnlyLoad) -> Vec<Effect> {
         .or_insert_with(|| SessionState::new(&load.session, &load.model));
     session_state.read_only = true;
     session_state.model = load.model;
-    if !title.is_empty() {
-        session_state.title = title;
-    }
-    populate_transcript(
-        &mut session_state.transcript,
-        load.blocks,
-        load.rewound_to_start,
-        Vec::new(),
-    );
+    show_branch(session_state, load.branch, Vec::new());
     if let Some(note) = unfinished_note {
-        session_state.transcript.push_local_system(note);
+        session_state.transcript.push_error(note);
     }
     state.active_id = load.session;
     if !refreshing {
@@ -231,13 +202,9 @@ fn read_only_loaded(state: &mut AppState, load: ReadOnlyLoad) -> Vec<Effect> {
     Vec::new()
 }
 
-fn btw_finished(
-    state: &mut AppState,
-    session: &str,
-    result: Result<lh_core::api::session::SideAnswer, String>,
-) -> Vec<Effect> {
+fn btw_replied(state: &mut AppState, session: &str, reply: BtwReply) -> Vec<Effect> {
     if let Some(session_state) = state.sessions.get_mut(session)
-        && let Ok(answer) = &result
+        && let BtwReply::Finished(Ok(answer)) = &reply
         && let Some(usage) = answer.usage
     {
         session_state
@@ -247,9 +214,11 @@ fn btw_finished(
     if state.active_id == session
         && let Some(Overlay::Btw(overlay)) = state.active_overlay_mut()
     {
-        match result {
-            Ok(answer) => overlay.finish(answer.text, None),
-            Err(error) => overlay.finish(None, Some(error)),
+        match reply {
+            BtwReply::Text(text) => overlay.delta(&text),
+            BtwReply::Restarted => overlay.answer.clear(),
+            BtwReply::Finished(Ok(answer)) => overlay.finish(answer.text, None),
+            BtwReply::Finished(Err(error)) => overlay.finish(None, Some(error)),
         }
     }
     Vec::new()
@@ -318,15 +287,18 @@ fn turn_finished(
     if let Some(session_state) = state.sessions.get_mut(session) {
         session_state.running_turn = false;
         session_state.turn_started_ms = None;
-        session_state.queued = 0;
         session_state.sandbox_summary = sandbox_summary;
-        session_state.transcript.clear_streaming();
         match outcome {
-            TurnOutcome::Failed(error) => session_state.transcript.push_local_system(error.clone()),
+            TurnOutcome::Failed(error) => {
+                session_state.transcript.stop_unfinished_blocks();
+                session_state.transcript.push_error(error.clone());
+            }
             TurnOutcome::Interrupted => {
-                session_state
-                    .transcript
-                    .push_local_system(t!("app.interrupted").to_string());
+                if !session_state.transcript.stop_unfinished_blocks() {
+                    session_state
+                        .transcript
+                        .push_message(t!("app.interrupted").to_string());
+                }
                 if state.active_id == session {
                     state
                         .footer
@@ -343,10 +315,18 @@ fn turn_finished(
             TurnOutcome::Completed(_) => {}
         }
     }
-    overlay_input::prune_closed_interactions(state);
-    vec![Effect::EnsureTurn {
+    if state.active_id == session {
+        state.clear_interrupting_toast();
+    }
+    let measure = (!matches!(outcome, TurnOutcome::Completed(_))).then(|| Effect::MeasureContext {
         session: session.to_owned(),
-    }]
+    });
+    measure
+        .into_iter()
+        .chain([Effect::EnsureTurn {
+            session: session.to_owned(),
+        }])
+        .collect()
 }
 
 fn rewound(
@@ -357,14 +337,8 @@ fn rewound(
 ) -> Vec<Effect> {
     match result {
         Ok(rewound) => {
-            let title = first_user_title(&rewound.blocks);
             if let Some(session_state) = state.sessions.get_mut(session) {
-                populate_transcript(
-                    &mut session_state.transcript,
-                    rewound.blocks,
-                    rewound.rewound_to_start,
-                    rewound.plan,
-                );
+                show_branch(session_state, rewound.branch, rewound.plan);
                 if let Some(text) = prefill {
                     session_state.composer.set_text(&text);
                 }
@@ -376,14 +350,16 @@ fn rewound(
                 state.drag_selection = None;
                 state.screen_selection = None;
             }
-            if let Some(session_state) = state.sessions.get_mut(session) {
-                session_state.title = title;
-            }
             state.set_toast(t!("app.rewound"), ToastKind::Success);
+            vec![Effect::MeasureContext {
+                session: session.to_owned(),
+            }]
         }
-        Err(error) => state.set_toast(error, ToastKind::Error),
+        Err(error) => {
+            state.set_toast(error, ToastKind::Error);
+            Vec::new()
+        }
     }
-    Vec::new()
 }
 
 fn plan_written(state: &mut AppState, result: Result<(), String>) -> Vec<Effect> {

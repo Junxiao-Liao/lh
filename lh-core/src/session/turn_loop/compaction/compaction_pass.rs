@@ -6,6 +6,7 @@ use crate::{
     entry_tree::{EntryKind, EntryOrdinal},
     project_state::project_state_paths,
     provider::{Provider, ProviderErrorKind, estimate_request_tokens, estimate_text_tokens},
+    request_construction::ContextUsage,
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent},
     store::TimestampMs,
@@ -13,7 +14,7 @@ use crate::{
 
 use crate::session::turn_loop::{
     compaction_plan::{plan_cut, usage_baseline},
-    context_entries::{context_entries, record_context_start},
+    context_entries::{active_context_entries, context_entries, record_context_start},
     engine::SessionEngine,
     error::TurnLoopError,
     request_assembly::assemble_request_from_entries,
@@ -46,6 +47,17 @@ pub(crate) async fn model_window(engine: &SessionEngine) -> (Option<u64>, Option
     entry.map_or((None, None), |entry| {
         (entry.context_window, entry.usable_output_limit())
     })
+}
+
+pub(crate) async fn context_usage(engine: &SessionEngine) -> Result<ContextUsage, TurnLoopError> {
+    let entries = active_context_entries(engine).await?;
+    let tokens = if entries.is_empty() {
+        None
+    } else {
+        Some(resolve_context_tokens(engine, &entries).await?)
+    };
+    let (window, _) = model_window(engine).await;
+    Ok(ContextUsage { tokens, window })
 }
 
 async fn resolve_context_tokens(
@@ -99,15 +111,13 @@ pub(crate) async fn run_pass(
     };
     crate::session::turn_loop::turn_step::record_usage_best_effort(
         engine,
-        crate::session::turn_loop::turn_step::UsageRecordInput {
-            usage_store: &engine.usage,
+        crate::session::UsageRecord {
             kind: RequestKind::Summary,
             model: &model,
             leaf: None,
             usage: call.usage,
             duration_ms: call.duration_ms,
             now: now(),
-            emit_completed: true,
         },
     )
     .await;

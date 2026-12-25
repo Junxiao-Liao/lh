@@ -251,7 +251,7 @@ async fn set_model(
         if let Some(session_state) = state.sessions.get_mut(&session) {
             session_state.model = reference.clone();
         }
-        background::spawn_load_model_window(handles, &session, &reference);
+        background::spawn_measure_context(handles, session, reference.clone());
     }
     let _ = handles.engine_tx.send(EngineMessage::ModelSet {
         reference,

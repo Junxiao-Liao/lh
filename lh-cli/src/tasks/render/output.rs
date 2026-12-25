@@ -51,24 +51,21 @@ fn render_metadata_box(
 ) -> Vec<Line<'static>> {
     let summary = &task.summary;
     let color = status_color(summary.state, theme);
-    let label_line = summary.label.lines().next().unwrap_or("");
-    let heading_spans = vec![
-        Span::styled(
-            label_line.to_owned(),
+    let label = summary.label.lines().next().unwrap_or("");
+    let mut rows = if summary.label == task.command {
+        Vec::new()
+    } else {
+        let heading = Span::styled(
+            label.to_owned(),
             Style::default()
                 .fg(theme.text_strong)
                 .add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("  "),
-        Span::styled(
-            summary.task_id.as_str().to_owned(),
-            Style::default().fg(theme.text_faint),
-        ),
-    ];
-    let mut rows: Vec<Line<'static>> = crate::ui::wrap_spans(&heading_spans, inner_width)
-        .into_iter()
-        .map(Line::from)
-        .collect();
+        );
+        crate::ui::wrap_spans(&[heading], inner_width)
+            .into_iter()
+            .map(Line::from)
+            .collect::<Vec<_>>()
+    };
     let state_label = if summary.state == TaskState::Running {
         let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
             .get(((crate::engine::now_ms().0 / 120) % 10) as usize)
@@ -99,24 +96,12 @@ fn render_metadata_box(
     if let Some(duration_ms) = task.duration_ms(crate::engine::now_ms()) {
         details.push(Span::raw("  "));
         details.push(Span::styled(
-            t!(
-                "tasks.output_duration",
-                duration = format_duration_ms(duration_ms)
-            )
-            .to_string(),
+            format_duration_ms(duration_ms),
             Style::default().fg(theme.text_faint),
         ));
     }
     rows.push(Line::from(details));
-    box_lines(
-        Some(t!("tasks.output_box_title").as_ref()),
-        None,
-        rows,
-        width,
-        false,
-        PanelTone::Default,
-        theme,
-    )
+    box_lines(None, None, rows, width, false, PanelTone::Default, theme)
 }
 
 fn render_output_box(

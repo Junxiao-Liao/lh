@@ -6,7 +6,7 @@ use serde_json::json;
 use super::{spawn_with_prompt, tool_messages};
 
 #[test]
-fn tui_ask_supports_mouse_click_quick_digit_and_esc_cancel() {
+fn tui_ask_supports_mouse_click_digit_choice_and_esc_cancel() {
     let fixture = TestFixture::new("question-interactions");
     let server = MockLlmServer::start_texts(vec![
         MockTurnReply::ToolCall {
@@ -52,8 +52,8 @@ fn tui_ask_supports_mouse_click_quick_digit_and_esc_cancel() {
     let mut pty = spawn_with_prompt(&fixture, "Run interaction sequence", 100, 32);
     let first = wait_for_screen(
         &mut pty,
-        |text| text.contains("Beta choice") && !text.contains("review…"),
-        "first question visible past grace",
+        |text| text.contains("Beta choice") && text.contains("enter confirm"),
+        "first question can be answered",
     );
     assert!(!first.contains("Other (type custom answer)"));
     let (click_x, click_y) = text_position(&first, "Beta choice").expect("Beta choice coordinates");
@@ -61,10 +61,13 @@ fn tui_ask_supports_mouse_click_quick_digit_and_esc_cancel() {
 
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Second item") && !text.contains("review…"),
-        "second question visible past grace",
+        |text| text.contains("Second item") && text.contains("enter confirm"),
+        "second question can be answered",
     );
     pty.write("2").unwrap();
+    wait_for(&mut pty, "▶ [2] Second item");
+    assert_eq!(server.request_count(), 2);
+    pty.write("\r").unwrap();
 
     wait_for_screen(
         &mut pty,
@@ -117,11 +120,26 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
         |text| {
             text.contains("Provide deployment notes or pick a preset.")
                 && text.contains("Use default notes")
+                && text.contains("enter confirm")
         },
         "paste question dock renders options",
     );
-    pty.write("\x1b[200~ship after green ci\x1b[201~").unwrap();
-    wait_for(&mut pty, "ship after green ci");
+    pty.write("\x1b[200~ship after\x1b[201~").unwrap();
+    wait_for(&mut pty, "ship after");
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |text| text.contains("Use default notes") && !text.contains("Your Answer"),
+        "esc closes the text field",
+    );
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "esc again discards your answers");
+    pty.write("\x1b[200~ green ci\x1b[201~").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |text| text.contains("ship after green ci") && !text.contains("esc again discards"),
+        "a paste keeps the answers",
+    );
     pty.write("\r").unwrap();
 
     wait_for_screen(

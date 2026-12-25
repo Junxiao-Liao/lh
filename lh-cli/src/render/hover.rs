@@ -57,13 +57,8 @@ pub(super) fn apply_hover_highlight(
             if let Some(cell) = buffer.cell_mut((col, row)) {
                 if theme.surface_raised != Color::Reset {
                     cell.set_bg(theme.surface_raised);
-                } else if theme.row_focus_bg != Color::Reset {
-                    cell.set_bg(theme.row_focus_bg);
                 } else {
-                    cell.modifier.insert(Modifier::BOLD);
-                    if theme.border_focus != Color::Reset {
-                        cell.set_fg(theme.border_focus);
-                    }
+                    cell.modifier.insert(Modifier::BOLD | Modifier::UNDERLINED);
                 }
             }
         }

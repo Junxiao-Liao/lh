@@ -1,14 +1,19 @@
 pub const FOCUS: &str = "▶";
 pub const FOCUS_GUTTER: &str = "▶ ";
 pub const EMPTY_GUTTER: &str = "  ";
+pub const WAITING_GUTTER: &str = "▷ ";
 pub const CRUMB_SEP: &str = " › ";
 
 pub const CALLOUT_BAR: &str = "│ ";
+pub const ERROR_GUTTER: &str = "✗ ";
 pub const CONTENT_GUTTER: &str = "╎ ";
+pub const CONTENT_GUTTER_RIGHT: &str = " ╎";
 pub const INHERIT: &str = "↳ ";
 
 pub const ON: &str = "✓";
 pub const OFF: &str = "✗";
+pub const CHOSEN: &str = "●";
+pub const NOT_CHOSEN: &str = "○";
 pub const TOGGLE_ON: &str = "✓";
 pub const TOGGLE_OFF: &str = "✗";
 pub const CHECK_TODO: &str = "[ ]";
@@ -43,6 +48,7 @@ pub const FAIL: &str = "✗";
 pub const WARN: &str = "!";
 pub const INFO: &str = "·";
 pub const SKIP: &str = "–";
+pub const SKIPPED_LINES: &str = "⋯";
 
 pub const HAIRLINE: &str = "─";
 pub const ELLIPSIS: &str = "…";

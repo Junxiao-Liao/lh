@@ -13,13 +13,14 @@ use super::{
 };
 use crate::{
     theme::Theme,
-    transcript::{display_width, wrap_line},
+    transcript::wrap_line,
     ui::viewport::{LineWindow, LineWindowView, ViewportHit, draw_line_window},
     ui::{
         HitMap, HitTarget, InlineFieldSpec, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone,
-        ScreenFrame, ScreenRenderMetrics, ScrollZone, ScrollbarZone, draw_inline_field, glyphs,
-        register_action_bar_keys, render_action_bar_with_hits, render_screen_with_metrics_hits,
-        render_section_box, truncate_ellipsis,
+        ScreenFrame, ScreenRenderMetrics, ScrollZone, ScrollbarZone, draw_inline_field,
+        fill_focused_row, filled_style, glyphs, register_action_bar_keys,
+        render_action_bar_with_hits, render_screen_with_metrics_hits, render_section_box,
+        truncate_ellipsis,
     },
 };
 
@@ -64,15 +65,8 @@ pub fn draw_deep_research_screen(
             (tr(strings::STEP_QUESTION), Some(depth.as_str()))
         }
     };
-    let right_chips = selected_depth.map_or_default(|depth| {
-        vec![Span::styled(
-            format!(" {depth} "),
-            Style::default()
-                .fg(theme.pill_active_fg)
-                .bg(theme.pill_active_bg)
-                .add_modifier(Modifier::BOLD),
-        )]
-    });
+    let right_chips = selected_depth
+        .map_or_default(|depth| vec![Span::styled(format!(" {depth} "), filled_style(theme))]);
     let title = tr(strings::DEEP_RESEARCH_TITLE);
     let no_web_tools = tr(strings::NO_WEB_TOOLS);
     let metrics = render_screen_with_metrics_hits(
@@ -390,19 +384,7 @@ fn depth_line(
         ),
     ];
     if focused {
-        for span in &mut spans {
-            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
-        }
-        let used: usize = spans
-            .iter()
-            .map(|span| display_width(span.content.as_ref()))
-            .sum();
-        if used < width {
-            spans.push(Span::styled(
-                " ".repeat(width - used),
-                Style::default().bg(theme.row_focus_bg),
-            ));
-        }
+        spans = fill_focused_row(spans, width, theme);
     }
     Line::from(spans)
 }

@@ -8,7 +8,7 @@ use rust_i18n::t;
 
 use crate::{
     theme::Theme,
-    ui::{HitTarget, glyphs::SKIP},
+    ui::{HitTarget, format_tokens, glyphs::SKIP},
 };
 
 const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -21,12 +21,11 @@ pub struct StatusInfo {
     pub generation_rate: Option<f64>,
     pub running: bool,
     pub backgroundable_running: bool,
+    pub stoppable: bool,
     pub elapsed_ms: Option<u64>,
-    pub queued: usize,
+    pub waiting_for_user: bool,
     pub sandbox: Option<String>,
-    pub scroll_offset: usize,
     pub brief_mode: bool,
-    pub read_only: bool,
     pub tick: u64,
     pub ctx_used: Option<u64>,
     pub ctx_window: Option<u64>,
@@ -160,13 +159,6 @@ fn build_left_segments(
         HitTarget::StatusMode,
     ));
 
-    if info.read_only {
-        segments.push(Segment::single(
-            "read-only",
-            Style::default().fg(theme.warning),
-        ));
-    }
-
     if let Some(sandbox) = &info.sandbox {
         segments.push(Segment::single(
             sandbox.clone(),
@@ -189,7 +181,14 @@ fn build_left_segments(
         });
     }
 
-    if info.running {
+    if info.waiting_for_user {
+        segments.push(Segment::single(
+            t!("status.waiting_for_user").to_string(),
+            Style::default()
+                .fg(theme.warning)
+                .add_modifier(Modifier::BOLD),
+        ));
+    } else if info.running {
         let frame = SPINNER
             .get((info.tick as usize) % SPINNER.len())
             .copied()
@@ -210,33 +209,28 @@ fn build_left_segments(
                 HitTarget::MainKey(crate::terminal::Key::Ctrl('b')),
             ));
         }
-        segments.push(Segment::single(
-            t!("status.esc_stop").to_string(),
-            Style::default().fg(theme.text_muted),
-        ));
-    }
-
-    if info.queued > 0 {
-        segments.push(Segment::single(
-            format!("{} queued", info.queued),
-            Style::default().fg(theme.warning),
-        ));
-    }
-
-    if info.scroll_offset > 0 {
-        segments.push(Segment::targeted(
-            format!("↑ {} lines", info.scroll_offset),
-            Style::default().fg(theme.accent),
-            HitTarget::StatusScrollBottom,
-        ));
+        if info.stoppable {
+            segments.push(Segment::single(
+                t!("status.esc_stop").to_string(),
+                Style::default().fg(theme.text_muted),
+            ));
+        }
     }
 
     if info.brief_mode {
-        segments.push(Segment::targeted(
-            "brief",
-            Style::default().fg(theme.text_muted),
-            HitTarget::StatusBrief,
-        ));
+        segments.push(Segment {
+            spans: vec![
+                (
+                    t!("status.brief").to_string(),
+                    Style::default().fg(theme.text_muted),
+                ),
+                (
+                    format!(" {}", t!("status.brief_key")),
+                    Style::default().fg(theme.text_faint),
+                ),
+            ],
+            target: Some(HitTarget::StatusBrief),
+        });
     }
 
     segments
@@ -405,23 +399,6 @@ fn push_side(
 
 fn short_model_alias(model: &str) -> &str {
     model.split_once('/').map_or(model, |(_, rest)| rest)
-}
-
-fn format_tokens(tokens: u64) -> String {
-    if tokens >= 999_500 {
-        format!("{:.1}M", tokens as f64 / 1_000_000.0)
-    } else if tokens >= 9_950 {
-        format!("{}k", (tokens + 500) / 1000)
-    } else if tokens >= 1_000 {
-        let tenths = (tokens + 50) / 100;
-        if tenths.is_multiple_of(10) {
-            format!("{}k", tenths / 10)
-        } else {
-            format!("{:.1}k", tokens as f64 / 1000.0)
-        }
-    } else {
-        tokens.to_string()
-    }
 }
 
 fn ctx_style(pct: u64, theme: &Theme) -> Style {

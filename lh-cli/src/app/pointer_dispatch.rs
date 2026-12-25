@@ -6,7 +6,10 @@ use super::{
     slash_command::{cycle_mode, execute_command},
     state::{AppState, Overlay},
 };
-use crate::ui::{HitTarget, ScrollZone};
+use crate::{
+    ui::{HitTarget, ScrollZone},
+    user_requests,
+};
 
 pub(super) fn handle_mouse_click(
     state: &mut AppState,
@@ -22,7 +25,7 @@ pub(super) fn handle_mouse_click(
             state.brief_mode = !state.brief_mode;
             Vec::new()
         }
-        HitTarget::StatusScrollBottom | HitTarget::ScrollBottomButton => {
+        HitTarget::ScrollBottomButton => {
             if let Some(session) = state.active_session_mut() {
                 session.transcript.scroll_to_bottom();
             }
@@ -86,6 +89,25 @@ pub(super) fn handle_mouse_click(
                 session.transcript.toggle_block_fold(index);
             }
             Vec::new()
+        }
+        HitTarget::ApprovalChoice(index) => {
+            user_requests::choose_approval(state, index);
+            Vec::new()
+        }
+        HitTarget::QuestionOption(index) => {
+            user_requests::choose_question_option(state, index);
+            Vec::new()
+        }
+        HitTarget::QuestionTab(index) => {
+            user_requests::open_question_tab(state, index);
+            Vec::new()
+        }
+        HitTarget::QuestionNote => {
+            user_requests::edit_question_note(state);
+            Vec::new()
+        }
+        HitTarget::OverlayKey(key) if !state.has_overlay() => {
+            user_requests::handle_request_key(state, key).unwrap_or_default()
         }
         HitTarget::ToastDismiss => {
             state.toast = None;

@@ -125,6 +125,9 @@ pub enum Effect {
         question: String,
         cancel: tokio_util::sync::CancellationToken,
     },
+    MeasureContext {
+        session: String,
+    },
     LoadContext {
         session: String,
     },
@@ -189,6 +192,10 @@ pub enum Effect {
     ResumeChild {
         session: String,
         child_id: lh_core::api::storage::SessionId,
+    },
+    StopBackgroundCommand {
+        session: String,
+        task_id: lh_core::api::session::TaskId,
     },
     CancelChild {
         session: String,

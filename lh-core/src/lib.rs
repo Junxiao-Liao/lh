@@ -159,12 +159,13 @@ pub mod api {
         };
         pub use crate::input_admission::InputAdmissionError;
         pub use crate::request_construction::{
-            ContextReport, ContextSection, ContextSectionKind, RequestConstructionError,
-            UsageBaseline,
+            ContextReport, ContextSection, ContextSectionKind, ContextUsage,
+            RequestConstructionError, UsageBaseline,
         };
         pub use crate::session::{
             EntryPayload, KindTotals, ReadOnlySession, SessionError, SessionListing,
             SessionMetadata, SessionOwnership, SessionOwnershipError, UsageTotals, decode_entry,
+            session_notice,
             turn_loop::{
                 CompactionOutcome, CompletedTurn, DynamicWorkflowRequest, ExtensionRequest,
                 Interrupt, NativeDelegation, SessionCapabilities, SessionRunner, SideAnswer,
@@ -174,8 +175,8 @@ pub mod api {
         pub use crate::session_debug_log::{DebugLogMaxBytesKey, DebugLogMaxFilesKey};
         pub use crate::session_events::{
             ChildAccess, ChildDisposition, ChildSummary, EventSink, NullEventSink, RequestKind,
-            SessionEvent, StopReason, TaskDisposition, TaskId, TaskState, TaskSummary, ToolOutcome,
-            ToolProgress,
+            SessionEvent, SessionNotice, StopReason, TaskDisposition, TaskId, TaskState,
+            TaskSummary, ToolOutcome, ToolProgress,
         };
         pub use crate::session_plan::{
             PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError,
@@ -202,23 +203,22 @@ pub mod api {
     }
 
     pub mod tools {
-        pub use crate::tools::tasks::{
-            BackgroundTaskError, TaskQuery, TaskRecord, is_task_notification,
-        };
+        pub use crate::tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord};
         pub use crate::tools::{
             Action, Answer, AnswerError, Answerer, ApplyEffortKey, ApplyModelKey, ApprovalError,
             ApprovalMode, ApprovalModeKey, ApprovalPrompt, AskTool, BashTool, ChildReport,
             CommandAction, DecisionReviewer, DynamicWorkflowFanoutAction,
             DynamicWorkflowScriptAction, EditMode, EditModeKey, EffectOutcome, EgressAction,
             ExecutionLocation, ExecutionOutcome, FailClosedReviewer, GrantColumns, GrantId,
-            GrantKind, GrantRecord, GrantRow, GrantScope, McpToolCallAction, MemoryWriteAction,
-            ModelReviewer, OutputFileError, PathReadAction, PathWriteAction, PlatformShellError,
-            ProjectGrantError, ProjectGrantStore, QuestionAnswer, QuestionAsker, QuestionError,
-            QuestionItem, QuestionOption, QuestionPrompt, ReviewError, ReviewRequest, Reviewer,
+            GrantKey, GrantKind, GrantRecord, GrantRow, GrantScope, McpToolCallAction,
+            MemoryWriteAction, MemoryWriteKind, ModelReviewer, OutputFileError, PathReadAction,
+            PathWriteAction, PathWriteKind, PlatformShellError, ProjectGrantError,
+            ProjectGrantStore, QuestionAnswer, QuestionAsker, QuestionError, QuestionItem,
+            QuestionOption, QuestionPrompt, ReviewError, ReviewRequest, Reviewer,
             ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,
             SubagentSpawnAction, SubagentWriteAction, TaskReport, Termination, Tool,
             ToolCallContext, ToolPolicy, ToolRegistry, ToolResult, ToolRole, UnavailableAnswerer,
-            UnavailableAsker, Verdict, VerdictKind, verify_platform_shell,
+            UnavailableAsker, Verdict, VerdictKind, program_command_line, verify_platform_shell,
         };
     }
 }

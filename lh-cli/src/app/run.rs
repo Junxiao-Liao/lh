@@ -16,7 +16,7 @@ use crate::{
     render::{self, RenderMetrics},
     shutdown_signal::shutdown_requested,
     startup::Handles,
-    terminal::{Input, MouseAction},
+    terminal::{Input, MouseAction, drop_unwanted_colors},
     transcript::RenderCache,
     ui::ScrollZone,
 };
@@ -176,6 +176,7 @@ fn redraw<B: Backend>(
     terminal
         .draw(|frame| {
             metrics_slot = Some(render::draw(frame, state, cache));
+            drop_unwanted_colors(frame.buffer_mut(), &state.theme);
         })
         .map_err(|error| error.to_string())?;
     let metrics = metrics_slot.unwrap_or_default();
@@ -210,8 +211,8 @@ async fn process_event(
     }
     let mut outcome = EventOutcome::default();
     if let Event::Engine(EngineMessage::SessionOpened(opened)) = event {
-        let SessionOpened { id, result, after } = *opened;
-        finish_session_open(id, result, after, state, handles).await;
+        let SessionOpened { id, result } = *opened;
+        finish_session_open(id, result, state, handles).await;
         Box::pin(run_pending_extension_reload(state, handles)).await;
         outcome.needs_redraw = true;
         outcome.layout_dirty = true;

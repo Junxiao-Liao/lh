@@ -1,28 +1,20 @@
-use std::{
-    collections::{HashMap, VecDeque},
-    path::PathBuf,
-};
-
-use lh_core::api::tools::{Answer, QuestionAnswer};
-use tokio::sync::oneshot;
+use std::{collections::HashMap, path::PathBuf};
 
 pub use super::event::{
     ConfigOpenTarget, EngineMessage, PendingSessionAction, SessionOpened, TurnOutcome,
 };
 use crate::{
-    approval::ApprovalView,
     composer::{Editor, Menu},
     config::{ConfigSurface, ExtensionSummary},
     keymap::Keymap,
     login::LoginFlow,
     models::ModelEffortPicker,
-    question::QuestionView,
     sessions::SessionPicker,
     terminal::ScreenSelection,
     theme::Theme,
-    transcript::{DragSelection, Transcript},
+    transcript::{DragSelection, Transcript, delivered_input_block},
     tree::TreeState,
-    ui::{approval_grace_deadline_ms, is_approval_in_grace},
+    user_requests::{RequestFocus, UserRequest, UserRequests},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +24,9 @@ pub enum ToastKind {
     Warning,
     Error,
 }
+
+const TOAST_MIN_MS: u64 = 4500;
+const TOAST_MS_PER_CHARACTER: u64 = 75;
 
 #[derive(Clone, Debug)]
 pub struct Toast {
@@ -59,6 +54,11 @@ impl Toast {
     }
 }
 
+pub struct UndeliveredPrompt {
+    pub text: String,
+    pub is_in_transcript: bool,
+}
+
 pub struct SessionState {
     pub id: String,
     pub title: String,
@@ -67,7 +67,7 @@ pub struct SessionState {
     pub menu: Option<Menu>,
     pub running_turn: bool,
     pub active_slash_runs: usize,
-    pub queued: usize,
+    pub undelivered_prompts: Vec<UndeliveredPrompt>,
     pub turn_started_ms: Option<i64>,
     pub model: String,
     pub read_only: bool,
@@ -91,7 +91,7 @@ impl SessionState {
             menu: None,
             running_turn: false,
             active_slash_runs: 0,
-            queued: 0,
+            undelivered_prompts: Vec::new(),
             turn_started_ms: None,
             model: model.to_owned(),
             read_only: false,
@@ -104,6 +104,63 @@ impl SessionState {
             children: Vec::new(),
             sandbox_summary: None,
         }
+    }
+
+    pub fn send_prompt(&mut self, text: String) {
+        let is_in_transcript = !self.running_turn && self.undelivered_prompts.is_empty();
+        if is_in_transcript {
+            self.transcript.push_user(text.clone());
+        }
+        self.transcript.scroll_to_bottom();
+        self.undelivered_prompts.push(UndeliveredPrompt {
+            text,
+            is_in_transcript,
+        });
+    }
+
+    pub fn prompt_delivered(&mut self, text: String) {
+        let is_in_transcript = self
+            .take_undelivered(&text)
+            .is_some_and(|prompt| prompt.is_in_transcript);
+        if !is_in_transcript {
+            self.transcript.push(delivered_input_block(text));
+        }
+    }
+
+    pub fn take_back_prompts(&mut self, texts: &[String]) {
+        for text in texts.iter().rev() {
+            if self
+                .take_undelivered(text)
+                .is_some_and(|prompt| prompt.is_in_transcript)
+            {
+                self.transcript.pop_last_user_if(text);
+            }
+        }
+        if self.transcript.is_empty() {
+            self.title.clear();
+        }
+        let draft = Some(self.composer.text()).filter(|draft| !draft.trim().is_empty());
+        let restored: Vec<String> = texts.iter().cloned().chain(draft).collect();
+        self.composer.set_text(&restored.join("\n\n"));
+    }
+
+    pub fn is_working(&self) -> bool {
+        self.running_turn || self.active_slash_runs > 0 || !self.undelivered_prompts.is_empty()
+    }
+
+    pub fn waiting_prompts(&self) -> impl Iterator<Item = &str> {
+        self.undelivered_prompts
+            .iter()
+            .filter(|prompt| !prompt.is_in_transcript)
+            .map(|prompt| prompt.text.as_str())
+    }
+
+    fn take_undelivered(&mut self, text: &str) -> Option<UndeliveredPrompt> {
+        let index = self
+            .undelivered_prompts
+            .iter()
+            .position(|prompt| prompt.text == text)?;
+        Some(self.undelivered_prompts.remove(index))
     }
 
     pub fn record_request_usage(
@@ -128,17 +185,6 @@ impl SessionState {
 }
 
 pub enum Overlay {
-    Approval {
-        view: ApprovalView,
-        answer: oneshot::Sender<Answer>,
-        scroll: usize,
-        opened_at_ms: u64,
-    },
-    Question {
-        view: Box<QuestionView>,
-        answer: oneshot::Sender<QuestionAnswer>,
-        opened_at_ms: u64,
-    },
     Config(Box<ConfigSurface>),
     Skills(Box<crate::skills::SkillsView>),
     SessionPicker(SessionPicker),
@@ -164,24 +210,11 @@ pub enum Overlay {
     Subtask(crate::subtask::SubtaskFlow),
     DynamicWorkflow(crate::dynamic_workflows::DynamicWorkflowFlow),
     DeepResearch(crate::deep_research::DeepResearchFlow),
-    Trust {
-        name: String,
-        summary: String,
-        answer: oneshot::Sender<bool>,
-        selection: crate::selection::Selection,
-        scroll: usize,
-    },
 }
 
 impl Overlay {
     pub fn is_full_screen(&self) -> bool {
-        !matches!(
-            self,
-            Self::Approval { .. }
-                | Self::Question { .. }
-                | Self::Trust { .. }
-                | Self::ModelEffort(_)
-        )
+        !matches!(self, Self::ModelEffort(_))
     }
 }
 
@@ -222,8 +255,7 @@ pub struct AppState {
     pub view_stack: Vec<String>,
     pub sessions: HashMap<String, SessionState>,
     pub overlay_stack: Vec<Overlay>,
-    pub pending_approvals: VecDeque<(ApprovalView, oneshot::Sender<Answer>)>,
-    pub pending_questions: VecDeque<(QuestionView, oneshot::Sender<QuestionAnswer>)>,
+    pub user_requests: UserRequests,
     pub footer: crate::tasks::FooterState,
     pub theme: Theme,
     pub keymap: Keymap,
@@ -308,15 +340,46 @@ impl AppState {
             .retain(|overlay| !matches!(overlay, Overlay::Onboarding(_)));
     }
 
-    pub fn approval_grace_deadline_ms(&self, now_ms: u64) -> Option<u64> {
-        let opened_at_ms = match self.active_overlay() {
-            Some(Overlay::Approval { opened_at_ms, .. }) => *opened_at_ms,
-            Some(Overlay::Question {
-                view, opened_at_ms, ..
-            }) if !view.is_editing_text() => *opened_at_ms,
-            _ => return None,
-        };
-        is_approval_in_grace(opened_at_ms, now_ms).then(|| approval_grace_deadline_ms(opened_at_ms))
+    pub fn active_request(&self) -> Option<&UserRequest> {
+        self.user_requests.current().filter(|_| !self.has_overlay())
+    }
+
+    pub fn request_focus(&self, now_ms: u64) -> Option<RequestFocus> {
+        let request = self.active_request()?;
+        let has_draft = self
+            .active_session()
+            .is_some_and(|session| !session.composer.is_empty());
+        let in_draft = has_draft && !self.user_requests.draft_left;
+        Some(if in_draft || self.footer.focused {
+            RequestFocus::Elsewhere
+        } else if request.has_begun_text() || self.user_requests.is_answerable(now_ms) {
+            RequestFocus::Ready
+        } else {
+            RequestFocus::JustOpened
+        })
+    }
+
+    pub fn take_request(&mut self, now_ms: u64) -> Option<UserRequest> {
+        let (request, waited_ms) = self.user_requests.take_current(now_ms)?;
+        self.leave_out_of_turn_time(waited_ms, now_ms);
+        Some(request)
+    }
+
+    pub fn drop_withdrawn_requests(&mut self, now_ms: u64) {
+        let waited_ms = self.user_requests.drop_withdrawn(now_ms);
+        self.leave_out_of_turn_time(waited_ms, now_ms);
+    }
+
+    fn leave_out_of_turn_time(&mut self, waited_ms: u64, now_ms: u64) {
+        let started = self
+            .sessions
+            .values_mut()
+            .filter_map(|session| session.turn_started_ms.as_mut());
+        for started_ms in started {
+            *started_ms = started_ms
+                .saturating_add_unsigned(waited_ms)
+                .min(now_ms as i64);
+        }
     }
 
     pub fn active_session(&self) -> Option<&SessionState> {
@@ -326,6 +389,16 @@ impl AppState {
     pub fn active_session_mut(&mut self) -> Option<&mut SessionState> {
         let id = self.active_id.clone();
         self.sessions.get_mut(&id)
+    }
+
+    pub fn is_running_child(&self, session: &str) -> bool {
+        self.sessions
+            .values()
+            .flat_map(|parent| &parent.children)
+            .any(|child| {
+                child.child_id.as_str() == session
+                    && child.state == lh_core::api::session::TaskState::Running
+            })
     }
 
     pub fn viewing_child(&self) -> bool {
@@ -357,7 +430,7 @@ impl AppState {
                 .children
                 .iter()
                 .find(|child| child.child_id.as_str() == self.active_id)
-                .map(|child| child.label.clone())
+                .map(|child| crate::ui::on_one_line(&child.label))
         });
         found.or_else(|| {
             self.active_session().and_then(|session| {
@@ -370,29 +443,26 @@ impl AppState {
         })
     }
 
-    pub fn switching_busy(&self) -> bool {
-        let root = self.root_session_id();
-        self.sessions.get(root).is_some_and(|session| {
-            session.running_turn
-                || session.turn_started_ms.is_some()
-                || session.active_slash_runs > 0
-                || session
-                    .tasks
-                    .iter()
-                    .any(|task| task.state == lh_core::api::session::TaskState::Running)
-                || session
-                    .children
-                    .iter()
-                    .any(|child| child.state == lh_core::api::session::TaskState::Running)
-        })
-    }
-
     pub fn set_toast(&mut self, text: impl Into<String>, kind: ToastKind) {
-        self.toast = Some(Toast::temporary(text, kind, 4500));
+        let text = text.into();
+        let reading_time_ms =
+            TOAST_MIN_MS.max(text.chars().count() as u64 * TOAST_MS_PER_CHARACTER);
+        self.toast = Some(Toast::temporary(text, kind, reading_time_ms));
     }
 
     pub fn set_sticky_toast(&mut self, text: impl Into<String>, kind: ToastKind) {
         self.toast = Some(Toast::sticky(text, kind));
+    }
+
+    pub fn clear_interrupting_toast(&mut self) {
+        let is_interrupting = |toast: &Toast| {
+            ["app.interrupting", "app.interrupting_ctrl_c"]
+                .iter()
+                .any(|key| rust_i18n::t!(*key) == toast.text)
+        };
+        if self.toast.as_ref().is_some_and(is_interrupting) {
+            self.toast = None;
+        }
     }
 
     pub fn clear_expired_toast(&mut self) -> bool {

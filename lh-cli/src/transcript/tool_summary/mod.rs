@@ -1,28 +1,27 @@
 mod extract;
 mod format;
-mod summarize;
+mod outcome;
 
+use lh_core::api::session::ToolOutcome;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
 
-pub use self::summarize::summarize_tool;
+pub use self::outcome::finished_outcome_glyph;
+pub(super) use self::outcome::{line_count_label, outcome_label};
 use self::{
     extract::extract_tool_arguments,
-    format::{format_duration, status_glyph, truncate, truncate_with_ellipsis},
+    format::{first_line_compact, truncate, truncate_with_ellipsis},
+    outcome::{brief_result_lines, header_details, last_lines, outcome_glyph},
 };
 use crate::{
     diff,
     theme::Theme,
     transcript::{
-        block::ToolStatus,
         markdown::{display_width, wrap_with_joins},
         rendered_line::RenderedLine,
-        strings::{
-            BACKGROUND, DETAIL_DURATION_FULL, DETAIL_LINES_FULL, DETAIL_RUNNING_FULL, FULL_OUTPUT,
-            MASKED_TAG, RUNNING, RUNNING_BG_HINT,
-        },
+        strings::FULL_OUTPUT,
     },
     ui::{
         glyphs::{self, CONTENT_GUTTER, EMPTY_GUTTER},
@@ -30,13 +29,14 @@ use crate::{
     },
 };
 
+const BRIEF_ROWS_PER_LINE: usize = 3;
 const RUNNING_TAIL_BRIEF: usize = 3;
 
 pub(super) struct ToolRenderSpec<'a> {
     pub tool_name: &'a str,
     pub operation: &'a str,
-    pub status: ToolStatus,
-    pub duration_ms: u64,
+    pub outcome: Option<ToolOutcome>,
+    pub duration_ms: Option<u64>,
     pub output: Option<&'a str>,
     pub output_file: Option<&'a str>,
     pub live_tail: Option<&'a str>,
@@ -46,6 +46,14 @@ pub(super) struct ToolRenderSpec<'a> {
 
 pub fn backgroundable_tool(tool_name: &str, _operation: &str) -> bool {
     matches!(tool_name, "bash" | "subagent")
+}
+
+pub fn summarize_tool(tool_name: &str, operation: &str) -> String {
+    let arguments = extract_tool_arguments(tool_name, operation).brief_single_line;
+    if arguments.is_empty() || arguments == tool_name {
+        return tool_name.to_owned();
+    }
+    format!("{tool_name} {}", first_line_compact(&arguments, 80))
 }
 
 pub(super) fn render_tool(
@@ -60,20 +68,26 @@ pub(super) fn render_tool(
     if header.show_args_inline {
         push_wrapped_gutter_lines(&mut lines, &args.full_text, width, theme.text, theme);
     }
-    if spec.status == ToolStatus::Running {
-        if let Some(tail) = spec.live_tail {
-            push_live_tail(
-                &mut lines,
-                tail,
-                width,
-                spec.brief_mode,
-                header.show_args_inline,
-                theme,
-            );
+    let running = spec.outcome.is_none();
+    if spec.brief_mode {
+        if running {
+            let tail = spec.live_tail.unwrap_or_default().lines();
+            let shown = last_lines(&tail.collect::<Vec<_>>(), RUNNING_TAIL_BRIEF);
+            push_brief_lines(&mut lines, &shown, 1, width, theme);
+        } else {
+            let shown = brief_result_lines(spec);
+            push_brief_lines(&mut lines, &shown, BRIEF_ROWS_PER_LINE, width, theme);
         }
-        return lines;
-    }
-    if !spec.brief_mode {
+    } else if running {
+        push_tool_output(
+            &mut lines,
+            spec.live_tail,
+            None,
+            width,
+            header.show_args_inline,
+            theme,
+        );
+    } else {
         push_tool_output(
             &mut lines,
             spec.output,
@@ -98,14 +112,7 @@ fn compute_tool_header_lines(
     theme: &Theme,
     tick: u64,
 ) -> ComputedToolHeader {
-    let (glyph, color) = status_glyph(spec.status, theme, tick);
-    let duration = format_duration(spec.duration_ms);
-    let line_count = spec.output.map_or(0, |text| text.lines().count());
-    let masked_tag = if spec.masked {
-        rust_i18n::t!(MASKED_TAG).to_string()
-    } else {
-        String::new()
-    };
+    let (glyph, color) = outcome_glyph(spec.outcome, theme, tick);
     let fold = if spec.brief_mode {
         glyphs::COLLAPSED
     } else {
@@ -122,44 +129,23 @@ fn compute_tool_header_lines(
         spec.tool_name.to_owned()
     };
     let tool_width = display_width(&fitted_tool_name);
-    let base_detail = tool_base_detail(
-        spec.tool_name,
-        spec.operation,
-        spec.status,
-        &duration,
-        &masked_tag,
-    );
-    let base_detail_w = if base_detail.is_empty() {
-        0
-    } else {
-        display_width(" · ") + display_width(&base_detail)
-    };
-    let base_budget = available.saturating_sub(prefix_width + tool_width + 1 + base_detail_w);
-    let args_fit_header = !args.always_expandable
-        && !args.full_text.contains('\n')
-        && display_width(&args.brief_single_line) <= base_budget;
-    let detail = tool_detail_label(
-        spec,
-        args_fit_header,
-        line_count,
-        &base_detail,
-        &duration,
-        &masked_tag,
-    );
+    let detail = header_details(spec);
     let detail_text = if detail.is_empty() {
         String::new()
     } else {
         format!(" · {detail}")
     };
-    let show_args_inline =
-        !spec.brief_mode && !args_fit_header && !args.full_text.trim().is_empty();
+    let args_budget =
+        available.saturating_sub(prefix_width + tool_width + 1 + display_width(&detail_text));
+    let brief_fits = display_width(&args.brief_single_line) <= args_budget;
+    let show_args_inline = !spec.brief_mode
+        && !args.full_text.is_empty()
+        && !(brief_fits && args.full_text == args.brief_single_line);
     let header_source = if show_args_inline || args.brief_single_line.is_empty() {
         spec.tool_name.to_owned()
     } else {
         format!("{} {}", spec.tool_name, args.brief_single_line)
     };
-    let args_budget =
-        available.saturating_sub(prefix_width + tool_width + 1 + display_width(&detail_text));
     let lines = render_tool_header(
         &ToolHeaderSpec {
             fold,
@@ -173,7 +159,7 @@ fn compute_tool_header_lines(
             tool_width,
             available,
             args_budget,
-            args_fit_header,
+            brief_is_complete: brief_fits && !args.brief_is_cut,
             show_args_inline,
             brief_mode: spec.brief_mode,
         },
@@ -197,64 +183,9 @@ struct ToolHeaderSpec<'a> {
     tool_width: usize,
     available: usize,
     args_budget: usize,
-    args_fit_header: bool,
+    brief_is_complete: bool,
     show_args_inline: bool,
     brief_mode: bool,
-}
-
-fn tool_base_detail(
-    tool_name: &str,
-    operation: &str,
-    status: ToolStatus,
-    duration: &str,
-    masked_tag: &str,
-) -> String {
-    let backgroundable = status == ToolStatus::Running && backgroundable_tool(tool_name, operation);
-    match status {
-        ToolStatus::Running if backgroundable => {
-            format!(
-                "{} · {}",
-                rust_i18n::t!(RUNNING),
-                rust_i18n::t!(RUNNING_BG_HINT)
-            )
-        }
-        ToolStatus::Running => rust_i18n::t!(RUNNING).to_string(),
-        ToolStatus::Background => rust_i18n::t!(BACKGROUND).to_string(),
-        _ => format!("{duration}{masked_tag}"),
-    }
-}
-
-fn tool_detail_label(
-    spec: &ToolRenderSpec<'_>,
-    args_fit_header: bool,
-    line_count: usize,
-    base_detail: &str,
-    duration: &str,
-    masked_tag: &str,
-) -> String {
-    if !spec.brief_mode {
-        return base_detail.to_owned();
-    }
-    match spec.status {
-        ToolStatus::Running | ToolStatus::Background if !args_fit_header => {
-            rust_i18n::t!(DETAIL_RUNNING_FULL, detail = base_detail).to_string()
-        }
-        ToolStatus::Running | ToolStatus::Background => base_detail.to_owned(),
-        _ if line_count > 0 => rust_i18n::t!(
-            DETAIL_LINES_FULL,
-            duration = duration,
-            count = line_count.to_string(),
-            masked = masked_tag
-        )
-        .to_string(),
-        _ if !args_fit_header => rust_i18n::t!(
-            DETAIL_DURATION_FULL,
-            duration = duration,
-            masked = masked_tag
-        )
-        .to_string(),
-        _ => base_detail.to_owned(),
-    }
 }
 
 fn render_tool_header(spec: &ToolHeaderSpec<'_>, theme: &Theme) -> Vec<RenderedLine> {
@@ -273,7 +204,7 @@ fn render_tool_header(spec: &ToolHeaderSpec<'_>, theme: &Theme) -> Vec<RenderedL
             ),
         ];
         if !spec.show_args_inline && !spec.brief_args.is_empty() && spec.args_budget > 0 {
-            let rendered_args = if spec.args_fit_header {
+            let rendered_args = if spec.brief_is_complete {
                 truncate(spec.brief_args, spec.args_budget)
             } else {
                 truncate_with_ellipsis(spec.brief_args, spec.args_budget)
@@ -369,46 +300,17 @@ fn push_wrapped_gutter_lines(
     }
 }
 
-fn push_live_tail(
+fn push_brief_lines(
     lines: &mut Vec<RenderedLine>,
-    tail: &str,
+    shown: &[&str],
+    rows_per_line: usize,
     width: usize,
-    brief_mode: bool,
-    show_args_inline: bool,
     theme: &Theme,
 ) {
-    let tail_lines: Vec<&str> = if brief_mode {
-        tail.lines()
-            .rev()
-            .take(RUNNING_TAIL_BRIEF)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect()
-    } else {
-        tail.lines().collect()
-    };
-    if show_args_inline && !tail_lines.is_empty() {
-        lines.push(gutter_separator(theme));
-    }
     let body_width = width.saturating_sub(2).max(1);
-    for line in tail_lines {
-        if brief_mode {
-            lines.push(RenderedLine::plain(
-                Line::from(vec![
-                    Span::styled(CONTENT_GUTTER, Style::default().fg(theme.text_faint)),
-                    Span::styled(
-                        truncate(line, body_width),
-                        Style::default().fg(theme.text_faint),
-                    ),
-                ]),
-                line.to_owned(),
-                2,
-                None,
-            ));
-        } else {
-            push_wrapped_gutter_lines(lines, line, width, theme.text_faint, theme);
-        }
+    for line in shown {
+        let line = truncate(line, body_width * rows_per_line);
+        push_wrapped_gutter_lines(lines, &line, width, theme.text_muted, theme);
     }
 }
 

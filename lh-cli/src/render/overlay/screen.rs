@@ -332,9 +332,9 @@ fn draw_context_overlay(
     let inner_width = width.saturating_sub(2).max(20);
     let body_viewport = usize::from(area.height.saturating_sub(4));
     let primary_dragging = state.active_scrollbar_drag == Some(ScrollbarZone::OverlayPrimary);
-    let probe = crate::context::render_with_totals(report, totals, inner_width, &state.theme);
+    let probe = crate::context::render(report, totals, inner_width, &state.theme);
     let lines = if probe.len() > body_viewport && inner_width > 1 {
-        crate::context::render_with_totals(report, totals, inner_width - 1, &state.theme)
+        crate::context::render(report, totals, inner_width - 1, &state.theme)
     } else {
         probe
     };

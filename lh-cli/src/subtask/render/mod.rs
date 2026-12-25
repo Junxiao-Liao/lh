@@ -1,12 +1,7 @@
 mod select;
 mod task;
 
-use ratatui::{
-    Frame,
-    layout::Rect,
-    style::{Modifier, Style},
-    text::Span,
-};
+use ratatui::{Frame, layout::Rect, text::Span};
 use rust_i18n::t;
 
 use self::{
@@ -20,7 +15,7 @@ use crate::{
     },
     theme::Theme,
     ui::{
-        HitMap, KeyHint, OverlayInputMetrics, ScreenFrame, ScreenRenderMetrics,
+        HitMap, KeyHint, OverlayInputMetrics, ScreenFrame, ScreenRenderMetrics, filled_style,
         register_action_bar_keys, render_action_bar_with_hits, render_screen_with_metrics_hits,
     },
 };
@@ -56,15 +51,8 @@ pub fn draw_subtask_screen(
         SubtaskStage::SelectAgent { .. } => (tr(strings::STEP_SELECT), None),
         SubtaskStage::EnterTask { agent, .. } => (tr(strings::STEP_TASK), Some(agent.clone())),
     };
-    let right_chips = selected_agent.map_or_default(|agent| {
-        vec![Span::styled(
-            format!(" {agent} "),
-            Style::default()
-                .fg(theme.pill_active_fg)
-                .bg(theme.pill_active_bg)
-                .add_modifier(Modifier::BOLD),
-        )]
-    });
+    let right_chips = selected_agent
+        .map_or_default(|agent| vec![Span::styled(format!(" {agent} "), filled_style(theme))]);
     let title = tr(strings::SUBTASK_TITLE);
     let metrics = render_screen_with_metrics_hits(
         frame,

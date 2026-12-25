@@ -12,7 +12,6 @@ pub(crate) const ACTION_PREFILL: &str = "skills.action_prefill";
 pub(crate) const ACTION_REFRESH: &str = "skills.action_refresh";
 pub(crate) const ACTION_CLOSE: &str = "skills.action_close";
 pub const EMPTY_BODY: &str = "skills.empty_body";
-pub const READ_ONLY: &str = "skills.read_only";
 pub const BADGE: &str = "skills.badge";
 pub const ARGS_HINT: &str = "skills.args_hint";
 pub(crate) const ACTION_MOVE: &str = "skills.action_move";

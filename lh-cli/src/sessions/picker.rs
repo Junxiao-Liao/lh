@@ -62,6 +62,10 @@ impl SessionPicker {
     }
 }
 
+pub fn title_line(text: &str) -> String {
+    crate::ui::on_one_line(&crate::skills::display_text(text))
+}
+
 pub(super) fn picker_label(listing: &SessionListing) -> String {
     let title = listing_title(listing);
     let preview = listing_preview(listing);
@@ -78,7 +82,7 @@ pub(super) fn listing_title(listing: &SessionListing) -> String {
         .filter(|text| !text.trim().is_empty())
         .map_or_else(
             || rust_i18n::t!(super::strings::UNTITLED).to_string(),
-            |text| crate::skills::display_text(text).into_owned(),
+            title_line,
         )
 }
 
@@ -90,5 +94,5 @@ pub(super) fn listing_preview(listing: &SessionListing) -> Option<String> {
             let display = crate::skills::display_text(text);
             display.lines().next().unwrap_or("").trim().to_owned()
         })
-        .filter(|text| !text.is_empty())
+        .filter(|text| !text.is_empty() && !listing_title(listing).contains(text))
 }

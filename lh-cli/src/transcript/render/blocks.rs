@@ -1,49 +1,67 @@
+use lh_core::api::session::SessionNotice;
 use ratatui::{
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
 };
 
+use super::cache::BlockRenderContext;
 use crate::{
     theme::Theme,
     transcript::{
-        block::{Block, SystemVisibility},
+        block::Block,
         markdown::render_markdown,
         rendered_line::RenderedLine,
-        strings::{
-            COMPACTED_DIVIDER, IN_SYSTEM_PROMPT_TAG, NOT_SENT_TAG, SENT_TAG, THINKING_HEADER,
-            THOUGHT_SUMMARY,
-        },
-        tool_summary::{ToolRenderSpec, render_tool},
+        strings::{COMPACTED_DIVIDER, STATUS_INTERRUPTED, THINKING_HEADER, THOUGHT_SUMMARY},
+        tool_summary::{ToolRenderSpec, line_count_label, render_tool},
     },
     ui::{
         PanelTone, box_lines,
-        glyphs::{CALLOUT_BAR, COLLAPSED, CONTENT_GUTTER, EXPANDED, FOCUS_GUTTER, HAIRLINE},
+        glyphs::{
+            BACKGROUND, CALLOUT_BAR, COLLAPSED, CONTENT_GUTTER, EMPTY_GUTTER, ERROR_GUTTER,
+            EXPANDED, FOCUS_GUTTER, HAIRLINE, INTERRUPTED,
+        },
         text::{display_width, truncate_ellipsis, wrap_with_joins},
     },
 };
 
-pub(super) fn render_block(
-    block: &Block,
-    width: usize,
-    brief_mode: bool,
-    theme: &Theme,
-    tick: u64,
-) -> Vec<RenderedLine> {
-    let width = width.max(12);
+pub(super) fn render_block(block: &Block, context: &BlockRenderContext<'_>) -> Vec<RenderedLine> {
+    let BlockRenderContext {
+        follows_another_block,
+        brief_mode,
+        theme,
+        tick,
+        ..
+    } = *context;
+    let width = context.width.max(12);
     match block {
-        Block::User { text } => render_user_block(text, width, theme),
-        Block::Assistant { thinking, text } => {
-            render_assistant_block(thinking.as_deref(), text, width, brief_mode, theme)
+        Block::User { text } => render_user_block(text, follows_another_block, width, theme),
+        Block::Assistant {
+            thinking,
+            text,
+            interrupted,
+        } => {
+            let mut lines =
+                render_assistant_block(thinking.as_deref(), text, width, brief_mode, theme);
+            if *interrupted {
+                lines.push(interrupted_mark(theme));
+            }
+            lines.push(RenderedLine::empty());
+            lines
         }
         Block::Streaming { thinking, text } => {
-            render_assistant_block(Some(thinking.as_str()), text, width, brief_mode, theme)
+            let mut lines =
+                render_assistant_block(Some(thinking.as_str()), text, width, brief_mode, theme);
+            lines.push(RenderedLine::empty());
+            lines
         }
-        Block::System { text, visibility } => render_system_block(text, *visibility, width, theme),
+        Block::Notice(notice) => render_notice(notice, width, brief_mode, theme),
+        Block::Message { text, is_error } => render_message(text, *is_error, width, theme),
+        Block::CompactionDivider => render_compaction_divider(width, theme),
         Block::Plan { entries } => render_plan(entries, width, theme),
         Block::Tool {
             tool_name,
             operation,
-            status,
+            outcome,
             duration_ms,
             output,
             output_file,
@@ -55,7 +73,7 @@ pub(super) fn render_block(
                 &ToolRenderSpec {
                     tool_name,
                     operation,
-                    status: *status,
+                    outcome: *outcome,
                     duration_ms: *duration_ms,
                     output: output.as_deref(),
                     output_file: output_file.as_deref(),
@@ -73,16 +91,24 @@ pub(super) fn render_block(
     }
 }
 
-fn render_user_block(text: &str, width: usize, theme: &Theme) -> Vec<RenderedLine> {
-    let mut lines = vec![RenderedLine::plain(
-        Line::from(Span::styled(
-            HAIRLINE.repeat(width),
-            Style::default().fg(theme.border),
-        )),
-        String::new(),
-        0,
-        None,
-    )];
+fn render_user_block(
+    text: &str,
+    follows_another_block: bool,
+    width: usize,
+    theme: &Theme,
+) -> Vec<RenderedLine> {
+    let mut lines = Vec::new();
+    if follows_another_block {
+        lines.push(RenderedLine::plain(
+            Line::from(Span::styled(
+                HAIRLINE.repeat(width),
+                Style::default().fg(theme.border),
+            )),
+            String::new(),
+            0,
+            None,
+        ));
+    }
     let avail = width.saturating_sub(2).max(8);
     let compact = crate::skills::compact_invocation(text);
     let display = compact
@@ -165,103 +191,166 @@ fn render_assistant_block(
     if !text.is_empty() {
         lines.extend(render_markdown(text, width, theme));
     }
+    lines
+}
+
+fn interrupted_mark(theme: &Theme) -> RenderedLine {
+    let mark = format!("{INTERRUPTED} {}", rust_i18n::t!(STATUS_INTERRUPTED));
+    RenderedLine::plain(
+        Line::from(Span::styled(mark, Style::default().fg(theme.warning))),
+        String::new(),
+        0,
+        None,
+    )
+}
+
+fn render_notice(
+    notice: &SessionNotice,
+    width: usize,
+    brief_mode: bool,
+    theme: &Theme,
+) -> Vec<RenderedLine> {
+    let body_is_longer = notice.body.trim() != notice.excerpt.trim();
+    let size = if body_is_longer && brief_mode {
+        let count = line_count_label(notice.body.trim().lines().count());
+        format!(" · {count}")
+    } else {
+        String::new()
+    };
+    let title_width = width.saturating_sub(display_width(&size) + 4).max(8);
+    let title_is_longer = display_width(&notice.title) > title_width;
+    let fold = match (body_is_longer || title_is_longer, brief_mode) {
+        (false, _) => EMPTY_GUTTER,
+        (true, true) => COLLAPSED,
+        (true, false) => EXPANDED,
+    };
+    let title_rows = if brief_mode {
+        vec![(truncate_ellipsis(&notice.title, title_width), None)]
+    } else {
+        wrap_with_joins(&notice.title, title_width)
+    };
+    let mark = format!("{BACKGROUND} ");
+    let mut lines = Vec::new();
+    for (index, (row, join)) in title_rows.into_iter().enumerate() {
+        let (fold, mark) = if index == 0 {
+            (fold, mark.clone())
+        } else {
+            (EMPTY_GUTTER, EMPTY_GUTTER.to_owned())
+        };
+        lines.push(RenderedLine::plain(
+            Line::from(vec![
+                Span::styled(fold, Style::default().fg(theme.text_faint)),
+                Span::styled(mark, Style::default().fg(theme.text_muted)),
+                Span::styled(
+                    row.clone(),
+                    Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(size.clone(), Style::default().fg(theme.text_faint)),
+            ]),
+            if brief_mode {
+                notice.title.clone()
+            } else {
+                row
+            },
+            4,
+            join,
+        ));
+    }
+    let shown = if brief_mode {
+        &notice.excerpt
+    } else {
+        &notice.body
+    };
+    push_guttered_text(
+        &mut lines,
+        shown.trim(),
+        &GutteredText {
+            gutter: CONTENT_GUTTER,
+            continued_gutter: CONTENT_GUTTER,
+            gutter_color: theme.text_faint,
+            style: Style::default().fg(theme.text_muted),
+        },
+        width,
+    );
     lines.push(RenderedLine::empty());
     lines
 }
 
-fn render_system_block(
-    text: &str,
-    visibility: SystemVisibility,
-    width: usize,
-    theme: &Theme,
-) -> Vec<RenderedLine> {
+fn render_message(text: &str, is_error: bool, width: usize, theme: &Theme) -> Vec<RenderedLine> {
     let mut lines = Vec::new();
-    let (tag, tag_color) = match visibility {
-        SystemVisibility::CompactionDivider => {
-            push_compaction_divider(text, width, theme, &mut lines);
-            lines.push(RenderedLine::empty());
-            return lines;
+    let look = if is_error {
+        GutteredText {
+            gutter: ERROR_GUTTER,
+            continued_gutter: EMPTY_GUTTER,
+            gutter_color: theme.error,
+            style: Style::default().fg(theme.error),
         }
-        SystemVisibility::LocalNotSent => {
-            (rust_i18n::t!(NOT_SENT_TAG).to_string(), theme.text_faint)
+    } else {
+        GutteredText {
+            gutter: CALLOUT_BAR,
+            continued_gutter: CALLOUT_BAR,
+            gutter_color: theme.border,
+            style: Style::default()
+                .fg(theme.text_muted)
+                .add_modifier(Modifier::ITALIC),
         }
-        SystemVisibility::SentToModel => (rust_i18n::t!(SENT_TAG).to_string(), theme.accent),
     };
-    lines.push(RenderedLine::plain(
-        Line::from(vec![
-            Span::styled(CALLOUT_BAR, Style::default().fg(theme.border)),
-            Span::styled(
-                tag,
-                Style::default()
-                    .fg(tag_color)
-                    .add_modifier(Modifier::ITALIC),
-            ),
-        ]),
-        String::new(),
-        2,
-        None,
-    ));
-    for (segment, join) in wrap_with_joins(text, width.saturating_sub(2).max(8)) {
+    push_guttered_text(&mut lines, text, &look, width);
+    lines.push(RenderedLine::empty());
+    lines
+}
+
+struct GutteredText {
+    gutter: &'static str,
+    continued_gutter: &'static str,
+    gutter_color: Color,
+    style: Style,
+}
+
+fn push_guttered_text(
+    lines: &mut Vec<RenderedLine>,
+    text: &str,
+    look: &GutteredText,
+    width: usize,
+) {
+    if text.is_empty() {
+        return;
+    }
+    let rows = wrap_with_joins(text, width.saturating_sub(2).max(8));
+    for (index, (segment, join)) in rows.into_iter().enumerate() {
+        let gutter = if index == 0 {
+            look.gutter
+        } else {
+            look.continued_gutter
+        };
         lines.push(RenderedLine::plain(
             Line::from(vec![
-                Span::styled(CALLOUT_BAR, Style::default().fg(theme.border)),
-                Span::styled(
-                    segment.clone(),
-                    Style::default()
-                        .fg(theme.text_muted)
-                        .add_modifier(Modifier::ITALIC),
-                ),
+                Span::styled(gutter, Style::default().fg(look.gutter_color)),
+                Span::styled(segment.clone(), look.style),
             ]),
             segment,
             2,
             join,
         ));
     }
-    lines.push(RenderedLine::empty());
-    lines
 }
 
-fn push_compaction_divider(text: &str, width: usize, theme: &Theme, lines: &mut Vec<RenderedLine>) {
-    let divider_text = rust_i18n::t!(COMPACTED_DIVIDER).to_string();
-    let divider = format!("{h}{h}{h} {divider_text} {h}{h}{h}", h = HAIRLINE);
-    if display_width(&divider) <= width {
-        let spans = vec![
-            Span::styled(HAIRLINE.repeat(3), Style::default().fg(theme.border)),
-            Span::styled(
-                format!(" {divider_text} "),
+fn render_compaction_divider(width: usize, theme: &Theme) -> Vec<RenderedLine> {
+    let label = rust_i18n::t!(COMPACTED_DIVIDER);
+    let rule = HAIRLINE.repeat(3);
+    let divider = truncate_ellipsis(&format!("{rule} {label} {rule}"), width);
+    vec![
+        RenderedLine::plain(
+            Line::from(Span::styled(
+                divider.clone(),
                 Style::default().fg(theme.text_muted),
-            ),
-            Span::styled(HAIRLINE.repeat(3), Style::default().fg(theme.border)),
-        ];
-        lines.push(RenderedLine::plain(Line::from(spans), divider, 0, None));
-    } else {
-        for (segment, join) in wrap_with_joins(&divider_text, width) {
-            lines.push(RenderedLine::plain(
-                Line::from(Span::styled(
-                    segment.clone(),
-                    Style::default().fg(theme.text_muted),
-                )),
-                segment,
-                0,
-                join,
-            ));
-        }
-    }
-    if !text.trim().is_empty() {
-        for (segment, join) in wrap_with_joins(text, width) {
-            lines.push(RenderedLine::plain(
-                Line::from(Span::styled(
-                    segment.clone(),
-                    Style::default()
-                        .fg(theme.text_muted)
-                        .add_modifier(Modifier::ITALIC),
-                )),
-                segment,
-                0,
-                join,
-            ));
-        }
-    }
+            )),
+            divider,
+            0,
+            None,
+        ),
+        RenderedLine::empty(),
+    ]
 }
 
 pub(super) fn render_thinking(
@@ -274,7 +363,7 @@ pub(super) fn render_thinking(
     if brief_mode {
         let summary = format!(
             "{COLLAPSED}{}",
-            rust_i18n::t!(THOUGHT_SUMMARY, count = line_count.to_string())
+            rust_i18n::t!(THOUGHT_SUMMARY, lines = line_count_label(line_count))
         );
         return vec![RenderedLine::plain(
             Line::from(Span::styled(
@@ -323,11 +412,7 @@ fn render_plan(
 ) -> Vec<RenderedLine> {
     let box_width = width.max(12);
     let inner_width = box_width.saturating_sub(4).max(1);
-    let header_text = format!(
-        "{} {}",
-        crate::plans::header(entries),
-        rust_i18n::t!(IN_SYSTEM_PROMPT_TAG)
-    );
+    let header_text = crate::plans::header(entries);
     let mut content = Vec::new();
     for (segment, join) in wrap_with_joins(&header_text, inner_width) {
         content.push((

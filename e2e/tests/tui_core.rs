@@ -5,8 +5,6 @@
     clippy::indexing_slicing
 )]
 
-#[path = "tui_core/compaction.rs"]
-mod compaction;
 #[path = "tui_core/composer.rs"]
 mod composer;
 #[path = "tui_core/config_extension_drawer.rs"]
@@ -29,24 +27,26 @@ mod fork_clone;
 mod keys;
 #[path = "tui_core/live_ux.rs"]
 mod live_ux;
+#[path = "tui_core/login_and_setup.rs"]
+mod login_and_setup;
 #[path = "tui_core/models.rs"]
 mod models;
 #[path = "tui_core/selection.rs"]
 mod selection;
-#[path = "tui_core/side_question.rs"]
-mod side_question;
 #[path = "tui_core/smoke.rs"]
 mod smoke;
 #[path = "tui_core/streaming.rs"]
 mod streaming;
 #[path = "tui_core/tree.rs"]
 mod tree;
+#[path = "tui_core/visible_selection.rs"]
+mod visible_selection;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use lh_e2e::fixtures::TestFixture;
-use lh_e2e::pty::{Pty, status_line, wait_for, wait_for_screen};
+use lh_e2e::pty::{Pty, submit_prompt, wait_for, wait_for_screen};
 
 pub(crate) fn configured_fixture(tag: &str) -> TestFixture {
     let fixture = TestFixture::new(tag);
@@ -59,21 +59,12 @@ pub(crate) fn dismiss_setup(pty: &mut Pty) -> String {
     let confirm = wait_for(pty, "Quit setup?");
     assert!(confirm.contains("[ Stay in setup ]"));
     assert!(confirm.contains("[ Exit anyway ]"));
-    pty.write("\r").unwrap();
+    pty.write("\x1b[C\r").unwrap();
     wait_for(pty, "/model")
 }
 
 pub(crate) fn clear_composer(pty: &mut Pty) {
     pty.write(&"\x7f".repeat(120)).unwrap();
-}
-
-pub(crate) fn submit_prompt(pty: &mut Pty, prompt: &str, reply: &str) {
-    pty.write(&format!("{prompt}\r")).unwrap();
-    wait_for_screen(
-        pty,
-        |screen| screen.contains(reply) && !status_line(screen).contains("running"),
-        "prompt reply",
-    );
 }
 
 pub(crate) fn rewind_to_alpha(pty: &mut Pty) {

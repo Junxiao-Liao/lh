@@ -1,12 +1,7 @@
 mod provider_select;
 mod stages;
 
-use ratatui::{
-    Frame,
-    layout::Rect,
-    style::{Modifier, Style},
-    text::Span,
-};
+use ratatui::{Frame, layout::Rect, text::Span};
 use rust_i18n::t;
 
 use self::{
@@ -20,7 +15,7 @@ use crate::{
     },
     theme::Theme,
     ui::{
-        HitMap, KeyHint, OverlayInputMetrics, ScreenFrame, ScreenRenderMetrics,
+        HitMap, KeyHint, OverlayInputMetrics, ScreenFrame, ScreenRenderMetrics, filled_style,
         register_action_bar_keys, render_action_bar_with_hits, render_screen_with_metrics_hits,
     },
 };
@@ -172,15 +167,8 @@ fn login_right_chips(flow: &LoginFlow, theme: &Theme) -> Vec<Span<'static>> {
         }
         LoginStage::SelectProvider { .. } => None,
     };
-    provider.map_or_default(|provider| {
-        vec![Span::styled(
-            format!(" {provider} "),
-            Style::default()
-                .fg(theme.pill_active_fg)
-                .bg(theme.pill_active_bg)
-                .add_modifier(Modifier::BOLD),
-        )]
-    })
+    provider
+        .map_or_default(|provider| vec![Span::styled(format!(" {provider} "), filled_style(theme))])
 }
 
 fn hint_pairs(flow: &LoginFlow) -> Vec<(&'static str, String)> {
@@ -205,10 +193,6 @@ fn hint_pairs(flow: &LoginFlow) -> Vec<(&'static str, String)> {
             ("esc", hint_text(strings::HINT_BACK)),
         ],
         LoginStage::Subscription { .. } => vec![("esc", hint_text(strings::HINT_BACK))],
-        LoginStage::CustomProvider(_) => vec![
-            ("↑↓", hint_text(strings::HINT_FIELDS)),
-            ("enter", hint_text(strings::HINT_CREATE)),
-            ("esc", hint_text(strings::HINT_BACK)),
-        ],
+        LoginStage::CustomProvider(form) => form.dialog.key_hints(),
     }
 }

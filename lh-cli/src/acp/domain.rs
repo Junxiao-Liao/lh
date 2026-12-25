@@ -128,6 +128,7 @@ pub(super) enum DomainUpdate {
         call_id: String,
         tool_name: String,
         status: ToolStatusIr,
+        exit_code: Option<i32>,
         bounded_output: Option<String>,
         output_file: Option<String>,
         raw_output: Option<serde_json::Value>,

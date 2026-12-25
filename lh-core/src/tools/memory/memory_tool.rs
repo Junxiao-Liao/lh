@@ -10,7 +10,7 @@ use crate::{
     project_state::{session_output_file, session_output_recorded_path},
     provider::ToolCall,
     tools::{
-        Action, Decision, MemoryWriteAction, Tool, ToolCallContext,
+        Action, Decision, MemoryWriteAction, MemoryWriteKind, Tool, ToolCallContext,
         files::revision,
         read::{range, strings::READ_OFFSET_BEYOND_EOF},
         results::{
@@ -177,6 +177,7 @@ impl MemoryTool {
         };
         let review = Action::MemoryWrite(MemoryWriteAction {
             path: self.memory.entries_directory(),
+            kind: MemoryWriteKind::Remember,
             entry_text: render_entry(&preview),
         });
         let decision = tokio::select! {
@@ -210,7 +211,13 @@ impl MemoryTool {
         changes.apply(&mut preview);
         preview.updated = calendar_date(context.now);
         if let Some(result) = self
-            .authorize_write(call, context, path, &render_entry(&preview))
+            .authorize_write(
+                call,
+                context,
+                path,
+                MemoryWriteKind::Update,
+                &render_entry(&preview),
+            )
             .await
         {
             return result;
@@ -232,7 +239,13 @@ impl MemoryTool {
             Err(error) => return read_failure(call, path, &error),
         };
         if let Some(result) = self
-            .authorize_write(call, context, path, &render_entry(&current))
+            .authorize_write(
+                call,
+                context,
+                path,
+                MemoryWriteKind::Forget,
+                &render_entry(&current),
+            )
             .await
         {
             return result;
@@ -248,10 +261,12 @@ impl MemoryTool {
         call: &ToolCall,
         context: &ToolCallContext<'_>,
         path: &str,
+        kind: MemoryWriteKind,
         entry_text: &str,
     ) -> Option<ToolResult> {
         let review = Action::MemoryWrite(MemoryWriteAction {
             path: self.memory.entry_path(path),
+            kind,
             entry_text: entry_text.to_owned(),
         });
         let decision = tokio::select! {

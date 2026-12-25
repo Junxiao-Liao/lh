@@ -1,11 +1,12 @@
-use lh_core::api::tools::QuestionAnswer;
-
 use super::view::{QuestionFocus, QuestionInputOutcome, QuestionView};
-use crate::{composer::Editor, keymap::Action, terminal::Key, ui::is_approval_in_grace};
+use crate::{keymap::Action, terminal::Key};
 
-pub fn handle_question_paste(view: &mut QuestionView, text: &str) {
+const PAGE_ROWS: usize = 6;
+
+pub fn handle_question_paste(view: &mut QuestionView, text: &str) -> bool {
+    view.keep_answers();
     if view.is_in_review() {
-        return;
+        return false;
     }
     let single_line = text.replace("\r\n", "\n").replace(['\r', '\n'], " ");
     if matches!(view.focus, QuestionFocus::Options) {
@@ -22,122 +23,88 @@ pub fn handle_question_paste(view: &mut QuestionView, text: &str) {
         }
     }
     view.insert_text(&single_line);
+    true
 }
 
 pub fn handle_question_click(
     view: &mut QuestionView,
     index: usize,
-    opened_at_ms: u64,
-    now_ms: u64,
+    ready: bool,
 ) -> QuestionInputOutcome {
-    if is_approval_in_grace(opened_at_ms, now_ms) && view.will_commit_immediately(index) {
-        if let Some(entry) = view.current_entry_mut() {
-            entry.cursor = index.min(entry.row_count().saturating_sub(1));
-        }
-        return QuestionInputOutcome::Pending;
-    }
+    view.keep_answers();
     view.focus = QuestionFocus::Options;
-    view.activate_row(index)
+    if ready {
+        return view.activate_row(index);
+    }
+    view.select_row(index);
+    QuestionInputOutcome::Pending
 }
 
 pub fn handle_question_key(
     view: &mut QuestionView,
     key: Key,
     action: Option<Action>,
-    opened_at_ms: u64,
-    now_ms: u64,
+    ready: bool,
 ) -> QuestionInputOutcome {
-    if matches!(action, Some(Action::Interrupt)) {
-        return QuestionInputOutcome::Answer(QuestionAnswer::Cancelled);
-    }
     if matches!(key, Key::Esc) {
         return view.leave_editor_or_cancel();
     }
-    if view.is_editing_text() {
-        if let Some(editor) = view.active_editor_mut()
-            && apply_editor_key(editor, key, action)
-        {
-            return QuestionInputOutcome::Pending;
-        }
-        match key {
-            Key::Up
-                if view
-                    .current_entry()
-                    .is_some_and(|entry| entry.has_options()) =>
-            {
-                view.close_note();
-                view.scroll_to_selection = true;
-            }
-            Key::PageUp => view.scroll_up(6),
-            Key::PageDown => view.scroll_down(6),
-            Key::Backspace => view.backspace(),
-            Key::Char(ch) => view.insert_text(&ch.to_string()),
-            Key::Enter => return view.confirm(),
-            _ => {}
-        }
-        return QuestionInputOutcome::Pending;
-    }
-
-    if is_approval_in_grace(opened_at_ms, now_ms) && is_immediate_commit_key(view, &key) {
-        return QuestionInputOutcome::Pending;
-    }
-
-    if view.is_in_review() {
-        match key {
-            Key::Tab => view.next_tab(),
-            Key::BackTab => view.prev_tab(),
-            Key::Up => view.move_up(),
-            Key::Down => view.move_down(),
-            Key::Home => view.focus_boundary(false),
-            Key::End => view.focus_boundary(true),
-            Key::PageUp => view.scroll_up(6),
-            Key::PageDown => view.scroll_down(6),
-            Key::Enter => return view.confirm(),
-            Key::Char(ch) => return view.quick_select(ch),
-            _ => {}
-        }
-        return QuestionInputOutcome::Pending;
-    }
-
-    let has_tabs = !view.hide_submit_tab();
+    view.keep_answers();
     match key {
-        Key::Tab if has_tabs => view.next_tab(),
-        Key::BackTab if has_tabs => view.prev_tab(),
+        Key::Tab if view.can_switch_question() => view.next_tab(),
+        Key::BackTab if view.can_switch_question() => view.prev_tab(),
+        _ if view.is_editing_text() && ready => return edit_text(view, key, action),
+        Key::Char(_) | Key::Backspace if view.is_editing_text() => {
+            return QuestionInputOutcome::NotHandled;
+        }
         Key::Up => view.move_up(),
         Key::Down => view.move_down(),
+        Key::Left | Key::Right if view.is_in_review() => {
+            view.select_row(usize::from(key == Key::Right));
+        }
         Key::Home => view.focus_boundary(false),
         Key::End => view.focus_boundary(true),
-        Key::PageUp => view.scroll_up(6),
-        Key::PageDown => view.scroll_down(6),
-        Key::Char('n') | Key::Char('N') => view.open_note(),
-        Key::Char(' ') => view.toggle_current_choice(),
-        Key::Enter => return view.confirm(),
-        Key::Char(ch) => return view.quick_select(ch),
+        Key::PageUp => view.scroll_up(PAGE_ROWS),
+        Key::PageDown => view.scroll_down(PAGE_ROWS),
+        Key::Enter if ready => return view.confirm(),
+        Key::Char(' ') if ready => view.toggle_current_choice(),
+        Key::Char(' ') => {}
+        Key::Char('n' | 'N') if ready && !view.is_in_review() => view.open_note(),
+        Key::Char(character) => {
+            let index = character
+                .to_digit(10)
+                .and_then(|digit| (digit as usize).checked_sub(1));
+            if !index.is_some_and(|index| view.select_row(index)) {
+                return QuestionInputOutcome::NotHandled;
+            }
+        }
+        Key::Backspace => return QuestionInputOutcome::NotHandled,
         _ => {}
     }
     QuestionInputOutcome::Pending
 }
 
-fn is_immediate_commit_key(view: &QuestionView, key: &Key) -> bool {
-    if view.is_in_review() {
-        return matches!(key, Key::Enter | Key::Char('1'..='2'));
-    }
-    if !view.hide_submit_tab() {
-        return false;
+fn edit_text(view: &mut QuestionView, key: Key, action: Option<Action>) -> QuestionInputOutcome {
+    if let Some(editor) = view.active_editor_mut()
+        && crate::composer::apply_editing_key(editor, key, action)
+    {
+        return QuestionInputOutcome::Pending;
     }
     match key {
-        Key::Enter => view
-            .current_entry()
-            .is_some_and(|entry| entry.cursor < entry.item.options.len()),
-        Key::Char(ch @ '1'..='9') => {
-            let idx = ch.to_digit(10).unwrap_or(0).saturating_sub(1) as usize;
-            view.current_entry()
-                .is_some_and(|entry| idx < entry.item.options.len())
+        Key::Up
+            if view
+                .current_entry()
+                .is_some_and(|entry| entry.has_options()) =>
+        {
+            view.close_note();
+            view.scroll_to_selection = true;
         }
-        _ => false,
+        Key::PageUp => view.scroll_up(PAGE_ROWS),
+        Key::PageDown => view.scroll_down(PAGE_ROWS),
+        Key::Backspace => view.backspace(),
+        Key::Char(character) => view.insert_text(&character.to_string()),
+        Key::Enter => return view.confirm(),
+        _ => {}
     }
-}
-
-fn apply_editor_key(editor: &mut Editor, key: Key, action: Option<Action>) -> bool {
-    crate::composer::apply_editing_key(editor, key, action)
+    QuestionInputOutcome::Pending
 }

@@ -21,6 +21,7 @@ use crate::{
             trust::TrustStore,
         },
         state::{ExtensionStateRecord, ExtensionStateStore},
+        strings::{TRUST_ADDS, TRUST_SUBJECT, TRUST_USES},
     },
     provider::ProviderDeclaration,
     store::{LazyDatabase, TimestampMs},
@@ -238,36 +239,35 @@ async fn ensure_project_trusted(
     if trust_store.is_trusted(name, &hash).await? {
         return Ok(());
     }
-    let primitives = format!(
-        "{:?}",
-        manifest
-            .primitives
-            .iter()
-            .map(|p| p.as_str())
-            .collect::<Vec<_>>()
-    );
-    let kinds = format!(
-        "{:?}",
-        manifest
-            .kinds
-            .iter()
-            .map(|k| k.as_str())
-            .collect::<Vec<_>>()
-    );
-    let summary = t!(
-        crate::extensions::strings::TRUST_SUMMARY,
-        name = name.as_str(),
-        version = manifest.version.as_str(),
-        source = discovered.source.label(),
-        primitives = primitives,
-        kinds = kinds
-    )
-    .to_string();
+    let summary = trust_summary(discovered);
     if !trust.decide(name, &summary).await {
         return Err(ExtensionError::TrustRequired { name: name.clone() });
     }
     trust_store.trust(name, &hash, now).await?;
     Ok(())
+}
+
+fn trust_summary(discovered: &DiscoveredExtension) -> String {
+    let manifest = &discovered.manifest;
+    let kinds: Vec<_> = manifest.kinds.iter().map(|kind| kind.as_str()).collect();
+    let primitives: Vec<_> = manifest
+        .primitives
+        .iter()
+        .map(|primitive| primitive.as_str())
+        .collect();
+    let subject = t!(
+        TRUST_SUBJECT,
+        name = manifest.name.as_str(),
+        version = manifest.version.as_str(),
+        directory = discovered.directory.display().to_string()
+    );
+    let adds = (!kinds.is_empty()).then(|| t!(TRUST_ADDS, kinds = kinds.join(", ")));
+    let uses = (!primitives.is_empty()).then(|| t!(TRUST_USES, primitives = primitives.join(", ")));
+    [Some(subject), adds, uses]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 async fn load_scripted_extension(

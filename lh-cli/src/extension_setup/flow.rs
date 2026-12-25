@@ -189,14 +189,13 @@ fn starter_dialog() -> FormDialog {
         )
         .with_default("tool"),
         FormFieldSpec::text("version", &rust_i18n::t!(strings::FIELD_VERSION), false)
-            .with_default("0.1.0")
-            .with_placeholder("0.1.0"),
+            .with_default("0.1.0"),
         FormFieldSpec::text(
             "description",
             &rust_i18n::t!(strings::FIELD_DESCRIPTION),
             false,
         )
-        .with_placeholder(&rust_i18n::t!(strings::PLACEHOLDER_DESCRIPTION)),
+        .with_default(&rust_i18n::t!(strings::DEFAULT_DESCRIPTION)),
         FormFieldSpec::multi_toggle(
             "primitives",
             &rust_i18n::t!(strings::FIELD_PRIMITIVES),
