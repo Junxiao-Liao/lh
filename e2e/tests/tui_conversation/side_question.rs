@@ -67,3 +67,20 @@ fn a_side_question_is_answered_while_a_command_runs() {
         "text in braces stays as the person typed it"
     );
 }
+
+#[test]
+fn a_side_answer_without_text_says_so() {
+    let fixture = TestFixture::new("side-question-empty");
+    let server = MockLlmServer::start_texts(vec![text("MAIN_REPLY"), text("")]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_tui(80, 24);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("begin\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("MAIN_REPLY") && !status_line(screen).contains("running"),
+        "the first answer",
+    );
+    pty.write("/btw and now\r").unwrap();
+    wait_for(&mut pty, "the model answered without text");
+}

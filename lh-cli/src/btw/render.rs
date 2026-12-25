@@ -34,6 +34,12 @@ pub fn btw_lines(
         let spinner = SPINNER_FRAMES.get(tick as usize / 2 % SPINNER_FRAMES.len());
         let progress = spinner.copied().unwrap_or_default();
         lines.push(Line::styled(progress, Style::default().fg(theme.accent)));
+    } else if overlay.answer.trim().is_empty() {
+        lines.extend(colored_lines(
+            &t!(strings::WITHOUT_TEXT),
+            theme.text_muted,
+            width,
+        ));
     }
     lines
 }

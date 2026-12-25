@@ -12,6 +12,7 @@
 "btw.title" = "btw"
 "btw.not_saved" = "not saved"
 "btw.failed" = "no answer: %{detail}"
+"btw.without_text" = "the model answered without text"
 "btw.empty_question" = "usage: /btw <question>"
 "approval.run_command" = "Run this command?"
 "approval.read_path" = "Read %{path}?"
