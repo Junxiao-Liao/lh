@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     extensions::manifest::SecretDecl,
+    project_state::project_state_paths,
     provider::CredentialStore,
     store::SpoolCap,
     tools::{Action, Decision, EgressAction, ExecutionLocation, OutputFileId, OutputSpool},
@@ -289,7 +290,8 @@ async fn finish_fetch_spool(
         .finish(context.output, &output_file_id, spool_rel_path, context.now)
         .await
         .map_err(|error| error.to_string())?;
-    Ok(Some(recorded.path))
+    let readable = recorded.resolved_in(&project_state_paths(&context.workspace_root));
+    Ok(Some(readable.path))
 }
 
 fn build_fetch_response(outcome: HopOutcome, final_url: &str, output_file: Option<String>) -> Json {
