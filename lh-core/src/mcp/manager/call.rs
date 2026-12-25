@@ -22,18 +22,21 @@ impl ApprovedCall<'_> {
     fn can_be_sent_again_after(&self, error: &McpError) -> bool {
         match error {
             McpError::SessionRejected { .. } => true,
-            McpError::TransportClosed { request_sent, .. } => !request_sent || self.read_only,
+            McpError::ConnectionLost { request_sent, .. } => !request_sent || self.read_only,
             _ => false,
         }
     }
 
     fn explain(&self, error: McpError) -> McpError {
         match error {
-            McpError::TransportClosed {
-                request_sent: true, ..
+            McpError::ConnectionLost {
+                reason,
+                request_sent: true,
+                ..
             } if !self.read_only => McpError::CallOutcomeUnknown {
                 server: self.server.name.clone(),
                 tool: self.tool_name.to_owned(),
+                reason,
             },
             other => other,
         }
@@ -101,7 +104,7 @@ impl McpClientManager {
                 self.failed_connections.forget(server_name).await;
                 self.connections.mark_used(server_name).await;
             }
-            Err(error @ McpError::TransportClosed { .. }) => {
+            Err(error @ McpError::ConnectionLost { .. }) => {
                 if self.connections.discard(server_name, connected).await {
                     self.failed_connections
                         .record(server_name, call.server.config_hash(), error.to_string())

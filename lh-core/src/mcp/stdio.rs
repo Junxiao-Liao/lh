@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 
+use rust_i18n::t;
 use serde_json::{Value as Json, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -19,7 +20,8 @@ use crate::tools::ProcessTree;
 
 use super::{
     error::McpError,
-    protocol::{MAX_MESSAGE_BYTES, McpTransport, extract_jsonrpc_result},
+    protocol::{MAX_MESSAGE_BYTES, McpTransport, answered_request, extract_jsonrpc_result},
+    strings::SERVER_PROCESS_ENDED,
     types::McpServerConfig,
 };
 
@@ -112,10 +114,7 @@ impl StdioMcpTransport {
     }
 
     fn send_line(&self, line: String) -> Result<(), McpError> {
-        let not_sent = || McpError::TransportClosed {
-            name: self.server_name.clone(),
-            request_sent: false,
-        };
+        let not_sent = || process_ended(&self.server_name, false);
         if !self.alive.load(Ordering::Acquire) {
             return Err(not_sent());
         }
@@ -186,10 +185,7 @@ impl McpTransport for StdioMcpTransport {
         };
         match outcome {
             Ok(Ok(value)) => value,
-            Ok(Err(_)) => Err(McpError::TransportClosed {
-                name: self.server_name.clone(),
-                request_sent: true,
-            }),
+            Ok(Err(_)) => Err(process_ended(&self.server_name, true)),
             Err(_) => {
                 self.pending
                     .lock()
@@ -282,7 +278,7 @@ fn spawn_reader(
             let Ok(message) = serde_json::from_str::<Json>(trimmed) else {
                 continue;
             };
-            let Some(id) = message.get("id").and_then(Json::as_u64) else {
+            let Some(id) = answered_request(&message) else {
                 continue;
             };
             let sender = pending
@@ -352,10 +348,15 @@ fn fail_all_pending(pending: &PendingMap, server_name: &str) {
         .map(|(_, tx)| tx)
         .collect();
     for tx in waiters {
-        let _ = tx.send(Err(McpError::TransportClosed {
-            name: server_name.to_owned(),
-            request_sent: true,
-        }));
+        let _ = tx.send(Err(process_ended(server_name, true)));
+    }
+}
+
+fn process_ended(server_name: &str, request_sent: bool) -> McpError {
+    McpError::ConnectionLost {
+        name: server_name.to_owned(),
+        reason: t!(SERVER_PROCESS_ENDED).to_string(),
+        request_sent,
     }
 }
 

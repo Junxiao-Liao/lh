@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     extensions::manifest::SecretDecl,
     project_state::project_state_paths,
-    provider::CredentialStore,
+    provider::{CredentialStore, network_failure_reason},
     store::SpoolCap,
     tools::{Action, Decision, EgressAction, ExecutionLocation, OutputFileId, OutputSpool},
 };
@@ -366,7 +366,7 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
         biased;
         _ = request.cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
         response = req.send() => response.map_err(|error| {
-            t!(crate::extensions::strings::FETCH_TRANSPORT_ERROR, error = error.to_string()).to_string()
+            t!(crate::extensions::strings::FETCH_TRANSPORT_ERROR, error = network_failure_reason(error)).to_string()
         })?,
     };
 
@@ -432,7 +432,7 @@ async fn read_hop_body(
             biased;
             _ = request.cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
             chunk = response.chunk() => chunk.map_err(|error| {
-                t!(crate::extensions::strings::FETCH_READ_ERROR, error = error.to_string()).to_string()
+                t!(crate::extensions::strings::FETCH_READ_ERROR, error = network_failure_reason(error)).to_string()
             })?,
         };
         let Some(chunk) = chunk else {

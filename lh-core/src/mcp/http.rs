@@ -1,4 +1,5 @@
 use std::{
+    collections::VecDeque,
     sync::{
         OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -12,13 +13,13 @@ use serde_json::{Value as Json, json};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use crate::provider::CredentialStore;
+use crate::provider::{CredentialStore, SseEvent, SseParser, network_failure_reason};
 
 use super::{
     error::McpError,
-    protocol::{MAX_MESSAGE_BYTES, McpTransport, extract_jsonrpc_result},
+    protocol::{MAX_MESSAGE_BYTES, McpTransport, answered_request, extract_jsonrpc_result},
     secrets::McpServerSecrets,
-    strings::{HTTP_REDIRECT_BLOCKED, HTTP_STATUS},
+    strings::{ANSWER_ENDED_EARLY, HTTP_REDIRECT_BLOCKED, HTTP_STATUS},
     types::McpServerConfig,
 };
 
@@ -83,21 +84,25 @@ impl HttpMcpTransport {
         out
     }
 
-    fn explain_failure(&self, error: &reqwest::Error, timeout: Duration) -> McpError {
+    fn explain_failure(&self, error: reqwest::Error, timeout: Duration) -> McpError {
         let name = self.server_name.clone();
-        if error.is_builder() || error.is_connect() {
-            McpError::ConnectFailed {
-                name,
-                detail: self.redact(&error.to_string()),
-            }
-        } else if error.is_timeout() {
-            McpError::Timeout {
+        let never_connected = error.is_builder() || error.is_connect();
+        if !never_connected && error.is_timeout() {
+            return McpError::Timeout {
                 name,
                 seconds: timeout.as_secs(),
+            };
+        }
+        let reason = self.redact(&network_failure_reason(error));
+        if never_connected {
+            McpError::ConnectFailed {
+                name,
+                detail: reason,
             }
         } else {
-            McpError::TransportClosed {
+            McpError::ConnectionLost {
                 name,
+                reason,
                 request_sent: true,
             }
         }
@@ -158,7 +163,7 @@ impl HttpMcpTransport {
             biased;
             _ = cancel.cancelled() => return Err(McpError::Interrupted),
             response = req.send() => {
-                response.map_err(|error| self.explain_failure(&error, timeout))?
+                response.map_err(|error| self.explain_failure(error, timeout))?
             }
         };
         let status = response.status();
@@ -229,7 +234,7 @@ impl HttpMcpTransport {
             biased;
             () = cancel.cancelled() => Err(McpError::Interrupted),
             chunk = response.chunk() => {
-                chunk.map_err(|error| self.explain_failure(&error, timeout))
+                chunk.map_err(|error| self.explain_failure(error, timeout))
             }
         }
     }
@@ -262,8 +267,8 @@ impl HttpMcpTransport {
         timeout: Duration,
         cancel: &CancellationToken,
     ) -> Result<Json, McpError> {
-        let mut buffer = String::new();
-        let mut data_lines = Vec::<String>::new();
+        let mut parser = SseParser::default();
+        let mut events = VecDeque::new();
         let mut total_bytes = 0usize;
         while let Some(chunk) = self.next_chunk(&mut response, timeout, cancel).await? {
             let chunk = chunk.as_ref();
@@ -274,21 +279,15 @@ impl HttpMcpTransport {
                     limit: MAX_MESSAGE_BYTES,
                 });
             }
-            buffer.push_str(&String::from_utf8_lossy(chunk));
-            while let Some(pos) = buffer.find('\n') {
-                let line = buffer[..pos].trim_end_matches('\r').to_owned();
-                buffer.drain(..=pos);
-                if line.is_empty() {
-                    if let Some(answer) = take_answer(&mut data_lines, target_id) {
-                        return Ok(answer);
-                    }
-                } else if let Some(rest) = line.strip_prefix("data:") {
-                    data_lines.push(rest.trim_start().to_owned());
-                }
+            parser.push_bytes(chunk, &mut events);
+            if let Some(answer) = find_answer(&mut events, target_id) {
+                return Ok(answer);
             }
         }
-        take_answer(&mut data_lines, target_id).ok_or_else(|| McpError::TransportClosed {
+        parser.finish_eof(&mut events);
+        find_answer(&mut events, target_id).ok_or_else(|| McpError::ConnectionLost {
             name: self.server_name.clone(),
+            reason: t!(ANSWER_ENDED_EARLY).to_string(),
             request_sent: true,
         })
     }
@@ -351,9 +350,9 @@ impl McpTransport for HttpMcpTransport {
     }
 }
 
-fn take_answer(data_lines: &mut Vec<String>, target_id: u64) -> Option<Json> {
-    let joined = std::mem::take(data_lines).join("\n");
-    serde_json::from_str::<Json>(&joined)
-        .ok()
-        .filter(|value| value.get("id").and_then(Json::as_u64) == Some(target_id))
+fn find_answer(events: &mut VecDeque<SseEvent>, target_id: u64) -> Option<Json> {
+    events
+        .drain(..)
+        .filter_map(|event| serde_json::from_str::<Json>(&event.data).ok())
+        .find(|message| answered_request(message) == Some(target_id))
 }

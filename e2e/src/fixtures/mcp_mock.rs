@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -33,10 +33,26 @@ struct McpMockState {
     headers: Mutex<Vec<Vec<(String, String)>>>,
     session: AtomicU64,
     token_checked_on_every_request: Mutex<Option<String>>,
-    tools: Vec<Value>,
+    tools: Mutex<Vec<Value>>,
+    answers_as_event_stream: AtomicBool,
 }
 
 impl McpMockState {
+    fn listed_tools(&self) -> Vec<Value> {
+        self.tools
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn answer(&self, payload: &Value, session_id: Option<String>) -> Response {
+        if self.answers_as_event_stream.load(Ordering::SeqCst) {
+            answer_in_single_bytes(payload)
+        } else {
+            mcp_json_response(payload, session_id)
+        }
+    }
+
     fn session_id(&self) -> Option<String> {
         self.required_token()
             .is_none()
@@ -73,7 +89,8 @@ impl MockMcpHttpServer {
             headers: Mutex::new(Vec::new()),
             session: AtomicU64::new(1),
             token_checked_on_every_request: Mutex::new(None),
-            tools,
+            tools: Mutex::new(tools),
+            answers_as_event_stream: AtomicBool::new(false),
         });
         let app = axum::Router::new()
             .route("/mcp", post(mcp_http_handler))
@@ -135,6 +152,20 @@ impl MockMcpHttpServer {
             .token_checked_on_every_request
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(token.to_owned());
+    }
+
+    pub fn replace_tools(&self, tools: Vec<Value>) {
+        *self
+            .state
+            .tools
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = tools;
+    }
+
+    pub fn answer_as_event_stream(&self) {
+        self.state
+            .answers_as_event_stream
+            .store(true, Ordering::SeqCst);
     }
 
     pub fn forget_sessions(&self) {
@@ -234,7 +265,7 @@ async fn mcp_http_handler(
             "serverInfo": { "name": "mock-http-mcp", "version": "1.0.0" }
         }),
         "tools/list" => json!({
-            "tools": state.tools,
+            "tools": state.listed_tools(),
         }),
         "tools/call" => {
             let loss = state
@@ -261,10 +292,10 @@ async fn mcp_http_handler(
                 "id": id,
                 "error": { "code": -32601, "message": format!("unknown method: {other}") }
             });
-            return mcp_json_response(&payload, session_id);
+            return state.answer(&payload, session_id);
         }
     };
-    mcp_json_response(
+    state.answer(
         &json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -287,6 +318,20 @@ fn lose_connection(loss: ConnectionLoss) -> Response {
                 .unwrap_or_else(|error| panic!("failed to build MCP broken response: {error}"))
         }
     }
+}
+
+fn answer_in_single_bytes(payload: &Value) -> Response {
+    let server_request = json!({ "jsonrpc": "2.0", "id": payload["id"], "method": "ping" });
+    let events = format!(": connected\n\ndata: {server_request}\n\ndata: {payload}\n\n");
+    let bytes = events
+        .into_bytes()
+        .into_iter()
+        .map(|byte| Ok::<_, std::io::Error>(Bytes::from(vec![byte])));
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream")
+        .body(Body::from_stream(stream::iter(bytes)))
+        .unwrap_or_else(|error| panic!("failed to build MCP event stream: {error}"))
 }
 
 fn mcp_json_response(payload: &Value, session_id: Option<String>) -> Response {

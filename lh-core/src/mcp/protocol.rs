@@ -186,6 +186,13 @@ pub(super) fn validate_tool_arguments(
     })
 }
 
+pub(super) fn answered_request(message: &Json) -> Option<u64> {
+    let is_answer = message.get("method").is_none();
+    is_answer
+        .then(|| message.get("id").and_then(Json::as_u64))
+        .flatten()
+}
+
 pub(super) fn extract_jsonrpc_result(server_name: &str, message: &Json) -> Result<Json, McpError> {
     if let Some(error) = message.get("error") {
         let detail = error

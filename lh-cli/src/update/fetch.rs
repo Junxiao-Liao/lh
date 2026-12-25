@@ -3,6 +3,7 @@ use std::{io::Write, path::Path, time::Duration};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use lh_core::api::models::network_failure_reason;
 use rust_i18n::t;
 
 use super::{
@@ -43,7 +44,7 @@ impl UpdateHttpClient {
             .pool_max_idle_per_host(4)
             .user_agent("lh-updater")
             .build()
-            .map_err(|error| UpdateError::Download(error.to_string()))?;
+            .map_err(|error| UpdateError::Download(network_failure_reason(error)))?;
         Ok(Self { client })
     }
 
@@ -138,7 +139,7 @@ impl UpdateHttpClient {
                     t!(
                         super::strings::DOWNLOAD_ERROR,
                         target = url,
-                        error = error.to_string()
+                        error = network_failure_reason(error)
                     )
                     .to_string(),
                 )
@@ -172,7 +173,12 @@ impl UpdateHttpClient {
 
         while let Some(chunk) = response.chunk().await.map_err(|error| {
             UpdateError::Download(
-                t!(ERR_READ_FAILED, url = url, error = error.to_string()).to_string(),
+                t!(
+                    ERR_READ_FAILED,
+                    url = url,
+                    error = network_failure_reason(error)
+                )
+                .to_string(),
             )
         })? {
             downloaded = downloaded.saturating_add(chunk.len() as u64);
@@ -231,7 +237,7 @@ impl UpdateHttpClient {
             t!(
                 super::strings::DOWNLOAD_ERROR,
                 target = url,
-                error = error.to_string()
+                error = network_failure_reason(error)
             )
             .to_string()
         })?;
@@ -250,7 +256,12 @@ impl UpdateHttpClient {
             .map_or(0, |len| len.min(max_bytes));
         let mut bytes = Vec::with_capacity(cap);
         while let Some(chunk) = response.chunk().await.map_err(|error| {
-            t!(ERR_READ_FAILED, url = url, error = error.to_string()).to_string()
+            t!(
+                ERR_READ_FAILED,
+                url = url,
+                error = network_failure_reason(error)
+            )
+            .to_string()
         })? {
             if bytes.len().saturating_add(chunk.len()) > max_bytes {
                 return Err(t!(

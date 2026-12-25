@@ -3,13 +3,13 @@ use rust_i18n::t;
 use crate::store::DatabaseError;
 
 use super::strings::{
-    APPROVAL_DENIED, CALL_OUTCOME_UNKNOWN, CONNECT_FAILED, EGRESS_DENIED, INTERRUPTED,
-    INVALID_FIELD, INVALID_JSON, INVALID_SERVER_NAME, INVALID_TRANSPORT, INVALID_URL,
+    APPROVAL_DENIED, CALL_OUTCOME_UNKNOWN, CONNECT_FAILED, CONNECTION_LOST, EGRESS_DENIED,
+    INTERRUPTED, INVALID_FIELD, INVALID_JSON, INVALID_SERVER_NAME, INVALID_TRANSPORT, INVALID_URL,
     JSON_PARSE_ERROR, LUA_BUDGET, LUA_CALL_LIMIT, LUA_CANCELLED, LUA_INVALID_ARGS, LUA_MEMORY,
     LUA_RUNTIME, LUA_TIMEOUT, MISSING_COMMAND, MISSING_RESULT, NO_SERVER_AVAILABLE,
     PAGINATION_LIMIT, PROTOCOL_ERROR, RESPONSE_TOO_LARGE, SCHEMA_MISMATCH, SECRET_INVALID_ENV,
     SECRET_NOT_CONFIGURED, SECRET_STORE, SECRET_UNCLOSED, SERVER_NOT_FOUND, SESSION_REJECTED,
-    TIMEOUT, TOOL_NOT_FOUND, TRANSPORT_CLOSED, TRUST_REQUIRED, WAITING_TO_RETRY,
+    TIMEOUT, TOOL_NOT_FOUND, TRUST_REQUIRED, WAITING_TO_RETRY,
 };
 use super::types::{UnavailableServer, list_unavailable_servers};
 
@@ -61,8 +61,9 @@ pub enum McpError {
         name: String,
         detail: String,
     },
-    TransportClosed {
+    ConnectionLost {
         name: String,
+        reason: String,
         request_sent: bool,
     },
     SessionRejected {
@@ -73,6 +74,7 @@ pub enum McpError {
     CallOutcomeUnknown {
         server: String,
         tool: String,
+        reason: String,
     },
     WaitingToRetry {
         reason: String,
@@ -147,7 +149,7 @@ impl McpError {
             self,
             Self::ConnectFailed { .. }
                 | Self::Protocol { .. }
-                | Self::TransportClosed { .. }
+                | Self::ConnectionLost { .. }
                 | Self::SessionRejected { .. }
                 | Self::Timeout { .. }
                 | Self::ResponseTooLarge { .. }
@@ -226,9 +228,12 @@ impl McpError {
                 detail = detail.as_str()
             )
             .to_string(),
-            Self::TransportClosed { name, .. } => {
-                t!(TRANSPORT_CLOSED, name = name.as_str()).to_string()
-            }
+            Self::ConnectionLost { name, reason, .. } => t!(
+                CONNECTION_LOST,
+                name = name.as_str(),
+                reason = reason.as_str()
+            )
+            .to_string(),
             Self::SessionRejected { name, status, body } => t!(
                 SESSION_REJECTED,
                 name = name.as_str(),
@@ -236,10 +241,15 @@ impl McpError {
                 body = body.as_str()
             )
             .to_string(),
-            Self::CallOutcomeUnknown { server, tool } => t!(
+            Self::CallOutcomeUnknown {
+                server,
+                tool,
+                reason,
+            } => t!(
                 CALL_OUTCOME_UNKNOWN,
                 server = server.as_str(),
-                tool = tool.as_str()
+                tool = tool.as_str(),
+                reason = reason.as_str()
             )
             .to_string(),
             Self::WaitingToRetry { reason, seconds } => t!(

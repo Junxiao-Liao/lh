@@ -6,7 +6,10 @@ use std::{
 
 use tokio_util::sync::CancellationToken;
 
-use super::sse::{SseEvent, SseParser};
+use super::{
+    failure_reason::network_failure_reason,
+    sse::{SseEvent, SseParser},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -85,6 +88,12 @@ impl std::fmt::Display for HttpError {
 
 impl std::error::Error for HttpError {}
 
+impl From<reqwest::Error> for HttpError {
+    fn from(error: reqwest::Error) -> Self {
+        Self::Transport(network_failure_reason(error))
+    }
+}
+
 #[derive(Clone)]
 pub struct HttpClient {
     client: reqwest::Client,
@@ -129,7 +138,7 @@ impl HttpClient {
             biased;
             _ = cancel.cancelled() => return Err(HttpError::Cancelled),
             result = response.text() => {
-                result.map_err(|error| HttpError::Transport(error.to_string()))?
+                result.map_err(HttpError::from)?
             }
         };
         Ok(HttpResponse {
@@ -192,7 +201,7 @@ impl HttpClient {
             biased;
             _ = cancel.cancelled() => Err(HttpError::Cancelled),
             result = builder.send() => {
-                result.map_err(|error| HttpError::Transport(error.to_string()))
+                result.map_err(HttpError::from)
             }
         }
     }
@@ -228,7 +237,7 @@ impl SseStream {
             biased;
             _ = cancel.cancelled() => Err(HttpError::Cancelled),
             result = self.response.text() => {
-                result.map_err(|error| HttpError::Transport(error.to_string()))
+                result.map_err(HttpError::from)
             }
         }
     }
@@ -260,7 +269,7 @@ impl SseStream {
                 }
                 Err(error) => {
                     self.done = true;
-                    return Some(Err(HttpError::Transport(error.to_string())));
+                    return Some(Err(error.into()));
                 }
             }
         }

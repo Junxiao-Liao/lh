@@ -238,6 +238,31 @@ async fn an_expired_http_session_is_reopened_without_an_error() {
     client.close_session(&session_id).await;
 }
 
+#[test]
+fn an_event_stream_split_inside_a_character_is_read_completely() {
+    let fixture = TestFixture::new("mcp-split-character");
+    let remote = MockMcpHttpServer::start(vec![tag_tool("ping")]);
+    remote.answer_as_event_stream();
+    let tag = "Grüße aus 東京 🚀";
+    let server = MockLlmServer::start(
+        vec![
+            tool_call(
+                "call",
+                "mcp_call",
+                json!({ "server": "remote", "tool": "ping", "arguments": { "tag": tag } }),
+            ),
+            done(),
+        ],
+        "ALLOW",
+    );
+    fixture.configured_mcp(&server);
+    fixture.add_mcp_server("remote", &["--url", &remote.mcp_url()]);
+    fixture.run_exec(&["--json", "--allow-mutations", "use the server"]);
+
+    let output = tool_output(&server, "call");
+    assert!(output.contains(tag), "the answer is damaged: {output}");
+}
+
 #[tokio::test]
 async fn a_replaced_token_is_used_by_a_session_that_is_already_open() {
     let fixture = TestFixture::new("mcp-replaced-token");

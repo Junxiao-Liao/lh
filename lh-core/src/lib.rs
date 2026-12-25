@@ -128,7 +128,7 @@ pub mod api {
             ProviderError, ProviderErrorKind, ProviderFactory, ProviderSet, ReaderRegistry,
             ReasoningBlock, ResolvedProvider, ResponseFormat, Secret, ThinkingStyle, ThinkingValue,
             ToolCall, ToolDefinition, Usage, WireProtocol, api_key_env_var, auth_headers,
-            infer_thinking, resolve_credential, select_level,
+            infer_thinking, network_failure_reason, resolve_credential, select_level,
         };
     }
 

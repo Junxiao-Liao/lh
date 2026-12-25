@@ -7,16 +7,17 @@ pub struct SseEvent {
 }
 
 #[derive(Default)]
-pub(super) struct SseParser {
+pub(crate) struct SseParser {
     event: Option<String>,
     data: String,
     has_data: bool,
     pending: String,
+    pending_without_newline: usize,
     utf8_tail: Vec<u8>,
 }
 
 impl SseParser {
-    pub(super) fn push_bytes(&mut self, bytes: &[u8], out: &mut VecDeque<SseEvent>) {
+    pub(crate) fn push_bytes(&mut self, bytes: &[u8], out: &mut VecDeque<SseEvent>) {
         if self.utf8_tail.is_empty() {
             self.push_utf8_slice(bytes, out);
             return;
@@ -26,13 +27,14 @@ impl SseParser {
         self.push_utf8_slice(&combined, out);
     }
 
-    pub(super) fn finish_eof(&mut self, out: &mut VecDeque<SseEvent>) {
+    pub(crate) fn finish_eof(&mut self, out: &mut VecDeque<SseEvent>) {
         if !self.utf8_tail.is_empty() {
             let tail = std::mem::take(&mut self.utf8_tail);
             self.pending.push_str(&String::from_utf8_lossy(&tail));
         }
         if !self.pending.is_empty() {
             let tail = std::mem::take(&mut self.pending);
+            self.pending_without_newline = 0;
             let line = tail.trim_end_matches(['\n', '\r']);
             if let Some(event) =
                 feed_line(&mut self.event, &mut self.data, &mut self.has_data, line)
@@ -77,13 +79,14 @@ impl SseParser {
 
     fn drain_lines(&mut self, out: &mut VecDeque<SseEvent>) {
         let mut cursor = 0usize;
+        let mut unsearched = self.pending_without_newline;
         while let Some(rel) = self
             .pending
             .as_bytes()
-            .get(cursor..)
+            .get(unsearched..)
             .and_then(|slice| slice.iter().position(|&byte| byte == b'\n'))
         {
-            let line_end = cursor + rel;
+            let line_end = unsearched + rel;
             let trimmed_end =
                 if line_end > cursor && self.pending.as_bytes().get(line_end - 1) == Some(&b'\r') {
                     line_end - 1
@@ -97,10 +100,10 @@ impl SseParser {
                 out.push_back(event);
             }
             cursor = line_end + 1;
+            unsearched = cursor;
         }
-        if cursor > 0 {
-            self.pending.drain(..cursor);
-        }
+        self.pending.drain(..cursor);
+        self.pending_without_newline = self.pending.len();
     }
 }
 
