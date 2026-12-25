@@ -7,3 +7,4 @@
 "lua.table_key_not_utf8" = "a table key is not valid UTF-8"
 "lua.table_shape" = "a table must be an array or a string-keyed object"
 "lua.value_not_transportable" = "a function, thread or userdata cannot cross to the host"
+"lua.invalid_json" = "the text is not valid JSON: %{error}"

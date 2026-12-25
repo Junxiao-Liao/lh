@@ -115,6 +115,7 @@ input_image = false
 - Sandboxed Lua 5.4: only `base`, `coroutine`, `table`, `string`, `math`, `utf8`.
 - `os`, `io`, `package`, `debug`, `print`, `dofile`, `loadfile`, `math.random`, `math.randomseed` are absent.
 - Limits: 10 million instructions per dispatch, 8 MiB RAM cap per extension state.
+- `json.decode(text)` and `json.encode(value)` are always bound. `json.decode` raises on invalid JSON, turns `null` into `nil`, and replaces an unpaired `\uD800`-`\uDFFF` escape with U+FFFD. `json.encode` writes an empty table as `[]`. Do not hand-write a JSON parser or string escaper in Lua.
 - Persistent globals/closures keep in-memory state across events (`session_start` initializes, `session_end` cleans up).
 - Declared primitives are bound in snake_case (`read_file`, `write_file`, `exec`, `fetch`, `log`, `time`). Undeclared primitives do not exist.
 - If `[[config]]` is declared, `get_config(local_key_name)` is bound (the harness namespaces keys as `ext.<extension_name>.<key>`).

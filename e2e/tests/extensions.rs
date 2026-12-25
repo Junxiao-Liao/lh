@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
+#[path = "extensions/backend_support.rs"]
+mod backend_support;
 #[path = "extensions/cli_help.rs"]
 mod cli_help;
 #[path = "extensions/cli_manage.rs"]

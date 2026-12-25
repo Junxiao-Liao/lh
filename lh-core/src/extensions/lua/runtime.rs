@@ -22,7 +22,7 @@ use crate::{
             RUNTIME_MEMORY,
         },
     },
-    lua::{InstructionBudget, LuaError, from_lua, sandboxed_state, to_lua},
+    lua::{InstructionBudget, LuaError, bind_json, from_lua, sandboxed_state, to_lua},
 };
 
 pub(super) const EXTENSION_MEMORY_LIMIT: usize = 8 << 20;
@@ -100,6 +100,7 @@ impl ExtensionRuntime {
         let budget = InstructionBudget::new(EXTENSION_INSTRUCTION_BUDGET, interrupt);
         let lua = sandboxed_state(EXTENSION_MEMORY_LIMIT, &budget)
             .map_err(|error| Self::classify_static(&budget, &error))?;
+        bind_json(&lua).map_err(|error| Self::classify_static(&budget, &error))?;
         let handlers = Arc::new(std::sync::Mutex::new(Handlers::default()));
         let collector = Arc::new(RegistrationCollector::new(kinds, Arc::clone(&handlers)));
         registration::bind(&lua, &collector)
