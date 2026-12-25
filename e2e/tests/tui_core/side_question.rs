@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use lh_e2e::{
     fixtures::TestFixture,
-    mock_llm::{MockLlmServer, MockTurnReply},
+    mock_llm::{MockLlmServer, MockTurnReply, request_tool_names},
     pty::{status_line, wait_for, wait_for_screen},
 };
 use serde_json::json;
@@ -48,6 +48,12 @@ fn a_side_question_is_answered_while_a_command_runs() {
     wait_for(&mut pty, "MAIN_REPLY");
 
     let requests = server.captured_json_requests();
+    assert_eq!(
+        request_tool_names(&requests[0]),
+        request_tool_names(&requests[1]),
+        "the tools are part of the text that the provider can reuse"
+    );
+    assert_eq!(requests[1]["tool_choice"], "none");
     assert!(
         requests[1]["messages"]
             .as_array()

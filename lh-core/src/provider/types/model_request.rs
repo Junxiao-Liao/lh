@@ -12,12 +12,20 @@ pub enum ResponseFormat {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToolUse {
+    #[default]
+    Allowed,
+    Forbidden,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelRequest {
     pub model: String,
     pub system: Vec<String>,
     pub messages: Vec<ModelMessage>,
     pub tools: Vec<ToolDefinition>,
+    pub tool_use: ToolUse,
     pub thinking: f64,
     pub max_output_tokens: Option<u64>,
     pub response_format: Option<ResponseFormat>,

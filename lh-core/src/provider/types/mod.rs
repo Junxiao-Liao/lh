@@ -14,7 +14,7 @@ pub use image_part::ImagePart;
 pub use model_entry::{ModelCapabilities, ModelEntry};
 pub use model_message::ModelMessage;
 pub use model_reference::ModelReference;
-pub use model_request::{ModelRequest, ResponseFormat};
+pub use model_request::{ModelRequest, ResponseFormat, ToolUse};
 pub use model_response::{FinishReason, ModelResponse};
 pub use reasoning_block::ReasoningBlock;
 pub use stream_event::ModelStreamEvent;

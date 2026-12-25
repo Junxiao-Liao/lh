@@ -7,7 +7,7 @@ use super::{
 };
 use crate::provider::{
     FinishReason, ModelCapabilities, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
-    ResponseFormat, ThinkingStyle, ToolCall, Usage,
+    ResponseFormat, ThinkingStyle, ToolCall, ToolUse, Usage,
     http::{HttpRequest, SseEvent},
 };
 
@@ -277,7 +277,11 @@ impl ChatCompletions {
                 })
                 .collect();
             body.insert("tools".to_owned(), Value::Array(tools));
-            body.insert("tool_choice".to_owned(), json!("auto"));
+            let tool_choice = match request.tool_use {
+                ToolUse::Allowed => "auto",
+                ToolUse::Forbidden => "none",
+            };
+            body.insert("tool_choice".to_owned(), json!(tool_choice));
         }
         if let Some(level) = selected_level(self.name(), request, capabilities)? {
             match capabilities.thinking_style {

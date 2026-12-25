@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use super::format::{StreamDecoder, WireFormat, join_base, selected_level};
 use crate::provider::{
     ModelCapabilities, ModelRequest, ModelResponse, ProviderError, ResponseFormat, ThinkingStyle,
-    http::HttpRequest,
+    ToolUse, http::HttpRequest,
 };
 
 use self::{
@@ -114,7 +114,11 @@ impl WireFormat for Messages {
                 .collect();
             mark_last(&mut tools);
             body.insert("tools".to_owned(), Value::Array(tools));
-            body.insert("tool_choice".to_owned(), json!({ "type": "auto" }));
+            let tool_choice = match request.tool_use {
+                ToolUse::Allowed => "auto",
+                ToolUse::Forbidden => "none",
+            };
+            body.insert("tool_choice".to_owned(), json!({ "type": tool_choice }));
         }
         Ok(HttpRequest::post(
             self.endpoint(base_url),

@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use super::format::{StreamDecoder, WireFormat, join_base, selected_level};
 use crate::provider::{
     FinishReason, ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent,
-    ProviderError, ReasoningBlock, ResponseFormat, ThinkingStyle, ToolCall, Usage,
+    ProviderError, ReasoningBlock, ResponseFormat, ThinkingStyle, ToolCall, ToolUse, Usage,
     http::{HttpRequest, SseEvent},
 };
 
@@ -206,6 +206,12 @@ impl Gemini {
                 "tools".to_owned(),
                 json!([{ "functionDeclarations": declarations }]),
             );
+            if request.tool_use == ToolUse::Forbidden {
+                body.insert(
+                    "toolConfig".to_owned(),
+                    json!({ "functionCallingConfig": { "mode": "NONE" } }),
+                );
+            }
         }
         let mut generation_config = Map::new();
         if let Some(max_output_tokens) = request.max_output_tokens {

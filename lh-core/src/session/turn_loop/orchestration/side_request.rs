@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     prompts::{prompt_text, render_template},
-    provider::{ModelMessage, ModelStreamEvent, Provider, ProviderErrorKind, Usage},
+    provider::{ModelMessage, ModelStreamEvent, Provider, ProviderErrorKind, ToolUse, Usage},
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::RequestKind,
     store::TimestampMs,
@@ -63,7 +63,7 @@ async fn prepare_side_request(
         Some(leaf) => assemble_request(engine, leaf).await?,
         None => assemble_request_from_entries(engine, &[]).await?,
     };
-    request.tools = Vec::new();
+    request.tool_use = ToolUse::Forbidden;
     request.messages.push(ModelMessage::User {
         text: render_template(prompt_text(SIDE_QUESTION), &[("question", question)]),
     });

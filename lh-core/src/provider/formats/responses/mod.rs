@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 
 use crate::provider::{
     ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ProviderError, ResponseFormat,
-    ThinkingStyle, ToolCall, Usage,
+    ThinkingStyle, ToolCall, ToolUse, Usage,
     formats::format::{StreamDecoder, WireFormat, join_base, selected_level},
     http::HttpRequest,
 };
@@ -81,6 +81,9 @@ impl WireFormat for Responses {
                 })
                 .collect();
             body.insert("tools".to_owned(), Value::Array(tools));
+            if request.tool_use == ToolUse::Forbidden {
+                body.insert("tool_choice".to_owned(), json!("none"));
+            }
         }
         if let Some(level) = selected_level(self.name(), request, capabilities)? {
             match capabilities.thinking_style {
