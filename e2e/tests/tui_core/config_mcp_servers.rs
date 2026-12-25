@@ -160,6 +160,7 @@ async fn global_mcp_servers_get_project_changes_and_incomplete_ones_are_not_save
         r"C:\tools\serve",
         r"C:\my files\",
         r#"it's "new""#,
+        r"C:\it's",
     ]);
     assert!(added.status.success());
     let mut pty = fixture.spawn_tui(80, 34);
@@ -170,7 +171,11 @@ async fn global_mcp_servers_get_project_changes_and_incomplete_ones_are_not_save
     press(&mut pty, &format!("{END}{UP}{CTRL_R}"));
     wait_for(&mut pty, "files is a global server");
     press(&mut pty, "\r");
-    wait_for(&mut pty, "Changes here are saved for this project only");
+    let form = wait_for(&mut pty, "Changes here are saved for this project only");
+    assert!(
+        form.contains(r#"C:\tools\serve 'C:\my files\'"#),
+        "words are quoted only when needed: {form}"
+    );
     press(
         &mut pty,
         &format!("{DOWN}{DOWN}\r{}\r", r"ROOT=C:\srv LABEL='two words'"),
@@ -199,7 +204,7 @@ async fn global_mcp_servers_get_project_changes_and_incomplete_ones_are_not_save
 
     let columns =
         "SELECT command || ' ' || args_json || ' ' || coalesce(env_json, '-') FROM mcp_servers";
-    let command = r#"C:\tools\serve ["C:\\my files\\","it's \"new\""]"#;
+    let command = r#"C:\tools\serve ["C:\\my files\\","it's \"new\"","C:\\it's"]"#;
     assert_eq!(
         query_strings(&fixture.project_config_db(), columns).await,
         [format!(

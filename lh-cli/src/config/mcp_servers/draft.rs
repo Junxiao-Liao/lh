@@ -305,10 +305,12 @@ fn quoted(word: &str) -> String {
         || word.contains(|character: char| {
             character.is_whitespace() || matches!(character, '\'' | '"' | '#')
         });
-    if needs_quotes {
-        format!("'{}'", word.replace('\'', "'\"'\"'"))
-    } else {
+    if !needs_quotes {
         word.to_owned()
+    } else if word.contains('\'') && !word.contains('"') && !word.ends_with('\\') {
+        format!("\"{word}\"")
+    } else {
+        format!("'{}'", word.replace('\'', "'\"'\"'"))
     }
 }
 
