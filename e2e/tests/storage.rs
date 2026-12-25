@@ -17,3 +17,5 @@ mod no_agents_write;
 mod ro_agents_compat;
 #[path = "storage/user_dirs.rs"]
 mod user_dirs;
+#[path = "storage/user_state_upgrade.rs"]
+mod user_state_upgrade;

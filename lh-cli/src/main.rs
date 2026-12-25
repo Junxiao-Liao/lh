@@ -46,9 +46,30 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let code = dispatch_command(command);
+    let code = match move_old_user_state(&command) {
+        Ok(()) => dispatch_command(command),
+        Err(error) => {
+            write_stderr(&format!("lh: {error}"));
+            1
+        }
+    };
     if code != 0 {
         std::process::exit(code);
+    }
+}
+
+fn move_old_user_state(command: &CliCommand) -> Result<(), String> {
+    if matches!(command, CliCommand::Help(_) | CliCommand::Version) {
+        return Ok(());
+    }
+    let moved = lh_core::api::project_state::migrate_user_state_if_needed(&paths::home())
+        .map_err(|error| error.to_string());
+    match (command, moved) {
+        (CliCommand::Update(_) | CliCommand::Uninstall(_), Err(error)) => {
+            write_stderr(&format!("lh: {error}"));
+            Ok(())
+        }
+        (_, moved) => moved,
     }
 }
 

@@ -42,7 +42,6 @@ impl OfficialSyncReport {
 }
 
 pub fn ensure_auto_installed(home: &Path) -> Result<OfficialSyncReport, String> {
-    lh_core::api::project_state::migrate_user_state_if_needed(home);
     let roots = lh_core::api::project_state::user_state_roots(home);
     let sentinel = roots.official_extensions_state_file();
     let extensions_dir = roots.global_extensions_dir();
@@ -75,7 +74,6 @@ pub fn reconcile_official_extensions_with_progress(
     home: &Path,
     on_progress: &mut dyn FnMut(usize, usize, &str),
 ) -> Result<OfficialSyncReport, String> {
-    lh_core::api::project_state::migrate_user_state_if_needed(home);
     let roots = lh_core::api::project_state::user_state_roots(home);
     let global_dir = roots.global_dir();
     let sentinel = roots.official_extensions_state_file();

@@ -1,4 +1,5 @@
 mod atomic_write;
+mod database_files;
 pub(crate) mod legacy_read_only;
 mod path_normalize;
 mod roots;
@@ -6,7 +7,9 @@ mod staging;
 mod state_error;
 mod state_paths;
 mod strings;
+mod upgrade_lock;
 mod user_paths;
+mod user_state_upgrade;
 mod workspace_root;
 
 pub use atomic_write::write_atomic;
@@ -26,10 +29,7 @@ pub use roots::{
     ProjectStatePaths, UserStateRoots, current_user_state_roots, resolve_user_state_roots,
     user_state_roots, workspace_key,
 };
-pub(crate) use roots::{
-    ensure_project_metadata, migrate_legacy_root_if_needed, read_last_gc_ms_at,
-    record_last_gc_ms_at, resolve_home_from_env,
-};
+pub(crate) use roots::{ensure_project_metadata, read_last_gc_ms_at, record_last_gc_ms_at};
 pub use staging::{StagingDirectory, move_dir_or_copy, move_file_or_copy, sweep_stale_staging};
 pub use state_error::StateError;
 pub(crate) use state_paths::{
@@ -56,17 +56,13 @@ pub use workspace_root::resolve_workspace_root;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub fn migrate_user_state_if_needed(home: &Path) {
-    let roots = user_state_roots(home);
-    migrate_legacy_root_if_needed(&roots, home);
+pub fn migrate_user_state_if_needed(home: &Path) -> Result<(), StateError> {
+    user_state_upgrade::move_old_user_state(&user_state_roots(home), home)
 }
 
 pub fn ensure_state_tree(workspace_root: &Path) -> Result<PathBuf, StateError> {
     require_directory(workspace_root)?;
-    let home = resolve_home_from_env(|key| std::env::var_os(key), cfg!(windows));
-    let roots = user_state_roots(&home);
-    migrate_legacy_root_if_needed(&roots, &home);
-    let project = roots.project(workspace_root);
+    let project = project_state_paths(workspace_root);
     ensure_directory(project.root())?;
     ensure_project_metadata(&project, workspace_root);
     let _ = copy_file_if_missing(

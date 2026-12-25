@@ -189,13 +189,18 @@ pub async fn query_count(db_path: &Path, sql: &str) -> i64 {
         .unwrap_or(0)
 }
 
-pub async fn execute_statements(db_path: &Path, statements: &[&str]) {
+pub async fn execute_statements_without_checkpoint(db_path: &Path, statements: &[&str]) {
     let raw = connect_turso(db_path).await;
     for statement in statements {
         raw.execute(statement, ())
             .await
             .unwrap_or_else(|error| panic!("{statement} failed in {}: {error}", db_path.display()));
     }
+}
+
+pub async fn execute_statements(db_path: &Path, statements: &[&str]) {
+    execute_statements_without_checkpoint(db_path, statements).await;
+    let raw = connect_turso(db_path).await;
     if let Ok(mut rows) = raw.query("PRAGMA wal_checkpoint(TRUNCATE)", ()).await {
         while let Ok(Some(_)) = rows.next().await {}
     }
