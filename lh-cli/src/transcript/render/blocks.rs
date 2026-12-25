@@ -210,42 +210,57 @@ fn render_notice(
     brief_mode: bool,
     theme: &Theme,
 ) -> Vec<RenderedLine> {
-    let has_more = notice.body.trim() != notice.excerpt.trim();
-    let shown = if brief_mode {
-        &notice.excerpt
-    } else {
-        &notice.body
-    };
-    let fold = match (has_more, brief_mode) {
-        (false, _) => EMPTY_GUTTER,
-        (true, true) => COLLAPSED,
-        (true, false) => EXPANDED,
-    };
-    let size = if has_more && brief_mode {
+    let body_is_longer = notice.body.trim() != notice.excerpt.trim();
+    let size = if body_is_longer && brief_mode {
         let count = line_count_label(notice.body.trim().lines().count());
         format!(" · {count}")
     } else {
         String::new()
     };
     let title_width = width.saturating_sub(display_width(&size) + 4).max(8);
-    let title = truncate_ellipsis(&notice.title, title_width);
-    let mut lines = vec![RenderedLine::plain(
-        Line::from(vec![
-            Span::styled(fold, Style::default().fg(theme.text_faint)),
-            Span::styled(
-                format!("{BACKGROUND} "),
-                Style::default().fg(theme.text_muted),
-            ),
-            Span::styled(
-                title,
-                Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(size, Style::default().fg(theme.text_faint)),
-        ]),
-        notice.title.clone(),
-        4,
-        None,
-    )];
+    let title_is_longer = display_width(&notice.title) > title_width;
+    let fold = match (body_is_longer || title_is_longer, brief_mode) {
+        (false, _) => EMPTY_GUTTER,
+        (true, true) => COLLAPSED,
+        (true, false) => EXPANDED,
+    };
+    let title_rows = if brief_mode {
+        vec![(truncate_ellipsis(&notice.title, title_width), None)]
+    } else {
+        wrap_with_joins(&notice.title, title_width)
+    };
+    let mark = format!("{BACKGROUND} ");
+    let mut lines = Vec::new();
+    for (index, (row, join)) in title_rows.into_iter().enumerate() {
+        let (fold, mark) = if index == 0 {
+            (fold, mark.clone())
+        } else {
+            (EMPTY_GUTTER, EMPTY_GUTTER.to_owned())
+        };
+        lines.push(RenderedLine::plain(
+            Line::from(vec![
+                Span::styled(fold, Style::default().fg(theme.text_faint)),
+                Span::styled(mark, Style::default().fg(theme.text_muted)),
+                Span::styled(
+                    row.clone(),
+                    Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(size.clone(), Style::default().fg(theme.text_faint)),
+            ]),
+            if brief_mode {
+                notice.title.clone()
+            } else {
+                row
+            },
+            4,
+            join,
+        ));
+    }
+    let shown = if brief_mode {
+        &notice.excerpt
+    } else {
+        &notice.body
+    };
     push_guttered_text(
         &mut lines,
         shown.trim(),

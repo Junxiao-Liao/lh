@@ -1,5 +1,5 @@
 use crate::{
-    prompts::{prompt_text, render_template},
+    prompts::{on_one_line, prompt_text, render_template},
     session_events::{ChildSummary, SessionNotice, TaskState},
 };
 
@@ -38,11 +38,10 @@ fn unfinished_child_notice(template: &str, child: &ChildSummary) -> String {
 }
 
 pub(crate) fn child_notice(text: &str) -> Option<SessionNotice> {
-    let (header, body) = text.split_once('\n').unwrap_or((text, ""));
-    let (title, _child_id) = header
-        .strip_prefix("[subagent ")?
-        .strip_suffix(")]")?
-        .rsplit_once(" (child ")?;
+    let (header, body) = text
+        .split_once(")]\n")
+        .or_else(|| Some((text.strip_suffix(")]")?, "")))?;
+    let (title, _child_id) = header.strip_prefix("[subagent ")?.rsplit_once(" (child ")?;
     let (_agent, state) = title.split_once(' ')?;
     let excerpt_lines = if state.starts_with(TaskState::Completed.as_str()) {
         EXCERPT_LINES
@@ -56,7 +55,7 @@ pub(crate) fn child_notice(text: &str) -> Option<SessionNotice> {
         .collect::<Vec<_>>()
         .join("\n");
     Some(SessionNotice {
-        title: title.to_owned(),
+        title: on_one_line(title),
         excerpt,
         body: body.to_owned(),
     })

@@ -252,6 +252,10 @@ pub fn wrap_with_joins(text: &str, width: usize) -> Vec<(String, Option<&'static
     lines
 }
 
+pub fn on_one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub fn format_tokens(tokens: u64) -> String {
     let scaled = |value: f64, unit: &str| {
         let digits = format!("{value:.1}");

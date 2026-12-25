@@ -18,7 +18,7 @@ use crate::{
             BACKGROUND, EMPTY_GUTTER, FAIL, FOCUS_GUTTER, INFO, INTERRUPTED, OK, QUEUED,
             SPINNER_FRAMES,
         },
-        truncate_ellipsis,
+        on_one_line, truncate_ellipsis,
     },
 };
 
@@ -46,7 +46,7 @@ impl From<&TaskSummary> for TaskRow {
             state: task.state,
             state_label: task.state.as_str().to_owned(),
             tag: String::new(),
-            label: task.label.clone(),
+            label: on_one_line(&task.label),
             failure_reason: None,
             background: matches!(task.disposition, TaskDisposition::Background),
         }
@@ -69,7 +69,7 @@ impl From<&ChildSummary> for TaskRow {
                 state.to_owned()
             },
             tag: format!("{}{attempt}{COLUMN_GAP}", child.agent),
-            label: child.label.clone(),
+            label: on_one_line(&child.label),
             failure_reason: child
                 .failure_reason
                 .as_deref()

@@ -7,6 +7,7 @@ use super::strings::{
     STATUS_STOPPED, STATUS_STOPPED_BY_USER, STATUS_TIMED_OUT, STATUS_UNKNOWN, TAIL_EMPTY,
 };
 use crate::{
+    prompts::on_one_line,
     session_events::{SessionNotice, TaskDisposition},
     tools::RawExit,
 };
@@ -18,14 +19,13 @@ const TAIL_LINES: usize = 20;
 const TAIL_BYTES: usize = 2048;
 
 pub(crate) fn task_notice(text: &str) -> Option<SessionNotice> {
-    let (header, body) = text.split_once('\n')?;
+    let (header, output) = text.split_once(&format!("\n{}\n", t!(LAST_OUTPUT)))?;
     let title = [BACKGROUND_MARKER, MONITOR_MARKER]
         .into_iter()
         .find_map(|marker| {
             let (_task_id, status) = header.strip_prefix(marker)?.split_once(' ')?;
-            Some(format!("{marker}{status}"))
+            Some(on_one_line(&format!("{marker}{status}")))
         })?;
-    let output = body.strip_prefix(t!(LAST_OUTPUT).as_ref())?.trim_start();
     let full_output = t!(FULL_OUTPUT, path = "").to_string();
     let lines = output
         .lines()

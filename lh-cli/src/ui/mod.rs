@@ -35,8 +35,8 @@ pub use screen::{
 pub use selected::{fill_focused_row, filled_style};
 pub use selection_render::{selection_lines, selection_lines_windowed};
 pub use text::{
-    char_display_width, display_width, format_tokens, spans_display_width, truncate_ellipsis,
-    truncate_spans_ellipsis, wrap_line, wrap_spans, wrap_with_joins,
+    char_display_width, display_width, format_tokens, on_one_line, spans_display_width,
+    truncate_ellipsis, truncate_spans_ellipsis, wrap_line, wrap_spans, wrap_with_joins,
 };
 pub use widgets::{
     Callout, CalloutTone, KeyHint, KvRow, RenderedActionBar, RenderedSegmented, ScrollbarMetrics,

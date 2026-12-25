@@ -39,7 +39,7 @@ impl ToolDefinition {
             };
         };
         ToolDefinition {
-            description: raw.description.map(|text| normalize_prose(&text)),
+            description: raw.description.map(|text| on_one_line(&text)),
             params: normalize_params(raw.params),
             modes: raw
                 .modes
@@ -49,7 +49,7 @@ impl ToolDefinition {
                     (
                         name,
                         ToolMode {
-                            description: normalize_prose(&mode.description),
+                            description: on_one_line(&mode.description),
                             params: normalize_params(mode.params),
                         },
                     )
@@ -91,11 +91,11 @@ fn normalize_params(params: Option<BTreeMap<String, String>>) -> BTreeMap<String
     params
         .unwrap_or_default()
         .into_iter()
-        .map(|(key, text)| (key, normalize_prose(&text)))
+        .map(|(key, text)| (key, on_one_line(&text)))
         .collect()
 }
 
-fn normalize_prose(text: &str) -> String {
+pub(crate) fn on_one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

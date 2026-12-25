@@ -339,12 +339,7 @@ fn build_subtask_report_node(entry: &MessageEntry, project: &ProjectStatePaths) 
 }
 
 fn compact_line(text: &str, max_chars: usize) -> String {
-    let single: String = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let single = crate::ui::on_one_line(text);
     if single.chars().count() <= max_chars {
         single
     } else {
