@@ -10,7 +10,7 @@ use crate::{
         http::HttpMcpTransport,
         protocol::{McpTransport, initialize_session, list_all_tools},
         stdio::StdioMcpTransport,
-        strings::TRUST_SUMMARY,
+        strings::{TRUST_DIRECTORY, TRUST_ENVIRONMENT, TRUST_SUMMARY},
         types::{McpServerConfig, McpToolDescriptor, McpTransportKind},
     },
     tools::{Action, Decision, EgressAction, ExecutionLocation},
@@ -115,12 +115,11 @@ impl McpClientManager {
         if trusted {
             return Ok(());
         }
-        let summary = t!(
-            TRUST_SUMMARY,
-            name = server.name.as_str(),
-            command = server.command.as_deref().unwrap_or("")
-        );
-        if !context.trust.decide(&server.name, &summary).await {
+        if !context
+            .trust
+            .decide(&server.name, &started_program(server))
+            .await
+        {
             return Err(McpError::TrustRequired {
                 name: server.name.clone(),
             });
@@ -208,4 +207,29 @@ async fn require_egress_approval(
         Decision::Allowed { .. } => Ok(()),
         Decision::Denied { reason } => Err(McpError::EgressDenied { host, reason }),
     }
+}
+
+fn started_program(server: &McpServerConfig) -> String {
+    let command = std::iter::once(server.command.as_deref().unwrap_or_default())
+        .chain(server.args.iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let directory = server
+        .cwd
+        .as_deref()
+        .map(|directory| t!(TRUST_DIRECTORY, directory = directory));
+    let environment = (!server.env.is_empty()).then(|| {
+        let names = server.env.keys().map(String::as_str).collect::<Vec<_>>();
+        t!(TRUST_ENVIRONMENT, names = names.join(", "))
+    });
+    [t!(
+        TRUST_SUMMARY,
+        name = server.name.as_str(),
+        command = command
+    )]
+    .into_iter()
+    .chain(directory)
+    .chain(environment)
+    .collect::<Vec<_>>()
+    .join("\n")
 }

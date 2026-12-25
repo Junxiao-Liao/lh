@@ -34,10 +34,11 @@ pub async fn ensure_trusted(
     if trusted {
         return Ok(true);
     }
-    if !decider
-        .decide(&key, &t!(super::strings::TRUST_SUBJECT, name = name))
-        .await
-    {
+    let summary = format!(
+        "{}\n\n{source}",
+        t!(super::strings::TRUST_SUBJECT, name = name)
+    );
+    if !decider.decide(name, &summary).await {
         return Ok(false);
     }
     store
