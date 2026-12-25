@@ -211,9 +211,6 @@ impl Gemini {
         if let Some(max_output_tokens) = request.max_output_tokens {
             generation_config.insert("maxOutputTokens".to_owned(), json!(max_output_tokens));
         }
-        if let Some(temperature) = request.temperature {
-            generation_config.insert("temperature".to_owned(), json!(temperature));
-        }
         if let Some(response_format) = &request.response_format {
             generation_config.insert("responseMimeType".to_owned(), json!("application/json"));
             if let ResponseFormat::JsonSchema { schema, .. } = response_format {

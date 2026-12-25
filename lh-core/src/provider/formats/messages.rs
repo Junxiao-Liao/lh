@@ -63,11 +63,6 @@ impl WireFormat for Messages {
                 }
             }
         }
-        if let Some(temperature) = request.temperature
-            && level.is_none()
-        {
-            body.insert("temperature".to_owned(), json!(temperature));
-        }
         if let Some(response_format) = &request.response_format {
             let format = match response_format {
                 ResponseFormat::JsonObject => json!({

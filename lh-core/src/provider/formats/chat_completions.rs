@@ -243,9 +243,6 @@ impl ChatCompletions {
         if let Some(max_output_tokens) = request.max_output_tokens {
             body.insert("max_tokens".to_owned(), json!(max_output_tokens));
         }
-        if let Some(temperature) = request.temperature {
-            body.insert("temperature".to_owned(), json!(temperature));
-        }
         if let Some(response_format) = &request.response_format {
             let value = match response_format {
                 ResponseFormat::JsonObject => json!({ "type": "json_object" }),

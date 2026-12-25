@@ -20,6 +20,5 @@ pub struct ModelRequest {
     pub tools: Vec<ToolDefinition>,
     pub thinking: f64,
     pub max_output_tokens: Option<u64>,
-    pub temperature: Option<f64>,
     pub response_format: Option<ResponseFormat>,
 }
