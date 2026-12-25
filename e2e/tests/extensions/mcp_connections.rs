@@ -8,8 +8,6 @@ use lh_e2e::{
 };
 use serde_json::{Value, json};
 
-use crate::mcp_secrets::run_with_stdin;
-
 fn tool_call(call_id: &str, name: &str, args: Value) -> MockTurnReply {
     MockTurnReply::ToolCall {
         call_id: call_id.to_owned(),
@@ -268,7 +266,7 @@ async fn a_replaced_token_is_used_by_a_session_that_is_already_open() {
     fixture.add_mcp_server("private", &["--url", &url, "--header", header]);
     let store_token = |token: &str| {
         let arguments = ["ext", "mcp", "secret", "private", "token"];
-        let stored = run_with_stdin(&fixture, &arguments, &format!("{token}\n"));
+        let stored = fixture.run_lh_with_input(&arguments, &format!("{token}\n"));
         assert!(stored.status.success());
     };
 

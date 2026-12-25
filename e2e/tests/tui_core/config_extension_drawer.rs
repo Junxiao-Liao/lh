@@ -105,10 +105,7 @@ fn rejected_number_is_reported_and_keeps_the_extension_enabled() {
     pty.write("99\r").unwrap();
     wait_for(&mut pty, "above maximum 10");
     pty.write("\x1b").unwrap();
-    wait_for(
-        &mut pty,
-        "mockconf.limit not saved: value 599 is above maximum 10",
-    );
+    wait_for(&mut pty, "limit not saved: value 599 is above maximum 10");
     drop(pty);
     assert_eq!(status_line(&fixture), "[on] [needs-config]");
     assert_eq!(fixture.project_config_value("ext.mockconf.limit"), None);

@@ -6,7 +6,7 @@
 
 - **State outside the workspace**: configuration, sessions, memory and caches live in the OS user directories, so `lh` never writes into a project's `.agents/` (see [State and storage](#state-and-storage))
 - **Lua extensions ([mlua](https://github.com/mlua-rs/mlua))**: model providers (Anthropic, OpenAI, Gemini, OpenRouter, or custom), MCP, web fetch, and web search are inspectable, overridable extensions with schema-validated config and secrets that toggle individually and hot-reload with `/reload`
-- **MCP client**: the `mcp` extension connects stdio and Streamable HTTP servers and adds nothing to a request until a server is enabled. The model then sees a short catalog, looks up tool schemas with `mcp_search` (a server that cannot be reached is named in the result and does not hide the others), calls tools with `mcp_call`, and can combine several calls in a sandboxed Lua script with `mcp_run`; every call passes the approval gate. A server that stopped is started again on the next call, with growing pauses while it keeps failing; a call that was lost on the way is repeated only when the server marks the tool as read-only
+- **MCP client**: the `mcp` extension connects stdio and Streamable HTTP servers, managed in `/config` (Extensions, `mcp`) or with `lh ext mcp`, and adds nothing to a request until a server is enabled. The model then sees a short catalog, looks up tool schemas with `mcp_search` (a server that cannot be reached is named in the result and does not hide the others), calls tools with `mcp_call`, and can combine several calls in a sandboxed Lua script with `mcp_run`; every call passes the approval gate. A server that stopped is started again on the next call, with growing pauses while it keeps failing; a call that was lost on the way is repeated only when the server marks the tool as read-only
 - **Web tools**: `web_fetch` and `web_search` (DuckDuckGo) are on by default. Alternative backends are off until enabled: search (`search_searxng`, `search_openserp`, `search_ddgs`), fetch (`fetch_trafilatura`, `fetch_scrapling`, `fetch_crawl4ai`, `fetch_firecrawl`), and both (`web_searxncrawl`, `web_searcharvester`)
 - **Durable subagents**: child agents can be spawned, resumed, cancelled and inspected; a resumed child continues its own stored conversation, background children keep running when the parent turn is interrupted, and the model learns how to resume a child that failed or was stopped, including by closing the session
 - **Optional Linux microVM sandbox**: isolate shell commands inside a [microsandbox](https://github.com/microsandbox/microsandbox) microVM (`bundled` build) with `lh` state kept outside the guest, no host credentials, and mediated egress. When the workspace contains the data, configuration, state or cache directory of `lh`, as the home directory does, those directories are empty and read-only in the guest, where `sudo` and Docker then do not work; a workspace inside one of them is refused
@@ -64,7 +64,7 @@ lh uninstall
 | `/subtask` | Delegate a task to a subagent |
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/deep-research` | Run or resume a standalone deep research run with retained evidence |
-| `/reload` | Reload extensions, providers, skills, and extension config keys live |
+| `/reload` | Reload extensions, providers, skills, and extension config keys live; waits for a running turn, background command, subagent, side question or compaction to finish |
 | `/skills` | Browse project, user, and built-in skills and prefill an invocation with Enter |
 | `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt (`Tab` prefills) |
 | `/help` | Show the read-only command and keybinding reference |
@@ -75,7 +75,7 @@ Running background commands and subagents are listed below the composer. Press `
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
-In `/config`, project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. Leaving an extension's settings saves the valid edits and reports the others; only an extension you are just turning on stays off while a required field is missing or invalid. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
+In `/config`, extension changes made while work is running are saved at once and take effect when that work finishes, so nothing is interrupted. The `mcp` extension's settings also list the MCP servers, where servers can be added, edited, switched off and removed; changing a global server while the scope is `project` saves a copy for that project. Leaving an extension's settings saves the valid edits and reports the others; only an extension you are just turning on stays off while a required field is missing or invalid. Project values override global values; `subagents.general.enabled` remains a raw configuration key rather than a setup toggle. The Deep Research page merges enabled search tools, tries enabled fetch tools in order as fallbacks, and distinguishes `none` (explicitly disabled) from unset or `*` (all installed).
 
 ## State and storage
 
@@ -98,7 +98,7 @@ An existing `<workspace>/.agents/` is only read: its skills, extensions, dynamic
 
 Commands and MCP servers that `lh` started on the host stop when it exits, including when the terminal it prints to is closed or it is asked to terminate. A run started with `nohup` keeps going after its terminal is closed. On Linux and macOS a command that is cancelled, times out or outlives `lh` is first asked to exit and is killed after two seconds. If `lh` is killed or crashes instead, the next start of `lh` finds the recorded processes and stops the ones still running.
 
-At most once a day, after it has opened a session, `lh` removes old data from the current project: by default sessions beyond the newest 100 and deep research runs beyond the newest 20, either of them after 90 days, and then output and the oldest entries while the project exceeds 512 MiB. Subagent and workflow sessions do not count toward the limit: they are kept and removed together with the session that started them, whose age is that of its most recent activity. Sessions and research runs in use are skipped, also when they are opened while the cleanup runs. `lh storage prune` runs the same cleanup on demand; with `--all-projects` it does so for every project, each with its own configured limits, and it leaves a project alone when its settings cannot be read. `lh storage status` shows what is using space.
+At most once a day, after it has opened a session, `lh` removes old data from the current project: by default sessions beyond the newest 100 and deep research runs beyond the newest 20, either of them after 90 days, and then output and the oldest entries while the project exceeds 512 MiB. Subagent and workflow sessions do not count toward the limit: they are kept and removed together with the session that started them, whose age is that of its most recent activity. Sessions and research runs in use are skipped, also when they are opened while the cleanup runs. The limits can be changed in `/config` under Diagnostics, for one project or globally; their keys are `storage.max_sessions_per_project`, `storage.max_deep_research_runs_per_project`, `storage.max_session_age_days` and `storage.max_project_bytes`. `lh storage prune` runs the same cleanup on demand; with `--all-projects` it does so for every project, each with its own configured limits, and it leaves a project alone when its settings cannot be read. `lh storage status` shows what is using space.
 
 ## CLI commands
 
@@ -114,7 +114,7 @@ At most once a day, after it has opened a session, `lh` removes old data from th
 | `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant, refresh unmodified official extensions, and ensure sandbox setup on `bundled` |
 | `lh uninstall [-y\|--yes] [--purge]` | Remove the `lh` binary (asks whether to also remove user-space files; `--purge`, alias `--remove-data`, removes them) |
 | `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |
-| `lh list` | List installed and overridden user/project extensions |
+| `lh list` | List installed extensions with their state and source (same as `lh ext list`) |
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
 | `lh ext <list\|enable\|disable\|config\|mcp\|new\|copy\|sync\|diff\|revert\|verify\|inspect>` | Manage extension enablement, validated config, MCP servers (`add`/`remove`/`enable`/`disable`/`import`/`list`, and `secret` for tokens that HTTP headers refer to as `{{secret:name}}`), starter scaffolds, overrides, sync (`--official`), diff, revert, verify, or inspect |
 | `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |
@@ -123,7 +123,7 @@ At most once a day, after it has opened a session, `lh` removes old data from th
 
 ACP clients may send `systemPrompt` in `append` mode when creating, loading, resuming, or forking a session. `lh` accepts text blocks, places them before its own dynamic context in parent requests, and never turns them into user messages or passes them to child agents. They stay in memory for the running ACP host: a later lifecycle request that omits the field keeps them, one that supplies a prompt replaces them, and an empty list clears them. A new ACP host or client should send them again.
 
-Mode, model and reasoning-effort changes over ACP apply to that session only and do not write configuration. `lh` does not accept MCP server definitions from the ACP client (protocol v1 initialization advertises `mcpCapabilities.stdio` as `false`); configure MCP servers with `lh ext mcp` instead.
+Mode, model and reasoning-effort changes over ACP apply to that session only and do not write configuration. `lh` does not accept MCP server definitions from the ACP client (protocol v1 initialization advertises `mcpCapabilities.stdio` as `false`); configure MCP servers in `/config` or with `lh ext mcp` instead.
 
 ## Development verification
 

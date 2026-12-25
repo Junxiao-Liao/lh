@@ -11,7 +11,7 @@ use lh_core::api::extensions::{
 use lh_core::bootstrap;
 use rust_i18n::t;
 
-use super::resolve::{list_source_tag, read_manifest};
+use super::resolve::read_manifest;
 use crate::ext::{
     output::{ExtensionListStatus, format_listed_with_status},
     strings::CONFIG_UNKNOWN_KEY,
@@ -56,13 +56,11 @@ pub(super) async fn run_list(cwd: &Path, home: &Path) -> Result<String, String> 
             &config_values,
             &configured_secrets,
         );
-        let source_tag = list_source_tag(&entry.name, entry.scope);
         statuses.insert(
             entry.name.clone(),
             ExtensionListStatus {
                 enabled,
                 needs_config: !issues.is_empty(),
-                source_tag,
             },
         );
     }

@@ -137,7 +137,9 @@ pub(super) async fn finish_session_open(
                     session: id,
                     launch,
                 },
-                PendingSessionAction::Reloaded => return,
+                PendingSessionAction::Reloaded => {
+                    return submit_texts_sent_during_reopen(id, state, handles).await;
+                }
             };
             Box::pin(execute_one(follow_up, state, handles)).await;
         }
@@ -160,11 +162,34 @@ pub(super) async fn finish_session_open(
             }
             PendingSessionAction::RunSubtask { .. }
             | PendingSessionAction::RunDynamicWorkflow { .. }
-            | PendingSessionAction::RunDeepResearch { .. }
-            | PendingSessionAction::Reloaded => {
+            | PendingSessionAction::RunDeepResearch { .. } => {
                 state.set_toast(error, ToastKind::Error);
             }
+            PendingSessionAction::Reloaded => {
+                state.set_toast(error, ToastKind::Error);
+                submit_texts_sent_during_reopen(id, state, handles).await;
+            }
         },
+    }
+}
+
+async fn submit_texts_sent_during_reopen(
+    session: String,
+    state: &mut AppState,
+    handles: &mut Handles,
+) {
+    let texts = handles
+        .submits_during_reopen
+        .remove(&session)
+        .unwrap_or_default();
+    for text in texts {
+        let session = session.clone();
+        Box::pin(execute_one(
+            Effect::Submit { session, text },
+            state,
+            handles,
+        ))
+        .await;
     }
 }
 

@@ -90,6 +90,7 @@ pub struct ListedExtension {
     pub is_override: bool,
     pub shadowed_by: Option<String>,
     pub directory: PathBuf,
+    pub read_only: bool,
     pub provenance: Option<InstallRecord>,
     pub trusted: Option<bool>,
     pub manifest_error: Option<String>,

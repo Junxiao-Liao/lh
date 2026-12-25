@@ -1,26 +1,18 @@
-use std::collections::{BTreeMap, BTreeSet};
+mod exit;
+mod servers;
+
+use std::collections::BTreeMap;
 
 use lh_core::api::config::WriteScope;
-use lh_core::api::extensions::{
-    ConfigKeyDecl, ConfigValidationIssue, ExtensionActivationSource, SecretDecl,
-    validate_config_field_value, validate_extension_config,
+use lh_core::api::extensions::{ConfigKeyDecl, ExtensionActivationSource};
+use lh_core::api::mcp::McpServerConfig;
+
+pub use self::exit::ExtensionConfigApply;
+use super::{
+    extension_view::{ExtensionSecretSummary, ExtensionSummary},
+    mcp_servers::McpServerList,
 };
-use rust_i18n::t;
-
-use super::extension_view::{ExtensionSecretSummary, ExtensionSummary};
 use crate::composer::Editor;
-
-#[derive(Clone, Debug)]
-pub struct ExtensionConfigApply {
-    pub name: String,
-    pub scope: WriteScope,
-    pub source_kind: ExtensionActivationSource,
-    pub enabled: bool,
-    pub write_enabled: bool,
-    pub config_changes: Vec<(String, Option<String>)>,
-    pub secret_changes: Vec<(String, String)>,
-    pub validation_warning: Option<String>,
-}
 
 #[derive(Clone, Debug)]
 pub enum ExtensionDrawerField {
@@ -29,6 +21,8 @@ pub enum ExtensionDrawerField {
     ConfigEnum { decl: ConfigKeyDecl },
     ConfigText { decl: ConfigKeyDecl },
     Secret { secret: ExtensionSecretSummary },
+    McpServer { index: usize },
+    AddMcpServer,
 }
 
 #[derive(Clone, Debug)]
@@ -50,10 +44,15 @@ pub struct ExtensionDrawerState {
     pub focused_field: usize,
     pub editor: Option<Editor>,
     pub validation_note: Option<String>,
+    pub mcp_servers: Option<McpServerList>,
 }
 
 impl ExtensionDrawerState {
-    pub fn from_summary(ext: &ExtensionSummary, scope: WriteScope) -> Self {
+    pub fn from_summary(
+        ext: &ExtensionSummary,
+        scope: WriteScope,
+        saved_servers: &[McpServerConfig],
+    ) -> Self {
         let mut initial_config_values = BTreeMap::new();
         let mut config_values = BTreeMap::new();
         let mut fields = vec![ExtensionDrawerField::Enabled];
@@ -99,7 +98,11 @@ impl ExtensionDrawerState {
             focused_field: 0,
             editor: None,
             validation_note: None,
+            mcp_servers: ext
+                .manages_mcp_servers()
+                .then(|| McpServerList::from_saved(saved_servers)),
         };
+        drawer.refresh_server_rows();
         drawer.refresh_validation_note();
         drawer
     }
@@ -110,44 +113,72 @@ impl ExtensionDrawerState {
 
     pub fn is_editing_masked(&self) -> bool {
         self.editor.is_some()
+            && !self.server_form_is_open()
             && matches!(
                 self.fields.get(self.focused_field),
                 Some(ExtensionDrawerField::Secret { .. })
             )
     }
 
-    pub fn move_up(&mut self) {
-        if self.editor.is_some() || self.fields.is_empty() {
-            return;
+    fn focused_row_and_count(&mut self) -> Option<(&mut usize, usize)> {
+        if self.editor.is_some() {
+            return None;
         }
-        self.focused_field = self
-            .focused_field
-            .checked_sub(1)
-            .unwrap_or(self.fields.len() - 1);
+        let Some(servers) = &mut self.mcp_servers else {
+            return Some((&mut self.focused_field, self.fields.len()));
+        };
+        let form_field_count = servers.form_fields().len();
+        Some(match &mut servers.form {
+            Some(form) => (&mut form.focused_field, form_field_count),
+            None => (&mut self.focused_field, self.fields.len()),
+        })
+    }
+
+    pub fn move_up(&mut self) {
+        if let Some((focused, count)) = self.focused_row_and_count() {
+            *focused = focused
+                .checked_sub(1)
+                .unwrap_or_else(|| count.saturating_sub(1));
+        }
     }
 
     pub fn move_down(&mut self) {
-        if self.editor.is_some() || self.fields.is_empty() {
-            return;
+        if let Some((focused, count)) = self.focused_row_and_count() {
+            *focused = if *focused + 1 < count {
+                *focused + 1
+            } else {
+                0
+            };
         }
-        self.focused_field = (self.focused_field + 1) % self.fields.len();
     }
 
     pub fn move_home(&mut self) {
-        if self.editor.is_none() {
-            self.focused_field = 0;
+        if let Some((focused, _)) = self.focused_row_and_count() {
+            *focused = 0;
         }
     }
 
     pub fn move_end(&mut self) {
-        if self.editor.is_none() && !self.fields.is_empty() {
-            self.focused_field = self.fields.len() - 1;
+        if let Some((focused, count)) = self.focused_row_and_count() {
+            *focused = count.saturating_sub(1);
         }
+    }
+
+    pub fn focus_clicked_row(&mut self, row: usize) -> bool {
+        self.focused_row_and_count()
+            .is_some_and(|(focused, count)| {
+                let was_focused = *focused == row;
+                *focused = row.min(count.saturating_sub(1));
+                was_focused
+            })
     }
 
     pub fn step_value(&mut self, forward: bool) -> bool {
         if self.editor.is_some() {
             return false;
+        }
+        if self.server_form_is_open() {
+            return self.step_server_form_value();
         }
         let Some(field) = self.fields.get(self.focused_field).cloned() else {
             return false;
@@ -169,7 +200,10 @@ impl ExtensionDrawerState {
                 if decl.options.is_empty() {
                     return false;
                 }
-                let current = value_of(&self.config_values, &decl.name);
+                let current = self
+                    .config_values
+                    .get(&decl.name)
+                    .map_or("", String::as_str);
                 let position = decl
                     .options
                     .iter()
@@ -186,7 +220,13 @@ impl ExtensionDrawerState {
                 self.refresh_validation_note();
                 true
             }
-            _ => false,
+            ExtensionDrawerField::McpServer { index } => {
+                self.toggle_server(index);
+                true
+            }
+            ExtensionDrawerField::ConfigText { .. }
+            | ExtensionDrawerField::Secret { .. }
+            | ExtensionDrawerField::AddMcpServer => false,
         }
     }
 
@@ -197,6 +237,10 @@ impl ExtensionDrawerState {
     pub fn activate_field(&mut self) {
         if self.editor.is_some() {
             self.confirm_field_edit();
+            return;
+        }
+        if self.server_form_is_open() {
+            self.activate_server_form_field();
             return;
         }
         let Some(field) = self.fields.get(self.focused_field).cloned() else {
@@ -218,6 +262,8 @@ impl ExtensionDrawerState {
             ExtensionDrawerField::Secret { .. } => {
                 self.editor = Some(Editor::new());
             }
+            ExtensionDrawerField::McpServer { index } => self.open_server(index),
+            ExtensionDrawerField::AddMcpServer => self.add_server(),
         }
     }
 
@@ -226,6 +272,10 @@ impl ExtensionDrawerState {
             return;
         };
         let value = editor.text();
+        if self.server_form_is_open() {
+            self.set_server_form_text(&value);
+            return;
+        }
         let Some(field) = self.fields.get(self.focused_field).cloned() else {
             return;
         };
@@ -244,8 +294,8 @@ impl ExtensionDrawerState {
         self.refresh_validation_note();
     }
 
-    pub fn cancel_field_edit(&mut self) -> bool {
-        self.editor.take().is_some()
+    pub fn close_inner_layer(&mut self) -> bool {
+        self.editor.take().is_some() || self.close_server_form()
     }
 
     pub fn is_bool_on(&self, key: &str) -> bool {
@@ -256,148 +306,4 @@ impl ExtensionDrawerState {
             )
         })
     }
-
-    pub fn field_error(&self, key: &str) -> Option<String> {
-        let decl = self.config_keys.iter().find(|decl| decl.name == key)?;
-        validate_config_field_value(decl, value_of(&self.config_values, key)).err()
-    }
-
-    pub fn secret_configured_after_edits(&self, name: &str) -> bool {
-        self.secret_values.contains_key(name)
-            || self
-                .secrets
-                .iter()
-                .find(|secret| secret.name == name)
-                .is_some_and(|secret| secret.configured)
-    }
-
-    pub fn validation_issues(&self) -> Vec<ConfigValidationIssue> {
-        let secret_decls: Vec<SecretDecl> = self
-            .secrets
-            .iter()
-            .map(|secret| SecretDecl {
-                name: secret.name.clone(),
-                label: secret.label.clone(),
-                required: secret.required,
-                env_var: Some(secret.env_var.clone()),
-                hosts: Vec::new(),
-                description: secret.description.clone(),
-            })
-            .collect();
-        let configured: BTreeSet<String> = self
-            .secrets
-            .iter()
-            .filter(|secret| secret.configured || self.secret_values.contains_key(&secret.name))
-            .map(|secret| secret.name.clone())
-            .collect();
-        validate_extension_config(
-            &self.config_keys,
-            &secret_decls,
-            &self.config_values,
-            &configured,
-        )
-    }
-
-    pub fn refresh_validation_note(&mut self) {
-        let issues = self.validation_issues();
-        if issues.is_empty() {
-            self.validation_note = None;
-            return;
-        }
-        let joined = issues
-            .iter()
-            .map(|issue| issue.message.as_str())
-            .collect::<Vec<_>>()
-            .join("; ");
-        if self.enabled && !self.initial_enabled {
-            self.validation_note = Some(
-                t!(
-                    super::strings::EXT_KEPT_DISABLED_NOTE,
-                    name = self.extension_name.as_str(),
-                    issues = joined.as_str()
-                )
-                .to_string(),
-            );
-        } else {
-            self.validation_note = Some(
-                t!(
-                    super::strings::EXT_VALIDATION_NOTE,
-                    name = self.extension_name.as_str(),
-                    issues = joined.as_str()
-                )
-                .to_string(),
-            );
-        }
-    }
-
-    pub fn finish_on_exit(self) -> Option<ExtensionConfigApply> {
-        let kept_disabled =
-            self.enabled && !self.initial_enabled && !self.validation_issues().is_empty();
-        let enabled = self.enabled && !kept_disabled;
-        let write_enabled = enabled != self.initial_enabled;
-        let validation_warning = if kept_disabled {
-            self.validation_note.clone()
-        } else {
-            self.rejected_edits_note()
-        };
-        let config_changes = self.accepted_edits();
-        if !write_enabled
-            && config_changes.is_empty()
-            && self.secret_values.is_empty()
-            && validation_warning.is_none()
-        {
-            return None;
-        }
-        Some(ExtensionConfigApply {
-            name: self.extension_name,
-            scope: self.scope,
-            source_kind: self.source_kind,
-            enabled,
-            write_enabled,
-            config_changes,
-            secret_changes: self.secret_values.into_iter().collect(),
-            validation_warning,
-        })
-    }
-
-    fn edited_values(&self) -> impl Iterator<Item = (&ConfigKeyDecl, &str)> {
-        self.config_keys.iter().filter_map(|decl| {
-            let initial = value_of(&self.initial_config_values, &decl.name);
-            let current = value_of(&self.config_values, &decl.name);
-            (current != initial).then_some((decl, current))
-        })
-    }
-
-    fn accepted_edits(&self) -> Vec<(String, Option<String>)> {
-        self.edited_values()
-            .filter(|(decl, value)| validate_config_field_value(decl, value).is_ok())
-            .map(|(decl, value)| {
-                let resets = value.trim().is_empty() && decl.default.is_none();
-                (decl.name.clone(), (!resets).then(|| value.to_owned()))
-            })
-            .collect()
-    }
-
-    fn rejected_edits_note(&self) -> Option<String> {
-        let rejected: Vec<String> = self
-            .edited_values()
-            .filter_map(|(decl, value)| {
-                let reason = validate_config_field_value(decl, value).err()?;
-                Some(
-                    t!(
-                        super::strings::EXT_VALUE_NOT_SAVED,
-                        name = self.extension_name.as_str(),
-                        key = decl.name.as_str(),
-                        reason = reason.as_str()
-                    )
-                    .to_string(),
-                )
-            })
-            .collect();
-        (!rejected.is_empty()).then(|| rejected.join("; "))
-    }
-}
-
-fn value_of<'a>(values: &'a BTreeMap<String, String>, key: &str) -> &'a str {
-    values.get(key).map_or("", String::as_str)
 }

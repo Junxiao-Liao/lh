@@ -2,7 +2,7 @@ use std::io::{self, BufRead, IsTerminal};
 
 use lh_core::api::{
     config::WriteScope,
-    mcp::{McpServerConfig, McpServerSecrets, McpServerStore},
+    mcp::{McpServerSecrets, McpServerStore, SecretsOfRemovedServer},
 };
 use rust_i18n::t;
 
@@ -20,7 +20,10 @@ pub(super) async fn store_secret(
     server: &str,
     secret: &str,
 ) -> Result<String, String> {
-    let definitions = definitions_in_every_scope(servers, server).await?;
+    let definitions = servers
+        .definitions_in_every_scope(server)
+        .await
+        .map_err(|error| error.to_string())?;
     if definitions.is_empty() {
         return Err(t!(MCP_NOT_CONFIGURED, name = server).to_string());
     }
@@ -61,54 +64,20 @@ pub(super) async fn clean_up_after_server_removal(
     server: &str,
     removed_from: WriteScope,
 ) -> Result<Option<String>, String> {
-    if !definitions_in_every_scope(servers, server)
-        .await?
-        .is_empty()
-    {
-        return Ok(None);
-    }
-    let names = secrets
-        .names(server)
+    let secrets_after_removal = secrets
+        .clean_up_after_server_removal(servers, server, removed_from)
         .await
         .map_err(|error| error.to_string())?;
-    if names.is_empty() {
-        return Ok(None);
-    }
-    let listed = names.join(", ");
-    if removed_from == WriteScope::Project {
-        let kept = t!(MCP_SECRETS_KEPT, server = server, names = listed.as_str());
-        return Ok(Some(kept.to_string()));
-    }
-    for name in &names {
-        secrets
-            .remove(server, name)
-            .await
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(Some(
-        t!(MCP_SECRETS_REMOVED, names = listed.as_str()).to_string(),
-    ))
+    Ok(match secrets_after_removal {
+        SecretsOfRemovedServer::Kept(names) if !names.is_empty() => {
+            Some(t!(MCP_SECRETS_KEPT, server = server, names = names.join(", ")).to_string())
+        }
+        SecretsOfRemovedServer::Removed(names) if !names.is_empty() => {
+            Some(t!(MCP_SECRETS_REMOVED, names = names.join(", ")).to_string())
+        }
+        SecretsOfRemovedServer::Kept(_) | SecretsOfRemovedServer::Removed(_) => None,
+    })
 }
-
-async fn definitions_in_every_scope(
-    servers: &McpServerStore,
-    server: &str,
-) -> Result<Vec<McpServerConfig>, String> {
-    let mut definitions = Vec::new();
-    for scope in [WriteScope::Project, WriteScope::Global] {
-        let in_scope = servers
-            .list_scope(scope)
-            .await
-            .map_err(|error| error.to_string())?;
-        definitions.extend(
-            in_scope
-                .into_iter()
-                .filter(|definition| definition.name == server),
-        );
-    }
-    Ok(definitions)
-}
-
 fn read_secret_value(server: &str, secret: &str) -> Result<String, String> {
     let entered = if io::stdin().is_terminal() {
         let prompt = t!(MCP_SECRET_PROMPT, secret = secret, server = server);

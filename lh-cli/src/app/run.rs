@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 
 use super::{
     event::{EngineMessage, Event, SessionOpened},
-    executor::execute,
+    executor::{execute, run_pending_extension_reload},
     frame_scheduler::FrameScheduler,
     pointer::{PointerState, handle_pointer},
     session_open::{apply_startup_resume, finish_session_open},
@@ -212,6 +212,7 @@ async fn process_event(
     if let Event::Engine(EngineMessage::SessionOpened(opened)) = event {
         let SessionOpened { id, result, after } = *opened;
         finish_session_open(id, result, after, state, handles).await;
+        Box::pin(run_pending_extension_reload(state, handles)).await;
         outcome.needs_redraw = true;
         outcome.layout_dirty = true;
         outcome.stop_batch = !state.running;
@@ -219,6 +220,7 @@ async fn process_event(
     }
     let effects = update(state, event);
     Box::pin(execute(effects, state, handles)).await;
+    Box::pin(run_pending_extension_reload(state, handles)).await;
     outcome.needs_redraw = true;
     outcome.layout_dirty = true;
     outcome.stop_batch = !state.running;

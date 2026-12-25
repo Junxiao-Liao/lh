@@ -4,18 +4,16 @@ use ratatui::{
 };
 use rust_i18n::t;
 
+use super::mcp_servers::{push_add_server_row, push_server_row};
 use crate::{
     composer::Editor,
-    config::{
-        extension_drawer::{ExtensionDrawerField, ExtensionDrawerState},
-        strings,
-    },
+    config::{ExtensionDrawerField, ExtensionDrawerState, strings},
     theme::Theme,
     ui::{glyphs, tr, viewport::ViewportCursor},
 };
 
 pub(super) struct DrawerFieldContext<'a> {
-    pub(super) drawer: &'a ExtensionDrawerState,
+    pub(super) editor: Option<&'a Editor>,
     pub(super) label_width: usize,
     pub(super) content_width: usize,
     pub(super) focused: bool,
@@ -23,8 +21,23 @@ pub(super) struct DrawerFieldContext<'a> {
     pub(super) theme: &'a Theme,
 }
 
+pub(super) struct FieldValue {
+    pub(super) shown: String,
+    pub(super) error: Option<String>,
+}
+
+impl FieldValue {
+    fn of_config_key(drawer: &ExtensionDrawerState, key: &str) -> Self {
+        Self {
+            shown: drawer.config_values.get(key).cloned().unwrap_or_default(),
+            error: drawer.field_error(key),
+        }
+    }
+}
+
 pub(super) fn push_drawer_field(
     content: &mut Vec<Line<'static>>,
+    drawer: &ExtensionDrawerState,
     field: &ExtensionDrawerField,
     ctx: &DrawerFieldContext<'_>,
 ) -> Option<ViewportCursor> {
@@ -33,22 +46,39 @@ pub(super) fn push_drawer_field(
             push_bool_field(
                 content,
                 &tr(strings::EXT_LABEL_ENABLED),
-                ctx.drawer.enabled,
+                drawer.enabled,
                 ctx,
             );
             None
         }
         ExtensionDrawerField::ConfigBool { decl } => {
             let label = decl.label.as_deref().unwrap_or(&decl.name);
-            push_bool_field(content, label, ctx.drawer.is_bool_on(&decl.name), ctx);
+            push_bool_field(content, label, drawer.is_bool_on(&decl.name), ctx);
             None
         }
         ExtensionDrawerField::ConfigEnum { decl } => {
-            push_enum_field(content, decl, ctx);
+            let value = FieldValue::of_config_key(drawer, &decl.name);
+            push_enum_field(content, decl, &value, ctx);
             None
         }
-        ExtensionDrawerField::ConfigText { decl } => push_text_field(content, decl, ctx),
-        ExtensionDrawerField::Secret { secret } => push_secret_field(content, secret, ctx),
+        ExtensionDrawerField::ConfigText { decl } => {
+            let value = FieldValue::of_config_key(drawer, &decl.name);
+            push_text_field(content, decl, &value, ctx)
+        }
+        ExtensionDrawerField::Secret { secret } => {
+            let is_pending = drawer.secret_values.contains_key(&secret.name);
+            push_secret_field(content, secret, is_pending, ctx)
+        }
+        ExtensionDrawerField::McpServer { index } => {
+            if let Some(servers) = &drawer.mcp_servers {
+                push_server_row(content, servers, *index, ctx);
+            }
+            None
+        }
+        ExtensionDrawerField::AddMcpServer => {
+            push_add_server_row(content, ctx);
+            None
+        }
     }
 }
 
@@ -179,7 +209,7 @@ fn render_drawer_input_line(
     Line::from(spans)
 }
 
-fn field_gutter(focused: bool, theme: &Theme) -> Span<'static> {
+pub(super) fn field_gutter(focused: bool, theme: &Theme) -> Span<'static> {
     if focused {
         Span::styled(
             glyphs::FOCUS_GUTTER,
@@ -192,7 +222,7 @@ fn field_gutter(focused: bool, theme: &Theme) -> Span<'static> {
     }
 }
 
-fn label_color(focused: bool, theme: &Theme) -> ratatui::style::Color {
+pub(super) fn label_color(focused: bool, theme: &Theme) -> ratatui::style::Color {
     if focused {
         theme.text_strong
     } else {
@@ -225,9 +255,10 @@ fn push_bool_field(
     ]));
 }
 
-fn push_enum_field(
+pub(super) fn push_enum_field(
     content: &mut Vec<Line<'static>>,
     decl: &lh_core::api::extensions::ConfigKeyDecl,
+    value: &FieldValue,
     ctx: &DrawerFieldContext<'_>,
 ) {
     let label = decl.label.as_deref().unwrap_or(&decl.name);
@@ -235,13 +266,7 @@ fn push_enum_field(
         ctx.label_width
             .saturating_sub(crate::ui::display_width(label)),
     );
-    let value = ctx
-        .drawer
-        .config_values
-        .get(&decl.name)
-        .map_or("", String::as_str);
-    let error = ctx.drawer.field_error(&decl.name);
-    let value_style = if error.is_some() {
+    let value_style = if value.error.is_some() {
         Style::default().fg(ctx.theme.warning)
     } else if ctx.focused {
         Style::default()
@@ -256,22 +281,23 @@ fn push_enum_field(
             format!("{label}{pad}  "),
             Style::default().fg(label_color(ctx.focused, ctx.theme)),
         ),
-        Span::styled(format!("\u{2039} {value} \u{203a}"), value_style),
+        Span::styled(format!("\u{2039} {} \u{203a}", value.shown), value_style),
     ]));
     if ctx.focused {
         push_field_details(
             content,
             decl,
-            error.as_deref(),
+            value.error.as_deref(),
             ctx.content_width,
             ctx.theme,
         );
     }
 }
 
-fn push_text_field(
+pub(super) fn push_text_field(
     content: &mut Vec<Line<'static>>,
     decl: &lh_core::api::extensions::ConfigKeyDecl,
+    value: &FieldValue,
     ctx: &DrawerFieldContext<'_>,
 ) -> Option<ViewportCursor> {
     let label = decl.label.as_deref().unwrap_or(&decl.name);
@@ -281,7 +307,7 @@ fn push_text_field(
     );
     let mut cursor = None;
     if ctx.focused
-        && let Some(editor) = &ctx.drawer.editor
+        && let Some(editor) = ctx.editor
     {
         let placeholder = decl.placeholder.as_deref().unwrap_or("");
         content.push(render_drawer_input_line(
@@ -298,47 +324,54 @@ fn push_text_field(
             input_width: ctx.content_width,
         });
     } else {
-        let raw = ctx
-            .drawer
-            .config_values
-            .get(&decl.name)
-            .map_or("", String::as_str);
-        let error = ctx.drawer.field_error(&decl.name);
-        let display = if raw.trim().is_empty() {
+        let is_unset = value.shown.trim().is_empty();
+        let display = if is_unset {
             decl.placeholder
                 .clone()
                 .unwrap_or_else(|| tr(strings::STATE_UNSET))
         } else {
-            raw.to_owned()
+            value.shown.clone()
         };
-        let val_color = if error.is_some() {
+        let value_color = if value.error.is_some() {
             ctx.theme.warning
-        } else if raw.trim().is_empty() {
+        } else if is_unset {
             ctx.theme.text_faint
         } else {
             ctx.theme.text_strong
         };
+        let value_column = 2 + ctx.label_width + 2;
+        let value_width = ctx.content_width.saturating_sub(value_column).max(8);
+        let mut value_lines = crate::ui::wrap_line(&display, value_width).into_iter();
         let mut spans = vec![
             field_gutter(ctx.focused, ctx.theme),
             Span::styled(
                 format!("{label}{pad}  "),
                 Style::default().fg(label_color(ctx.focused, ctx.theme)),
             ),
-            Span::styled(display, Style::default().fg(val_color)),
+            Span::styled(
+                value_lines.next().unwrap_or_default(),
+                Style::default().fg(value_color),
+            ),
         ];
-        if decl.required && raw.trim().is_empty() {
+        if decl.required && is_unset {
             spans.push(Span::styled(
                 format!(" ({})", tr(strings::EXT_REQUIRED_MARKER)),
                 Style::default().fg(ctx.theme.warning),
             ));
         }
         content.push(Line::from(spans));
+        content.extend(value_lines.map(|line| {
+            Line::from(vec![
+                Span::raw(" ".repeat(value_column)),
+                Span::styled(line, Style::default().fg(value_color)),
+            ])
+        }));
     }
     if ctx.focused {
         push_field_details(
             content,
             decl,
-            ctx.drawer.field_error(&decl.name).as_deref(),
+            value.error.as_deref(),
             ctx.content_width,
             ctx.theme,
         );
@@ -349,6 +382,7 @@ fn push_text_field(
 fn push_secret_field(
     content: &mut Vec<Line<'static>>,
     secret: &crate::config::ExtensionSecretSummary,
+    is_pending: bool,
     ctx: &DrawerFieldContext<'_>,
 ) -> Option<ViewportCursor> {
     let label = secret.label.as_deref().unwrap_or(&secret.name);
@@ -358,7 +392,7 @@ fn push_secret_field(
     );
     let mut cursor = None;
     if ctx.focused
-        && let Some(editor) = &ctx.drawer.editor
+        && let Some(editor) = ctx.editor
     {
         content.push(render_drawer_input_line(
             &format!("{label}{pad}"),
@@ -374,7 +408,7 @@ fn push_secret_field(
             input_width: ctx.content_width,
         });
     } else {
-        let (state_text, color) = if ctx.drawer.secret_values.contains_key(&secret.name) {
+        let (state_text, color) = if is_pending {
             (tr(strings::EXT_SECRET_PENDING), ctx.theme.accent)
         } else if secret.configured {
             (tr(strings::STATE_CONFIGURED), ctx.theme.success)
@@ -400,7 +434,7 @@ fn push_secret_field(
                 Style::default().fg(ctx.theme.text_faint),
             ),
         ];
-        if secret.required && !ctx.drawer.secret_configured_after_edits(&secret.name) {
+        if secret.required && !secret.configured && !is_pending {
             spans.push(Span::styled(
                 format!(" [{}]", tr(strings::EXT_REQUIRED_MARKER)),
                 Style::default().fg(ctx.theme.warning),

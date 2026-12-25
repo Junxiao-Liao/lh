@@ -12,9 +12,10 @@ use crate::{
         manifest::{self, TrustStore},
     },
     project_state::{
-        legacy_project_extensions_directory, legacy_project_extensions_overrides_directory,
-        project_extensions_directory, project_extensions_overrides_directory,
-        user_extensions_directory, user_extensions_overrides_directory,
+        is_read_only_project_path, legacy_project_extensions_directory,
+        legacy_project_extensions_overrides_directory, project_extensions_directory,
+        project_extensions_overrides_directory, user_extensions_directory,
+        user_extensions_overrides_directory,
     },
 };
 
@@ -233,6 +234,7 @@ fn scan_installed_extensions(
                 scope,
                 is_override,
                 shadowed_by,
+                read_only: is_read_only_project_path(workspace_root, &directory),
                 directory,
                 provenance,
                 trusted: inspected.trusted,

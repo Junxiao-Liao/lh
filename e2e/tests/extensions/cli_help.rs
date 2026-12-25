@@ -48,7 +48,25 @@ const HELP_CASES: &[(&[&str], &[&str])] = &[
     ),
     (
         &["list", "-h"],
-        &["lh list", "shadowed", "recorded install source"],
+        &[
+            "lh list - list installed extensions",
+            "`lh ext list` is the same command",
+            "[shadowed by ...]",
+            "install source",
+        ],
+    ),
+    (
+        &["ext", "list", "--help"],
+        &[
+            "lh ext list - list installed extensions",
+            "Usage:\n  lh ext list\n",
+            "`lh list` is the same command",
+            "[on], [off]",
+            "[needs-config]",
+            "official",
+            "project-ro",
+            "[trusted], [untrusted]",
+        ],
     ),
     (&["remove", "--help"], &["lh remove", "--local", "revert"]),
     (

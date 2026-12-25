@@ -99,7 +99,9 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         EngineMessage::TaskOutputLoaded { session, output } => {
             task_output_loaded(state, &session, output)
         }
-        EngineMessage::CompactionRequested { result, .. } => compaction_requested(state, result),
+        EngineMessage::CompactionRequested { session, result } => {
+            compaction_requested(state, &session, result)
+        }
         EngineMessage::FilesLoaded {
             request_id,
             session,
@@ -255,8 +257,12 @@ fn btw_finished(
 
 fn compaction_requested(
     state: &mut AppState,
+    session: &str,
     result: Result<lh_core::api::session::CompactionOutcome, String>,
 ) -> Vec<Effect> {
+    if let Some(session_state) = state.sessions.get_mut(session) {
+        session_state.running_compactions = session_state.running_compactions.saturating_sub(1);
+    }
     match result {
         Ok(lh_core::api::session::CompactionOutcome::Pending) => {
             state.set_toast(t!("app.compaction_pending"), ToastKind::Info);

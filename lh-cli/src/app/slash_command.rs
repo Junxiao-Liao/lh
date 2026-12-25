@@ -84,13 +84,7 @@ pub(super) fn execute_command_with_typed(
             let direct_args = (!args.trim().is_empty()).then(|| args.trim().to_owned());
             vec![Effect::LoadDynamicWorkflows { direct_args }]
         }
-        "reload" => {
-            if state.sessions.values().any(|session| session.running_turn) {
-                state.set_toast(t!("app.reload_busy"), ToastKind::Warning);
-                return Vec::new();
-            }
-            vec![Effect::ReloadExtensions]
-        }
+        "reload" => vec![Effect::ReloadExtensions],
         "deep-research" => command_deep_research(state, args),
         _ => Vec::new(),
     }

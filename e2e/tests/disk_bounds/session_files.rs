@@ -1,6 +1,6 @@
 use std::fs;
 
-use lh_e2e::fixtures::{TestFixture, execute_statements};
+use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use serde_json::Value;
 
@@ -23,10 +23,7 @@ fn pruning_a_session_removes_every_file_that_belongs_to_it() {
         .unwrap()
         .to_owned();
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    runtime.block_on(execute_statements(
-        &fixture.sessions_dir().join(format!("{id}.db")),
-        &["UPDATE session_metadata SET updated_at_ms = 1"],
-    ));
+    runtime.block_on(fixture.set_session_last_used(&id, 1));
 
     let pruned = fixture.run_lh(&["storage", "prune"]);
     assert!(

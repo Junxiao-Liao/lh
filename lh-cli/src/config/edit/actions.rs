@@ -67,7 +67,11 @@ impl ConfigSurface {
                 let Some(ext) = self.snapshot.extensions.iter().find(|ext| ext.name == name) else {
                     return ConfigOutcome::None;
                 };
-                let drawer = ExtensionDrawerState::from_summary(ext, self.target_scope);
+                let drawer = ExtensionDrawerState::from_summary(
+                    ext,
+                    self.target_scope,
+                    &self.snapshot.mcp_servers,
+                );
                 self.editor_scroll = None;
                 self.edit = Some(ConfigEdit::ExtensionDrawer(Box::new(drawer)));
                 ConfigOutcome::None
@@ -78,7 +82,11 @@ impl ConfigSurface {
                 };
                 let target_enabled = !current;
                 if target_enabled && !ext.validation_issues.is_empty() {
-                    let mut drawer = ExtensionDrawerState::from_summary(ext, self.target_scope);
+                    let mut drawer = ExtensionDrawerState::from_summary(
+                        ext,
+                        self.target_scope,
+                        &self.snapshot.mcp_servers,
+                    );
                     drawer.enabled = true;
                     drawer.refresh_validation_note();
                     self.editor_scroll = None;
@@ -93,6 +101,7 @@ impl ConfigSurface {
                     write_enabled: true,
                     config_changes: Vec::new(),
                     secret_changes: Vec::new(),
+                    mcp_server_changes: Vec::new(),
                     validation_warning: None,
                 })
             }

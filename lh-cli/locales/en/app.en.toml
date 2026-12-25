@@ -74,7 +74,7 @@
 "app.subtask_report" = "Subtask %{agent} %{status}: %{report}"
 "menu.commands_title" = "Commands"
 "menu.files_title" = "Files"
-"app.reload_busy" = "cannot reload extensions while a turn runs"
+"app.reload_waits_for_work" = "extensions reload when the running work finishes"
 "app.reloaded" = "reloaded %{extensions} extensions and %{providers} providers"
 "app.reload_failed" = "reload failed: %{detail}"
 "app.deep_research_progress" = "deep research %{run_id} (%{depth}) %{phase} [%{spent}/%{budget} tok]"

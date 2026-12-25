@@ -114,13 +114,13 @@ pub(super) fn build_extensions_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem
         }
         items.push(section_header(&tr(section.title_key())));
         for ext in group {
-            items.push(extension_summary_row(ext));
+            items.push(extension_summary_row(ext, snapshot));
         }
     }
     items
 }
 
-fn extension_summary_row(ext: &ExtensionSummary) -> ConfigItem {
+fn extension_summary_row(ext: &ExtensionSummary, snapshot: &ConfigSnapshot) -> ConfigItem {
     let needs_config = ext.needs_config();
     let status_badge = if needs_config && !ext.enabled {
         tr(super::strings::EXT_BADGE_NEEDS_CONFIG)
@@ -142,6 +142,14 @@ fn extension_summary_row(ext: &ExtensionSummary) -> ConfigItem {
             super::strings::FORMAT_ROLE_PROVIDER,
             &[("{id}", provider_id)],
         )
+    } else if ext.manages_mcp_servers() {
+        let names: std::collections::BTreeSet<&str> = snapshot
+            .mcp_servers
+            .iter()
+            .map(|server| server.name.as_str())
+            .collect();
+        let count = names.len().to_string();
+        tr_replace(super::strings::MCP_SERVER_COUNT, &[("{count}", &count)])
     } else if ext.tools.len() == 1
         && let Some(only) = ext.tools.first()
     {
@@ -280,8 +288,33 @@ fn extension_detail_text(ext: &ExtensionSummary) -> String {
 
 pub(super) fn build_diagnostics_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let mut items = vec![
-        section_header(&tr(super::strings::SECTION_DEBUG_LOG)),
+        section_header(&tr(super::strings::SECTION_STORAGE_LIMITS)),
         text_item(
+            snapshot,
+            "storage.max_sessions_per_project",
+            &tr(super::strings::LABEL_MAX_SESSIONS),
+            &tr(super::strings::DESC_MAX_SESSIONS),
+        ),
+        text_item(
+            snapshot,
+            "storage.max_deep_research_runs_per_project",
+            &tr(super::strings::LABEL_MAX_RESEARCH_RUNS),
+            &tr(super::strings::DESC_MAX_RESEARCH_RUNS),
+        ),
+        text_item(
+            snapshot,
+            "storage.max_session_age_days",
+            &tr(super::strings::LABEL_MAX_AGE_DAYS),
+            &tr(super::strings::DESC_MAX_AGE_DAYS),
+        ),
+        byte_count_item(
+            snapshot,
+            "storage.max_project_bytes",
+            &tr(super::strings::LABEL_MAX_PROJECT_BYTES),
+            &tr(super::strings::DESC_MAX_PROJECT_BYTES),
+        ),
+        section_header(&tr(super::strings::SECTION_DEBUG_LOG)),
+        byte_count_item(
             snapshot,
             "debug_log.max_bytes",
             &tr(super::strings::LABEL_MAX_BYTES),
@@ -315,6 +348,20 @@ pub(super) fn build_diagnostics_page(snapshot: &ConfigSnapshot) -> Vec<ConfigIte
         }
     }
     items
+}
+
+fn byte_count_item(
+    snapshot: &ConfigSnapshot,
+    key: &str,
+    label: &str,
+    description: &str,
+) -> ConfigItem {
+    let item = text_item(snapshot, key, label, description);
+    let value = item.value.trim().parse::<u64>().map_or_else(
+        |_| item.value.clone(),
+        |bytes| format!("{bytes} ({})", crate::cli_ui::format_bytes(bytes)),
+    );
+    ConfigItem { value, ..item }
 }
 
 fn is_declared_extension_key(snapshot: &ConfigSnapshot, full_key: &str) -> bool {

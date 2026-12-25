@@ -1,5 +1,6 @@
 use std::{
     fs,
+    io::Write,
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
 };
@@ -198,6 +199,22 @@ impl TestFixture {
         self.command(args)
             .output()
             .unwrap_or_else(|error| panic!("failed to run lh {args:?}: {error}"))
+    }
+
+    pub fn run_lh_with_input(&self, args: &[&str], input: &str) -> Output {
+        let send_input_and_wait = || {
+            let mut child = self
+                .command(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?;
+            if let Some(mut stdin) = child.stdin.take() {
+                stdin.write_all(input.as_bytes())?;
+            }
+            child.wait_with_output()
+        };
+        send_input_and_wait().unwrap_or_else(|error| panic!("failed to run lh {args:?}: {error}"))
     }
 
     pub fn run_exec(&self, args: &[&str]) -> Output {

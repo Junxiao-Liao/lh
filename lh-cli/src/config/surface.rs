@@ -79,15 +79,21 @@ impl ConfigSurface {
     }
 
     pub fn toggle_scope(&mut self) {
-        self.target_scope = match self.target_scope {
+        self.set_scope(match self.target_scope {
             WriteScope::Project => WriteScope::Global,
             WriteScope::Global => WriteScope::Project,
-        };
-        if let Some(ConfigEdit::ModelEffort(picker)) = &mut self.edit {
-            picker.scope = self.target_scope;
+        });
+    }
+
+    pub fn set_scope(&mut self, scope: WriteScope) {
+        if self.target_scope == scope {
+            return;
         }
-        if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut self.edit {
-            drawer.scope = self.target_scope;
+        self.target_scope = scope;
+        match &mut self.edit {
+            Some(ConfigEdit::ModelEffort(picker)) => picker.scope = scope,
+            Some(ConfigEdit::ExtensionDrawer(drawer)) => drawer.set_scope(scope),
+            _ => {}
         }
     }
 

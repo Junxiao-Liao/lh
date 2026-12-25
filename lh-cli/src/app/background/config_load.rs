@@ -1,5 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 
+use lh_core::api::config::WriteScope;
+
 use crate::{
     app::state::{AppState, ConfigOpenTarget, EngineMessage},
     config::{self, ConfigSnapshot, KeyRow},
@@ -23,6 +25,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
     let catalog_store = handles.catalog_store().clone();
     let credentials = handles.credentials().clone();
     let model_protocols_store = handles.model_protocols().clone();
+    let mcp_server_store = handles.runtime.mcp_servers().clone();
     let project_grants = handles.project_grants().clone();
     let project_trust = handles.project_trust().clone();
     let root_id = state.root_session_id();
@@ -53,6 +56,11 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
         let (search_tools, fetch_tools) = collect_deep_research_tools(&extensions);
         populate_extension_state(&mut extensions, &keys, &credentials).await;
 
+        let mut mcp_servers = Vec::new();
+        for scope in [WriteScope::Global, WriteScope::Project] {
+            mcp_servers.extend(mcp_server_store.list_scope(scope).await.unwrap_or_default());
+        }
+
         let mut model_levels = HashMap::new();
         for reference in model_refs {
             let levels = lookup_model_levels(&catalog_store, &reference).await;
@@ -65,6 +73,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
             grants,
             sandbox_range,
             extensions,
+            mcp_servers,
             search_tools,
             fetch_tools,
             model_levels,

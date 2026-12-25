@@ -43,25 +43,7 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             Vec::new()
         }
         EngineMessage::ConfigWritten(result) => {
-            match result {
-                Ok(message) => {
-                    if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
-                        surface.message = Some(message.clone());
-                        surface.message_is_error = false;
-                    }
-                    set_onboarding_status_message(state, message, false);
-                }
-                Err(error) => {
-                    let message = t!("config.write_failed", detail = error.as_str()).to_string();
-                    if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
-                        surface.message = Some(message.clone());
-                        surface.message_is_error = true;
-                    } else {
-                        state.set_toast(message.clone(), ToastKind::Error);
-                    }
-                    set_onboarding_status_message(state, message, true);
-                }
-            }
+            show_config_write_result(state, result);
             vec![Effect::LoadConfig(None)]
         }
         EngineMessage::GrantRevoked(result) => {
@@ -82,4 +64,20 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         }
         _ => Vec::new(),
     }
+}
+
+pub(in crate::app) fn show_config_write_result(
+    state: &mut AppState,
+    result: Result<String, String>,
+) {
+    let is_error = result.is_err();
+    let message = result
+        .unwrap_or_else(|error| t!("config.write_failed", detail = error.as_str()).to_string());
+    if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
+        surface.message = Some(message.clone());
+        surface.message_is_error = is_error;
+    } else if is_error {
+        state.set_toast(message.clone(), ToastKind::Error);
+    }
+    set_onboarding_status_message(state, message, is_error);
 }

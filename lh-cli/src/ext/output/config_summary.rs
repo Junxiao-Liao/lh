@@ -29,7 +29,7 @@ pub(crate) struct ConfigSummaryDisplay<'a> {
     pub name: &'a str,
     pub enabled: bool,
     pub needs_config: bool,
-    pub source_tag: &'a str,
+    pub source: &'a str,
     pub fields: &'a [ConfigFieldDisplay<'a>],
     pub secrets: &'a [SecretFieldDisplay<'a>],
     pub issues: &'a [String],
@@ -43,7 +43,7 @@ pub(crate) fn format_config_summary(summary: &ConfigSummaryDisplay<'_>) -> Strin
             CONFIG_HEADING,
             name = summary.name,
             status = status.as_str(),
-            source = summary.source_tag
+            source = summary.source
         )
         .as_ref(),
         styled,

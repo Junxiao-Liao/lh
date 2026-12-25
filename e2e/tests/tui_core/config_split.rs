@@ -100,7 +100,7 @@ fn config_split_rail_focus_preview_and_home_end_navigation() {
     pty.write("\x1b[D").unwrap();
     wait_for(&mut pty, "Permission mode, saved grants, trust");
     pty.write("\x1b[F").unwrap();
-    wait_for(&mut pty, "Session debug log rotation");
+    wait_for(&mut pty, "Storage limits and debug log rotation");
     pty.write("\x1b[H").unwrap();
     wait_for(&mut pty, "Model + effort cascade");
     pty.write("\x1b[C").unwrap();

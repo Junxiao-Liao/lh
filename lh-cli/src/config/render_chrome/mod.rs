@@ -124,10 +124,12 @@ pub fn draw_config_screen(
 
 fn breadcrumbs(surface: &ConfigSurface, is_split: bool) -> Vec<String> {
     let active_page = surface.active_rail_page();
-    let slot_label = match &surface.edit {
-        Some(ConfigEdit::ModelEffort(picker)) => Some(picker.slot.label()),
-        Some(ConfigEdit::ExtensionDrawer(drawer)) => Some(drawer.extension_name.clone()),
-        _ => None,
+    let open_layers = match &surface.edit {
+        Some(ConfigEdit::ModelEffort(picker)) => vec![picker.slot.label()],
+        Some(ConfigEdit::ExtensionDrawer(drawer)) => std::iter::once(drawer.extension_name.clone())
+            .chain(drawer.open_server_name())
+            .collect(),
+        _ => Vec::new(),
     };
     match &surface.route {
         ConfigRoute::Hub if is_split => {
@@ -138,19 +140,14 @@ fn breadcrumbs(surface: &ConfigSurface, is_split: bool) -> Vec<String> {
             ]
         }
         ConfigRoute::Hub => vec!["lh".to_owned(), tr(strings::BREADCRUMB_CONFIG)],
-        ConfigRoute::Page(page) => match slot_label {
-            Some(slot) => vec![
-                "lh".to_owned(),
-                tr(strings::BREADCRUMB_CONFIG),
-                page.title(),
-                slot,
-            ],
-            None => vec![
-                "lh".to_owned(),
-                tr(strings::BREADCRUMB_CONFIG),
-                page.title(),
-            ],
-        },
+        ConfigRoute::Page(page) => [
+            "lh".to_owned(),
+            tr(strings::BREADCRUMB_CONFIG),
+            page.title(),
+        ]
+        .into_iter()
+        .chain(open_layers)
+        .collect(),
     }
 }
 

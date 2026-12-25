@@ -27,7 +27,7 @@ pub(super) fn build_callout(
         }
         Some(ConfigEdit::ExtensionDrawer(drawer)) => {
             if let Some(note) = &drawer.validation_note {
-                return Some((CalloutTone::Info, None, note.clone()));
+                return Some((CalloutTone::Warning, None, note.clone()));
             }
             return None;
         }
@@ -223,6 +223,34 @@ fn extension_drawer_hints(
             ("enter", tr(strings::ACTION_SELECT)),
             ("esc", tr(strings::ACTION_CANCEL)),
         ]
+    } else if drawer.server_form_is_open() {
+        let edit_hint = if drawer.server_form_steps_transport() {
+            ("←→", tr(strings::ACTION_CHANGE))
+        } else {
+            ("enter", tr(strings::ACTION_EDIT))
+        };
+        vec![
+            ("↑↓", tr(strings::ACTION_MOVE)),
+            edit_hint,
+            ("ctrl+s", tr(strings::ACTION_SCOPE)),
+            ("esc", tr(strings::ACTION_BACK)),
+        ]
+    } else if drawer.focused_server_is_removed() {
+        vec![
+            ("↑↓", tr(strings::ACTION_MOVE)),
+            ("ctrl+r", tr(strings::ACTION_RESTORE)),
+            ("esc", tr(strings::EXT_ACTION_DONE)),
+        ]
+    } else if drawer.focused_server().is_some() {
+        let mut hints = vec![
+            ("↑↓", tr(strings::ACTION_MOVE)),
+            ("space", tr(strings::ACTION_TOGGLE)),
+            ("enter", tr(strings::ACTION_EDIT)),
+            ("ctrl+r", tr(strings::ACTION_REMOVE)),
+            ("esc", tr(strings::EXT_ACTION_DONE)),
+        ];
+        hints.retain(|(key, _)| *key != "ctrl+r" || drawer.focused_server_can_be_removed());
+        hints
     } else {
         vec![
             ("↑↓", tr(strings::ACTION_MOVE)),

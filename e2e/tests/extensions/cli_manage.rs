@@ -417,3 +417,49 @@ fn toml_only_provider_extensions_install_for_user_and_validate_entry_requirement
             .contains("must set entry when declaring kinds")
     );
 }
+
+#[test]
+fn only_project_extensions_in_the_agents_directory_are_listed_as_read_only() {
+    let fixture = TestFixture::new("source-labels");
+    let body = "register_tool(\"demo\", \"demo\", {}, function() return \"ok\" end)\n";
+    write_local_extension(&fixture.root.join("both-ext"), "both-ext", "0.1.0", body);
+    write_local_extension(
+        &fixture.root.join(".agents/extensions/agents-ext"),
+        "agents-ext",
+        "0.1.0",
+        body,
+    );
+    for arguments in [
+        &["install", "./both-ext"][..],
+        &["install", "./both-ext", "--local"][..],
+        &["install", "official:web_fetch"][..],
+    ] {
+        assert!(
+            fixture.run_lh(arguments).status.success(),
+            "{arguments:?} failed"
+        );
+    }
+
+    let listed = fixture.run_lh(&["ext", "list"]);
+    let listed = String::from_utf8(listed.stdout).unwrap();
+    let (user, project) = listed.split_once("Project extensions:").unwrap();
+    for (group, name, badges) in [
+        (user, "both-ext", "[on] user [shadowed by project]"),
+        (user, "web_fetch", "[on] official"),
+        (project, "both-ext", "[on] project [untrusted]"),
+        (project, "agents-ext", "[on] project-ro [untrusted]"),
+    ] {
+        let row = group.lines().find(|line| line.contains(name)).unwrap();
+        assert!(row.trim_end().ends_with(badges), "{name}: {listed}");
+    }
+
+    for (name, source) in [
+        ("both-ext", "(source: project)"),
+        ("agents-ext", "(source: project-ro)"),
+        ("web_fetch", "(source: official)"),
+    ] {
+        let config = fixture.run_lh(&["ext", "config", name]);
+        let config = String::from_utf8(config.stdout).unwrap();
+        assert!(config.contains(source), "{config}");
+    }
+}

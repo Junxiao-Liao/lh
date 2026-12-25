@@ -1,7 +1,10 @@
 mod auth_ext_effects;
 mod config_effects;
+mod extension_effects;
 mod session_effects;
 mod workflow_effects;
+
+pub(super) use extension_effects::run_pending_extension_reload;
 
 use super::{
     background,
@@ -42,10 +45,11 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         | Effect::SetModelProtocol { .. }
         | Effect::ClearModelProtocol { .. }
         | Effect::RevokeGrant(_)
-        | Effect::SetModel { .. }
-        | Effect::ApplyExtensionConfig(_)
-        | Effect::ReloadExtensions => {
+        | Effect::SetModel { .. } => {
             Box::pin(config_effects::execute(effect, state, handles)).await;
+        }
+        Effect::ApplyExtensionConfig(_) | Effect::ReloadExtensions => {
+            Box::pin(extension_effects::execute(effect, state, handles)).await;
         }
         Effect::CreateCustomProvider(_)
         | Effect::CreateStarterExtension { .. }
@@ -98,7 +102,12 @@ fn execute_background_or_ui(effect: Effect, state: &mut AppState, handles: &mut 
         Effect::RequestCompaction {
             session,
             instructions,
-        } => background::spawn_request_compaction(handles, session, instructions),
+        } => {
+            if let Some(session_state) = state.sessions.get_mut(&session) {
+                session_state.running_compactions += 1;
+            }
+            background::spawn_request_compaction(handles, session, instructions);
+        }
         Effect::LoadFiles {
             request_id,
             session,

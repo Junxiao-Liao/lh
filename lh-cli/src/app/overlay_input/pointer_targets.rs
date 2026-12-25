@@ -117,11 +117,7 @@ pub(super) fn handle_config_click(
             let mut in_drawer = false;
             if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
                 if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut surface.edit {
-                    if !drawer.is_editing_text() {
-                        let was_selected = drawer.focused_field == index;
-                        drawer.focused_field = index.min(drawer.fields.len().saturating_sub(1));
-                        activate |= was_selected;
-                    }
+                    activate |= drawer.focus_clicked_row(index);
                     in_drawer = true;
                 } else {
                     let was_selected = surface.route != crate::config::ConfigRoute::Hub
@@ -152,14 +148,11 @@ pub(super) fn handle_config_click(
         }
         HitTarget::ConfigScope(index) => {
             if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
-                surface.target_scope = if index == 0 {
+                surface.set_scope(if index == 0 {
                     WriteScope::Project
                 } else {
                     WriteScope::Global
-                };
-                if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
-                    picker.scope = surface.target_scope;
-                }
+                });
             }
             return Vec::new();
         }

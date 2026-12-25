@@ -150,6 +150,7 @@ fn handle_config_extension_drawer(
         &surface.edit,
         Some(ConfigEdit::ExtensionDrawer(drawer)) if drawer.is_editing_text()
     );
+    surface.message = None;
     if matches!(key, Key::Esc) {
         let outcome = surface.cancel();
         return finish_config(state, surface, outcome);
@@ -195,6 +196,12 @@ fn handle_config_extension_drawer(
                 drawer.toggle_space();
             }
         }
+        Key::Ctrl('r') => {
+            if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut surface.edit {
+                surface.message = drawer.remove_or_restore_focused_server();
+                surface.message_is_error = false;
+            }
+        }
         _ => {}
     }
     state.push_overlay(Overlay::Config(Box::new(surface)));
@@ -207,6 +214,8 @@ fn handle_config_text_edit(
     key: Key,
     action: Option<Action>,
 ) -> Vec<Effect> {
+    surface.message = None;
+    surface.message_is_error = false;
     if matches!(key, Key::Esc) {
         surface.cancel();
         state.push_overlay(Overlay::Config(Box::new(surface)));
@@ -350,7 +359,9 @@ fn finish_config(
         }
         ConfigOutcome::Close => Vec::new(),
         ConfigOutcome::None => {
-            surface.message = None;
+            if surface.edit.is_none() {
+                surface.message = None;
+            }
             state.push_overlay(Overlay::Config(Box::new(surface)));
             Vec::new()
         }

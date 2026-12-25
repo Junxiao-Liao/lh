@@ -1,6 +1,6 @@
 use lh_core::api::models::WireProtocol;
 
-use super::is_numeric_key;
+use super::smallest_allowed_number;
 use crate::{
     composer::Editor,
     config::{
@@ -160,12 +160,21 @@ impl ConfigSurface {
                 }
             }
             Some(ConfigEdit::Value { key, label, editor }) => {
-                if is_numeric_key(&key) {
+                if let Some(smallest) = smallest_allowed_number(&key) {
                     let trimmed = editor.text().trim().to_owned();
-                    if !trimmed.is_empty() && trimmed.parse::<u64>().is_err() {
+                    if trimmed.is_empty() {
+                        return ConfigOutcome::Reset {
+                            key,
+                            scope: self.target_scope,
+                        };
+                    }
+                    if !trimmed
+                        .parse::<u64>()
+                        .is_ok_and(|number| number >= smallest)
+                    {
                         self.message = Some(crate::ui::tr_replace(
                             strings::MESSAGE_EXPECTED_NUMBER,
-                            &[("{key}", &key)],
+                            &[("{smallest}", &smallest.to_string())],
                         ));
                         self.message_is_error = true;
                         self.edit = Some(ConfigEdit::Value { key, label, editor });
@@ -234,19 +243,19 @@ impl ConfigSurface {
         if matches!(self.edit, Some(ConfigEdit::ModelEffort(_))) {
             self.model_list_scroll = None;
         }
-        if let Some(ConfigEdit::ExtensionDrawer(mut drawer)) = self.edit.take() {
-            if drawer.cancel_field_edit() {
-                self.edit = Some(ConfigEdit::ExtensionDrawer(drawer));
-                return ConfigOutcome::None;
+        match self.edit.take() {
+            Some(ConfigEdit::ExtensionDrawer(mut drawer)) => {
+                if drawer.close_inner_layer() {
+                    self.edit = Some(ConfigEdit::ExtensionDrawer(drawer));
+                    return ConfigOutcome::None;
+                }
+                self.editor_scroll = None;
+                return drawer
+                    .finish_on_exit()
+                    .map_or(ConfigOutcome::None, ConfigOutcome::ApplyExtensionConfig);
             }
-            self.editor_scroll = None;
-            return match drawer.finish_on_exit() {
-                Some(apply) => ConfigOutcome::ApplyExtensionConfig(apply),
-                None => ConfigOutcome::None,
-            };
-        }
-        if self.edit.take().is_some() {
-            return ConfigOutcome::None;
+            Some(_) => return ConfigOutcome::None,
+            None => {}
         }
         match &self.route {
             ConfigRoute::Page(page) => {

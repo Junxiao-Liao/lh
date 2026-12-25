@@ -1,15 +1,21 @@
 use crate::{
+    configuration::WriteScope,
     provider::{Credential, CredentialStore, Secret},
     store::TimestampMs,
 };
 
-use super::{error::McpError, types::McpServerConfig};
+use super::{error::McpError, store::McpServerStore, types::McpServerConfig};
 
 const SECRET_OPENING: &str = "{{secret:";
 const SECRET_CLOSING: &str = "}}";
 const VARIABLE_OPENING: &str = "${";
 const VARIABLE_CLOSING: &str = "}";
 const EXTENSION_SECRET_OWNER: &str = "ext:mcp";
+
+pub enum SecretsOfRemovedServer {
+    Kept(Vec<String>),
+    Removed(Vec<String>),
+}
 
 #[derive(Clone)]
 pub struct McpServerSecrets {
@@ -47,6 +53,29 @@ impl McpServerSecrets {
             .await
             .map_err(store_failure)?;
         Ok(true)
+    }
+
+    pub async fn clean_up_after_server_removal(
+        &self,
+        servers: &McpServerStore,
+        server_name: &str,
+        removed_from: WriteScope,
+    ) -> Result<SecretsOfRemovedServer, McpError> {
+        if !servers
+            .definitions_in_every_scope(server_name)
+            .await?
+            .is_empty()
+        {
+            return Ok(SecretsOfRemovedServer::Kept(Vec::new()));
+        }
+        let names = self.names(server_name).await?;
+        if removed_from == WriteScope::Project {
+            return Ok(SecretsOfRemovedServer::Kept(names));
+        }
+        for name in &names {
+            self.remove(server_name, name).await?;
+        }
+        Ok(SecretsOfRemovedServer::Removed(names))
     }
 
     pub async fn names(&self, server_name: &str) -> Result<Vec<String>, McpError> {

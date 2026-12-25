@@ -1,4 +1,4 @@
-use std::{io::Write, process::Stdio, time::Duration};
+use std::time::Duration;
 
 use lh_e2e::{
     fixtures::{MockMcpHttpServer, TestFixture, query_strings},
@@ -21,27 +21,6 @@ fn search_turn(call_id: &str) -> Vec<MockTurnReply> {
             delay_ms: 0,
         },
     ]
-}
-
-pub(crate) fn run_with_stdin(
-    fixture: &TestFixture,
-    args: &[&str],
-    input: &str,
-) -> std::process::Output {
-    let mut child = fixture
-        .command(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
 }
 
 fn stored_secret_owners(fixture: &TestFixture) -> Vec<String> {
@@ -83,8 +62,7 @@ fn header_secrets_are_stored_used_and_removed_from_the_command_line() {
         "the error does not name the command: {missing}"
     );
 
-    let stored = run_with_stdin(
-        &fixture,
+    let stored = fixture.run_lh_with_input(
         &["ext", "mcp", "secret", "private", "token"],
         &format!("{STORED_TOKEN}\n"),
     );
@@ -112,11 +90,8 @@ fn header_secrets_are_stored_used_and_removed_from_the_command_line() {
 #[test]
 fn removing_a_server_deletes_its_secrets_and_unknown_servers_are_refused() {
     let fixture = TestFixture::new("mcp-secret-cleanup");
-    let unknown = run_with_stdin(
-        &fixture,
-        &["ext", "mcp", "secret", "private", "token"],
-        "value\n",
-    );
+    let unknown =
+        fixture.run_lh_with_input(&["ext", "mcp", "secret", "private", "token"], "value\n");
     assert!(!unknown.status.success());
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("private"));
 
@@ -128,13 +103,9 @@ fn removing_a_server_deletes_its_secrets_and_unknown_servers_are_refused() {
     ];
     fixture.add_mcp_server("private", &options);
     fixture.add_mcp_server("private", &[&["--project"], options.as_slice()].concat());
-    let empty = run_with_stdin(&fixture, &["ext", "mcp", "secret", "private", "key"], "\n");
+    let empty = fixture.run_lh_with_input(&["ext", "mcp", "secret", "private", "key"], "\n");
     assert!(!empty.status.success());
-    let stored = run_with_stdin(
-        &fixture,
-        &["ext", "mcp", "secret", "private", "key"],
-        "value\n",
-    );
+    let stored = fixture.run_lh_with_input(&["ext", "mcp", "secret", "private", "key"], "value\n");
     assert!(stored.status.success());
     assert_eq!(stored_secret_owners(&fixture), vec!["mcp:private"]);
 
@@ -157,11 +128,7 @@ fn removing_a_server_deletes_its_secrets_and_unknown_servers_are_refused() {
     assert!(stored_secret_owners(&fixture).is_empty());
 
     fixture.add_mcp_server("private", &[&["--project"], options.as_slice()].concat());
-    run_with_stdin(
-        &fixture,
-        &["ext", "mcp", "secret", "private", "key"],
-        "value\n",
-    );
+    fixture.run_lh_with_input(&["ext", "mcp", "secret", "private", "key"], "value\n");
     assert!(remove(&["--project"]).contains("lh ext mcp secret private <secret> --remove"));
     assert_eq!(
         stored_secret_owners(&fixture),

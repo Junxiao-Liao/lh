@@ -42,6 +42,7 @@ pub const BADGE_OFF: &str = "ext.badge_off";
 pub const BADGE_NEEDS_CONFIG: &str = "ext.badge_needs_config";
 pub const BADGE_SOURCE_OFFICIAL: &str = "ext.badge_source_official";
 pub const BADGE_SOURCE_USER: &str = "ext.badge_source_user";
+pub const BADGE_SOURCE_PROJECT: &str = "ext.badge_source_project";
 pub const BADGE_SOURCE_PROJECT_RO: &str = "ext.badge_source_project_ro";
 pub const SECRET_STATE_CONFIGURED: &str = "ext.secret_state_configured";
 pub const SECRET_STATE_MISSING: &str = "ext.secret_state_missing";

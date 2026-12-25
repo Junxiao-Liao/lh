@@ -3,6 +3,7 @@ mod extension_drawer;
 mod extension_view;
 mod grants;
 mod key_catalog;
+mod mcp_servers;
 mod model;
 mod pages_automation;
 mod pages_core;
@@ -23,6 +24,7 @@ pub use grants::{
     scope_label,
 };
 pub use key_catalog::{build_config_keys, wire_protocol_options};
+pub use mcp_servers::McpServerChange;
 pub use model::{
     ConfigEdit, ConfigItem, ConfigItemAction, ConfigOutcome, ConfigPageGroup, ConfigPageId,
     ConfigPane, ConfigRoute, KeyRow,

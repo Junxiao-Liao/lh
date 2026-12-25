@@ -57,6 +57,15 @@ impl McpServerStore {
         read_all(self.target(scope), scope).await
     }
 
+    pub async fn definitions_in_every_scope(
+        &self,
+        name: &str,
+    ) -> Result<Vec<McpServerConfig>, McpError> {
+        let project = read_one(&self.project, WriteScope::Project, name).await?;
+        let global = read_one(&self.user, WriteScope::Global, name).await?;
+        Ok(project.into_iter().chain(global).collect())
+    }
+
     pub async fn get(&self, name: &str) -> Result<Option<McpServerConfig>, McpError> {
         if let Some(server) = read_one(&self.project, WriteScope::Project, name).await? {
             return Ok(Some(server));

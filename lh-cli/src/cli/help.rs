@@ -15,10 +15,10 @@ pub fn format_help(topic: HelpTopic) -> String {
         HelpTopic::Resume => crate::strings::RESUME_USAGE,
         HelpTopic::Login => crate::strings::LOGIN_USAGE,
         HelpTopic::Install => INSTALL_USAGE,
-        HelpTopic::List => LIST_USAGE,
+        HelpTopic::List => return list_help("lh list", "lh ext list"),
         HelpTopic::Remove => REMOVE_USAGE,
         HelpTopic::Ext => USAGE,
-        HelpTopic::ExtList => LIST_USAGE,
+        HelpTopic::ExtList => return list_help("lh ext list", "lh list"),
         HelpTopic::ExtEnable => ENABLE_USAGE,
         HelpTopic::ExtDisable => DISABLE_USAGE,
         HelpTopic::ExtConfig => CONFIG_USAGE,
@@ -41,6 +41,10 @@ pub fn format_help(topic: HelpTopic) -> String {
         HelpTopic::Uninstall => crate::update::strings::UNINSTALL_USAGE,
     };
     t!(key).to_string()
+}
+
+fn list_help(command: &str, same_command: &str) -> String {
+    t!(LIST_USAGE, command = command, same_command = same_command).to_string()
 }
 
 pub fn error_help_topic(args: &[String]) -> HelpTopic {
