@@ -13,7 +13,9 @@ const PAGE_SIZE: std::num::NonZeroU16 = match std::num::NonZeroU16::new(200) {
     None => std::num::NonZeroU16::MIN,
 };
 
+#[derive(Default)]
 pub struct LoadedBranch {
+    pub title: String,
     pub blocks: Vec<Block>,
     pub rewound_to_start: bool,
 }
@@ -216,10 +218,30 @@ pub async fn load_active_branch(runner: &lh_core::api::session::SessionRunner) -
             .history_page(None, std::num::NonZeroU16::MIN)
             .await
             .is_ok_and(|page| !page.is_empty());
+    let stored_title = runner
+        .metadata()
+        .await
+        .ok()
+        .and_then(|metadata| metadata.title);
+    let blocks = entries_to_blocks(&entries, &runner.project_state());
     LoadedBranch {
-        blocks: entries_to_blocks(&entries, &runner.project_state()),
+        title: session_title(stored_title, &blocks),
+        blocks,
         rewound_to_start,
     }
+}
+
+pub fn session_title(stored: Option<String>, blocks: &[Block]) -> String {
+    stored
+        .as_deref()
+        .or_else(|| {
+            blocks.iter().find_map(|block| match block {
+                Block::User { text } => Some(text.as_str()),
+                _ => None,
+            })
+        })
+        .map(sessions::title_line)
+        .unwrap_or_default()
 }
 
 pub async fn load_history_blocks(runner: &lh_core::api::session::SessionRunner) -> Vec<Block> {

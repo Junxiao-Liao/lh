@@ -8,12 +8,10 @@ pub use auth_ext_reply::provider_choices;
 pub(super) use config_reply::show_config_write_result;
 
 use super::{
-    composer_input::make_session_title,
     effect::Effect,
     session_event::apply_session_event,
     state::{AppState, EngineMessage},
 };
-use crate::transcript::Block;
 
 pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
     match message {
@@ -21,7 +19,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         EngineMessage::TurnFinished { .. }
         | EngineMessage::SubmitFailed { .. }
         | EngineMessage::SessionsLoaded(_)
-        | EngineMessage::ReadOnlyLoaded { .. }
+        | EngineMessage::ReadOnlyLoaded(_)
         | EngineMessage::SessionOpened(_)
         | EngineMessage::ExportFinished(_)
         | EngineMessage::TreeLoaded { .. }
@@ -60,16 +58,6 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         | EngineMessage::CredentialRemoved { .. }
         | EngineMessage::ProvidersRefreshed(_) => auth_ext_reply::handle(state, message),
     }
-}
-
-pub(super) fn first_user_title(blocks: &[Block]) -> String {
-    blocks
-        .iter()
-        .find_map(|block| match block {
-            Block::User { text } => Some(make_session_title(text)),
-            _ => None,
-        })
-        .unwrap_or_default()
 }
 
 pub(super) fn set_onboarding_status_message(state: &mut AppState, message: String, is_error: bool) {

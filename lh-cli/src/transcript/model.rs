@@ -56,12 +56,6 @@ impl Transcript {
         self.blocks.is_empty()
     }
 
-    pub fn has_user_message(&self) -> bool {
-        self.blocks
-            .iter()
-            .any(|block| matches!(block, Block::User { .. }))
-    }
-
     pub fn push(&mut self, block: Block) {
         self.push_with_id(block, next_block_id());
     }

@@ -3,6 +3,7 @@ use lh_core::api::tools::{Answer, QuestionAnswer, QuestionPrompt};
 use tokio::sync::oneshot;
 
 use crate::{
+    app::background::LoadedBranch,
     models::{LoadedModelCatalog, ModelPickerTarget, ModelSlot},
     terminal::Input,
     ui::{HitTarget, ScrollZone},
@@ -180,14 +181,7 @@ pub enum EngineMessage {
         session: String,
         result: Result<Box<lh_core::api::deep_research::DeepResearchOutcome>, String>,
     },
-    ReadOnlyLoaded {
-        session: String,
-        blocks: Vec<crate::transcript::Block>,
-        rewound_to_start: bool,
-        model: String,
-        as_child_view: bool,
-        generation: u64,
-    },
+    ReadOnlyLoaded(ReadOnlySession),
     TrustPrompt {
         name: String,
         summary: String,
@@ -202,9 +196,16 @@ pub enum EngineMessage {
     ExportFinished(Result<std::path::PathBuf, String>),
 }
 
+pub struct ReadOnlySession {
+    pub session: String,
+    pub branch: LoadedBranch,
+    pub model: String,
+    pub as_child_view: bool,
+    pub generation: u64,
+}
+
 pub struct RewoundTranscript {
-    pub blocks: Vec<crate::transcript::Block>,
-    pub rewound_to_start: bool,
+    pub branch: LoadedBranch,
     pub plan: Vec<lh_core::api::session::PlanEntry>,
 }
 

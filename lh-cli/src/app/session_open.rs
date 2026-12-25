@@ -1,11 +1,9 @@
 use std::path::PathBuf;
 
 use super::{
-    background,
-    composer_input::make_session_title,
+    background::{self, LoadedBranch},
     effect::Effect,
-    engine_reply::first_user_title,
-    event::BtwReply,
+    event::{BtwReply, ReadOnlySession},
     executor::execute_one,
     state::{
         AppState, EngineMessage, GenerationStats, Overlay, PendingSessionAction, SessionOpened,
@@ -18,22 +16,26 @@ use crate::{
     transcript::{Block, Transcript},
 };
 
-pub(super) fn populate_transcript(
-    transcript: &mut Transcript,
-    blocks: Vec<Block>,
-    rewound_to_start: bool,
+pub(super) fn show_branch(
+    session: &mut SessionState,
+    branch: LoadedBranch,
     plan: Vec<lh_core::api::session::PlanEntry>,
 ) {
-    *transcript = Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
-    if blocks.is_empty() && rewound_to_start {
-        transcript.push_message(rust_i18n::t!("app.rewound_to_start").to_string());
+    if !branch.title.is_empty() {
+        session.title = branch.title;
+    }
+    session.transcript = Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
+    if branch.blocks.is_empty() && branch.rewound_to_start {
+        session
+            .transcript
+            .push_message(rust_i18n::t!("app.rewound_to_start").to_string());
     } else {
-        for block in blocks {
-            transcript.push(block);
+        for block in branch.blocks {
+            session.transcript.push(block);
         }
     }
     if !plan.is_empty() {
-        transcript.push(Block::Plan { entries: plan });
+        session.transcript.push(Block::Plan { entries: plan });
     }
 }
 
@@ -203,21 +205,8 @@ fn report_failed_open(
 pub(super) async fn open_loaded_session(id: String, state: &mut AppState, handles: &Handles) {
     let branch = match handles.bridges.get(&id) {
         Some(bridge) => background::load_active_branch(bridge.runner()).await,
-        None => background::LoadedBranch {
-            blocks: Vec::new(),
-            rewound_to_start: false,
-        },
+        None => LoadedBranch::default(),
     };
-    let stored_title = match handles.bridges.get(&id) {
-        Some(bridge) => bridge.runner().metadata().await.ok(),
-        None => None,
-    }
-    .and_then(|metadata| metadata.title)
-    .filter(|title| !title.trim().is_empty());
-    let title = stored_title.map_or_else(
-        || first_user_title(&branch.blocks),
-        |title| make_session_title(&title),
-    );
     let model = handles
         .default_model
         .clone()
@@ -242,15 +231,7 @@ pub(super) async fn open_loaded_session(id: String, state: &mut AppState, handle
         session_state.children = children;
     }
     session_state.read_only = false;
-    if !title.is_empty() {
-        session_state.title = title;
-    }
-    populate_transcript(
-        &mut session_state.transcript,
-        branch.blocks,
-        branch.rewound_to_start,
-        plan,
-    );
+    show_branch(session_state, branch, plan);
     state.collapse_view_chain(&id);
     state.active_id = id;
     state.clear_overlays();
@@ -269,14 +250,13 @@ pub(super) fn spawn_open_read_only(
     tokio::spawn(async move {
         match open_read_only_inner(&workspace_root, default_model.as_deref(), &id).await {
             Ok((branch, model)) => {
-                let _ = tx.send(EngineMessage::ReadOnlyLoaded {
+                let _ = tx.send(EngineMessage::ReadOnlyLoaded(ReadOnlySession {
                     session: id,
-                    blocks: branch.blocks,
-                    rewound_to_start: branch.rewound_to_start,
+                    branch,
                     model,
                     as_child_view,
                     generation,
-                });
+                }));
             }
             Err(error) => {
                 let _ = tx.send(EngineMessage::ConfigWritten(Err(
@@ -396,7 +376,7 @@ pub(super) async fn open_read_only_inner(
     workspace_root: &std::path::Path,
     default_model: Option<&str>,
     id: &str,
-) -> Result<(background::LoadedBranch, String), String> {
+) -> Result<(LoadedBranch, String), String> {
     let session_id =
         lh_core::api::storage::SessionId::new(id).map_err(|error| error.to_string())?;
     let sessions_dir = lh_core::api::project_state::sessions_directory(workspace_root);
@@ -418,12 +398,14 @@ pub(super) async fn open_read_only_inner(
             .unwrap_or(rust_i18n::t!("app.no_model").as_ref())
             .to_owned()
     });
+    let blocks = background::entries_to_blocks(
+        &entries,
+        &lh_core::api::project_state::project_state_paths(workspace_root),
+    );
     Ok((
-        background::LoadedBranch {
-            blocks: background::entries_to_blocks(
-                &entries,
-                &lh_core::api::project_state::project_state_paths(workspace_root),
-            ),
+        LoadedBranch {
+            title: background::session_title(metadata.title, &blocks),
+            blocks,
             rewound_to_start,
         },
         model,

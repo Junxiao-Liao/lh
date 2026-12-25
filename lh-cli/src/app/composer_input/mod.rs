@@ -384,24 +384,12 @@ pub(crate) fn queue_user_prompt_for_session(
     let Some(session_state) = state.sessions.get_mut(session) else {
         return Vec::new();
     };
-    let is_first_prompt = !session_state.transcript.has_user_message();
     session_state.send_prompt(text.clone());
-    if is_first_prompt {
-        session_state.title = make_session_title(title_text);
+    if session_state.title.is_empty() {
+        session_state.title = crate::sessions::title_line(title_text);
     }
     vec![Effect::Submit {
         session: session.to_owned(),
         text,
     }]
-}
-
-pub(crate) fn make_session_title(text: &str) -> String {
-    let display = crate::skills::display_text(text);
-    let first_line = display.lines().next().unwrap_or("").trim();
-    if first_line.chars().count() <= 32 {
-        first_line.to_owned()
-    } else {
-        let prefix: String = first_line.chars().take(31).collect();
-        format!("{prefix}…")
-    }
 }

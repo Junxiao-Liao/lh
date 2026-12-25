@@ -10,7 +10,8 @@ pub use models_auth::{
     spawn_store_api_key,
 };
 pub use session_load::{
-    LoadedBranch, load_active_branch, load_history_blocks, spawn_load_context, spawn_load_files,
-    spawn_load_plan, spawn_load_sessions, spawn_load_skill, spawn_load_task_output,
-    spawn_load_tree, spawn_measure_context, spawn_refresh_skills, spawn_request_compaction,
+    LoadedBranch, load_active_branch, load_history_blocks, session_title, spawn_load_context,
+    spawn_load_files, spawn_load_plan, spawn_load_sessions, spawn_load_skill,
+    spawn_load_task_output, spawn_load_tree, spawn_measure_context, spawn_refresh_skills,
+    spawn_request_compaction,
 };

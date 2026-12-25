@@ -204,8 +204,7 @@ fn rewind(
                     let (branch, plan) =
                         tokio::join!(background::load_active_branch(&runner), runner.plan(),);
                     Ok(RewoundTranscript {
-                        blocks: branch.blocks,
-                        rewound_to_start: branch.rewound_to_start,
+                        branch,
                         plan: plan.unwrap_or_default(),
                     })
                 }

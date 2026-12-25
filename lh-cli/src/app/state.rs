@@ -138,6 +138,9 @@ impl SessionState {
                 self.transcript.pop_last_user_if(text);
             }
         }
+        if self.transcript.is_empty() {
+            self.title.clear();
+        }
         if self.composer.is_empty() {
             self.composer.set_text(&texts.join("\n\n"));
         }
@@ -429,7 +432,7 @@ impl AppState {
                 .children
                 .iter()
                 .find(|child| child.child_id.as_str() == self.active_id)
-                .map(|child| child.label.clone())
+                .map(|child| crate::ui::on_one_line(&child.label))
         });
         found.or_else(|| {
             self.active_session().and_then(|session| {

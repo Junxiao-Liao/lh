@@ -1,11 +1,10 @@
 use rust_i18n::t;
 
-use super::first_user_title;
 use crate::{
     app::{
         effect::Effect,
-        event::BtwReply,
-        session_open::populate_transcript,
+        event::{BtwReply, ReadOnlySession},
+        session_open::show_branch,
         state::{AppState, EngineMessage, Overlay, SessionState, ToastKind, TurnOutcome},
     },
     composer::{Menu, MenuKind, detect_trigger},
@@ -35,24 +34,7 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             )));
             Vec::new()
         }
-        EngineMessage::ReadOnlyLoaded {
-            session,
-            blocks,
-            rewound_to_start,
-            model,
-            as_child_view,
-            generation,
-        } => read_only_loaded(
-            state,
-            ReadOnlyLoad {
-                session,
-                blocks,
-                rewound_to_start,
-                model,
-                as_child_view,
-                generation,
-            },
-        ),
+        EngineMessage::ReadOnlyLoaded(load) => read_only_loaded(state, load),
         EngineMessage::SessionOpened(_) => Vec::new(),
         EngineMessage::ExportFinished(result) => export_finished(state, result),
         EngineMessage::TreeLoaded {
@@ -157,15 +139,6 @@ fn task_output_loaded(
     Vec::new()
 }
 
-struct ReadOnlyLoad {
-    session: String,
-    blocks: Vec<crate::transcript::Block>,
-    rewound_to_start: bool,
-    model: String,
-    as_child_view: bool,
-    generation: u64,
-}
-
 fn unfinished_child_note(state: &AppState, child_id: &str) -> Option<String> {
     let child = state
         .sessions
@@ -188,19 +161,18 @@ fn unfinished_child_note(state: &AppState, child_id: &str) -> Option<String> {
     )
 }
 
-fn read_only_loaded(state: &mut AppState, mut load: ReadOnlyLoad) -> Vec<Effect> {
+fn read_only_loaded(state: &mut AppState, mut load: ReadOnlySession) -> Vec<Effect> {
     if load.as_child_view && load.generation != state.child_view_generation {
         return Vec::new();
     }
     if load.as_child_view && state.is_running_child(&load.session) {
-        crate::transcript::show_as_running(&mut load.blocks);
+        crate::transcript::show_as_running(&mut load.branch.blocks);
     }
     let unfinished_note = load
         .as_child_view
         .then(|| unfinished_child_note(state, &load.session))
         .flatten();
     let refreshing = load.as_child_view && state.active_id == load.session;
-    let title = first_user_title(&load.blocks);
     if load.as_child_view && !refreshing {
         state.view_stack.push(state.active_id.clone());
     }
@@ -213,15 +185,7 @@ fn read_only_loaded(state: &mut AppState, mut load: ReadOnlyLoad) -> Vec<Effect>
         .or_insert_with(|| SessionState::new(&load.session, &load.model));
     session_state.read_only = true;
     session_state.model = load.model;
-    if !title.is_empty() {
-        session_state.title = title;
-    }
-    populate_transcript(
-        &mut session_state.transcript,
-        load.blocks,
-        load.rewound_to_start,
-        Vec::new(),
-    );
+    show_branch(session_state, load.branch, Vec::new());
     if let Some(note) = unfinished_note {
         session_state.transcript.push_error(note);
     }
@@ -358,14 +322,8 @@ fn rewound(
 ) -> Vec<Effect> {
     match result {
         Ok(rewound) => {
-            let title = first_user_title(&rewound.blocks);
             if let Some(session_state) = state.sessions.get_mut(session) {
-                populate_transcript(
-                    &mut session_state.transcript,
-                    rewound.blocks,
-                    rewound.rewound_to_start,
-                    rewound.plan,
-                );
+                show_branch(session_state, rewound.branch, rewound.plan);
                 if let Some(text) = prefill {
                     session_state.composer.set_text(&text);
                 }
@@ -376,9 +334,6 @@ fn rewound(
             if state.active_id == session {
                 state.drag_selection = None;
                 state.screen_selection = None;
-            }
-            if let Some(session_state) = state.sessions.get_mut(session) {
-                session_state.title = title;
             }
             state.set_toast(t!("app.rewound"), ToastKind::Success);
         }
