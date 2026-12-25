@@ -1,8 +1,6 @@
 "tasks.header" = "Tasks (%{count})"
 "tasks.header_more" = "Tasks (%{count}) +%{hidden}"
 "tasks.output_empty" = "(no output yet)"
-"tasks.output_box_title" = "Task Output"
-"tasks.output_duration" = "duration %{duration}"
 "tasks.output_command_title" = "Command"
 "tasks.output_body_title" = "Output"
 "approval.run_command" = "Run this command?"

@@ -5,7 +5,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::footer::FooterRenderSpec;
+use super::footer::{FooterRenderSpec, dock_rows};
 use crate::{
     tasks::{
         child_actions::{can_cancel, can_resume},
@@ -20,6 +20,7 @@ use crate::{
 };
 
 const MAX_DETAIL_ROWS: usize = 2;
+const SCROLLBAR_WIDTH: usize = 1;
 
 pub struct FooterActionHit {
     pub start: u16,
@@ -45,7 +46,9 @@ pub(super) fn append_focused_footer(
         .selection
         .checked_sub(spec.tasks.len())
         .and_then(|index| spec.children.get(index));
-    let detail = selection_detail(selected_task, selected_child).unwrap_or_default();
+    let detail = dock_rows(spec.tasks, spec.children)
+        .nth(spec.footer.selection)
+        .map_or_default(|row| row.text_the_row_cannot_show(row_width(spec.width)));
     visible.extend(
         fit_detail(&detail, detail_width(spec.width), shown_detail_rows)
             .into_iter()
@@ -82,14 +85,20 @@ pub(super) fn append_focused_footer(
 }
 
 pub(crate) fn detail_rows(tasks: &[TaskSummary], children: &[ChildSummary], width: usize) -> usize {
-    let width = detail_width(width);
-    tasks
-        .iter()
-        .map(|task| task.label.clone())
-        .chain(children.iter().map(child_detail))
-        .map(|detail| wrap_line(&detail, width).len().min(MAX_DETAIL_ROWS))
+    dock_rows(tasks, children)
+        .map(|row| row.text_the_row_cannot_show(row_width(width)))
+        .filter(|detail| !detail.is_empty())
+        .map(|detail| {
+            wrap_line(&detail, detail_width(width))
+                .len()
+                .min(MAX_DETAIL_ROWS)
+        })
         .max()
         .unwrap_or(0)
+}
+
+fn row_width(width: usize) -> usize {
+    width.saturating_sub(SCROLLBAR_WIDTH)
 }
 
 fn detail_width(width: usize) -> usize {
@@ -103,26 +112,6 @@ fn fit_detail(detail: &str, width: usize, rows: usize) -> Vec<String> {
         lines.push(truncate_ellipsis(&rest, width));
     }
     lines
-}
-
-fn selection_detail(task: Option<&TaskSummary>, child: Option<&ChildSummary>) -> Option<String> {
-    task.map(|task| task.label.clone())
-        .or_else(|| child.map(child_detail))
-}
-
-fn child_detail(child: &ChildSummary) -> String {
-    let attempt = if child.attempt > 1 {
-        format!(" #{}", child.attempt)
-    } else {
-        String::new()
-    };
-    let reason = child
-        .failure_reason
-        .as_deref()
-        .map(str::trim)
-        .filter(|reason| !reason.is_empty())
-        .map_or_default(|reason| format!(" — {reason}"));
-    format!("{}{attempt}  {}{reason}", child.agent, child.label)
 }
 
 fn footer_actions(task: Option<&TaskSummary>, child: Option<&ChildSummary>) -> Vec<FooterAction> {

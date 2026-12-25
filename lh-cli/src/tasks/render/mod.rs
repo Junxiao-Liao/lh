@@ -1,6 +1,7 @@
 mod focused_footer;
 mod footer;
 mod output;
+mod row;
 
 use lh_core::api::session::TaskState;
 
