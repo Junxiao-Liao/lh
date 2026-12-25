@@ -290,7 +290,7 @@ fn hub_badge(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
             let count = snapshot.extensions.len().to_string();
             tr_replace(super::strings::FORMAT_INSTALLED, &[("{count}", &count)])
         }
-        ConfigPageId::Diagnostics => tr(super::strings::STATE_DEBUG_RAW),
+        ConfigPageId::Diagnostics => tr(super::strings::STATE_STORAGE_AND_LOG),
     }
 }
 

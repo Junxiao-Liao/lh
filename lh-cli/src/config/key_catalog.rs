@@ -34,6 +34,10 @@ const CORE_CONFIG_KEYS: &[&str] = &[
     "deep_research.effort",
     "debug_log.max_bytes",
     "debug_log.max_files",
+    "storage.max_sessions_per_project",
+    "storage.max_session_age_days",
+    "storage.max_deep_research_runs_per_project",
+    "storage.max_project_bytes",
 ];
 
 pub fn build_config_keys(

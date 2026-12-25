@@ -214,6 +214,8 @@ fn handle_config_text_edit(
     key: Key,
     action: Option<Action>,
 ) -> Vec<Effect> {
+    surface.message = None;
+    surface.message_is_error = false;
     if matches!(key, Key::Esc) {
         surface.cancel();
         state.push_overlay(Overlay::Config(Box::new(surface)));
@@ -357,7 +359,9 @@ fn finish_config(
         }
         ConfigOutcome::Close => Vec::new(),
         ConfigOutcome::None => {
-            surface.message = None;
+            if surface.edit.is_none() {
+                surface.message = None;
+            }
             state.push_overlay(Overlay::Config(Box::new(surface)));
             Vec::new()
         }

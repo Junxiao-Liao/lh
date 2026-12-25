@@ -95,6 +95,14 @@ impl ConfigSurface {
     }
 }
 
-pub(super) fn is_numeric_key(key: &str) -> bool {
-    matches!(key, "debug_log.max_bytes" | "debug_log.max_files")
+pub(super) fn smallest_allowed_number(key: &str) -> Option<u64> {
+    match key {
+        "debug_log.max_files" => Some(0),
+        "debug_log.max_bytes"
+        | "storage.max_sessions_per_project"
+        | "storage.max_session_age_days"
+        | "storage.max_deep_research_runs_per_project"
+        | "storage.max_project_bytes" => Some(1),
+        _ => None,
+    }
 }

@@ -17,6 +17,8 @@ mod config_overlay;
 mod config_reload;
 #[path = "tui_core/config_split.rs"]
 mod config_split;
+#[path = "tui_core/config_storage_limits.rs"]
+mod config_storage_limits;
 #[path = "tui_core/fork_clone.rs"]
 mod fork_clone;
 #[path = "tui_core/keys.rs"]
