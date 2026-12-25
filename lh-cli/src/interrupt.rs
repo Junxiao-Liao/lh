@@ -1,4 +1,4 @@
-use std::{future::ready, pin::pin, sync::mpsc, thread};
+use std::{future::pending, sync::mpsc, thread};
 
 use tokio_util::sync::CancellationToken;
 
@@ -19,18 +19,17 @@ pub fn cancel_on_ctrl_c() -> CancellationToken {
 }
 
 async fn cancel_when_interrupted(cancel: &CancellationToken, listening: mpsc::Sender<()>) {
-    let mut interrupt = pin!(tokio::signal::ctrl_c());
-    let early = tokio::select! {
+    let report_listening = async {
+        let _ = listening.send(());
+        pending::<()>().await;
+    };
+    tokio::select! {
         biased;
-        result = &mut interrupt => Some(result),
-        () = ready(()) => None,
-    };
-    let _ = listening.send(());
-    let interrupted = match early {
-        Some(result) => result,
-        None => interrupt.await,
-    };
-    if interrupted.is_ok() {
-        cancel.cancel();
+        interrupted = tokio::signal::ctrl_c() => {
+            if interrupted.is_ok() {
+                cancel.cancel();
+            }
+        }
+        () = report_listening => {}
     }
 }
