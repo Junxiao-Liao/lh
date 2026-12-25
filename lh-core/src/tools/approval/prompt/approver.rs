@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use tokio_util::sync::CancellationToken;
 
 use crate::{entry_tree::EntryOrdinal, store::TimestampMs};
@@ -22,5 +24,9 @@ impl<'a> Approver<'a> {
         cancel: &CancellationToken,
     ) -> Decision {
         self.gate.authorize(action, call_entry, now, cancel).await
+    }
+
+    pub(crate) fn add_user_wait(&self, call_entry: EntryOrdinal, waited: Duration) {
+        self.gate.add_user_wait(call_entry, waited);
     }
 }

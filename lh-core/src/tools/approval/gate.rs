@@ -1,6 +1,8 @@
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use rust_i18n::t;
@@ -56,6 +58,7 @@ pub(crate) struct ApprovalGate {
     mode_override: Mutex<Option<ApprovalMode>>,
     last_mode: Mutex<ApprovalMode>,
     shell: ShellKind,
+    pub(super) user_waits: Mutex<BTreeMap<EntryOrdinal, Duration>>,
 }
 
 impl ApprovalGate {
@@ -80,6 +83,7 @@ impl ApprovalGate {
             mode_override: Mutex::new(None),
             last_mode: Mutex::new(ApprovalMode::Manual),
             shell: ShellKind::current(),
+            user_waits: Mutex::new(BTreeMap::new()),
         }
     }
 

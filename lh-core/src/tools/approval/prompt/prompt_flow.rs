@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
 
@@ -39,6 +41,7 @@ impl ApprovalGate {
             scopes,
             grant_key: grant_key.as_ref().ok(),
         };
+        let asked_at = Instant::now();
         let answer = tokio::select! {
             biased;
             _ = request.cancel.cancelled() => Err(crate::tools::approval::answerer::AnswerError::new(
@@ -46,6 +49,7 @@ impl ApprovalGate {
             )),
             answer = self.answerer.decide(&prompt, request.cancel) => answer,
         };
+        self.add_user_wait(request.call_entry, asked_at.elapsed());
         let Ok(answer) = answer else {
             return self
                 .deny(
@@ -83,6 +87,27 @@ impl ApprovalGate {
             }
             Answer::Forever(scope) => self.grant_forever(&request, grant_key, scopes, scope).await,
         }
+    }
+
+    pub(in crate::tools::approval) fn add_user_wait(
+        &self,
+        call_entry: EntryOrdinal,
+        waited: Duration,
+    ) {
+        *self
+            .user_waits
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(call_entry)
+            .or_default() += waited;
+    }
+
+    pub(crate) fn take_user_wait(&self, call_entry: EntryOrdinal) -> Duration {
+        self.user_waits
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&call_entry)
+            .unwrap_or_default()
     }
 
     async fn grant_forever(

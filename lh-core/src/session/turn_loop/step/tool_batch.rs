@@ -66,7 +66,9 @@ pub(super) async fn execute_tool_batch(
         )
         .await?;
         let result_ts = now();
-        let tool_duration_ms = result_ts.0.saturating_sub(tool_start.0).max(0) as u64;
+        let waited_ms = engine.approval.take_user_wait(entry.ordinal).as_millis() as u64;
+        let elapsed_ms = result_ts.0.saturating_sub(tool_start.0).max(0) as u64;
+        let tool_duration_ms = elapsed_ms.saturating_sub(waited_ms);
         emit_tool_result(
             engine,
             &result,
