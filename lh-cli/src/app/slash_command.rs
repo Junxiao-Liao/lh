@@ -92,6 +92,16 @@ pub(super) fn execute_command_with_typed(
 
 fn execute_session_command(state: &mut AppState, command: &str, args: &str) -> Vec<Effect> {
     let session = state.active_id.clone();
+    let is_read_only = state
+        .active_session()
+        .is_some_and(|session| session.read_only);
+    if is_read_only && matches!(command, "plan" | "context" | "compact") {
+        state.set_toast(
+            t!("app.read_only_command", command = command),
+            ToastKind::Warning,
+        );
+        return Vec::new();
+    }
     match command {
         "tree" => {
             if state
@@ -110,16 +120,7 @@ fn execute_session_command(state: &mut AppState, command: &str, args: &str) -> V
             }
             vec![Effect::ForkSession { session }]
         }
-        "plan" => {
-            if state
-                .active_session()
-                .is_some_and(|session| session.read_only)
-            {
-                state.set_toast(t!("app.plan_read_only"), ToastKind::Warning);
-                return Vec::new();
-            }
-            vec![Effect::LoadPlan { session }]
-        }
+        "plan" => vec![Effect::LoadPlan { session }],
         "btw" => {
             if args.trim().is_empty() {
                 state.set_toast(t!(crate::btw::EMPTY_QUESTION), ToastKind::Warning);

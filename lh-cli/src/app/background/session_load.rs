@@ -161,7 +161,7 @@ pub fn spawn_request_compaction(handles: &Handles, session: String, instructions
                     .await
                     .map_err(|error| error.to_string())
             }
-            None => Err(rust_i18n::t!("app.no_active_session_yet").to_string()),
+            None => Err(rust_i18n::t!("app.no_active_session_yet_send").to_string()),
         };
         let _ = tx.send(EngineMessage::CompactionRequested { session, result });
     });
