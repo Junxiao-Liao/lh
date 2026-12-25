@@ -4,6 +4,8 @@
 mod commands;
 #[path = "acp/interop.rs"]
 mod interop;
+#[path = "acp/masked_output.rs"]
+mod masked_output;
 #[path = "acp/models.rs"]
 mod models;
 #[path = "acp/native_delegation.rs"]

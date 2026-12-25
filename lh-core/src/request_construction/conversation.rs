@@ -56,11 +56,9 @@ pub(crate) async fn conversation_messages(
                 if call_ids.remove(&result.call_id).is_none() {
                     return Err(RequestConstructionError::InvalidTranscript { ordinal });
                 }
-                let text = if mask.contains(&result.call_id) {
-                    mask.masked_text(&result)
-                } else {
-                    render_tool_result(&result)
-                };
+                let text = mask
+                    .masked_text(&result)
+                    .unwrap_or_else(|| render_tool_result(&result));
                 ModelMessage::ToolResult {
                     call_id: result.call_id.clone(),
                     text,
