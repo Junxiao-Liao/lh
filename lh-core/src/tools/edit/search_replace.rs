@@ -1,6 +1,13 @@
 use rust_i18n::t;
 
-use super::{exact::Replacement, strings::EDIT_BLOCK_PARSE};
+use super::{
+    exact::Replacement,
+    strings::{
+        EDIT_BLOCK_MARKER_IN_REPLACE, EDIT_BLOCK_MARKER_IN_SEARCH, EDIT_BLOCK_NONE_FOUND,
+        EDIT_BLOCK_PARSE, EDIT_BLOCK_SEARCH_EMPTY, EDIT_BLOCK_SEARCH_EXPECTED,
+        EDIT_BLOCK_WITHOUT_REPLACE_MARKER, EDIT_BLOCK_WITHOUT_SEPARATOR,
+    },
+};
 
 const SEARCH_MARKER: &str = "<<<<<<< SEARCH";
 const SEPARATOR: &str = "=======";
@@ -31,7 +38,7 @@ pub(super) fn parse_blocks(blocks: &str) -> Result<Vec<Replacement>, BlockError>
             continue;
         }
         if line != SEARCH_MARKER {
-            return Err(error(index + 1, "expected <<<<<<< SEARCH"));
+            return Err(error(index + 1, EDIT_BLOCK_SEARCH_EXPECTED));
         }
         let mut old = Vec::new();
         let mut separated = false;
@@ -41,15 +48,12 @@ pub(super) fn parse_blocks(blocks: &str) -> Result<Vec<Replacement>, BlockError>
                 break;
             }
             if inner == SEARCH_MARKER || inner == REPLACE_MARKER {
-                return Err(error(
-                    inner_index + 1,
-                    "unexpected marker inside SEARCH content",
-                ));
+                return Err(error(inner_index + 1, EDIT_BLOCK_MARKER_IN_SEARCH));
             }
             old.push(inner);
         }
         if !separated {
-            return Err(error(index + 1, "SEARCH block has no ======= separator"));
+            return Err(error(index + 1, EDIT_BLOCK_WITHOUT_SEPARATOR));
         }
         let mut new = Vec::new();
         let mut closed = false;
@@ -59,21 +63,15 @@ pub(super) fn parse_blocks(blocks: &str) -> Result<Vec<Replacement>, BlockError>
                 break;
             }
             if inner == SEARCH_MARKER || inner == SEPARATOR {
-                return Err(error(
-                    inner_index + 1,
-                    "unexpected marker inside REPLACE content",
-                ));
+                return Err(error(inner_index + 1, EDIT_BLOCK_MARKER_IN_REPLACE));
             }
             new.push(inner);
         }
         if !closed {
-            return Err(error(
-                index + 1,
-                "REPLACE block has no >>>>>>> REPLACE marker",
-            ));
+            return Err(error(index + 1, EDIT_BLOCK_WITHOUT_REPLACE_MARKER));
         }
         if old.is_empty() {
-            return Err(error(index + 1, "SEARCH content must not be empty"));
+            return Err(error(index + 1, EDIT_BLOCK_SEARCH_EMPTY));
         }
         replacements.push(Replacement {
             old_text: format!("{}\n", old.join("\n")),
@@ -85,7 +83,7 @@ pub(super) fn parse_blocks(blocks: &str) -> Result<Vec<Replacement>, BlockError>
         });
     }
     if replacements.is_empty() {
-        return Err(error(1, "no SEARCH/REPLACE blocks found"));
+        return Err(error(1, EDIT_BLOCK_NONE_FOUND));
     }
     Ok(replacements)
 }
@@ -93,6 +91,6 @@ pub(super) fn parse_blocks(blocks: &str) -> Result<Vec<Replacement>, BlockError>
 fn error(line: usize, detail: &str) -> BlockError {
     BlockError {
         line,
-        detail: detail.to_owned(),
+        detail: t!(detail).to_string(),
     }
 }

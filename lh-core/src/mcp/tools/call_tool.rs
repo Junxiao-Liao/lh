@@ -9,7 +9,7 @@ use crate::{
     mcp::{
         error::McpError,
         manager::{McpCallContext, McpClientManager},
-        strings::INVALID_ARGUMENTS,
+        strings::{CALL_ARGUMENTS_NOT_OBJECT, INVALID_ARGUMENTS, SERVER_NOT_TEXT, TOOL_NOT_TEXT},
         types::McpToolCallResult,
     },
     provider::ToolCall,
@@ -141,7 +141,7 @@ fn parse_call_arguments(call: &ToolCall) -> Result<(String, String, Json), Box<T
             t!(
                 INVALID_ARGUMENTS,
                 tool = "mcp_call",
-                error = "server must be a non-empty string"
+                error = t!(SERVER_NOT_TEXT)
             )
             .to_string(),
         )));
@@ -156,7 +156,7 @@ fn parse_call_arguments(call: &ToolCall) -> Result<(String, String, Json), Box<T
             t!(
                 INVALID_ARGUMENTS,
                 tool = "mcp_call",
-                error = "tool must be a non-empty string"
+                error = t!(TOOL_NOT_TEXT)
             )
             .to_string(),
         )));
@@ -167,7 +167,7 @@ fn parse_call_arguments(call: &ToolCall) -> Result<(String, String, Json), Box<T
             t!(
                 INVALID_ARGUMENTS,
                 tool = "mcp_call",
-                error = "arguments must be a JSON object"
+                error = t!(CALL_ARGUMENTS_NOT_OBJECT)
             )
             .to_string(),
         )));

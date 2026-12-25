@@ -2,7 +2,14 @@ use rust_i18n::t;
 
 use super::{
     exact::{FreshSpan, fresh_span, span_label},
-    strings::{EDIT_DIFF_AMBIGUOUS, EDIT_DIFF_CONTEXT, EDIT_DIFF_PARSE, EDIT_NO_CHANGE},
+    strings::{
+        EDIT_DIFF_AMBIGUOUS, EDIT_DIFF_CONTEXT, EDIT_DIFF_HEADER_OR_HUNK_EXPECTED,
+        EDIT_DIFF_HEADER_WITHOUT_PAIR, EDIT_DIFF_HUNK_HEADER_MALFORMED,
+        EDIT_DIFF_HUNK_HEADER_WITHOUT_RANGE, EDIT_DIFF_HUNK_OUTSIDE_SECTION,
+        EDIT_DIFF_HUNK_START_NOT_A_NUMBER, EDIT_DIFF_LINE_EXPECTED,
+        EDIT_DIFF_NEW_FILE_HEADER_EXPECTED, EDIT_DIFF_PARSE, EDIT_DIFF_SECTION_WITHOUT_HUNKS,
+        EDIT_DIFF_WITHOUT_SECTIONS, EDIT_NO_CHANGE,
+    },
 };
 use crate::tools::files::lines;
 
@@ -75,10 +82,10 @@ pub(super) fn parse(diff: &str) -> Result<Vec<FilePatch>, PatchError> {
             let new_line = diff
                 .lines()
                 .nth(index + 1)
-                .ok_or_else(|| parse_error(number, "--- header has no +++ pair"))?;
+                .ok_or_else(|| parse_error(number, EDIT_DIFF_HEADER_WITHOUT_PAIR))?;
             let new_path = new_line
                 .strip_prefix("+++ ")
-                .ok_or_else(|| parse_error(number + 1, "expected a +++ header"))?;
+                .ok_or_else(|| parse_error(number + 1, EDIT_DIFF_NEW_FILE_HEADER_EXPECTED))?;
             let old_path = old_path.trim();
             let new_path = new_path.trim();
             current = Some(FilePatch {
@@ -99,7 +106,7 @@ pub(super) fn parse(diff: &str) -> Result<Vec<FilePatch>, PatchError> {
         if let Some(header) = line.strip_prefix("@@") {
             flush_hunk(&mut hunk, &mut current, number)?;
             if current.is_none() {
-                return Err(parse_error(number, "hunk outside a file section"));
+                return Err(parse_error(number, EDIT_DIFF_HUNK_OUTSIDE_SECTION));
             }
             hunk = Some(parse_hunk_header(header, number)?);
             continue;
@@ -119,23 +126,23 @@ pub(super) fn parse(diff: &str) -> Result<Vec<FilePatch>, PatchError> {
                 active.old_lines.push(String::new());
                 active.new_lines.push(String::new());
             } else {
-                return Err(parse_error(number, "expected a context, - or + diff line"));
+                return Err(parse_error(number, EDIT_DIFF_LINE_EXPECTED));
             }
             continue;
         }
         if line.trim().is_empty() {
             continue;
         }
-        return Err(parse_error(number, "expected a --- header or a hunk"));
+        return Err(parse_error(number, EDIT_DIFF_HEADER_OR_HUNK_EXPECTED));
     }
     flush_hunk(&mut hunk, &mut current, diff.lines().count())?;
     files.extend(current);
     if files.is_empty() {
-        return Err(parse_error(1, "the diff has no file sections"));
+        return Err(parse_error(1, EDIT_DIFF_WITHOUT_SECTIONS));
     }
     for file in &files {
         if file.hunks.is_empty() && !file.create && !file.delete {
-            return Err(parse_error(1, "a file section has no hunks"));
+            return Err(parse_error(1, EDIT_DIFF_SECTION_WITHOUT_HUNKS));
         }
     }
     Ok(files)
@@ -242,7 +249,7 @@ fn flush_hunk(
     if let Some(active) = hunk.take() {
         let file = current
             .as_mut()
-            .ok_or_else(|| parse_error(number, "hunk outside a file section"))?;
+            .ok_or_else(|| parse_error(number, EDIT_DIFF_HUNK_OUTSIDE_SECTION))?;
         file.hunks.push(active);
     }
     Ok(())
@@ -252,18 +259,18 @@ fn parse_hunk_header(header: &str, number: usize) -> Result<Hunk, PatchError> {
     let header = header
         .split("@@")
         .next()
-        .ok_or_else(|| parse_error(number, "malformed hunk header"))?;
+        .ok_or_else(|| parse_error(number, EDIT_DIFF_HUNK_HEADER_MALFORMED))?;
     let old = header
         .split_whitespace()
         .find(|part| part.starts_with('-'))
-        .ok_or_else(|| parse_error(number, "hunk header has no - range"))?;
+        .ok_or_else(|| parse_error(number, EDIT_DIFF_HUNK_HEADER_WITHOUT_RANGE))?;
     let start = old
         .trim_start_matches('-')
         .split(',')
         .next()
         .unwrap_or("0")
         .parse::<usize>()
-        .map_err(|_| parse_error(number, "hunk start is not a line number"))?;
+        .map_err(|_| parse_error(number, EDIT_DIFF_HUNK_START_NOT_A_NUMBER))?;
     Ok(Hunk {
         old_start: start,
         old_lines: Vec::new(),
@@ -281,6 +288,6 @@ fn strip_prefix(path: &str) -> String {
 fn parse_error(line: usize, detail: &str) -> PatchError {
     PatchError::Parse {
         line,
-        detail: detail.to_owned(),
+        detail: t!(detail).to_string(),
     }
 }

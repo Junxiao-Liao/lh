@@ -22,7 +22,8 @@ pub(crate) fn plan_starter_scaffold(
         ));
     }
     let version = empty_default(spec.version.trim(), "0.1.0");
-    let description = empty_default(spec.description.trim(), "Custom lh extension");
+    let default_description = t!(crate::extensions::strings::SCAFFOLD_DESCRIPTION);
+    let description = empty_default(spec.description.trim(), &default_description);
     let mut primitives = Vec::new();
     for primitive in &spec.primitives {
         let value = primitive.trim();

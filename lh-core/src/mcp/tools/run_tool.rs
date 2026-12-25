@@ -9,7 +9,7 @@ use crate::{
     mcp::{
         manager::{McpCallContext, McpClientManager},
         sandbox_lua::{DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, run_mcp_lua},
-        strings::INVALID_ARGUMENTS,
+        strings::{INVALID_ARGUMENTS, SCRIPT_NOT_TEXT},
     },
     provider::ToolCall,
     tools::{Tool, ToolCallContext, ToolResult},
@@ -76,7 +76,7 @@ impl Tool for McpRunTool {
                 t!(
                     INVALID_ARGUMENTS,
                     tool = "mcp_run",
-                    error = "script must be a non-empty string"
+                    error = t!(SCRIPT_NOT_TEXT)
                 )
                 .to_string(),
             );

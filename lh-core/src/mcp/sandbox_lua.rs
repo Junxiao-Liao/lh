@@ -17,7 +17,7 @@ use super::{
     catalog::DEFAULT_SEARCH_LIMIT,
     error::McpError,
     manager::{McpCallContext, McpClientManager, McpToolSearch},
-    strings::{LUA_OUTPUT_TRUNCATED, UNAVAILABLE},
+    strings::{LUA_ARGUMENTS_NOT_TABLE, LUA_OUTPUT_TRUNCATED, UNAVAILABLE},
 };
 
 pub(crate) const MCP_LUA_MEMORY_LIMIT: usize = 4 * 1024 * 1024;
@@ -289,7 +289,7 @@ fn build_mcp_call_fn(
                     return Err(mlua::Error::RuntimeError(
                         McpError::LuaInvalidArgs {
                             function: "call".to_owned(),
-                            detail: "arguments must be a table/object".to_owned(),
+                            detail: t!(LUA_ARGUMENTS_NOT_TABLE).to_string(),
                         }
                         .to_string(),
                     ));

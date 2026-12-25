@@ -21,7 +21,7 @@ use crate::tools::ProcessTree;
 use super::{
     error::McpError,
     protocol::{MAX_MESSAGE_BYTES, McpTransport, answered_request, extract_jsonrpc_result},
-    strings::SERVER_PROCESS_ENDED,
+    strings::{SERVER_PROCESS_ENDED, STDIN_UNAVAILABLE, STDOUT_UNAVAILABLE},
     types::McpServerConfig,
 };
 
@@ -82,13 +82,13 @@ impl StdioMcpTransport {
             .take_stdin()
             .ok_or_else(|| McpError::ConnectFailed {
                 name: config.name.clone(),
-                detail: "stdin pipe unavailable".to_owned(),
+                detail: t!(STDIN_UNAVAILABLE).to_string(),
             })?;
         let stdout = processes
             .take_stdout()
             .ok_or_else(|| McpError::ConnectFailed {
                 name: config.name.clone(),
-                detail: "stdout pipe unavailable".to_owned(),
+                detail: t!(STDOUT_UNAVAILABLE).to_string(),
             })?;
         if let Some(stderr) = processes.take_stderr() {
             spawn_stderr_drain(stderr);

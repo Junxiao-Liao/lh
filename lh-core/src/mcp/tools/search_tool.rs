@@ -9,7 +9,9 @@ use crate::{
     mcp::{
         catalog::{DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT},
         manager::{McpCallContext, McpClientManager, McpToolSearch},
-        strings::{INVALID_ARGUMENTS, TOOL_LIST_EMPTY, UNAVAILABLE_SERVERS},
+        strings::{
+            INVALID_ARGUMENTS, NAMES_NOT_LIST, NAMES_NOT_TEXT, TOOL_LIST_EMPTY, UNAVAILABLE_SERVERS,
+        },
         types::{McpSearchResults, list_unavailable_servers},
     },
     provider::ToolCall,
@@ -88,7 +90,7 @@ impl Tool for McpSearchTool {
                             t!(
                                 INVALID_ARGUMENTS,
                                 tool = "mcp_search",
-                                error = "names must contain only strings"
+                                error = t!(NAMES_NOT_TEXT)
                             )
                             .to_string(),
                         );
@@ -103,7 +105,7 @@ impl Tool for McpSearchTool {
                     t!(
                         INVALID_ARGUMENTS,
                         tool = "mcp_search",
-                        error = "names must be an array of strings"
+                        error = t!(NAMES_NOT_LIST)
                     )
                     .to_string(),
                 );

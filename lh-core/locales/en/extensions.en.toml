@@ -107,6 +107,7 @@
 "extensions.register_tool_enabled_when_key" = "register_tool enabled_when names undeclared config key %{key}"
 "extensions.unknown_event" = "unknown event %{hook}"
 "extensions.no_handler" = "no handler is registered for %{event}"
+"extensions.scaffold_description" = "Custom lh extension"
 "extensions.scaffold_invalid_kind" = "starter extension kind must be tool, command, or hook, got %{kind}"
 "extensions.scaffold_unknown_primitive" = "unknown extension primitive %{value}"
 "extensions.validation_id_empty" = "id must not be empty"

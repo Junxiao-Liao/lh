@@ -159,8 +159,8 @@ impl StarterExtensionSpec {
         Self {
             name: name.into(),
             kind: "tool".to_owned(),
-            version: "0.1.0".to_owned(),
-            description: "Custom lh extension".to_owned(),
+            version: String::new(),
+            description: String::new(),
             primitives: Vec::new(),
         }
     }

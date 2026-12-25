@@ -11,7 +11,10 @@ use crate::{
 use super::{
     error::McpError,
     orm::McpServerRow,
-    strings::{STORE_DELETE, STORE_READ, STORE_WRITE},
+    strings::{
+        FIELD_ITEMS_NOT_TEXT, FIELD_NOT_LIST, FIELD_NOT_TEXT, FIELD_NOT_TEXT_MAP,
+        SERVER_NOT_OBJECT, SERVERS_NOT_OBJECT, STORE_DELETE, STORE_READ, STORE_WRITE,
+    },
     types::{
         INHERITED_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, bounded_idle_timeout_secs,
         validate_server_name,
@@ -333,14 +336,14 @@ pub fn parse_mcp_json_servers(
         .and_then(Json::as_object)
         .ok_or_else(|| McpError::InvalidField {
             field: "mcpServers".to_owned(),
-            detail: "expected an object map of server definitions".to_owned(),
+            detail: t!(SERVERS_NOT_OBJECT).to_string(),
         })?;
     let mut configs = Vec::with_capacity(servers_obj.len());
     for (name, value) in servers_obj {
         validate_server_name(name)?;
         let obj = value.as_object().ok_or_else(|| McpError::InvalidField {
             field: name.clone(),
-            detail: "expected an object".to_owned(),
+            detail: t!(SERVER_NOT_OBJECT).to_string(),
         })?;
         let explicit_transport = obj
             .get("type")
@@ -415,13 +418,13 @@ fn read_string_array(value: Option<&Json>, server: &str) -> Result<Vec<String>, 
     };
     let array = value.as_array().ok_or_else(|| McpError::InvalidField {
         field: format!("{server}.args"),
-        detail: "expected an array of strings".to_owned(),
+        detail: t!(FIELD_NOT_LIST).to_string(),
     })?;
     let mut out = Vec::with_capacity(array.len());
     for item in array {
         let text = item.as_str().ok_or_else(|| McpError::InvalidField {
             field: format!("{server}.args"),
-            detail: "expected strings".to_owned(),
+            detail: t!(FIELD_ITEMS_NOT_TEXT).to_string(),
         })?;
         out.push(text.to_owned());
     }
@@ -437,13 +440,13 @@ fn read_string_map(
     };
     let obj = value.as_object().ok_or_else(|| McpError::InvalidField {
         field: server.to_owned(),
-        detail: "expected an object of string values".to_owned(),
+        detail: t!(FIELD_NOT_TEXT_MAP).to_string(),
     })?;
     let mut out = BTreeMap::new();
     for (key, item) in obj {
         let text = item.as_str().ok_or_else(|| McpError::InvalidField {
             field: format!("{server}.{key}"),
-            detail: "expected a string value".to_owned(),
+            detail: t!(FIELD_NOT_TEXT).to_string(),
         })?;
         out.insert(key.clone(), text.to_owned());
     }

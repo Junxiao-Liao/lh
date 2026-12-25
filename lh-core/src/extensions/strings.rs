@@ -135,6 +135,7 @@ pub(super) const REGISTER_TOOL_ENABLED_WHEN_TYPE: &str =
 pub(super) const REGISTER_TOOL_ENABLED_WHEN_KEY: &str = "extensions.register_tool_enabled_when_key";
 pub(super) const UNKNOWN_EVENT: &str = "extensions.unknown_event";
 pub(super) const NO_HANDLER: &str = "extensions.no_handler";
+pub(super) const SCAFFOLD_DESCRIPTION: &str = "extensions.scaffold_description";
 pub(super) const SCAFFOLD_INVALID_KIND: &str = "extensions.scaffold_invalid_kind";
 pub(super) const SCAFFOLD_UNKNOWN_PRIMITIVE: &str = "extensions.scaffold_unknown_primitive";
 pub(super) const VALIDATION_ID_EMPTY: &str = "extensions.validation_id_empty";

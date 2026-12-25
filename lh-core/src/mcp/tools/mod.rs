@@ -11,7 +11,7 @@ use crate::{
     configuration::{SharedConfiguration, extension_config_key_name},
     extension_trust::{FailClosedTrust, TrustDecider},
     mcp::{
-        strings::INVALID_ARGUMENTS,
+        strings::{ARGUMENTS_NOT_OBJECT, INVALID_ARGUMENTS},
         types::{
             DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_MAX_SUB_CALLS, MAX_IDLE_TIMEOUT_SECS,
             MAX_SUB_CALLS_LIMIT, MIN_IDLE_TIMEOUT_SECS,
@@ -61,7 +61,7 @@ pub(super) fn parse_object_with_allowed_keys(
         return Err(t!(
             INVALID_ARGUMENTS,
             tool = tool_name,
-            error = "expected a JSON object"
+            error = t!(ARGUMENTS_NOT_OBJECT)
         )
         .to_string());
     };

@@ -1,3 +1,15 @@
+use rust_i18n::t;
+
+use crate::tools::edit::strings::{
+    HASHLINE_ANCHOR_EXPECTED, HASHLINE_BEGIN_EXPECTED, HASHLINE_CUT_WITH_PAYLOAD,
+    HASHLINE_DUPLICATE_SECTION, HASHLINE_END_EXPECTED, HASHLINE_LINE_NUMBER_EXPECTED,
+    HASHLINE_LINE_NUMBER_TOO_LARGE, HASHLINE_MINUS_ROWS, HASHLINE_OPERATION_EXPECTED,
+    HASHLINE_OPERATION_OR_HEADER_EXPECTED, HASHLINE_OPERATION_OUTSIDE_SECTION,
+    HASHLINE_PUT_WITHOUT_COLON, HASHLINE_RANGE_INVERTED, HASHLINE_RANGE_TOO_LONG,
+    HASHLINE_SECTION_HEADER_EXPECTED, HASHLINE_SECTION_PATH_EMPTY,
+    HASHLINE_SECTION_WITHOUT_OPERATIONS, HASHLINE_WITHOUT_SECTIONS,
+};
+
 const MAX_RANGE: u64 = 100_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,7 +58,7 @@ pub(crate) fn parse(input: &str) -> Result<Patch, ParseError> {
     let mut current: Option<Section> = None;
     let mut pending: Option<PendingOp> = None;
     if lines.first().map(|line| line.trim()) != Some("*** Begin Patch") {
-        return Err(error(1, "expected *** Begin Patch"));
+        return Err(error(1, HASHLINE_BEGIN_EXPECTED));
     }
     index += 1;
     while let Some(&line) = lines.get(index) {
@@ -71,7 +83,7 @@ pub(crate) fn parse(input: &str) -> Result<Patch, ParseError> {
                 index += 1;
                 continue;
             }
-            return Err(error(index + 1, "expected a [path#TAG] section header"));
+            return Err(error(index + 1, HASHLINE_SECTION_HEADER_EXPECTED));
         }
         if trimmed.starts_with("PUT ") || trimmed.starts_with("CUT ") {
             flush(&mut pending, &mut current, index)?;
@@ -81,10 +93,7 @@ pub(crate) fn parse(input: &str) -> Result<Patch, ParseError> {
         }
         if let Some(op) = pending.as_mut() {
             if line.starts_with('-') {
-                return Err(error(
-                    index + 1,
-                    "diff-style - rows are not hashline payload; use + lines",
-                ));
+                return Err(error(index + 1, HASHLINE_MINUS_ROWS));
             }
             let payload = line.strip_prefix('+').unwrap_or(line);
             op.body.push(payload.to_owned());
@@ -95,9 +104,9 @@ pub(crate) fn parse(input: &str) -> Result<Patch, ParseError> {
             index += 1;
             continue;
         }
-        return Err(error(index + 1, "expected PUT, CUT or a section header"));
+        return Err(error(index + 1, HASHLINE_OPERATION_OR_HEADER_EXPECTED));
     }
-    Err(error(lines.len(), "expected *** End Patch"))
+    Err(error(lines.len(), HASHLINE_END_EXPECTED))
 }
 
 struct PendingOp {
@@ -122,7 +131,7 @@ fn flush(
     };
     let section = current
         .as_mut()
-        .ok_or_else(|| error(index + 1, "operation outside a section"))?;
+        .ok_or_else(|| error(index + 1, HASHLINE_OPERATION_OUTSIDE_SECTION))?;
     let op = match op.kind {
         PendingKind::Replace { start, end } => {
             if op.body.is_empty() {
@@ -145,7 +154,7 @@ fn flush(
         },
         PendingKind::Delete { start, end } => {
             if !op.body.is_empty() {
-                return Err(error(index + 1, "CUT takes no payload lines"));
+                return Err(error(index + 1, HASHLINE_CUT_WITH_PAYLOAD));
             }
             Op::Delete { start, end }
         }
@@ -156,15 +165,15 @@ fn flush(
 
 fn finish(sections: Vec<Section>, index: usize) -> Result<Patch, ParseError> {
     if sections.is_empty() {
-        return Err(error(index + 1, "the patch has no file sections"));
+        return Err(error(index + 1, HASHLINE_WITHOUT_SECTIONS));
     }
     let mut paths: Vec<&str> = Vec::new();
     for section in &sections {
         if section.ops.is_empty() {
-            return Err(error(index + 1, "a section has no operations"));
+            return Err(error(index + 1, HASHLINE_SECTION_WITHOUT_OPERATIONS));
         }
         if paths.contains(&section.path.as_str()) {
-            return Err(error(index + 1, "duplicate file section"));
+            return Err(error(index + 1, HASHLINE_DUPLICATE_SECTION));
         }
         paths.push(&section.path);
     }
@@ -173,7 +182,7 @@ fn finish(sections: Vec<Section>, index: usize) -> Result<Patch, ParseError> {
 
 fn parse_header(header: &str, index: usize) -> Result<Section, ParseError> {
     if header.is_empty() {
-        return Err(error(index + 1, "empty section path"));
+        return Err(error(index + 1, HASHLINE_SECTION_PATH_EMPTY));
     }
     let (path, tag) = match header.rsplit_once('#') {
         Some((path, suffix))
@@ -184,7 +193,7 @@ fn parse_header(header: &str, index: usize) -> Result<Section, ParseError> {
         _ => (header, None),
     };
     if path.is_empty() {
-        return Err(error(index + 1, "empty section path"));
+        return Err(error(index + 1, HASHLINE_SECTION_PATH_EMPTY));
     }
     Ok(Section {
         path: path.to_owned(),
@@ -196,7 +205,7 @@ fn parse_header(header: &str, index: usize) -> Result<Section, ParseError> {
 fn parse_op(text: &str, index: usize) -> Result<PendingOp, ParseError> {
     let (verb, rest) = text
         .split_once(' ')
-        .ok_or_else(|| error(index + 1, "expected PUT or CUT with an anchor"))?;
+        .ok_or_else(|| error(index + 1, HASHLINE_ANCHOR_EXPECTED))?;
     let rest = rest.trim();
     match verb {
         "CUT" => {
@@ -209,7 +218,7 @@ fn parse_op(text: &str, index: usize) -> Result<PendingOp, ParseError> {
         "PUT" => {
             let anchor = rest
                 .strip_suffix(':')
-                .ok_or_else(|| error(index + 1, "PUT needs a trailing colon before its payload"))?;
+                .ok_or_else(|| error(index + 1, HASHLINE_PUT_WITHOUT_COLON))?;
             let anchor = anchor.trim();
             let kind = if let Some(number) = anchor.strip_prefix('<') {
                 PendingKind::InsertBefore {
@@ -233,7 +242,7 @@ fn parse_op(text: &str, index: usize) -> Result<PendingOp, ParseError> {
                 body: Vec::new(),
             })
         }
-        _ => Err(error(index + 1, "expected PUT or CUT")),
+        _ => Err(error(index + 1, HASHLINE_OPERATION_EXPECTED)),
     }
 }
 
@@ -248,25 +257,25 @@ fn parse_range(text: &str, index: usize) -> Result<(u64, u64), ParseError> {
     let start = parse_number(start, index)?;
     let end = parse_number(end, index)?;
     if end < start {
-        return Err(error(index + 1, "inverted line range"));
+        return Err(error(index + 1, HASHLINE_RANGE_INVERTED));
     }
     if end > MAX_RANGE {
-        return Err(error(index + 1, "line range over the 100000-line cap"));
+        return Err(error(index + 1, HASHLINE_RANGE_TOO_LONG));
     }
     Ok((start, end))
 }
 
 fn parse_number(text: &str, index: usize) -> Result<u64, ParseError> {
     if text.is_empty() || !text.chars().all(|c| c.is_ascii_digit()) || text.starts_with('0') {
-        return Err(error(index + 1, "expected a positive line number"));
+        return Err(error(index + 1, HASHLINE_LINE_NUMBER_EXPECTED));
     }
     text.parse::<u64>()
-        .map_err(|_| error(index + 1, "line number too large"))
+        .map_err(|_| error(index + 1, HASHLINE_LINE_NUMBER_TOO_LARGE))
 }
 
 fn error(line: usize, detail: &str) -> ParseError {
     ParseError {
         line,
-        detail: detail.to_owned(),
+        detail: t!(detail).to_string(),
     }
 }
