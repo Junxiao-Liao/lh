@@ -110,3 +110,19 @@ fn left_returns_to_the_list_of_pages_in_a_narrow_window() {
     assert!(pages.contains("Approvals"), "{pages}");
     assert!(!pages.contains("API format"), "{pages}");
 }
+
+#[test]
+fn a_model_without_effort_levels_is_shown_without_an_effort() {
+    let fixture = configured("screens-no-effort");
+    fixture.configure_key("model", "mock/m2");
+    fixture.configure_key("thinking", "0");
+    let mut pty = fixture.spawn_tui(120, 34);
+    wait_for(&mut pty, "Quick Start");
+    press(&mut pty, "/config\r");
+    let models = wait_for_screen(
+        &mut pty,
+        |s| s.contains("API format") && s.contains("mock/m2"),
+        "the models",
+    );
+    assert!(!models.contains("m2 ·"), "{models}");
+}

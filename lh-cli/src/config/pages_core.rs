@@ -12,7 +12,7 @@ use super::{
     strings,
 };
 use crate::{
-    models::{ModelSlot, format_effort, resolve_slot, short_model_name},
+    models::{ModelSlot, effort_label, resolve_slot, short_model_name},
     ui::{glyphs, tr, tr_replace},
 };
 
@@ -118,10 +118,10 @@ fn model_slot_item(snapshot: &ConfigSnapshot, slot: ModelSlot) -> ConfigItem {
     let value = resolved.model.as_ref().map_or_else(
         || tr(strings::STATE_UNSET),
         |model| {
-            format!(
-                "{model} · {}",
-                effort_name(snapshot, model, resolved.effort)
-            )
+            std::iter::once(model.clone())
+                .chain(effort_name(snapshot, model, resolved.effort))
+                .collect::<Vec<_>>()
+                .join(" · ")
         },
     );
     let tone = if resolved.inherited || resolved.model.is_none() {
@@ -186,23 +186,20 @@ fn build_approvals_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
         .collect()
 }
 
-fn effort_name(snapshot: &ConfigSnapshot, model_ref: &str, effort: f64) -> String {
+fn effort_name(snapshot: &ConfigSnapshot, model_ref: &str, effort: f64) -> Option<String> {
+    let thinking = ThinkingValue::new(effort)?;
     let levels = snapshot
         .model_levels
         .get(model_ref)
         .cloned()
         .unwrap_or_else(|| infer_thinking(model_ref, None).0);
-    if !levels.is_empty()
-        && let Some(thinking) = ThinkingValue::new(effort)
-    {
-        if thinking.is_off() {
-            return tr(strings::STATE_OFF);
-        }
-        if let Some(level) = select_level(thinking, &levels).and_then(|index| levels.get(index)) {
-            return level.clone();
-        }
+    if levels.is_empty() {
+        return (!thinking.is_off()).then(|| effort_label(effort).to_owned());
     }
-    format_effort(effort)
+    if thinking.is_off() {
+        return Some(tr(strings::STATE_OFF));
+    }
+    select_level(thinking, &levels).and_then(|index| levels.get(index).cloned())
 }
 
 fn find_row<'a>(snapshot: &'a ConfigSnapshot, key: &str) -> Option<&'a KeyRow> {
