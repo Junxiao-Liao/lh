@@ -51,7 +51,10 @@ pub fn handle_question_key(
     match key {
         Key::Tab if view.can_switch_question() => view.next_tab(),
         Key::BackTab if view.can_switch_question() => view.prev_tab(),
-        _ if view.is_editing_text() => return edit_text(view, key, action),
+        _ if view.is_editing_text() && ready => return edit_text(view, key, action),
+        Key::Char(_) | Key::Backspace if view.is_editing_text() => {
+            return QuestionInputOutcome::NotHandled;
+        }
         Key::Up => view.move_up(),
         Key::Down => view.move_down(),
         Key::Home => view.focus_boundary(false),

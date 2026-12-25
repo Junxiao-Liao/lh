@@ -7,7 +7,7 @@ use lh_e2e::pty::{
 };
 use serde_json::json;
 
-use super::{final_text, spawn_asking, tool_call};
+use super::{final_text, spawn_asking, tool_call, tool_messages};
 
 const QUESTION: &str = "Run this command?";
 
@@ -184,4 +184,46 @@ fn enter_in_the_task_list_opens_the_task_and_not_the_approval() {
     pty.write("\r").unwrap();
     wait_for(&mut pty, "Understood.");
     assert!(fixture.root.join("made.txt").exists());
+}
+
+#[test]
+fn typing_when_a_text_question_opens_does_not_answer_it() {
+    let fixture = TestFixture::new("question-typing");
+    let server = MockLlmServer::start(
+        vec![
+            tool_call(
+                "name",
+                "ask",
+                json!({ "questions": [{ "question": "Which name?" }] }),
+            ),
+            final_text("Named."),
+        ],
+        "ALLOW",
+    );
+    let mut pty = spawn_asking(&fixture, &server, "manual", (100, 30));
+    wait_for(&mut pty, "/model");
+    pty.write("name it\r").unwrap();
+    let opened = wait_for(&mut pty, "Which name?");
+    assert!(!opened.contains("enter submit"), "{opened}");
+    pty.write("also the docs").unwrap();
+    let typed = wait_for(&mut pty, "also the docs");
+    assert!(
+        line_containing(&typed, "also the docs")
+            .unwrap()
+            .starts_with('▶'),
+        "{typed}"
+    );
+    assert!(typed.contains("esc answer this"), "{typed}");
+    assert!(!typed.contains("● active"), "{typed}");
+    pty.write("\r").unwrap();
+    let ready = wait_for_screen(
+        &mut pty,
+        |text| text.contains("1 queued") && text.contains("enter submit"),
+        "the question can be answered once the typing stopped",
+    );
+    assert!(ready.contains("● active"), "{ready}");
+    pty.write("sky\r").unwrap();
+    wait_for(&mut pty, "Named.");
+    let answers = tool_messages(&server.recorded_json_requests()[1]);
+    assert!(answers[0].1.ends_with("sky"), "{answers:?}");
 }

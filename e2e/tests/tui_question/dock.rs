@@ -148,7 +148,7 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
     pty.write("custom staging rollout\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Enter the target release tag") && text.contains("Your Answer"),
+        |text| text.contains("Enter the target release tag") && text.contains("enter submit"),
         "freeform-only question dock opens in input mode",
     );
     pty.write("v1.2.3\r").unwrap();

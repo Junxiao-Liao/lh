@@ -85,6 +85,14 @@ impl QuestionView {
         !self.is_in_review() && !matches!(self.focus, QuestionFocus::Options)
     }
 
+    pub fn has_begun_text(&self) -> bool {
+        self.current_entry().is_some_and(|entry| match self.focus {
+            QuestionFocus::Options => false,
+            QuestionFocus::CustomAnswer => !entry.custom_editor.is_empty(),
+            QuestionFocus::Note => !entry.note_editor.is_empty(),
+        })
+    }
+
     pub fn can_switch_question(&self) -> bool {
         let answers_in_text_only = self.focus == QuestionFocus::CustomAnswer
             && self

@@ -27,6 +27,10 @@ impl UserRequest {
         matches!(self, Self::Question { view, .. } if view.is_editing_text())
     }
 
+    pub fn has_begun_text(&self) -> bool {
+        matches!(self, Self::Question { view, .. } if view.has_begun_text())
+    }
+
     pub fn decline(self) {
         match self {
             Self::Approval(view) => view.deny(),
@@ -67,6 +71,13 @@ impl UserRequests {
 
     pub fn is_empty(&self) -> bool {
         self.queue.is_empty()
+    }
+
+    pub fn turn_to_request(&mut self, now_ms: u64) {
+        self.draft_left = true;
+        if self.current().is_some_and(UserRequest::is_editing_text) {
+            self.answerable_at_ms = now_ms;
+        }
     }
 
     pub fn push(&mut self, request: UserRequest, now_ms: u64) {

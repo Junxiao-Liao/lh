@@ -289,7 +289,7 @@ impl AppState {
         let in_draft = has_draft && !self.user_requests.draft_left;
         Some(if in_draft || self.footer.focused {
             RequestFocus::Elsewhere
-        } else if request.is_editing_text() || self.user_requests.is_answerable(now_ms) {
+        } else if request.has_begun_text() || self.user_requests.is_answerable(now_ms) {
             RequestFocus::Ready
         } else {
             RequestFocus::JustOpened

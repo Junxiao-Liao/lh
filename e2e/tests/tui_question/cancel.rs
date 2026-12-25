@@ -120,6 +120,7 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
         |text| {
             text.contains("Provide deployment notes or pick a preset.")
                 && text.contains("Use default notes")
+                && text.contains("enter confirm")
         },
         "paste question dock renders options",
     );
