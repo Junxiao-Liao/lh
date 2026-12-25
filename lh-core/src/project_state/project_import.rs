@@ -55,7 +55,7 @@ pub(super) fn import_old_project_state(
 }
 
 fn is_pending(import: &Import) -> Result<bool, StateError> {
-    Ok(path_exists(&import.source)? && !path_exists(&import.destination)?)
+    Ok(import.source.exists() && !path_exists(&import.destination)?)
 }
 
 fn run_import(import: &Import) -> Result<(), StateError> {

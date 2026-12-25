@@ -147,3 +147,28 @@ fn failed_project_import_is_reported_and_retried_on_the_next_open() {
     let output = run_with_old_settings(&fixture);
     assert_old_settings_used(&fixture, &output);
 }
+
+#[cfg(unix)]
+#[test]
+fn project_with_an_old_directory_that_cannot_be_looked_into_still_opens() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let fixture = TestFixture::new("project-import-foreign");
+    let _server = start_mock(&fixture);
+    fixture.configure_model_blocking("mock/m1");
+    let old_directory = fixture.root.join(".agents");
+
+    fs::write(&old_directory, "not a directory").unwrap();
+    fixture.run_exec(&["--json", "open next to a file"]);
+    fs::remove_file(&old_directory).unwrap();
+
+    fs::create_dir(&old_directory).unwrap();
+    fs::set_permissions(&old_directory, fs::Permissions::from_mode(0o000)).unwrap();
+    let opened = run_with_old_settings(&fixture);
+    fs::set_permissions(&old_directory, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        opened.status.success(),
+        "stdout={}",
+        String::from_utf8_lossy(&opened.stdout)
+    );
+}
