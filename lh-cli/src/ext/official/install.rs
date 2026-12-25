@@ -14,8 +14,8 @@ use crate::{
     ext::{
         official_catalog::{OFFICIAL_EXTENSIONS, OfficialExtension},
         strings::{
-            ERROR_NO_PARENT, OFFICIAL_INSTALLED_ONE, OFFICIAL_INTERRUPTED, OFFICIAL_UNKNOWN,
-            PROGRESS_INSTALLED_OFFICIAL, PROGRESS_INSTALLED_OFFICIAL_ONE,
+            ERROR_NO_PARENT, OFFICIAL_INSTALL_INTERRUPTED, OFFICIAL_INSTALLED_ONE,
+            OFFICIAL_UNKNOWN, PROGRESS_INSTALLED_OFFICIAL, PROGRESS_INSTALLED_OFFICIAL_ONE,
             PROGRESS_INSTALLING_OFFICIAL, PROGRESS_INSTALLING_OFFICIAL_ONE, PROGRESS_OFFICIAL_ITEM,
         },
     },
@@ -35,7 +35,7 @@ pub fn install_official(
         }
     };
     fs::create_dir_all(&target_root).map_err(|error| error.to_string())?;
-    let selected: Vec<&OfficialExtension> = match name {
+    let mut selected: Vec<&OfficialExtension> = match name {
         None => OFFICIAL_EXTENSIONS.iter().collect(),
         Some(wanted) => {
             let Some(found) = OFFICIAL_EXTENSIONS.iter().find(|ext| ext.name == wanted) else {
@@ -69,8 +69,21 @@ pub fn install_official(
         );
     }
     let lines = install_selected_extensions(&selected, &target_root, styled, &status, cancel)?;
+    let is_complete = lines.len() == total;
     if scope == InstallScope::User {
-        record_user_install_state(home, &selected, name.is_none(), single_name, &status)?;
+        selected.truncate(lines.len());
+        record_user_install_state(
+            home,
+            &selected,
+            is_complete && name.is_none(),
+            single_name,
+            &status,
+        )?;
+    }
+    if !is_complete {
+        return Err(CommandFailure::Interrupted(
+            t!(OFFICIAL_INSTALL_INTERRUPTED).to_string(),
+        ));
     }
     if let Some(ext_name) = single_name {
         let done_label = t!(PROGRESS_INSTALLED_OFFICIAL_ONE, name = ext_name).to_string();
@@ -88,12 +101,12 @@ fn install_selected_extensions(
     styled: bool,
     status: &cli_ui::CliStatusBar,
     cancel: &CancellationToken,
-) -> Result<Vec<String>, CommandFailure> {
+) -> Result<Vec<String>, String> {
     let total = selected.len();
     let mut lines = Vec::new();
     for (index, extension) in selected.iter().enumerate() {
         if cancel.is_cancelled() {
-            return Err(official_interrupted());
+            break;
         }
         if total > 1 {
             let detail = t!(
@@ -113,7 +126,7 @@ fn install_selected_extensions(
                 t!(PROGRESS_INSTALLING_OFFICIAL).to_string()
             };
             status.finish_err(1, 1, &fail_label);
-            return Err(error.into());
+            return Err(error);
         }
         let line = t!(
             OFFICIAL_INSTALLED_ONE,
@@ -160,10 +173,6 @@ fn record_user_install_state(
         return Err(error);
     }
     Ok(())
-}
-
-pub(super) fn official_interrupted() -> CommandFailure {
-    CommandFailure::Interrupted(t!(OFFICIAL_INTERRUPTED).to_string())
 }
 
 fn remove_path_any(path: &Path) {

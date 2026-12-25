@@ -4,7 +4,7 @@ use std::{
     net::{TcpListener, TcpStream},
     path::Path,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use lh_e2e::pty::Pty;
@@ -14,7 +14,7 @@ use super::{UpdateFixture, assert_no_live_line, target_binary_name};
 const CTRL_C: &str = "\x03";
 #[cfg(target_os = "linux")]
 const SHELL_SETTLE_TIME: Duration = Duration::from_millis(200);
-const UNINSTALL_FILE_COUNT: usize = 40_000;
+const CROWDED_FILE_COUNT: usize = 40_000;
 const STALLED_ARCHIVE_BYTES: usize = 1_000_000;
 const CHUNK_BYTES: usize = 100_000;
 const SENT_CHUNKS: usize = 4;
@@ -214,17 +214,48 @@ fn ctrl_c_stops_an_official_sync_that_waits_for_another_lh() {
     press_ctrl_c_and_expect_a_clean_exit(&mut pty, "lh: cancelled");
 }
 
+fn create_crowded_directory(directory: &Path) {
+    fs::create_dir_all(directory).unwrap();
+    for index in 0..CROWDED_FILE_COUNT {
+        fs::File::create(directory.join(index.to_string())).unwrap();
+    }
+}
+
+fn wait_until_exists(path: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !path.exists() {
+        assert!(Instant::now() < deadline, "{} is missing", path.display());
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn ctrl_c_between_two_official_extensions_records_the_finished_ones() {
+    for (args, message) in [
+        (&["install", "official"][..], "run the command again"),
+        (&["ext", "sync", "--official"], "set up on the next start"),
+    ] {
+        let fixture = UpdateFixture::new("official-interrupt");
+        let extensions = fixture.roots().global_extensions_dir();
+        create_crowded_directory(&extensions.join("openai/crowded"));
+        let mut pty = fixture.spawn_in_terminal(120, args, &[]);
+        wait_until_exists(&extensions.join("openrouter/extension.toml"));
+
+        let screen = press_ctrl_c_and_expect_a_clean_exit(&mut pty, message);
+        assert!(!extensions.join("web_searcharvester").exists(), "{screen}");
+        let state = fs::read_to_string(fixture.roots().official_extensions_state_file()).unwrap();
+        assert!(state.contains("openrouter"), "{state}");
+        assert!(!state.contains("web_searcharvester"), "{state}");
+    }
+}
+
 #[test]
 fn ctrl_c_during_uninstall_stops_deleting_and_names_what_is_left() {
     let fixture = UpdateFixture::new("uninstall-interrupt");
     let target = fixture.bin_dir.join(target_binary_name());
     fs::write(&target, b"original-lh-binary").unwrap();
     let data_directory = fixture.roots().data_dir().to_path_buf();
-    let crowded = data_directory.join("crowded");
-    fs::create_dir_all(&crowded).unwrap();
-    for index in 0..UNINSTALL_FILE_COUNT {
-        fs::File::create(crowded.join(index.to_string())).unwrap();
-    }
+    create_crowded_directory(&data_directory.join("crowded"));
     let mut pty = fixture.spawn_in_terminal(
         60,
         &["uninstall", "--yes", "--remove-data"],

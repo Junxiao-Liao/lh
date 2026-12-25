@@ -98,6 +98,7 @@ pub const OFFICIAL_SKIPPED_MODIFIED: &str = "ext.official_skipped_modified";
 pub const OFFICIAL_UNKNOWN: &str = "ext.official_unknown";
 pub const OFFICIAL_INSTALLED_ONE: &str = "ext.official_installed_one";
 pub const OFFICIAL_INTERRUPTED: &str = "ext.official_interrupted";
+pub const OFFICIAL_INSTALL_INTERRUPTED: &str = "ext.official_install_interrupted";
 pub const ERROR_NOT_DIRECTORY: &str = "ext.error_not_directory";
 pub const ERROR_SYMLINK: &str = "ext.error_symlink";
 pub const ERROR_UNSUPPORTED_FILE_TYPE: &str = "ext.error_unsupported_file_type";
