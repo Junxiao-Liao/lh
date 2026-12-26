@@ -266,25 +266,14 @@ fn exec_omits_ask_resumes_parent_and_rejects_child() {
 
     let child_id = "child-only-1";
     let dir = fixture.sessions_dir();
+    fixture.create_session_database(child_id, 1);
     let rt = tokio::runtime::Runtime::new().unwrap();
-    rt.block_on(async {
-        drop(
-            lh_core::bootstrap::open_session(
-                &dir,
-                &lh_core::api::storage::SessionId::new(child_id).unwrap(),
-                lh_core::api::storage::TimestampMs(1),
-            )
-            .await
-            .unwrap(),
-        );
-        execute_statements(
-            &dir.join(format!("{child_id}.db")),
-            &[&format!(
-                "UPDATE session_metadata SET parent_session_id = '{session_id}'"
-            )],
-        )
-        .await;
-    });
+    rt.block_on(execute_statements(
+        &dir.join(format!("{child_id}.db")),
+        &[&format!(
+            "UPDATE session_metadata SET parent_session_id = '{session_id}'"
+        )],
+    ));
     assert_eq!(
         fixture
             .run_exec_raw(&["--json", "--session", child_id, "hi"], None, &[])

@@ -262,7 +262,7 @@ async fn runs_in_the_directory_that_lh_only_reads_are_shown_and_never_removed() 
 async fn reports_of_every_earlier_version_can_be_listed_and_printed() {
     let fixture = TestFixture::new("old-research-reports");
     fixture.suppress_official_extensions();
-    fixture.ensure_databases_initialized_async().await;
+    fixture.ensure_databases_initialized();
     assert_eq!(
         storage(&fixture, &["reports"]).trim(),
         "no deep research runs in this project"
@@ -303,11 +303,13 @@ async fn reports_of_every_earlier_version_can_be_listed_and_printed() {
     ] {
         write_old_run(&directory, &run).await;
     }
-    let damaged = agents.join("deep_research/deep-research-4-d.db");
+    let damaged = agents.join("deep_research").join("deep-research-4-d.db");
     fs::write(&damaged, "not a database").unwrap();
     let damaged = resolve_workspace_root(&fixture.root)
         .unwrap()
-        .join(".agents/deep_research/deep-research-4-d.db");
+        .join(".agents")
+        .join("deep_research")
+        .join("deep-research-4-d.db");
     let before = files_below(&agents);
 
     let list = storage(&fixture, &["reports"]);

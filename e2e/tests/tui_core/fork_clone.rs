@@ -191,7 +191,10 @@ fn verify_clone_isolates_grants() {
         |s| user_texts(&s.all).len() == 3 && turn_boundaries(&s.all) == 3,
         "source before clone",
     );
+    drop(pty);
     fixture.record_session_grant(&source_id);
+    let mut pty = fixture.spawn_tui_with_args(&["resume", &source_id], &[], 100, 30);
+    wait_for(&mut pty, "GAMMA_REPLY");
     assert_eq!(fixture.session_grant_count(&source_id), 1);
     let before_ids = fixture.session_ids();
     pty.write("/clone\r").unwrap();

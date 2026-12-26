@@ -102,5 +102,6 @@ async fn a_masked_output_that_no_file_holds_is_saved_for_the_model() {
         .1
         .trim_end_matches('.');
     let saved = fs::read_to_string(path).unwrap();
-    assert!(saved.contains("1\n") && saved.trim_end().ends_with("1200"));
+    assert_eq!(saved.lines().next(), Some("1"));
+    assert_eq!(saved.lines().last(), Some("1200"));
 }

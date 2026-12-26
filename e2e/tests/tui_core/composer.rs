@@ -270,7 +270,8 @@ fn typing_brief_mode_and_setup_removal_contracts_hold() {
         "model completion",
     );
     assert!(model_completion.contains("enter run"));
-    pty.write("\x1b\x7f\x7f\x7f\x7f/help\r").unwrap();
+    pty.write("\x1b").unwrap();
+    pty.write("\x7f\x7f\x7f\x7f/help\r").unwrap();
     let help = wait_for_screen(
         &mut pty,
         |screen| screen.contains("lh › help") && screen.contains("/login"),

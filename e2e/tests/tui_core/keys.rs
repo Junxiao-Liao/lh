@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::MockChatServer;
-use lh_e2e::pty::{mouse_move, status_line, wait_for, wait_for_screen};
+use lh_e2e::pty::{mouse_move, status_line, system_path, wait_for, wait_for_screen};
 
 use super::clear_composer;
 
@@ -28,7 +28,7 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
     pty.write("/skills\r").unwrap();
     let skills = wait_for_screen(
         &mut pty,
-        |s| s.contains(".agents/skills/round-five-catalog/SKILL.md"),
+        |s| s.contains(&system_path(".agents/skills/round-five-catalog/SKILL.md")),
         "skills overlay",
     );
     assert!(skills.contains("A catalog fixture") && skills.contains("enter use"));

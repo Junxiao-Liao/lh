@@ -84,8 +84,11 @@ fn prompts_that_cannot_be_sent_come_back_in_front_of_the_draft() {
         },
         "all texts in the input line",
     );
-    assert!(position(&screen, "first question") < position(&screen, "second question"));
-    assert!(position(&screen, "second question") < position(&screen, "a new draft"));
+    assert!(
+        position(&screen, "first question") < position(&screen, "second question")
+            && position(&screen, "second question") < position(&screen, "a new draft"),
+        "{screen}"
+    );
     assert_eq!(server.request_count(), 0, "{screen}");
 }
 

@@ -6,7 +6,7 @@ use std::{
 
 use lh_core::api::storage::{SessionId, TimestampMs};
 
-use super::{db::execute_statements, workspace::TestFixture};
+use super::{config::block_on_fixture, db::execute_statements, workspace::TestFixture};
 
 const MS_PER_HOUR: i64 = 60 * 60 * 1000;
 
@@ -27,19 +27,27 @@ impl TestFixture {
         self.sessions_dir().join(format!("{id}.db"))
     }
 
-    pub async fn seed_session(&self, id: &str, last_used_ms: i64) {
+    pub fn create_session_database(&self, id: &str, created_ms: i64) {
         fs::create_dir_all(self.sessions_dir())
             .unwrap_or_else(|error| panic!("failed to create the sessions directory: {error}"));
         let session_id =
             SessionId::new(id).unwrap_or_else(|error| panic!("invalid session id {id}: {error}"));
-        let database = lh_core::bootstrap::open_session(
-            &self.sessions_dir(),
-            &session_id,
-            TimestampMs(last_used_ms),
-        )
-        .await
-        .unwrap_or_else(|error| panic!("failed to seed session {id}: {error}"));
-        drop(database);
+        block_on_fixture(async {
+            lh_core::bootstrap::open_session(
+                &self.sessions_dir(),
+                &session_id,
+                TimestampMs(created_ms),
+            )
+            .await
+            .map_or_else(
+                |error| panic!("failed to create session {id}: {error}"),
+                drop,
+            );
+        });
+    }
+
+    pub async fn seed_session(&self, id: &str, last_used_ms: i64) {
+        self.create_session_database(id, last_used_ms);
         self.set_session_last_used(id, last_used_ms).await;
     }
 

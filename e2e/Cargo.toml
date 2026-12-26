@@ -24,6 +24,7 @@ flate2.workspace = true
 regex = "1"
 sha2.workspace = true
 tar.workspace = true
+temp-env = { version = "0.3", features = ["async_closure"] }
 toml.workspace = true
 zip.workspace = true
 

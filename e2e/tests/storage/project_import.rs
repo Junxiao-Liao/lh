@@ -35,7 +35,7 @@ fn seed_old_project_state(fixture: &TestFixture) -> PathBuf {
     let old_database = fixture.root.join(".agents").join("config.db");
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
-        fixture.ensure_databases_initialized_async().await;
+        fixture.ensure_databases_initialized();
         execute_statements_without_checkpoint(&fixture.project_config_db(), &[SELECT_MODEL]).await;
     });
     fs::create_dir_all(old_database.parent().unwrap()).unwrap();

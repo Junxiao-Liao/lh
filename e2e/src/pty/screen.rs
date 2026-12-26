@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use base64::Engine as _;
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::harness::Pty;
 
@@ -33,8 +33,22 @@ pub fn status_line(screen: &str) -> &str {
 pub fn text_position(screen: &str, needle: &str) -> Option<(usize, usize)> {
     screen.lines().enumerate().find_map(|(row, line)| {
         line.find(needle)
-            .map(|byte| (UnicodeWidthStr::width(&line[..byte]) + 1, row + 1))
+            .map(|byte| (columns_of(&line[..byte]) + 1, row + 1))
     })
+}
+
+fn columns_of(text: &str) -> usize {
+    if cfg!(windows) {
+        text.chars()
+            .map(|character| UnicodeWidthChar::width(character).unwrap_or(0).max(1))
+            .sum()
+    } else {
+        UnicodeWidthStr::width(text)
+    }
+}
+
+pub fn system_path(path: &str) -> String {
+    path.replace('/', std::path::MAIN_SEPARATOR_STR)
 }
 
 pub fn focused_pane_column(screen: &str) -> Option<usize> {

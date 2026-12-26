@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, fs, num::NonZeroU16};
 use lh_core::api::config::WriteScope;
 
 use super::{
-    db::{escape_sql, execute_statements, query_strings},
+    db::{escape_sql, execute_statements, query_count, query_strings},
     workspace::TestFixture,
 };
 
@@ -13,7 +13,7 @@ pub struct SessionSnapshot {
     pub metadata: lh_core::api::session::SessionMetadata,
 }
 
-fn block_on_fixture<F, T>(future: F) -> T
+pub(super) fn block_on_fixture<F, T>(future: F) -> T
 where
     F: std::future::Future<Output = T> + Send,
     T: Send,
@@ -38,7 +38,7 @@ where
 }
 
 impl TestFixture {
-    pub async fn ensure_databases_initialized_async(&self) {
+    async fn initialize_missing_databases(&self) {
         let project_db = self.project_config_db();
         if !project_db.is_file() {
             lh_core::bootstrap::initialize_config_database(&project_db, WriteScope::Project)
@@ -67,7 +67,7 @@ impl TestFixture {
         if self.project_config_db().is_file() && self.global_config_db().is_file() {
             return;
         }
-        block_on_fixture(self.ensure_databases_initialized_async());
+        block_on_fixture(self.initialize_missing_databases());
     }
 
     pub async fn configure_model(&self, model: &str) {
@@ -80,7 +80,7 @@ impl TestFixture {
     }
 
     pub async fn configure_scoped_async(&self, key: &str, value: &str, scope: WriteScope) {
-        self.ensure_databases_initialized_async().await;
+        self.ensure_databases_initialized();
         let db_path = match scope {
             WriteScope::Project => self.project_config_db(),
             WriteScope::Global => self.global_config_db(),
@@ -232,25 +232,11 @@ impl TestFixture {
         })
     }
 
-    pub fn session_grant_count(&self, id: &str) -> usize {
-        let sessions_dir = self.sessions_dir();
-        let id = id.to_owned();
-        block_on_fixture(async move {
-            let session_id = lh_core::api::storage::SessionId::new(id)
-                .unwrap_or_else(|error| panic!("invalid session id: {error}"));
-            let database = lh_core::bootstrap::open_session(
-                &sessions_dir,
-                &session_id,
-                lh_core::api::storage::TimestampMs(1),
-            )
-            .await
-            .unwrap_or_else(|error| panic!("failed to open session: {error}"));
-            lh_core::api::tools::SessionGrants::new(&database)
-                .grants()
-                .await
-                .unwrap_or_else(|error| panic!("failed to read session grants: {error}"))
-                .len()
-        })
+    pub fn session_grant_count(&self, id: &str) -> i64 {
+        block_on_fixture(query_count(
+            &self.session_db(id),
+            "SELECT COUNT(*) FROM session_grant",
+        ))
     }
 
     pub fn record_session_grant(&self, id: &str) {

@@ -58,14 +58,14 @@ fn write_script(directory: &Path) -> String {
     write_file(
         &script,
         r#"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$args | Set-Content -Encoding utf8 (Join-Path $PSScriptRoot 'arguments.txt')
-$saved = Join-Path $PSScriptRoot 'saved.txt'
+[System.IO.File]::WriteAllLines("$PSScriptRoot\arguments.txt", [string[]]$args)
+$saved = "$PSScriptRoot\saved.txt"
 foreach ($argument in $args) {
-  if ($argument -notmatch '^http' -and $argument -match '\.(json|md)$' -and (Test-Path $saved)) {
-    Copy-Item $saved $argument
+  if ($argument -notmatch '^http' -and $argument -match '\.(json|md)$' -and [System.IO.File]::Exists($saved)) {
+    [System.IO.File]::Copy($saved, $argument, $true)
   }
 }
-[System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'printed.txt'))
+[Console]::Out.Write([System.IO.File]::ReadAllText("$PSScriptRoot\printed.txt"))
 "#,
     );
     format!(

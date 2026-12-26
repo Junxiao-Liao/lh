@@ -15,7 +15,10 @@ use lh_core::{
     },
     bootstrap::{WorkspaceRuntime, WorkspaceRuntimeConfig},
 };
-use lh_e2e::fixtures::{MockWebBackendServer, TestFixture, WebReply, WebRequest};
+use lh_e2e::fixtures::{
+    MockWebBackendServer, TestFixture, WebReply, WebRequest, isolated_env_pairs,
+    isolated_env_removals,
+};
 use serde_json::json;
 
 const SIGNED_IN_PROVIDER: &str = "name = \"signed\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"signed\"\nbase_url = \"BASE_URL\"\nformat = \"chat-completions\"\n[provider.auth]\nkind = \"login\"\nflow = \"openai-subscription\"\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n";
@@ -56,6 +59,27 @@ async fn ask(
     expires_at_ms: i64,
 ) -> Result<ModelResponse, ProviderError> {
     let fixture = TestFixture::new(tag);
+    let isolated = isolated_env_removals()
+        .into_iter()
+        .map(|key| (key, None))
+        .chain(
+            isolated_env_pairs(&fixture.home)
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), Some(value))),
+        )
+        .collect::<Vec<_>>();
+    Box::pin(temp_env::async_with_vars(
+        isolated,
+        ask_in(&fixture, server, expires_at_ms),
+    ))
+    .await
+}
+
+async fn ask_in(
+    fixture: &TestFixture,
+    server: &MockWebBackendServer,
+    expires_at_ms: i64,
+) -> Result<ModelResponse, ProviderError> {
     fixture.suppress_official_extensions();
     let manifest = SIGNED_IN_PROVIDER.replace("BASE_URL", &server.base_url());
     let source = fixture.write_extension("signed-ext", &manifest, "return {}\n");

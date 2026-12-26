@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use lh_e2e::{
     fixtures::TestFixture,
     mock_llm::{MockLlmServer, MockTurnReply},
@@ -30,13 +28,11 @@ fn appears_in_order(text: &str, parts: &[&str]) -> bool {
 fn rewind_to(pty: &mut Pty, entry: &str) {
     pty.write("/tree\r").unwrap();
     let mut screen = wait_for(pty, "lh › tree");
-    for _ in 0..20 {
-        if line_containing(&screen, entry).is_some_and(|line| line.contains('▶')) {
-            break;
-        }
+    let selected = |screen: &str| line_containing(screen, "▶").map(str::to_owned);
+    while !selected(&screen).is_some_and(|line| line.contains(entry)) {
+        let left = selected(&screen);
         pty.write("\x1b[A").unwrap();
-        pty.read_for(Duration::from_millis(100));
-        screen = pty.screen_text();
+        screen = wait_for_screen(pty, |screen| selected(screen) != left, "the row above");
     }
     pty.write("\r").unwrap();
     wait_for_screen(

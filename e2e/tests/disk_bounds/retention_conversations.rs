@@ -102,7 +102,7 @@ async fn recent_subagent_work_keeps_the_whole_old_conversation() {
 #[tokio::test]
 async fn storage_status_counts_subagent_sessions_apart_from_user_sessions() {
     let fixture = TestFixture::new("retention-status");
-    fixture.ensure_databases_initialized_async().await;
+    fixture.ensure_databases_initialized();
     fixture.seed_session("s-first", days_ago_ms(2)).await;
     fixture.seed_session("s-second", days_ago_ms(1)).await;
     for child in ["s-first-child-1", "s-first-child-2", "s-first-child-3"] {
@@ -180,7 +180,7 @@ async fn a_session_whose_last_message_cannot_be_read_is_judged_by_its_file() {
 async fn without_a_limit_every_session_stays_and_only_the_oldest_output_goes() {
     const GIB: u64 = 1 << 30;
     let fixture = TestFixture::new("retention-no-limit");
-    fixture.ensure_databases_initialized_async().await;
+    fixture.ensure_databases_initialized();
     fixture.seed_session("s-years-old", days_ago_ms(900)).await;
     for number in 0..120 {
         fixture

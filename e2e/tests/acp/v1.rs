@@ -333,23 +333,7 @@ async fn verify_v1_reattach_and_child_refusal(fixture: &TestFixture, session_id:
 
     let child_id = "acp-child-1";
     let dir = fixture.sessions_dir();
-    let dir_clone = dir.clone();
-    std::thread::spawn(move || {
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(async {
-            drop(
-                lh_core::bootstrap::open_session(
-                    &dir_clone,
-                    &lh_core::api::storage::SessionId::new(child_id).unwrap(),
-                    lh_core::api::storage::TimestampMs(1),
-                )
-                .await
-                .unwrap(),
-            );
-        });
-    })
-    .join()
-    .unwrap();
+    fixture.create_session_database(child_id, 1);
     execute_statements(
         &dir.join(format!("{child_id}.db")),
         &[&format!(

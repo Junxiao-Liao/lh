@@ -10,10 +10,14 @@ use std::{
 
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 
-use super::windows_conpty::{CursorQueryScanner, escape_raw_tail, format_cursor_position_reply};
+use super::windows_conpty::{
+    CursorQueryScanner, escape_raw_tail, format_cursor_position_reply,
+    write_like_a_windows_terminal,
+};
 
 const RAW_TAIL_CAPACITY: usize = 2048;
 const LAST_OUTPUT_WINDOW: Duration = Duration::from_millis(200);
+const PAUSE_THAT_ENDS_A_FRAME: Duration = Duration::from_millis(120);
 
 pub struct SpawnOptions {
     pub cols: u16,
@@ -44,6 +48,7 @@ pub struct Pty {
     cursor_scanner: CursorQueryScanner,
     raw_tail: VecDeque<u8>,
     started_at: Instant,
+    last_output_at: Instant,
     crash_log_path: Option<PathBuf>,
 }
 
@@ -138,6 +143,7 @@ impl Pty {
             cursor_scanner: CursorQueryScanner::default(),
             raw_tail: VecDeque::with_capacity(RAW_TAIL_CAPACITY),
             started_at: Instant::now(),
+            last_output_at: Instant::now(),
             crash_log_path: options.crash_log_path,
         })
     }
@@ -147,6 +153,9 @@ impl Pty {
     }
 
     pub fn write(&mut self, data: &str) -> io::Result<()> {
+        if cfg!(windows) {
+            return write_like_a_windows_terminal(&mut self.writer, data);
+        }
         self.writer.write_all(data.as_bytes())?;
         self.writer.flush()
     }
@@ -166,6 +175,7 @@ impl Pty {
         loop {
             output.extend(self.pump_pending());
             if predicate(&self.screen_text()) {
+                self.finish_frame_on_windows(&predicate);
                 return Ok(String::from_utf8_lossy(&output).into_owned());
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -180,7 +190,7 @@ impl Pty {
                     output.extend_from_slice(&bytes);
                     self.process_terminal_bytes(&bytes);
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => self.accept_quiet_screen_as_frame(),
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     if predicate(&self.screen_text()) {
                         return Ok(String::from_utf8_lossy(&output).into_owned());
@@ -213,7 +223,7 @@ impl Pty {
                 .recv_timeout(remaining.min(Duration::from_millis(50)))
             {
                 Ok(bytes) => self.process_terminal_bytes(&bytes),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => self.accept_quiet_screen_as_frame(),
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
@@ -240,7 +250,7 @@ impl Pty {
                 .recv_timeout(remaining.min(Duration::from_millis(50)))
             {
                 Ok(bytes) => self.process_terminal_bytes(&bytes),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => self.accept_quiet_screen_as_frame(),
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     thread::sleep(remaining.min(Duration::from_millis(10)));
                 }
@@ -261,7 +271,10 @@ impl Pty {
                     output.extend_from_slice(&bytes);
                     self.process_terminal_bytes(&bytes);
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    self.accept_quiet_screen_as_frame();
+                    break;
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
@@ -300,7 +313,7 @@ impl Pty {
                 .recv_timeout(remaining.min(Duration::from_millis(50)))
             {
                 Ok(bytes) => self.process_terminal_bytes(&bytes),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => self.accept_quiet_screen_as_frame(),
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Vec::new(),
             }
         }
@@ -349,7 +362,31 @@ impl Pty {
         let _ = self.child.wait();
     }
 
+    fn finish_frame_on_windows(&mut self, predicate: &impl Fn(&str) -> bool) {
+        if !cfg!(windows) || !self.parser.screen().alternate_screen() {
+            return;
+        }
+        let matching = self.screen_text();
+        self.read_for(PAUSE_THAT_ENDS_A_FRAME);
+        let finished = self.visible_contents();
+        self.frame_text = Some(if predicate(&finished) {
+            finished
+        } else {
+            matching
+        });
+    }
+
+    fn accept_quiet_screen_as_frame(&mut self) {
+        if cfg!(windows)
+            && self.parser.screen().alternate_screen()
+            && self.last_output_at.elapsed() >= PAUSE_THAT_ENDS_A_FRAME
+        {
+            self.frame_text = Some(self.visible_contents());
+        }
+    }
+
     fn process_terminal_bytes(&mut self, bytes: &[u8]) {
+        self.last_output_at = Instant::now();
         self.record_raw_tail(bytes);
         let cpr_queries = self.cursor_scanner.count_queries(bytes);
         let carry_len = self.frame_scan_tail.len();

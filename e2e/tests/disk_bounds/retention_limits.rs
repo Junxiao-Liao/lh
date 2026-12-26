@@ -36,7 +36,7 @@ async fn copy_as_second_project(fixture: &TestFixture, id: &str) -> SecondProjec
 #[tokio::test]
 async fn pruning_all_projects_uses_the_limits_that_each_project_is_configured_with() {
     let fixture = TestFixture::new("retention-limits");
-    fixture.ensure_databases_initialized_async().await;
+    fixture.ensure_databases_initialized();
     fixture.seed_session("s-long-kept", days_ago_ms(200)).await;
     let second = copy_as_second_project(&fixture, "s-long-kept").await;
     execute_statements(
@@ -67,7 +67,7 @@ async fn pruning_all_projects_uses_the_limits_that_each_project_is_configured_wi
 #[tokio::test]
 async fn a_project_whose_settings_cannot_be_read_is_not_pruned() {
     let fixture = TestFixture::new("retention-unreadable");
-    fixture.ensure_databases_initialized_async().await;
+    fixture.ensure_databases_initialized();
     fixture.seed_session("s-old", days_ago_ms(200)).await;
     let second = copy_as_second_project(&fixture, "s-old").await;
     execute_statements(

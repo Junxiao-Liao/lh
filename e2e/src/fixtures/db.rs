@@ -4,7 +4,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+use lh_core::api::{project_state::StagingDirectory, storage::copy_database_in_use};
+
 use super::{config::SessionSnapshot, workspace::TestFixture};
+
+const BUSY_DATABASE_PATIENCE: Duration = Duration::from_secs(10);
+const LOCKED_BY_ANOTHER_PROCESS: &str = "Failed locking file";
 
 pub fn wait_for_new_session_id(fixture: &TestFixture, before: &BTreeSet<String>) -> String {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -142,28 +147,21 @@ pub fn graph_signature(
 }
 
 pub async fn query_strings(db_path: &Path, sql: &str) -> Vec<String> {
-    let raw = connect_turso(db_path).await;
-    let mut rows = raw
-        .query(sql, ())
-        .await
-        .unwrap_or_else(|error| panic!("query {sql} failed on {}: {error}", db_path.display()));
-    let mut values = Vec::new();
-    while let Some(row) = rows
-        .next()
-        .await
-        .unwrap_or_else(|error| panic!("row read failed for {sql}: {error}"))
-    {
-        values.push(
-            row.get::<String>(0)
-                .unwrap_or_else(|error| panic!("string column decode failed for {sql}: {error}")),
-        );
-    }
-    values
+    query_rows(db_path, sql, |row| row.get::<String>(0)).await
 }
 
 pub async fn query_i64s(db_path: &Path, sql: &str) -> Vec<i64> {
-    let raw = connect_turso(db_path).await;
-    let mut rows = raw
+    query_rows(db_path, sql, |row| row.get::<i64>(0)).await
+}
+
+async fn query_rows<T>(
+    db_path: &Path,
+    sql: &str,
+    decode: impl Fn(&turso::Row) -> Result<T, turso::Error>,
+) -> Vec<T> {
+    let readable = connect_for_reading(db_path).await;
+    let mut rows = readable
+        .connection
         .query(sql, ())
         .await
         .unwrap_or_else(|error| panic!("query {sql} failed on {}: {error}", db_path.display()));
@@ -174,8 +172,7 @@ pub async fn query_i64s(db_path: &Path, sql: &str) -> Vec<i64> {
         .unwrap_or_else(|error| panic!("row read failed for {sql}: {error}"))
     {
         values.push(
-            row.get::<i64>(0)
-                .unwrap_or_else(|error| panic!("i64 column decode failed for {sql}: {error}")),
+            decode(&row).unwrap_or_else(|error| panic!("column decode failed for {sql}: {error}")),
         );
     }
     values
@@ -235,31 +232,54 @@ pub async fn recreate_table_with_legacy_variants(
     execute_statements(db_path, &[&legacy_sql]).await;
 }
 
-async fn connect_turso(db_path: &Path) -> turso::Connection {
+struct ReadableDatabase {
+    connection: turso::Connection,
+    _copy: Option<StagingDirectory>,
+}
+
+async fn connect_for_reading(db_path: &Path) -> ReadableDatabase {
+    match open_database(db_path).await {
+        Err(error) if error.to_string().contains(LOCKED_BY_ANOTHER_PROCESS) => {
+            let directory = StagingDirectory::create(&std::env::temp_dir())
+                .unwrap_or_else(|error| panic!("failed to create a directory: {error}"));
+            let copy = directory.path().join("copy.db");
+            copy_database_in_use(db_path, &copy)
+                .await
+                .unwrap_or_else(|error| panic!("failed to copy {}: {error}", db_path.display()));
+            ReadableDatabase {
+                connection: connect_turso(&copy).await,
+                _copy: Some(directory),
+            }
+        }
+        _ => ReadableDatabase {
+            connection: connect_turso(db_path).await,
+            _copy: None,
+        },
+    }
+}
+
+async fn open_database(db_path: &Path) -> Result<turso::Database, turso::Error> {
     if let Some(parent) = db_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
     let path_str = db_path
         .to_str()
         .unwrap_or_else(|| panic!("database path is not UTF-8: {}", db_path.display()));
-    let mut attempt = 0u32;
+    let one_process_at_a_time = cfg!(windows)
+        || std::env::var("LH_DB_LEASE_POLICY").is_ok_and(|policy| policy == "exclusive");
+    turso::Builder::new_local(path_str)
+        .experimental_multiprocess_wal(!one_process_at_a_time)
+        .build()
+        .await
+}
+
+async fn connect_turso(db_path: &Path) -> turso::Connection {
+    let deadline = Instant::now() + BUSY_DATABASE_PATIENCE;
     let db = loop {
-        match turso::Builder::new_local(path_str)
-            .experimental_multiprocess_wal(!cfg!(windows))
-            .build()
-            .await
-        {
+        match open_database(db_path).await {
             Ok(db) => break db,
-            Err(error)
-                if attempt < 30
-                    && (error
-                        .to_string()
-                        .contains("duplicate same-process shared WAL")
-                        || error.to_string().contains("database is locked")
-                        || error.to_string().contains("busy")) =>
-            {
-                attempt += 1;
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            Err(error) if Instant::now() < deadline && is_in_use(&error) => {
+                tokio::time::sleep(Duration::from_millis(20)).await;
             }
             Err(error) => panic!("failed to open {}: {error}", db_path.display()),
         }
@@ -271,6 +291,18 @@ async fn connect_turso(db_path: &Path) -> turso::Connection {
         while let Ok(Some(_)) = rows.next().await {}
     }
     conn
+}
+
+fn is_in_use(error: &turso::Error) -> bool {
+    let message = error.to_string();
+    [
+        "duplicate same-process shared WAL",
+        "database is locked",
+        LOCKED_BY_ANOTHER_PROCESS,
+        "busy",
+    ]
+    .iter()
+    .any(|part| message.contains(part))
 }
 
 pub(super) fn escape_sql(value: &str) -> String {

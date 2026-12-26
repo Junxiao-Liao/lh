@@ -1,4 +1,50 @@
+use std::{
+    io::{self, Write},
+    thread,
+    time::Duration,
+};
+
 const DSR_CURSOR_QUERY: &[u8] = b"\x1b[6n";
+const PASTE_START: &str = "\x1b[200~";
+const PASTE_END: &str = "\x1b[201~";
+const PAUSE_BETWEEN_KEYS: Duration = Duration::from_millis(40);
+const PAUSE_AFTER_A_PASTE: Duration = Duration::from_millis(400);
+const KEYS_IN_THE_WINDOWS_FORMAT: [(&str, &str); 3] = [
+    ("\x1b[127;5u", "\x1b[8;14;127;1;8;1_\x1b[8;14;127;0;8;1_"),
+    ("\x1b[127;3u", "\x1b[8;14;8;1;2;1_\x1b[8;14;8;0;2;1_"),
+    ("\x1b[122;6u", "\x1b[90;44;26;1;24;1_\x1b[90;44;26;0;24;1_"),
+];
+
+pub(super) fn write_like_a_windows_terminal(writer: &mut impl Write, data: &str) -> io::Result<()> {
+    for part in data.split_inclusive(PASTE_END) {
+        let (typed, pasted) = part.split_once(PASTE_START).unwrap_or((part, ""));
+        for key_run in typed.split_inclusive(['\r', '\t']) {
+            let text = key_run.trim_end_matches(['\r', '\t']);
+            write_at_once(writer, text)?;
+            write_at_once(writer, &key_run[text.len()..])?;
+        }
+        if !pasted.is_empty() {
+            write_at_once(writer, pasted.trim_end_matches(PASTE_END))?;
+            thread::sleep(PAUSE_AFTER_A_PASTE);
+        }
+    }
+    Ok(())
+}
+
+fn write_at_once(writer: &mut impl Write, keys: &str) -> io::Result<()> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let keys = KEYS_IN_THE_WINDOWS_FORMAT
+        .iter()
+        .fold(keys.to_owned(), |keys, (key, windows)| {
+            keys.replace(key, windows)
+        });
+    writer.write_all(keys.as_bytes())?;
+    writer.flush()?;
+    thread::sleep(PAUSE_BETWEEN_KEYS);
+    Ok(())
+}
 
 #[derive(Default)]
 pub(super) struct CursorQueryScanner {
