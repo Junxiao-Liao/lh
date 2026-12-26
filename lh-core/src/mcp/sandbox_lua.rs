@@ -316,7 +316,11 @@ fn build_mcp_search_fn(
                 to_lua(&lua, value.get(name).unwrap_or(&Json::Null))
                     .map_err(|error| mlua::Error::RuntimeError(error.to_string()))
             };
-            Ok((field("tools")?, field("unavailable")?))
+            Ok((
+                field("tools")?,
+                field("unavailable")?,
+                field("more_matches")?,
+            ))
         }
     })
     .map_err(|error| runtime_err(&error))

@@ -98,3 +98,53 @@ fn a_search_fails_when_no_server_can_be_reached() {
         "every failure must be named: {output}"
     );
 }
+
+#[test]
+fn a_search_names_every_match_it_does_not_show() {
+    let fixture = TestFixture::new("mcp-search-more");
+    let names: Vec<String> = (1..=30)
+        .map(|number| format!("issue_{number:02}"))
+        .collect();
+    let tools = names
+        .iter()
+        .map(|name| json!({ "name": name, "inputSchema": { "type": "object" } }))
+        .collect();
+    let tracker = MockMcpHttpServer::start(tools);
+    let search = |call_id: &str, args: Value| tool_call(call_id, "mcp_search", args);
+    let script = "local tools, _, more = mcp.search('issue', { limit = 28 }); return #tools .. ' and ' .. table.concat(more, '+')";
+    let server = MockLlmServer::start(
+        vec![
+            search("default", json!({ "query": "issue" })),
+            search("twenty", json!({ "query": "issue", "limit": 20 })),
+            search("by-name", json!({ "names": &names[..20] })),
+            tool_call("script", "mcp_run", json!({ "script": script })),
+            done(),
+        ],
+        "ALLOW",
+    );
+    fixture.configured_mcp(&server);
+    fixture.add_mcp_server("tracker", &["--url", &tracker.mcp_url()]);
+    fixture.run_exec(&["--json", "--allow-mutations", "find issue tools"]);
+
+    let shown = |call_id: &str| {
+        let output = tool_output(&server, call_id);
+        (output.matches("\"input_schema\"").count(), output)
+    };
+    let (count, output) = shown("default");
+    assert_eq!(count, 5, "{output}");
+    assert!(
+        output.contains("25 more match: tracker.issue_06, tracker.issue_07"),
+        "{output}"
+    );
+    let (count, output) = shown("twenty");
+    assert_eq!(count, 20, "{output}");
+    assert!(output.contains("10 more match: "), "{output}");
+    let (count, output) = shown("by-name");
+    assert_eq!(count, 20, "{output}");
+    assert!(!output.contains("more match"), "{output}");
+    let (_, output) = shown("script");
+    assert!(
+        output.contains("28 and tracker.issue_29+tracker.issue_30"),
+        "{output}"
+    );
+}

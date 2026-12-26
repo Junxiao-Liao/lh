@@ -4,9 +4,9 @@ multiple MCP calls in a single round-trip. Globals exposed: print, json.encode, 
 mcp.servers(), mcp.search(query, opts), mcp.call(server, tool, args). The output is everything
 printed, followed by the returned value. What was printed is kept when the script fails, so print
 the results of calls that must not be repeated as soon as you have them. mcp.search returns the
-matching tools and, as a second value, the servers it could not search with the reasons. Every
-nested mcp.call passes through the approval gate. No filesystem, process, network, io, os, or
-require access.
+matching tools, the servers it could not search with the reasons, and the names of further
+matches. Every nested mcp.call passes through the approval gate. No filesystem, process, network,
+io, os, or require access.
 """
 
 [params]

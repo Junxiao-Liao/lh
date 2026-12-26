@@ -11,13 +11,12 @@ use crate::{
     store::TimestampMs,
 };
 
-use super::types::McpToolDescriptor;
+use super::{manager::McpToolSearch, types::McpToolDescriptor};
 
 const CATALOG_TTL_MS: i64 = 60 * 60 * 1000;
 const MAX_CACHE_FILES: usize = 64;
 const MAX_CACHE_FILE_BYTES: u64 = 2 * 1024 * 1024;
-pub(crate) const DEFAULT_SEARCH_LIMIT: usize = 5;
-pub(crate) const MAX_SEARCH_LIMIT: usize = 15;
+pub(super) const DEFAULT_SEARCH_LIMIT: usize = 5;
 pub(crate) const COMPACT_TOOL_THRESHOLD: usize = 40;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -121,102 +120,73 @@ fn prune_cache_dir(dir: &Path) {
     }
 }
 
-pub(crate) fn search_catalog(
-    tools: &[McpToolDescriptor],
-    query: &str,
-    server_filter: Option<&str>,
-    exact_tool: Option<&str>,
-    exact_names: &[String],
-    limit: usize,
-) -> Vec<McpToolDescriptor> {
-    let effective_limit = limit.clamp(1, MAX_SEARCH_LIMIT);
-    let filtered: Vec<&McpToolDescriptor> = tools
-        .iter()
+pub(super) struct CatalogMatches {
+    pub(super) tools: Vec<McpToolDescriptor>,
+    pub(super) more: Vec<String>,
+}
+
+pub(super) fn search_catalog(
+    tools: Vec<McpToolDescriptor>,
+    search: &McpToolSearch<'_>,
+) -> CatalogMatches {
+    let mut candidates: Vec<McpToolDescriptor> = tools
+        .into_iter()
         .filter(|entry| {
-            server_filter.is_none_or(|server| entry.server.eq_ignore_ascii_case(server))
+            search
+                .server_filter
+                .is_none_or(|server| entry.server.eq_ignore_ascii_case(server))
         })
         .collect();
-
-    if let Some(exact) = exact_tool.filter(|name| !name.trim().is_empty()) {
-        let needle = exact.trim().to_ascii_lowercase();
-        let mut hits: Vec<McpToolDescriptor> = filtered
-            .into_iter()
-            .filter(|entry| {
-                entry.tool.to_ascii_lowercase() == needle
-                    || format!("{}.{}", entry.server, entry.tool).to_ascii_lowercase() == needle
-            })
-            .cloned()
-            .collect();
-        hits.sort_by(|left, right| {
-            left.server
-                .cmp(&right.server)
-                .then(left.tool.cmp(&right.tool))
-        });
-        hits.truncate(effective_limit);
-        return hits;
-    }
-
+    candidates.sort_by(|left, right| {
+        left.server
+            .cmp(&right.server)
+            .then(left.tool.cmp(&right.tool))
+    });
+    let exact_names: Vec<String> = search
+        .exact_tool
+        .into_iter()
+        .chain(search.exact_names.iter().map(String::as_str))
+        .map(|name| name.trim().to_ascii_lowercase())
+        .filter(|name| !name.is_empty())
+        .collect();
     if !exact_names.is_empty() {
-        let needles: Vec<String> = exact_names
-            .iter()
-            .map(|name| name.trim().to_ascii_lowercase())
-            .filter(|name| !name.is_empty())
-            .collect();
-        let mut hits: Vec<McpToolDescriptor> = filtered
-            .into_iter()
-            .filter(|entry| {
-                let qualified = format!("{}.{}", entry.server, entry.tool).to_ascii_lowercase();
-                let bare = entry.tool.to_ascii_lowercase();
-                needles
-                    .iter()
-                    .any(|needle| needle == &qualified || needle == &bare)
-            })
-            .cloned()
-            .collect();
-        hits.sort_by(|left, right| {
-            left.server
-                .cmp(&right.server)
-                .then(left.tool.cmp(&right.tool))
+        candidates.retain(|entry| {
+            exact_names.contains(&entry.tool.to_ascii_lowercase())
+                || exact_names.contains(&qualified_name(entry).to_ascii_lowercase())
         });
-        hits.truncate(effective_limit);
-        return hits;
+        return CatalogMatches {
+            tools: candidates,
+            more: Vec::new(),
+        };
     }
-
-    let trimmed = query.trim().to_ascii_lowercase();
-    if trimmed.is_empty() {
-        let mut all: Vec<McpToolDescriptor> = filtered.into_iter().cloned().collect();
-        all.sort_by(|left, right| {
-            left.server
-                .cmp(&right.server)
-                .then(left.tool.cmp(&right.tool))
-        });
-        all.truncate(effective_limit);
-        return all;
+    let mut matches = best_matches_first(candidates, search.query);
+    let others = matches.split_off(search.limit.max(1).min(matches.len()));
+    CatalogMatches {
+        tools: matches,
+        more: others.iter().map(qualified_name).collect(),
     }
+}
 
-    let tokens: Vec<&str> = trimmed
+fn qualified_name(entry: &McpToolDescriptor) -> String {
+    format!("{}.{}", entry.server, entry.tool)
+}
+
+fn best_matches_first(candidates: Vec<McpToolDescriptor>, query: &str) -> Vec<McpToolDescriptor> {
+    let query = query.trim().to_ascii_lowercase();
+    if query.is_empty() {
+        return candidates;
+    }
+    let tokens: Vec<&str> = query
         .split(|ch: char| ch.is_whitespace() || matches!(ch, '.' | ':' | '/' | ',' | ';'))
         .filter(|token| !token.is_empty())
         .collect();
-    let mut scored: Vec<(i64, &McpToolDescriptor)> = filtered
+    let mut scored: Vec<(i64, McpToolDescriptor)> = candidates
         .into_iter()
-        .filter_map(|entry| {
-            let score = score_entry(entry, &trimmed, &tokens);
-            (score > 0).then_some((score, entry))
-        })
+        .map(|entry| (score_entry(&entry, &query, &tokens), entry))
+        .filter(|(score, _)| *score > 0)
         .collect();
-    scored.sort_by(|left, right| {
-        right
-            .0
-            .cmp(&left.0)
-            .then_with(|| left.1.server.cmp(&right.1.server))
-            .then_with(|| left.1.tool.cmp(&right.1.tool))
-    });
-    scored
-        .into_iter()
-        .take(effective_limit)
-        .map(|(_, entry)| entry.clone())
-        .collect()
+    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    scored.into_iter().map(|(_, entry)| entry).collect()
 }
 
 fn score_entry(entry: &McpToolDescriptor, full_query: &str, tokens: &[&str]) -> i64 {

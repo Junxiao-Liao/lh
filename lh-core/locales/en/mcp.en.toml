@@ -48,6 +48,7 @@
 "mcp.json_parse_error" = "failed to parse MCP JSON response from %{name}: %{detail}"
 "mcp.missing_result" = "MCP server %{name} returned neither result nor error"
 "mcp.pagination_limit" = "MCP server %{name} exceeded tool list pagination limit"
+"mcp.more_matches" = "%{count} more match: %{names}"
 "mcp.tool_list_empty" = "no matching MCP tools found"
 "mcp.unavailable_servers" = "These MCP servers could not be searched:\n%{servers}"
 "mcp.default_server_summary" = "configured MCP server"

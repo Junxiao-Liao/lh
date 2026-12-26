@@ -233,6 +233,7 @@ pub(super) fn list_unavailable_servers(servers: &[UnavailableServer]) -> String 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(super) struct McpSearchResults {
     pub(super) tools: Vec<McpToolDescriptor>,
+    pub(super) more_matches: Vec<String>,
     pub(super) unavailable: Vec<UnavailableServer>,
 }
 

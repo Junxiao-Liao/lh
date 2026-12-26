@@ -48,6 +48,7 @@ pub(super) const HTTP_REDIRECT_BLOCKED: &str = "mcp.http_redirect_blocked";
 pub(super) const JSON_PARSE_ERROR: &str = "mcp.json_parse_error";
 pub(super) const MISSING_RESULT: &str = "mcp.missing_result";
 pub(super) const PAGINATION_LIMIT: &str = "mcp.pagination_limit";
+pub(super) const MORE_MATCHES: &str = "mcp.more_matches";
 pub(super) const TOOL_LIST_EMPTY: &str = "mcp.tool_list_empty";
 pub(super) const UNAVAILABLE_SERVERS: &str = "mcp.unavailable_servers";
 pub(super) const DEFAULT_SERVER_SUMMARY: &str = "mcp.default_server_summary";

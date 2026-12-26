@@ -20,7 +20,7 @@ local search_schema = {
         },
         limit = {
             type = "integer",
-            description = "Maximum number of tool schemas to return (default 5, max 15).",
+            description = "Maximum number of tool schemas to return for a query (default 5).",
         },
         refresh = {
             type = "boolean",

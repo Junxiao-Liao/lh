@@ -51,15 +51,10 @@ impl McpClientManager {
         if !failures.is_empty() && failures.len() == servers.len() {
             return Err(every_server_failed(failures));
         }
+        let matches = search_catalog(tools, search);
         Ok(McpSearchResults {
-            tools: search_catalog(
-                &tools,
-                search.query,
-                search.server_filter,
-                search.exact_tool,
-                search.exact_names,
-                search.limit,
-            ),
+            tools: matches.tools,
+            more_matches: matches.more,
             unavailable: failures.into_iter().map(unavailable_server).collect(),
         })
     }

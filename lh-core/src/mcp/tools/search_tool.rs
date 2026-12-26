@@ -3,10 +3,11 @@ use serde_json::{Value as Json, json};
 
 use crate::{
     mcp::{
-        catalog::{DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT},
+        catalog::DEFAULT_SEARCH_LIMIT,
         manager::McpToolSearch,
         strings::{
-            INVALID_ARGUMENTS, NAMES_NOT_LIST, NAMES_NOT_TEXT, TOOL_LIST_EMPTY, UNAVAILABLE_SERVERS,
+            INVALID_ARGUMENTS, MORE_MATCHES, NAMES_NOT_LIST, NAMES_NOT_TEXT, TOOL_LIST_EMPTY,
+            UNAVAILABLE_SERVERS,
         },
         types::{McpSearchResults, list_unavailable_servers},
     },
@@ -15,6 +16,8 @@ use crate::{
 };
 
 use super::{McpToolSetup, parse_object_with_allowed_keys};
+
+const MOST_NAMES_SHOWN: usize = 100;
 
 pub(super) struct McpSearchTool(pub(super) McpToolSetup);
 
@@ -92,9 +95,7 @@ impl Tool for McpSearchTool {
         let limit = args
             .get("limit")
             .and_then(Json::as_u64)
-            .map_or(DEFAULT_SEARCH_LIMIT, |n| {
-                (n as usize).clamp(1, MAX_SEARCH_LIMIT)
-            });
+            .map_or(DEFAULT_SEARCH_LIMIT, |limit| limit as usize);
         let refresh = args.get("refresh").and_then(Json::as_bool).unwrap_or(false);
         match Box::pin(self.0.manager.search_tools(
             &McpToolSearch {
@@ -109,24 +110,47 @@ impl Tool for McpSearchTool {
         ))
         .await
         {
-            Ok(results) => ToolResult::completed(call, describe(&results)),
+            Ok(results) => {
+                self.0
+                    .output(describe(&results), "mcp-search")
+                    .attach_to(ToolResult::completed(call, String::new()), context)
+                    .await
+            }
             Err(error) => ToolResult::failed(call, error.to_string(), false),
         }
     }
 }
 
 fn describe(results: &McpSearchResults) -> String {
+    let more = (!results.more_matches.is_empty()).then(|| {
+        t!(
+            MORE_MATCHES,
+            count = results.more_matches.len(),
+            names = first_names(&results.more_matches)
+        )
+        .to_string()
+    });
+    let unavailable = (!results.unavailable.is_empty()).then(|| {
+        t!(
+            UNAVAILABLE_SERVERS,
+            servers = list_unavailable_servers(&results.unavailable)
+        )
+        .to_string()
+    });
     let matches = if results.tools.is_empty() {
         t!(TOOL_LIST_EMPTY).to_string()
     } else {
         serde_json::to_string_pretty(&results.tools).unwrap_or_else(|_| "[]".to_owned())
     };
-    if results.unavailable.is_empty() {
-        return matches;
-    }
-    let unavailable = t!(
-        UNAVAILABLE_SERVERS,
-        servers = list_unavailable_servers(&results.unavailable)
-    );
-    format!("{matches}\n\n{unavailable}")
+    more.into_iter()
+        .chain(unavailable)
+        .chain([matches])
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn first_names(names: &[String]) -> String {
+    let shown = names.iter().take(MOST_NAMES_SHOWN).cloned();
+    let rest = (names.len() > MOST_NAMES_SHOWN).then(|| "...".to_owned());
+    shown.chain(rest).collect::<Vec<_>>().join(", ")
 }
