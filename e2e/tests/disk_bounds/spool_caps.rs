@@ -1,20 +1,13 @@
-use std::fs;
+use std::{fs, path::PathBuf};
 
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use serde_json::{Value, json};
 
-const PRINTED_BYTES: u64 = 20 * 1024 * 1024;
+const MIB: u64 = 1024 * 1024;
 
-#[test]
-fn a_long_command_output_is_saved_whole() {
-    let fixture = TestFixture::new("whole-output");
+fn saved_output_of(fixture: &TestFixture, command: &str) -> PathBuf {
     fixture.suppress_official_extensions();
-    let command = if cfg!(windows) {
-        "1..20480 | ForEach-Object { [Console]::Out.Write('A' * 1024) }".to_owned()
-    } else {
-        format!("yes AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA | head -c {PRINTED_BYTES}")
-    };
     let server = MockLlmServer::start(
         vec![
             MockTurnReply::ToolCall {
@@ -37,9 +30,48 @@ fn a_long_command_output_is_saved_whole() {
         .unwrap()
         .to_owned();
 
-    let saved: Vec<u64> = fs::read_dir(fixture.session_output_dir(&session_id))
+    let saved: Vec<PathBuf> = fs::read_dir(fixture.session_output_dir(&session_id))
         .unwrap()
-        .map(|entry| entry.unwrap().metadata().unwrap().len())
+        .map(|entry| entry.unwrap().path())
         .collect();
-    assert_eq!(saved, [PRINTED_BYTES]);
+    assert_eq!(saved.len(), 1, "{saved:?}");
+    saved.into_iter().next().unwrap()
+}
+
+#[test]
+fn a_long_command_output_is_saved_whole() {
+    let printed = 20 * MIB;
+    let command = if cfg!(windows) {
+        "1..20480 | ForEach-Object { [Console]::Out.Write('A' * 1024) }".to_owned()
+    } else {
+        format!("yes AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA | head -c {printed}")
+    };
+    let fixture = TestFixture::new("whole-output");
+    let saved = saved_output_of(&fixture, &command);
+    assert_eq!(fs::metadata(saved).unwrap().len(), printed);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_without_an_end_fills_no_disk_and_its_last_line_is_saved() {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let fixture = TestFixture::new("capped-output");
+    let command = format!("head -c {} /dev/zero; echo LAST_LINE", 270 * MIB);
+    let mut saved = fs::File::open(saved_output_of(&fixture, &command)).unwrap();
+    let length = saved.metadata().unwrap().len();
+    assert!(
+        (257 * MIB..258 * MIB).contains(&length),
+        "{length} bytes are saved"
+    );
+    let mut end = Vec::new();
+    saved.seek(SeekFrom::Start(256 * MIB)).unwrap();
+    saved.read_to_end(&mut end).unwrap();
+    let end = String::from_utf8_lossy(&end);
+    assert!(
+        end.trim_start().starts_with("[13631498 bytes"),
+        "{}",
+        &end[..80]
+    );
+    assert!(end.ends_with("LAST_LINE\n"));
 }
