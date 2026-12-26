@@ -1,4 +1,4 @@
-use std::fmt::Write as _;
+use std::{fmt::Write as _, path::Path};
 
 use lh_e2e::mock_llm::MockLlmServer;
 use lh_e2e::pty::{line_containing, wait_for};
@@ -98,7 +98,11 @@ fn the_path_of_an_export_is_readable_in_a_narrow_terminal() {
     let shown = screen.split_whitespace().collect::<String>();
     let exports = fixture.exports_dir();
     let from_home = exports.strip_prefix(&fixture.home).unwrap();
-    let expected = format!("~/{}/", from_home.display()).replace(' ', "");
+    let expected = Path::new("~")
+        .join(from_home)
+        .display()
+        .to_string()
+        .replace(' ', "");
     assert!(shown.contains(&expected), "{screen}");
     let file = std::fs::read_dir(&exports)
         .unwrap()

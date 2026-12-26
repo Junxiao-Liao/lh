@@ -14,6 +14,6 @@ pub fn short_path(path: &Path, workspace_root: &Path, home: &Path) -> String {
     }
     path.strip_prefix(home).map_or_else(
         |_| path.display().to_string(),
-        |inside| format!("~/{}", inside.display()),
+        |inside| Path::new("~").join(inside).display().to_string(),
     )
 }
