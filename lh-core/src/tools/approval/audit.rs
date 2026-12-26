@@ -9,7 +9,7 @@ use super::{
     gate::ApprovalGate,
     mode::ApprovalMode,
     strings::{AUDIT_UNAVAILABLE, YOLO_AUDIT_LOST},
-    verdict::{AllowBasis, AuditOutcome, AuditVerdict, Decision, Verdict, VerdictKind},
+    verdict::{AllowBasis, AuditOutcome, AuditVerdict, Decision},
 };
 
 impl ApprovalGate {
@@ -27,7 +27,9 @@ impl ApprovalGate {
             action_kind: action.kind().to_owned(),
             resource: action.resource(),
             verdict: basis.audit_verdict().as_str().to_owned(),
-            reason: reason.map(str::to_owned),
+            reason: reason
+                .filter(|reason| !reason.is_empty())
+                .map(str::to_owned),
             outcome: AuditOutcome::Allowed.as_str().to_owned(),
             grant_scope: basis.grant_scope().map(|scope| scope.as_str().to_owned()),
         };
@@ -109,13 +111,6 @@ impl ApprovalGate {
                 reason: record.reason.clone(),
             },
         );
-    }
-}
-
-pub(super) fn audit_verdict(verdict: &Verdict) -> AuditVerdict {
-    match verdict.kind() {
-        VerdictKind::Allow => AuditVerdict::ReviewerAllow,
-        VerdictKind::Ask => AuditVerdict::ReviewerAsk,
     }
 }
 

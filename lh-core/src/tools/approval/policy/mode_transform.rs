@@ -44,7 +44,6 @@ pub(in crate::tools::approval) fn coverage(
 pub(in crate::tools::approval) enum VerdictEffect {
     Run,
     AskUser,
-    DowngradeToAsk,
 }
 
 pub(in crate::tools::approval) fn verdict_effect(
@@ -54,16 +53,12 @@ pub(in crate::tools::approval) fn verdict_effect(
     verdict: VerdictKind,
 ) -> VerdictEffect {
     if harness_state_write {
-        return match verdict {
-            VerdictKind::Allow => VerdictEffect::DowngradeToAsk,
-            VerdictKind::Ask => VerdictEffect::AskUser,
-        };
+        return VerdictEffect::AskUser;
     }
     if matches!(action, Action::MemoryWrite(_)) {
         return match (mode, verdict) {
-            (ApprovalMode::Manual, VerdictKind::Allow) => VerdictEffect::DowngradeToAsk,
+            (ApprovalMode::Manual, _) | (_, VerdictKind::Ask) => VerdictEffect::AskUser,
             (_, VerdictKind::Allow) => VerdictEffect::Run,
-            (_, VerdictKind::Ask) => VerdictEffect::AskUser,
         };
     }
     let mutation = matches!(
@@ -77,10 +72,7 @@ pub(in crate::tools::approval) fn verdict_effect(
     ) || matches!(action, Action::McpToolCall(call) if !call.read_only_hint);
     match mode {
         ApprovalMode::Yolo => VerdictEffect::Run,
-        ApprovalMode::Manual if mutation => match verdict {
-            VerdictKind::Allow => VerdictEffect::DowngradeToAsk,
-            VerdictKind::Ask => VerdictEffect::AskUser,
-        },
+        ApprovalMode::Manual if mutation => VerdictEffect::AskUser,
         ApprovalMode::Auto if mutation => VerdictEffect::Run,
         _ => match verdict {
             VerdictKind::Allow => VerdictEffect::Run,

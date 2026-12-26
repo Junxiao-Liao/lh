@@ -75,9 +75,11 @@ impl Reviewer for ModelReviewer {
             request.cancel.clone(),
         )
         .await
-        .map_err(|error| ReviewError::new(error.to_string()))?;
+        .map_err(|error| ReviewError::RequestFailed(error.to_string()))?;
         let text = response.text.ok_or_else(|| {
-            ReviewError::new(t!(crate::tools::approval::strings::REVIEWER_NO_TEXT).as_ref())
+            ReviewError::UnreadableAnswer(
+                t!(crate::tools::approval::strings::REVIEWER_NO_TEXT).to_string(),
+            )
         })?;
         review_prompt::parse(&text)
     }

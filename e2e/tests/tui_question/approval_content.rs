@@ -38,7 +38,8 @@ fn an_approval_shows_the_whole_command_and_its_end() {
     wait_for(&mut pty, "/model");
     pty.write("run it\r").unwrap();
     let wide = wait_for(&mut pty, "enter confirm");
-    assert!(wide.contains("needs your decision"), "{wide}");
+    assert!(!wide.contains("needs your decision"), "{wide}");
+    assert_eq!(server.reviewer_request_count(), 0);
     assert!(wide.contains("end-of-line"), "{wide}");
     pty.write("\x1b").unwrap();
 

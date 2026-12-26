@@ -5,24 +5,23 @@ use crate::{
 };
 
 use crate::tools::approval::{
-    review_retry,
-    reviewer::{ReviewRequest, Reviewer},
+    reviewer::{ReviewError, ReviewRequest, Reviewer},
     reviewer_keys::ReviewerModelKey,
     verdict::Verdict,
 };
 
-pub(in crate::tools::approval) async fn review_with_retries(
+pub(in crate::tools::approval) async fn review(
     reviewer: &dyn Reviewer,
     configuration: &SharedConfiguration,
     debug_log: &SessionDebugLog,
     request: &ReviewRequest<'_>,
     now: TimestampMs,
-) -> Option<Verdict> {
+) -> Result<Verdict, ReviewError> {
     let model = ReviewerModelKey::resolve_with_fallback(&configuration.get()).map_or_else(
         || "unavailable".to_owned(),
         |reference| reference.as_str().to_owned(),
     );
-    let mut retry = 0;
+    let mut asked_again = false;
     loop {
         let started = std::time::Instant::now();
         match reviewer.review(request).await {
@@ -45,19 +44,18 @@ pub(in crate::tools::approval) async fn review_with_retries(
                         error_kind: None,
                     },
                 );
-                return Some(verdict);
+                return Ok(verdict);
             }
-            Err(error) if retry < review_retry::MAX_RETRIES => {
+            Err(ReviewError::UnreadableAnswer(message)) if !asked_again => {
                 debug_log.record(
                     now,
                     DebugEventKind::Error {
                         operation: "approval_reviewer_retry".to_owned(),
-                        context: Some(format!("{model} retry={retry}")),
-                        message: error.to_string(),
+                        context: Some(model.clone()),
+                        message,
                     },
                 );
-                tokio::time::sleep(review_retry::retry_delay(retry)).await;
-                retry += 1;
+                asked_again = true;
             }
             Err(error) => {
                 let duration_ms = started.elapsed().as_millis() as u64;
@@ -87,7 +85,7 @@ pub(in crate::tools::approval) async fn review_with_retries(
                         message: error.to_string(),
                     },
                 );
-                return None;
+                return Err(error);
             }
         }
     }

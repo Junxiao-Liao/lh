@@ -49,7 +49,7 @@ impl Answerer for HeadlessAnswerer {
                 lh_core::api::tools::ExecutionLocation::Host => "host",
                 lh_core::api::tools::ExecutionLocation::Sandbox => "sandbox",
             },
-            reason: redact_text(prompt.verdict.reason(), &self.secrets),
+            reason: redact_text(prompt.reason, &self.secrets),
         };
         *self
             .pending

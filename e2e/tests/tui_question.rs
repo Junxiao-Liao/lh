@@ -2,6 +2,8 @@
 
 #[path = "tui_question/approval_content.rs"]
 mod approval_content;
+#[path = "tui_question/approval_reviewer.rs"]
+mod approval_reviewer;
 #[path = "tui_question/approval_typing.rs"]
 mod approval_typing;
 #[path = "tui_question/cancel.rs"]

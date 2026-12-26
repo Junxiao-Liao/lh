@@ -102,11 +102,10 @@ pub enum AllowBasis {
     ReviewerAllow,
     ModeAllow {
         mode: crate::tools::approval::mode::ApprovalMode,
-        reviewer: Option<VerdictKind>,
     },
     UserGrant {
         scope: GrantScope,
-        verdict: VerdictKind,
+        verdict: Option<VerdictKind>,
     },
 }
 
@@ -117,10 +116,7 @@ impl AllowBasis {
             Self::StoredGrant(_) => AuditVerdict::StoredGrant,
             Self::ReviewerAllow => AuditVerdict::ReviewerAllow,
             Self::ModeAllow { .. } => AuditVerdict::ModeAllow,
-            Self::UserGrant { verdict, .. } => match verdict {
-                VerdictKind::Allow => AuditVerdict::ReviewerAllow,
-                VerdictKind::Ask => AuditVerdict::ReviewerAsk,
-            },
+            Self::UserGrant { verdict, .. } => AuditVerdict::of_reviewer(verdict),
         }
     }
 
@@ -151,6 +147,14 @@ pub(crate) enum AuditVerdict {
 }
 
 impl AuditVerdict {
+    pub(crate) fn of_reviewer(verdict: Option<VerdictKind>) -> Self {
+        match verdict {
+            Some(VerdictKind::Allow) => Self::ReviewerAllow,
+            Some(VerdictKind::Ask) => Self::ReviewerAsk,
+            None => Self::Unavailable,
+        }
+    }
+
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::StaticAllow => "static_allow",

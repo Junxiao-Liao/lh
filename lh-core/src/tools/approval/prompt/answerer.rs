@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 use crate::tools::approval::{
     action::{Action, ExecutionLocation},
     grant_key::GrantKey,
-    verdict::{GrantScope, StoredGrantScope, Verdict},
+    verdict::{GrantScope, StoredGrantScope},
 };
 
 #[derive(Debug)]
@@ -31,7 +31,7 @@ impl Error for AnswerError {}
 
 pub struct ApprovalPrompt<'a> {
     pub action: &'a Action,
-    pub verdict: &'a Verdict,
+    pub reason: &'a str,
     pub location: ExecutionLocation,
     pub scopes: &'a [GrantScope],
     pub grant_key: Option<&'a GrantKey>,

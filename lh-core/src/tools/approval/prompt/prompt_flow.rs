@@ -8,18 +8,18 @@ use crate::{entry_tree::EntryOrdinal, store::TimestampMs};
 use crate::tools::approval::{
     action::Action,
     answerer::{Answer, ApprovalPrompt},
-    audit::audit_verdict,
     gate::ApprovalGate,
     grant_key::{GrantKey, GrantKeyError},
     prepare::{self, GrantPaths, PreparedAction},
     strings::{ANSWER_UNAVAILABLE, GRANT_STORE_UNAVAILABLE, GRANT_UNAVAILABLE, REJECTED_BY_USER},
-    verdict::{AllowBasis, AuditVerdict, Decision, GrantScope, StoredGrantScope, Verdict},
+    verdict::{AllowBasis, AuditVerdict, Decision, GrantScope, StoredGrantScope, VerdictKind},
 };
 
 pub(in crate::tools::approval) struct PromptRequest<'a> {
     pub action: &'a Action,
     pub prepared: &'a PreparedAction,
-    pub verdict: &'a Verdict,
+    pub verdict: Option<VerdictKind>,
+    pub reason: &'a str,
     pub grants_apply: bool,
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
@@ -35,7 +35,7 @@ impl ApprovalGate {
         let scopes = available_scopes(request.action, request.grants_apply && grant_key.is_ok());
         let prompt = ApprovalPrompt {
             action: request.action,
-            verdict: request.verdict,
+            reason: request.reason,
             location: request.action.location(),
             scopes,
             grant_key: grant_key.as_ref().ok(),
@@ -65,7 +65,7 @@ impl ApprovalGate {
                 self.deny(
                     request.call_entry,
                     request.action,
-                    audit_verdict(request.verdict),
+                    AuditVerdict::of_reviewer(request.verdict),
                     t!(REJECTED_BY_USER).to_string(),
                     request.now,
                 )
@@ -77,9 +77,9 @@ impl ApprovalGate {
                     request.action,
                     AllowBasis::UserGrant {
                         scope: GrantScope::Once,
-                        verdict: request.verdict.kind(),
+                        verdict: request.verdict,
                     },
-                    Some(request.verdict.reason()),
+                    Some(request.reason),
                     request.now,
                 )
                 .await
@@ -145,9 +145,9 @@ impl ApprovalGate {
                     request.action,
                     AllowBasis::UserGrant {
                         scope: scope.grant_scope(),
-                        verdict: request.verdict.kind(),
+                        verdict: request.verdict,
                     },
-                    Some(request.verdict.reason()),
+                    Some(request.reason),
                     request.now,
                 )
                 .await

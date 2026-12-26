@@ -146,6 +146,13 @@ impl MockLlmServer {
             .collect()
     }
 
+    pub fn reviewer_request_count(&self) -> usize {
+        lock_mutex(&self.state.requests.entries)
+            .iter()
+            .filter(|request| is_reviewer_body(&request.body))
+            .count()
+    }
+
     pub fn captured_paths(&self) -> Vec<String> {
         lock_mutex(&self.state.requests.entries)
             .iter()

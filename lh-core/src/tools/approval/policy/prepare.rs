@@ -157,7 +157,7 @@ pub(in crate::tools::approval) fn headless_verdict_effect(
         );
     }
     if matches!(action, Action::MemoryWrite(_)) || harness_state_write {
-        return VerdictEffect::DowngradeToAsk;
+        return VerdictEffect::AskUser;
     }
     match action {
         Action::PathWrite(write) => {
@@ -165,7 +165,7 @@ pub(in crate::tools::approval) fn headless_verdict_effect(
             if is_within(workspace_root, &path) {
                 VerdictEffect::Run
             } else {
-                VerdictEffect::DowngradeToAsk
+                VerdictEffect::AskUser
             }
         }
         Action::Command(_) => {
@@ -179,7 +179,7 @@ pub(in crate::tools::approval) fn headless_verdict_effect(
             if in_workspace {
                 VerdictEffect::Run
             } else {
-                VerdictEffect::DowngradeToAsk
+                VerdictEffect::AskUser
             }
         }
         Action::McpToolCall(_) => VerdictEffect::Run,

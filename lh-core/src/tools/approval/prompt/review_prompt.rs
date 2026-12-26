@@ -116,7 +116,7 @@ pub(crate) fn parse(output: &str) -> Result<Verdict, ReviewError> {
         .filter(|line| !line.is_empty());
     let first = lines
         .next()
-        .ok_or_else(|| ReviewError::new(t!(REVIEWER_NO_VERDICT).to_string()))?;
+        .ok_or_else(|| ReviewError::UnreadableAnswer(t!(REVIEWER_NO_VERDICT).to_string()))?;
     let word = first
         .split_whitespace()
         .next()
@@ -126,7 +126,7 @@ pub(crate) fn parse(output: &str) -> Result<Verdict, ReviewError> {
     match word.as_str() {
         "ALLOW" => Ok(Verdict::allow(reason)),
         "REVIEW" => Ok(Verdict::ask(reason)),
-        _ => Err(ReviewError::new(
+        _ => Err(ReviewError::UnreadableAnswer(
             t!(REVIEWER_BAD_VERDICT, first = first).to_string(),
         )),
     }

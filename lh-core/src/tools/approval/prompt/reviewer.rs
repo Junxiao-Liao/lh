@@ -10,21 +10,18 @@ use crate::provider::{RequestPause, RetryPatience};
 use crate::tools::approval::{action::Action, grant_key::GrantRecord, verdict::Verdict};
 
 #[derive(Debug)]
-pub struct ReviewError {
-    message: String,
-}
-
-impl ReviewError {
-    pub fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-        }
-    }
+pub enum ReviewError {
+    RequestFailed(String),
+    UnreadableAnswer(String),
 }
 
 impl fmt::Display for ReviewError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}", self.message)
+        match self {
+            Self::RequestFailed(message) | Self::UnreadableAnswer(message) => {
+                write!(formatter, "{message}")
+            }
+        }
     }
 }
 
@@ -51,8 +48,8 @@ pub struct FailClosedReviewer;
 #[async_trait::async_trait]
 impl Reviewer for FailClosedReviewer {
     async fn review(&self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
-        Err(ReviewError::new(
-            t!(crate::tools::approval::strings::NO_REVIEWER_CONFIGURED).as_ref(),
+        Err(ReviewError::RequestFailed(
+            t!(crate::tools::approval::strings::NO_REVIEWER_CONFIGURED).to_string(),
         ))
     }
 }

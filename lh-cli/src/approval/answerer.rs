@@ -21,7 +21,7 @@ impl ApprovalRequest {
     fn from_prompt(prompt: &ApprovalPrompt<'_>) -> Self {
         Self {
             action: prompt.action.clone(),
-            reason: prompt.verdict.reason().to_owned(),
+            reason: prompt.reason.to_owned(),
             scopes: prompt.scopes.to_vec(),
             always: always_key(prompt).cloned(),
         }

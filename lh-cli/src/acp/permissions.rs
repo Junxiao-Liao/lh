@@ -215,14 +215,11 @@ impl Answerer for AcpAnswerer {
             _ => None,
         };
         let details = content.details.text().map(str::to_owned);
-        let description = [
-            prompt.verdict.reason(),
-            details.as_deref().unwrap_or_default(),
-        ]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n");
+        let description = [prompt.reason, details.as_deref().unwrap_or_default()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
         let (kind, locations) = match prompt.action {
             Action::PathWrite(action) => (ToolKindIr::Edit, vec![action.path.clone()]),
             Action::PathRead(action) => (ToolKindIr::Read, vec![action.path.clone()]),

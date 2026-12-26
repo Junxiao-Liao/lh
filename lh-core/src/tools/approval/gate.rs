@@ -12,9 +12,8 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     configuration::{Configuration, SharedConfiguration},
     entry_tree::EntryOrdinal,
-    provider::RetryPatience,
     session_debug_log::{DebugEventKind, SessionDebugLog},
-    session_events::{EventSink, NullEventSink, SessionEvent},
+    session_events::{EventSink, NullEventSink},
     store::{SessionDatabase, TimestampMs},
 };
 
@@ -28,16 +27,15 @@ use super::{
     grant_matching,
     grants::{ProjectGrantStore, SessionGrants},
     mode::{ApprovalMode, ApprovalModeKey},
-    mode_transform::{self, Coverage, VerdictEffect},
+    mode_transform::{self, Coverage},
     path_resolution,
     policy::{self, PolicyDecision},
     prepare::{self, GrantPaths, PreparedAction},
     prompt_flow::PromptRequest,
-    review_loop,
-    reviewer::{FailClosedReviewer, ReviewRequest, Reviewer},
+    reviewer::{FailClosedReviewer, Reviewer},
     shell_kind::ShellKind,
-    strings::{GRANT_STORE_UNAVAILABLE, REVIEWER_BROKEN},
-    verdict::{AllowBasis, AuditVerdict, Decision, StoredGrantScope, Verdict, VerdictKind},
+    strings::GRANT_STORE_UNAVAILABLE,
+    verdict::{AllowBasis, AuditVerdict, Decision, StoredGrantScope},
 };
 
 struct CachedSessionGrants {
@@ -51,10 +49,10 @@ pub(crate) struct ApprovalGate {
     pub(super) session_grants: SessionGrants,
     cached_session_grants: RwLock<Option<CachedSessionGrants>>,
     pub(super) decisions: ApprovalDecisions,
-    reviewer: Arc<dyn Reviewer>,
+    pub(super) reviewer: Arc<dyn Reviewer>,
     pub(super) answerer: Arc<dyn Answerer>,
-    configuration: SharedConfiguration,
-    events: Arc<dyn EventSink>,
+    pub(super) configuration: SharedConfiguration,
+    pub(super) events: Arc<dyn EventSink>,
     pub(super) policy: ToolPolicy,
     pub(super) notices: Mutex<Vec<String>>,
     pub(super) debug_log: Arc<SessionDebugLog>,
@@ -227,10 +225,7 @@ impl ApprovalGate {
                 .allow(
                     call_entry,
                     action,
-                    AllowBasis::ModeAllow {
-                        mode,
-                        reviewer: None,
-                    },
+                    AllowBasis::ModeAllow { mode },
                     None,
                     now,
                 )
@@ -253,41 +248,25 @@ impl ApprovalGate {
                     .await;
             }
         };
-        let verdict = match self
-            .review_action(action, &prepared, &grants, now, cancel)
-            .await
-        {
-            ReviewStatus::Cancelled => return self.deny_unavailable(call_entry, action, now).await,
-            ReviewStatus::Broken => {
-                return self
-                    .deny(
-                        call_entry,
-                        action,
-                        AuditVerdict::Unavailable,
-                        t!(REVIEWER_BROKEN).to_string(),
-                        now,
-                    )
-                    .await;
-            }
-            ReviewStatus::Verdict(verdict) => verdict,
-        };
-        self.apply_verdict(
+        Box::pin(self.decide_by_review(
             PromptRequest {
                 action,
                 prepared: &prepared,
-                verdict: &verdict,
+                verdict: None,
+                reason: "",
                 grants_apply: coverage == Coverage::ConsultGrants,
                 call_entry,
                 now,
                 cancel,
             },
+            &grants,
             mode,
             harness_state_write,
-        )
+        ))
         .await
     }
 
-    async fn deny_unavailable(
+    pub(super) async fn deny_unavailable(
         &self,
         call_entry: EntryOrdinal,
         action: &Action,
@@ -344,95 +323,6 @@ impl ApprovalGate {
         Ok(GrantCheck::Continue(grants))
     }
 
-    async fn review_action(
-        &self,
-        action: &Action,
-        prepared: &PreparedAction,
-        grants: &[GrantRecord],
-        now: TimestampMs,
-        cancel: &CancellationToken,
-    ) -> ReviewStatus {
-        let request = ReviewRequest {
-            action,
-            working_directory: &prepared.working_directory,
-            grants,
-            recent_paths: &[],
-            recent_hosts: &[],
-            patience: match self.policy {
-                ToolPolicy::Headless { .. } => RetryPatience::Outage,
-                _ => RetryPatience::Brief,
-            },
-            on_pause: &|pause| self.events.emit(SessionEvent::RequestPaused(pause)),
-            cancel,
-        };
-        tokio::select! {
-            biased;
-            _ = cancel.cancelled() => ReviewStatus::Cancelled,
-            verdict = review_loop::review_with_retries(
-                self.reviewer.as_ref(),
-                &self.configuration,
-                &self.debug_log,
-                &request,
-                now,
-            ) => match verdict {
-                Some(verdict) => ReviewStatus::Verdict(verdict),
-                None => ReviewStatus::Broken,
-            },
-        }
-    }
-
-    async fn apply_verdict(
-        &self,
-        request: PromptRequest<'_>,
-        mode: ApprovalMode,
-        harness_state_write: bool,
-    ) -> Decision {
-        let effect = match self.policy {
-            ToolPolicy::Headless { allow_mutations } => prepare::headless_verdict_effect(
-                request.action,
-                request.prepared,
-                harness_state_write,
-                request.verdict.kind(),
-                allow_mutations,
-                &self.workspace_root,
-            ),
-            _ => mode_transform::verdict_effect(
-                mode,
-                request.action,
-                harness_state_write,
-                request.verdict.kind(),
-            ),
-        };
-        match effect {
-            VerdictEffect::Run => {
-                let basis = match request.verdict.kind() {
-                    VerdictKind::Allow => AllowBasis::ReviewerAllow,
-                    VerdictKind::Ask => AllowBasis::ModeAllow {
-                        mode,
-                        reviewer: Some(VerdictKind::Ask),
-                    },
-                };
-                self.allow(
-                    request.call_entry,
-                    request.action,
-                    basis,
-                    Some(request.verdict.reason()),
-                    request.now,
-                )
-                .await
-            }
-            VerdictEffect::DowngradeToAsk => {
-                let downgraded = Verdict::ask(request.verdict.reason());
-                self.ask_user(PromptRequest {
-                    verdict: &downgraded,
-                    ..request
-                })
-                .await
-            }
-            VerdictEffect::AskUser => self.ask_user(request).await,
-        }
-    }
-
     async fn load_session_grants(&self) -> Result<Vec<GrantRecord>, StoreFailure> {
         let generation = SessionGrants::generation();
         {
@@ -485,10 +375,4 @@ struct StoreFailure;
 enum GrantCheck {
     Allowed(AllowBasis),
     Continue(Vec<GrantRecord>),
-}
-
-enum ReviewStatus {
-    Cancelled,
-    Broken,
-    Verdict(Verdict),
 }

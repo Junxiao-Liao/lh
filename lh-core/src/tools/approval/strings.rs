@@ -8,6 +8,7 @@ pub(super) const YOLO_AUDIT_LOST: &str = "approval.yolo_audit_lost";
 pub(super) const UNKNOWN_ENTRY: &str = "approval.unknown_entry";
 pub(super) const INVALID_MODE: &str = "approval.invalid_mode";
 pub(super) const REVIEWER_BROKEN: &str = "approval.reviewer_broken";
+pub(super) const REVIEWER_DID_NOT_ANSWER: &str = "approval.reviewer_did_not_answer";
 pub(super) const REVIEWER_NO_VERDICT: &str = "approval.reviewer_no_verdict";
 pub(super) const REVIEWER_BAD_VERDICT: &str = "approval.reviewer_bad_verdict";
 pub(super) const INVALID_REVIEWER_MODEL: &str = "approval.invalid_reviewer_model";
