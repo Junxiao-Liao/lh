@@ -34,9 +34,9 @@ impl ConnectedServer {
 struct PooledConnection {
     config_hash: String,
     server: ConnectedServer,
-    idle_timeout: Duration,
+    idle_timeout: Option<Duration>,
     last_used: Instant,
-    _idle_watch: DropGuard,
+    _idle_watch: Option<DropGuard>,
 }
 
 impl PooledConnection {
@@ -52,8 +52,9 @@ impl PooledConnection {
         self.config_hash == config_hash && self.server.transport.is_alive()
     }
 
-    fn remaining_idle_time(&self) -> Duration {
-        self.idle_timeout.saturating_sub(self.last_used.elapsed())
+    fn remaining_idle_time(&self) -> Option<Duration> {
+        self.idle_timeout
+            .map(|limit| limit.saturating_sub(self.last_used.elapsed()))
     }
 }
 
@@ -68,7 +69,7 @@ impl ConnectionPool {
         server_name: &str,
         config_hash: String,
         server: ConnectedServer,
-        idle_timeout: Duration,
+        idle_timeout: Option<Duration>,
     ) {
         let mut connections = self.connections.lock().await;
         connections.insert(
@@ -78,7 +79,7 @@ impl ConnectionPool {
                 server,
                 idle_timeout,
                 last_used: Instant::now(),
-                _idle_watch: self.watch_until_idle(server_name),
+                _idle_watch: idle_timeout.map(|_| self.watch_until_idle(server_name)),
             },
         );
     }
@@ -87,7 +88,7 @@ impl ConnectionPool {
         self: &Arc<Self>,
         server_name: &str,
         config_hash: &str,
-        idle_timeout: Duration,
+        idle_timeout: Option<Duration>,
     ) -> Option<ConnectedServer> {
         let outdated = {
             let mut connections = self.connections.lock().await;
@@ -96,7 +97,8 @@ impl ConnectionPool {
                 connection.last_used = Instant::now();
                 if connection.idle_timeout != idle_timeout {
                     connection.idle_timeout = idle_timeout;
-                    connection._idle_watch = self.watch_until_idle(server_name);
+                    connection._idle_watch =
+                        idle_timeout.map(|_| self.watch_until_idle(server_name));
                 }
                 return Some(connection.server.clone());
             }
@@ -189,7 +191,7 @@ impl ConnectionPool {
             if connection.is_in_use() {
                 connection.last_used = Instant::now();
             }
-            let remaining = connection.remaining_idle_time();
+            let remaining = connection.remaining_idle_time()?;
             if !remaining.is_zero() {
                 return Some(remaining);
             }

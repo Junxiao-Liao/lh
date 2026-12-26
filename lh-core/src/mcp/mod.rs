@@ -22,7 +22,6 @@ pub(crate) use tools::{
     McpToolSetup, configured_idle_timeout, configured_max_sub_calls, default_trust_decider,
     mcp_tools,
 };
-pub(crate) use types::DEFAULT_IDLE_TIMEOUT_SECS;
 pub use types::{
     INHERITED_IDLE_TIMEOUT_SECS, McpServerConfig, McpServerSummary, McpToolCallResult,
     McpToolDescriptor, McpTransportKind, UnavailableServer, validate_server_name,

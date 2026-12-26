@@ -37,7 +37,7 @@ pub struct McpCallContext<'a> {
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
     pub cancel: &'a CancellationToken,
-    pub default_idle_timeout: Duration,
+    pub default_idle_timeout: Option<Duration>,
 }
 
 impl McpCallContext<'_> {

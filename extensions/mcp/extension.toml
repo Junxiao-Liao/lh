@@ -10,10 +10,9 @@ kinds = ["tool"]
 name = "idle_timeout_secs"
 label = "Idle timeout (s)"
 type = "integer"
-default = "300"
-min = 10
-max = 3600
-description = "Close idle MCP server connections after this many seconds, unless a server sets its own --idle-timeout"
+min = 1
+placeholder = "never"
+description = "Stop an MCP server after this many seconds without use, unless it has its own --idle-timeout"
 
 [[config]]
 name = "max_sub_calls"

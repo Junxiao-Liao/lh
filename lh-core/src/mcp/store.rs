@@ -15,10 +15,7 @@ use super::{
         FIELD_ITEMS_NOT_TEXT, FIELD_NOT_LIST, FIELD_NOT_TEXT, FIELD_NOT_TEXT_MAP,
         SERVER_NOT_OBJECT, SERVERS_NOT_OBJECT, STORE_DELETE, STORE_READ, STORE_WRITE,
     },
-    types::{
-        INHERITED_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, bounded_idle_timeout_secs,
-        validate_server_name,
-    },
+    types::{INHERITED_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, validate_server_name},
 };
 
 #[derive(Clone)]
@@ -112,7 +109,7 @@ impl McpServerStore {
                 })?,
             )
         };
-        let idle = bounded_idle_timeout_secs(config.idle_timeout_secs) as i64;
+        let idle = i64::try_from(config.idle_timeout_secs).unwrap_or(i64::MAX);
         McpServerRow::upsert_by_name(config.name.clone())
             .transport(config.transport.as_str().to_owned())
             .command(config.command.clone())
@@ -303,8 +300,8 @@ fn row_to_config(row: McpServerRow, scope: WriteScope) -> Result<McpServerConfig
             detail: error.to_string(),
         })?
         .unwrap_or_default();
-    let idle_timeout_secs = u64::try_from(row.idle_timeout_secs)
-        .map_or(INHERITED_IDLE_TIMEOUT_SECS, bounded_idle_timeout_secs);
+    let idle_timeout_secs =
+        u64::try_from(row.idle_timeout_secs).unwrap_or(INHERITED_IDLE_TIMEOUT_SECS);
     Ok(McpServerConfig {
         name: row.name,
         transport,
@@ -390,7 +387,7 @@ pub fn parse_mcp_json_servers(
         let idle_timeout_secs = obj
             .get("idle_timeout_secs")
             .and_then(Json::as_u64)
-            .map_or(INHERITED_IDLE_TIMEOUT_SECS, bounded_idle_timeout_secs);
+            .unwrap_or(INHERITED_IDLE_TIMEOUT_SECS);
         let config = McpServerConfig {
             name: name.clone(),
             transport,

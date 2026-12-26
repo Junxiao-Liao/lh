@@ -9,10 +9,7 @@ use crate::{configuration::WriteScope, store::TimestampMs};
 
 use super::error::McpError;
 
-pub(crate) const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 300;
 pub const INHERITED_IDLE_TIMEOUT_SECS: u64 = 0;
-pub(crate) const MIN_IDLE_TIMEOUT_SECS: u64 = 10;
-pub(crate) const MAX_IDLE_TIMEOUT_SECS: u64 = 3600;
 pub(super) const DEFAULT_MAX_SUB_CALLS: usize = 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,10 +101,10 @@ impl McpServerConfig {
         }
     }
 
-    pub fn idle_timeout(&self, extension_default: Duration) -> Duration {
+    pub fn idle_timeout(&self, extension_default: Option<Duration>) -> Option<Duration> {
         match self.idle_timeout_secs {
             INHERITED_IDLE_TIMEOUT_SECS => extension_default,
-            secs => Duration::from_secs(bounded_idle_timeout_secs(secs)),
+            secs => Some(Duration::from_secs(secs)),
         }
     }
 
@@ -257,13 +254,6 @@ pub fn validate_server_name(name: &str) -> Result<(), McpError> {
         });
     }
     Ok(())
-}
-
-pub(super) fn bounded_idle_timeout_secs(secs: u64) -> u64 {
-    match secs {
-        INHERITED_IDLE_TIMEOUT_SECS => INHERITED_IDLE_TIMEOUT_SECS,
-        _ => secs.clamp(MIN_IDLE_TIMEOUT_SECS, MAX_IDLE_TIMEOUT_SECS),
-    }
 }
 
 pub(super) fn is_valid_http_url(text: &str) -> bool {

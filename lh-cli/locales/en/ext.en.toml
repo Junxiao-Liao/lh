@@ -344,7 +344,7 @@ Options of add:
   --header K=V            Send this HTTP header (repeatable)
   --env K=V               Set this environment variable for the command (repeatable)
   --cwd <directory>       Start the command in this directory
-  --idle-timeout <secs>   Stop the server after 10-3600 seconds without use; default: idle_timeout_secs of the mcp extension
+  --idle-timeout <secs>   Stop the server after so many seconds without use; default: idle_timeout_secs of the mcp extension, or never
   --description <text>    Tell the model what the server is for
   --disabled              Add it turned off
 

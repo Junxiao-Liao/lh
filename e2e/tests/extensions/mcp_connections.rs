@@ -69,11 +69,11 @@ async fn stdio_server_survives_a_long_call_and_exits_once_idle() {
     fixture.configured_mcp(&server);
     assert!(
         fixture
-            .run_lh(&["ext", "config", "mcp", "--set", "idle_timeout_secs=10"])
+            .run_lh(&["ext", "config", "mcp", "--set", "idle_timeout_secs=2"])
             .status
             .success()
     );
-    fixture.add_mock_stdio_mcp_server("quiet", &["--env", "MOCK_MCP_CALL_SECONDS=12"]);
+    fixture.add_mock_stdio_mcp_server("quiet", &["--env", "MOCK_MCP_CALL_SECONDS=4"]);
 
     let (mut client, session_id) = open_acp_session(&fixture).await;
     let harness = client.child.id().unwrap();
@@ -85,7 +85,7 @@ async fn stdio_server_survives_a_long_call_and_exits_once_idle() {
         "a call longer than the idle timeout must not count as idle time"
     );
 
-    wait_for_pids_gone(&server_processes, Duration::from_secs(25));
+    wait_for_pids_gone(&server_processes, Duration::from_secs(15));
     assert!(pid_exists(harness));
     client.close_session(&session_id).await;
 }
@@ -103,7 +103,7 @@ async fn idle_timeout_flag_decides_when_its_own_server_closes() {
         "ALLOW",
     );
     fixture.configured_mcp(&server);
-    fixture.add_mock_stdio_mcp_server("brief", &["--idle-timeout", "10"]);
+    fixture.add_mock_stdio_mcp_server("brief", &["--idle-timeout", "2"]);
     fixture.add_mock_stdio_mcp_server("steady", &[]);
 
     let (mut client, session_id) = open_acp_session(&fixture).await;
@@ -118,10 +118,10 @@ async fn idle_timeout_flag_decides_when_its_own_server_closes() {
         .collect();
     assert!(!steady_processes.is_empty(), "the steady server should run");
 
-    wait_for_pids_gone(&brief_processes, Duration::from_secs(25));
+    wait_for_pids_gone(&brief_processes, Duration::from_secs(15));
     assert!(
         steady_processes.iter().all(|pid| pid_exists(*pid)),
-        "a server without its own timeout keeps the extension default"
+        "a server without a timeout of its own or of the extension keeps running"
     );
     client.close_session(&session_id).await;
 }

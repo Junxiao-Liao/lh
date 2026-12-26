@@ -13,10 +13,7 @@ use crate::{
     mcp::{
         manager::{McpCallContext, McpClientManager},
         strings::{ARGUMENTS_NOT_OBJECT, INVALID_ARGUMENTS},
-        types::{
-            DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_MAX_SUB_CALLS, MAX_IDLE_TIMEOUT_SECS,
-            MIN_IDLE_TIMEOUT_SECS,
-        },
+        types::DEFAULT_MAX_SUB_CALLS,
     },
     tools::{ExternalOutput, Tool, ToolCallContext},
 };
@@ -62,16 +59,14 @@ pub(crate) fn mcp_tools(setup: McpToolSetup) -> [Arc<dyn Tool>; 3] {
     ]
 }
 
-pub(crate) fn configured_idle_timeout(configuration: &SharedConfiguration) -> Duration {
+pub(crate) fn configured_idle_timeout(configuration: &SharedConfiguration) -> Option<Duration> {
     let key = extension_config_key_name("mcp", "idle_timeout_secs");
-    let secs = configuration
+    configuration
         .get()
         .resolved_text(&key)
         .and_then(|text| text.trim().parse::<u64>().ok())
-        .map_or(DEFAULT_IDLE_TIMEOUT_SECS, |secs| {
-            secs.clamp(MIN_IDLE_TIMEOUT_SECS, MAX_IDLE_TIMEOUT_SECS)
-        });
-    Duration::from_secs(secs)
+        .filter(|secs| *secs > 0)
+        .map(Duration::from_secs)
 }
 
 pub(crate) fn configured_max_sub_calls(
