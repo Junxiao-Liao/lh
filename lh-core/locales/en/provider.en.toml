@@ -38,6 +38,7 @@
 "provider.http_transport_failed" = "http transport failed: %{detail}"
 "provider.model_list_missing" = "no model list of %{provider}, so context window and image support are unknown: %{detail}"
 "provider.try_again_in" = "%{detail}; try again in %{time}"
+"provider.answer_too_large" = "the answer is larger than 256 MiB"
 "provider.answer_cut_off" = "the connection closed before the answer was complete"
 "provider.http_request_cancelled" = "http request cancelled"
 "provider.login_complete_page" = "lh login complete. You can close this window."

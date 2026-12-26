@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio_util::sync::CancellationToken;
 
-use super::{FailedAttempt, HttpClient, HttpError, HttpRequest, Retries};
+use super::{FailedAttempt, HttpClient, HttpRequest, Retries};
 use crate::provider::{
     ModelResponse, ModelStreamEvent, ProviderError, RetryPatience,
     formats::{WireFormat, drive_stream, retry_after_in_body},
@@ -67,14 +67,14 @@ async fn run_once(
         .http
         .stream(spec.request, control.cancel)
         .await
-        .map_err(|error| http_error(spec.provider, error))?;
+        .map_err(|error| error.of_provider(spec.provider))?;
     let status = stream.status();
     if status >= 400 {
         let retry_after = stream.retry_after();
         let body = stream
             .read_body(control.cancel)
             .await
-            .map_err(|error| http_error(spec.provider, error))?;
+            .map_err(|error| error.of_provider(spec.provider))?;
         return Err(FailedAttempt {
             retry_after: retry_after.or_else(|| retry_after_in_body(&body)),
             error: spec.format.classify_error(spec.provider, status, &body),
@@ -84,7 +84,7 @@ async fn run_once(
         let body = stream
             .read_body(control.cancel)
             .await
-            .map_err(|error| http_error(spec.provider, error))?;
+            .map_err(|error| error.of_provider(spec.provider))?;
         let response = spec.format.parse_response(spec.provider, &body)?;
         emit_response_events(&response, control.events);
         return Ok(response);
@@ -125,13 +125,5 @@ fn emit_response_events(
     }
     if let Some(usage) = response.usage {
         events(ModelStreamEvent::Usage(usage));
-    }
-}
-
-fn http_error(provider: &str, error: HttpError) -> ProviderError {
-    match error {
-        HttpError::Cancelled => ProviderError::cancelled(provider),
-        HttpError::Transport(detail) => ProviderError::network(provider, detail),
-        HttpError::InvalidRequest(detail) => ProviderError::invalid_request(provider, detail),
     }
 }

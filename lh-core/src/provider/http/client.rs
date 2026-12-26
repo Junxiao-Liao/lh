@@ -1,6 +1,7 @@
 use rust_i18n::t;
 use std::{
     collections::VecDeque,
+    ops::Deref,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -10,10 +11,12 @@ use super::{
     failure_reason::network_failure_reason,
     sse::{SseEvent, SseParser},
 };
+use crate::provider::{ProviderError, strings::ANSWER_TOO_LARGE};
 
 const CONNECT_TIME: Duration = Duration::from_secs(30);
 const LONGEST_SILENCE: Duration = Duration::from_secs(600);
 const LOOKUP_TIME: Duration = Duration::from_secs(60);
+const LARGEST_ANSWER_BYTES: usize = 256 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -78,6 +81,16 @@ pub enum HttpError {
     Cancelled,
 }
 
+impl HttpError {
+    pub(crate) fn of_provider(self, provider: &str) -> ProviderError {
+        match self {
+            Self::Cancelled => ProviderError::cancelled(provider),
+            Self::Transport(detail) => ProviderError::network(provider, detail),
+            Self::InvalidRequest(detail) => ProviderError::invalid_request(provider, detail),
+        }
+    }
+}
+
 impl std::fmt::Display for HttpError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -135,7 +148,7 @@ impl HttpClient {
     pub async fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
         let response = self.execute(request).await?;
         let status = response.status().as_u16();
-        let body = response.text().await?;
+        let body = Answer::new(response).read_whole().await?;
         Ok(HttpResponse { status, body })
     }
 
@@ -160,7 +173,7 @@ impl HttpClient {
             status,
             content_type,
             retry_after,
-            response,
+            answer: Answer::new(response),
             parser: SseParser::default(),
             queue: VecDeque::new(),
             done: false,
@@ -188,11 +201,42 @@ impl HttpClient {
     }
 }
 
+struct Answer {
+    response: reqwest::Response,
+    received_bytes: usize,
+}
+
+impl Answer {
+    fn new(response: reqwest::Response) -> Self {
+        Self {
+            response,
+            received_bytes: 0,
+        }
+    }
+
+    async fn next_chunk(&mut self) -> Result<Option<impl Deref<Target = [u8]>>, HttpError> {
+        let chunk = self.response.chunk().await?;
+        self.received_bytes += chunk.as_ref().map_or(0, |bytes| bytes.len());
+        if self.received_bytes > LARGEST_ANSWER_BYTES {
+            return Err(HttpError::InvalidRequest(t!(ANSWER_TOO_LARGE).to_string()));
+        }
+        Ok(chunk)
+    }
+
+    async fn read_whole(mut self) -> Result<String, HttpError> {
+        let mut body = Vec::new();
+        while let Some(chunk) = self.next_chunk().await? {
+            body.extend_from_slice(&chunk);
+        }
+        Ok(String::from_utf8_lossy(&body).into_owned())
+    }
+}
+
 pub struct SseStream {
     status: u16,
     content_type: Option<String>,
     retry_after: Option<Duration>,
-    response: reqwest::Response,
+    answer: Answer,
     parser: SseParser,
     queue: VecDeque<SseEvent>,
     done: bool,
@@ -217,9 +261,7 @@ impl SseStream {
         tokio::select! {
             biased;
             _ = cancel.cancelled() => Err(HttpError::Cancelled),
-            result = self.response.text() => {
-                result.map_err(HttpError::from)
-            }
+            body = self.answer.read_whole() => body,
         }
     }
 
@@ -240,7 +282,7 @@ impl SseStream {
                     self.done = true;
                     return Some(Err(HttpError::Cancelled));
                 }
-                result = self.response.chunk() => result,
+                chunk = self.answer.next_chunk() => chunk,
             };
             match chunk {
                 Ok(Some(bytes)) => self.parser.push_bytes(&bytes, &mut self.queue),
@@ -250,7 +292,7 @@ impl SseStream {
                 }
                 Err(error) => {
                     self.done = true;
-                    return Some(Err(error.into()));
+                    return Some(Err(error));
                 }
             }
         }

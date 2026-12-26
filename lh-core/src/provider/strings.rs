@@ -41,6 +41,7 @@ pub(crate) const HTTP_TRANSPORT_FAILED: &str = "provider.http_transport_failed";
 pub(crate) const MODEL_LIST_MISSING: &str = "provider.model_list_missing";
 pub(crate) const TRY_AGAIN_IN: &str = "provider.try_again_in";
 pub(crate) const ANSWER_CUT_OFF: &str = "provider.answer_cut_off";
+pub(crate) const ANSWER_TOO_LARGE: &str = "provider.answer_too_large";
 pub(crate) const HTTP_REQUEST_CANCELLED: &str = "provider.http_request_cancelled";
 pub(crate) const LOGIN_COMPLETE_PAGE: &str = "provider.login_complete_page";
 pub(crate) const ID_TOKEN_ISSUER: &str = "provider.id_token_issuer";

@@ -1,4 +1,12 @@
-use std::process::Output;
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    process::Output,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 use lh_e2e::fixtures::{MockWebBackendServer, TestFixture, WebReply, WebRequest};
 use serde_json::{Value, json};
@@ -151,6 +159,39 @@ fn a_failure_with_a_web_page_shows_its_title() {
     );
     assert!(shown.contains("HTTP 404: Not Found"), "{shown}");
     assert!(!shown.contains("LONG_PAGE"), "{shown}");
+}
+
+#[test]
+fn an_answer_without_an_end_is_given_up_and_not_asked_for_again() {
+    const MIB: usize = 1024 * 1024;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let sent = Arc::new(AtomicUsize::new(0));
+    let requests = Arc::new(AtomicUsize::new(0));
+    let (counted, asked) = (Arc::clone(&sent), Arc::clone(&requests));
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            asked.fetch_add(1, Ordering::SeqCst);
+            let _ = stream.read(&mut [0; 64 * 1024]);
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\ndata: ");
+            let part = vec![b'x'; MIB];
+            while counted.load(Ordering::SeqCst) < 400 && stream.write_all(&part).is_ok() {
+                counted.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    });
+    let fixture = TestFixture::new("endless-answer");
+    fixture.configured_mock_server(&format!("http://{address}"));
+    let output = fixture.run_exec_raw(&["question"], None, &[]);
+    let shown = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && shown.contains("256 MiB"),
+        "{shown}"
+    );
+    assert!((256..300).contains(&sent.load(Ordering::SeqCst)));
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
 }
 
 #[test]

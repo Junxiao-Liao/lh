@@ -2,9 +2,7 @@ use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
 
 use crate::provider::{
-    ModelResponse, ModelStreamEvent, ProviderError,
-    formats::StreamDecoder,
-    http::{HttpError, SseStream},
+    ModelResponse, ModelStreamEvent, ProviderError, formats::StreamDecoder, http::SseStream,
     strings::ANSWER_CUT_OFF,
 };
 
@@ -19,12 +17,7 @@ pub(crate) async fn drive_stream(
         if cancel.is_cancelled() {
             return Err(ProviderError::cancelled(provider));
         }
-        let event = next.map_err(|error| match error {
-            HttpError::Cancelled => ProviderError::cancelled(provider),
-            HttpError::Transport(detail) | HttpError::InvalidRequest(detail) => {
-                ProviderError::network(provider, detail)
-            }
-        })?;
+        let event = next.map_err(|error| error.of_provider(provider))?;
         if decoder.on_event(&event, events)? {
             return decoder.finish();
         }
