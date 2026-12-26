@@ -25,7 +25,6 @@ pub(crate) struct SummaryCall {
 pub(crate) struct SummarizeRequest<'a> {
     pub provider: &'a dyn Provider,
     pub model: &'a str,
-    pub thinking: f64,
     pub input: &'a str,
     pub instructions: Option<&'a str>,
     pub room: Option<u64>,
@@ -38,18 +37,24 @@ pub(crate) async fn summarize(
     params: SummarizeRequest<'_>,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<SummaryCall, CompactionError> {
+    let instruction = summary_instruction(params.instructions);
+    let around_the_records = instruction.chars().count() + CONTINUED_SUMMARY.chars().count();
     let mut room = params.room.map_or(usize::MAX, |tokens| {
-        usize::try_from(tokens.saturating_mul(CHARACTERS_PER_TOKEN)).unwrap_or(usize::MAX)
+        usize::try_from(tokens.saturating_mul(CHARACTERS_PER_TOKEN))
+            .unwrap_or(usize::MAX)
+            .saturating_sub(around_the_records)
     });
     let mut rest = params.input;
     let mut summary: Option<SummaryCall> = None;
     loop {
-        let earlier = summary.as_ref().map_or("", |call| call.text.as_str());
+        let earlier = summary
+            .as_ref()
+            .map_or("", |call| first_characters(&call.text, room / 2));
         let largest_part = room
             .saturating_sub(earlier.chars().count())
             .max(SMALLEST_PART);
         let (part, remaining) = split_part(rest, largest_part);
-        match summarize_part(&params, earlier, part, now).await {
+        match summarize_part(&params, &instruction, earlier, part, now).await {
             Ok(call) => {
                 let call = match summary {
                     Some(earlier) => earlier.continued_by(call),
@@ -85,6 +90,13 @@ impl SummaryCall {
     }
 }
 
+fn first_characters(text: &str, most: usize) -> &str {
+    text.char_indices()
+        .nth(most)
+        .and_then(|(end, _)| text.get(..end))
+        .unwrap_or(text)
+}
+
 fn split_part(text: &str, largest_part: usize) -> (&str, &str) {
     let length = text.chars().count();
     let equal_part = length.div_ceil(length.div_ceil(largest_part).max(1));
@@ -105,6 +117,7 @@ fn split_part(text: &str, largest_part: usize) -> (&str, &str) {
 
 async fn summarize_part(
     params: &SummarizeRequest<'_>,
+    instruction: &str,
     earlier: &str,
     records: &str,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
@@ -119,10 +132,9 @@ async fn summarize_part(
     };
     let request = ModelRequest {
         model: params.model.to_owned(),
-        system: vec![summary_instruction(params.instructions)],
+        system: vec![instruction.to_owned()],
         messages: vec![ModelMessage::User { text }],
         tools: Vec::new(),
-        thinking: params.thinking,
         patience: params.patience,
         ..Default::default()
     };

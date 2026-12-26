@@ -15,9 +15,21 @@ pub fn claude_tool_use(id: &str, name: &str, input: &Value) -> Value {
 }
 
 pub fn claude_reply(input_tokens: u64, blocks: &[Value]) -> MockTurnReply {
+    reply_with_end(input_tokens, blocks, &json!({}))
+}
+
+pub fn claude_reply_stopped_by(
+    input_tokens: u64,
+    blocks: &[Value],
+    stop_reason: &str,
+) -> MockTurnReply {
+    reply_with_end(input_tokens, blocks, &json!({ "stop_reason": stop_reason }))
+}
+
+fn reply_with_end(input_tokens: u64, blocks: &[Value], end_delta: &Value) -> MockTurnReply {
     let start = json!({ "type": "message_start", "message": { "usage": { "input_tokens": input_tokens } } });
     let end = [
-        json!({ "type": "message_delta", "delta": {}, "usage": { "output_tokens": 10 } }),
+        json!({ "type": "message_delta", "delta": end_delta, "usage": { "output_tokens": 10 } }),
         json!({ "type": "message_stop" }),
     ];
     let frames = std::iter::once(start)

@@ -13,6 +13,7 @@ const CORE_CONFIG_KEYS: &[&str] = &[
     "model",
     "thinking",
     "protocol",
+    "compaction.fallback_context_window",
     "edit.mode",
     "edit.apply_model",
     "edit.apply_effort",

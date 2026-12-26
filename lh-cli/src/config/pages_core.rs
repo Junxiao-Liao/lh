@@ -6,7 +6,7 @@ use super::{
     grants::{SavedPermissions, scope_label},
     model::{ConfigItem, ConfigItemAction, ConfigPageId, KeyRow, ValueTone},
     pages_extensions::build_extensions_page,
-    pages_storage::build_storage_page,
+    pages_storage::{build_storage_page, number_item},
     strings,
 };
 use crate::{
@@ -97,6 +97,14 @@ fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
         .saved_in(Some(entry.scope))
     });
     slots
+        .chain([
+            ConfigItem::heading(tr(strings::SECTION_CONTEXT_WINDOW)),
+            number_item(
+                snapshot,
+                "compaction.fallback_context_window",
+                &tr(strings::LABEL_FALLBACK_WINDOW),
+            ),
+        ])
         .chain([
             ConfigItem::heading(tr(strings::SECTION_API_FORMAT)),
             every_model,

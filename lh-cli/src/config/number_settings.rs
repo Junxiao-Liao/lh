@@ -18,6 +18,7 @@ pub(super) struct NumberSetting {
 impl NumberSetting {
     pub(super) fn of(key: &str) -> Option<Self> {
         let (smallest, unit) = match key {
+            "compaction.fallback_context_window" => (4096, NumberUnit::Count),
             "debug_log.max_files" => (0, NumberUnit::Count),
             "storage.max_sessions_per_project" => (1, NumberUnit::Count),
             "storage.max_session_age_days" => (1, NumberUnit::Days),

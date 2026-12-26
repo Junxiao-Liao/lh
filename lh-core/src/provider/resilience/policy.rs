@@ -10,6 +10,7 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 const PAUSE_AT_A_RATE_LIMIT: Duration = Duration::from_secs(2);
 const PAUSE_AT_A_LIMIT_PER_MINUTE: Duration = Duration::from_secs(10);
 const LONGEST_OUTAGE: Duration = Duration::from_secs(60 * 60);
+const LONGEST_OUTAGE_AT_A_FULL_CONTEXT: Duration = Duration::from_secs(120);
 const LONGEST_BRIEF_OUTAGE: Duration = Duration::from_secs(10);
 const MOST_BROKEN_ANSWERS: u32 = 4;
 const SMALLEST_SHARE_OF_A_PAUSE: f64 = 0.75;
@@ -96,6 +97,7 @@ impl RetryState {
 fn longest_outage(patience: RetryPatience) -> Duration {
     match patience {
         RetryPatience::Outage => LONGEST_OUTAGE,
+        RetryPatience::Overflow => LONGEST_OUTAGE_AT_A_FULL_CONTEXT,
         RetryPatience::Brief => LONGEST_BRIEF_OUTAGE,
     }
 }

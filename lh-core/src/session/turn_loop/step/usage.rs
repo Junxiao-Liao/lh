@@ -1,6 +1,9 @@
 use crate::{
     entry_tree::EntryOrdinal,
-    session::{RequestUsages, UsageRecord, turn_loop::engine::SessionEngine},
+    session::{
+        RequestUsages, UsageRecord,
+        turn_loop::{compaction_pass::model_window, engine::SessionEngine},
+    },
     session_debug_log::DebugEventKind,
     session_events::{RequestKind, SessionEvent},
     store::TimestampMs,
@@ -72,4 +75,12 @@ pub(super) async fn record_turn_usage_best_effort(
         },
     )
     .await;
+    let used = usage
+        .filter(|usage| usage.total_input() > 0)
+        .map(|usage| usage.total_input() + usage.output);
+    if let (Some(used), (Some(window), _)) = (used, model_window(engine).await) {
+        engine
+            .events
+            .emit(SessionEvent::ContextUsed { used, window });
+    }
 }

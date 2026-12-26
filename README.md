@@ -57,7 +57,7 @@ lh uninstall
 | `/fork`, `/clone` | Aliases: copy the full conversation tree (preserving the active leaf) into a new independent session, titled `copy: …`, and continue there without touching workspace files |
 | `/plan` | Edit the session plan checklist |
 | `/btw <question>` | Ask a side question without interrupting the turn, also while a command runs |
-| `/compact [instructions]` | Summarize the older messages now, or when the running turn ends; the latest ones stay as they are. `lh` does it by itself when the context window fills up, also in the middle of a turn |
+| `/compact [instructions]` | Summarize the older messages now, or when the running turn ends; the latest ones stay as they are. `lh` does it by itself when the context window fills up, also in the middle of a turn and before a message that would not fit. For a model whose provider names no window, `compaction.fallback_context_window` counts (`/config`, Models) |
 | `/context` | Show how full the context window is and what fills it |
 | `/copy` | Copy the last assistant message |
 | `/export` | Export the session transcript as a Markdown file under `<LH_DATA_DIR>/exports/` by default |

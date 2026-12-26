@@ -23,6 +23,7 @@ pub enum ToolUse {
 pub enum RetryPatience {
     #[default]
     Outage,
+    Overflow,
     Brief,
 }
 

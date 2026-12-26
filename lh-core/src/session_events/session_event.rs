@@ -21,6 +21,10 @@ pub enum SessionEvent {
         usage: Option<Usage>,
         duration_ms: u64,
     },
+    ContextUsed {
+        used: u64,
+        window: u64,
+    },
     CompactionCompleted {
         ordinal: EntryOrdinal,
     },

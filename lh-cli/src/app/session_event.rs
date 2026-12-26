@@ -69,7 +69,7 @@ pub(super) fn apply_session_event(
         SessionEvent::AssistantMessage { text, .. } => {
             session_state.transcript.commit_assistant_message(text);
         }
-        SessionEvent::TurnBoundary { .. } => {}
+        SessionEvent::TurnBoundary { .. } | SessionEvent::ContextUsed { .. } => {}
         SessionEvent::PlanUpdated { entries } => {
             session_state.transcript.plan_updated(entries);
         }

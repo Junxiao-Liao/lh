@@ -4,8 +4,8 @@ use lh_e2e::{
     acp_client::AcpClient,
     fixtures::TestFixture,
     mock_llm::{
-        MockLlmServer, MockTurnReply, claude_refuses_replayed_thinking, claude_reply, claude_text,
-        claude_thinking, claude_tool_use,
+        MockLlmServer, MockTurnReply, claude_refuses_replayed_thinking, claude_reply,
+        claude_reply_stopped_by, claude_text, claude_thinking, claude_tool_use,
     },
 };
 use serde_json::{Value, json};
@@ -242,4 +242,27 @@ async fn the_limits_in_the_claude_model_list_are_used() {
     for request in &requests {
         assert_eq!(request["max_tokens"], 4_000);
     }
+}
+
+#[tokio::test]
+async fn an_answer_that_fills_the_window_is_repeated_after_a_summary() {
+    let fixture = TestFixture::new("claude-window-filled");
+    let mut session = ClaudeSession::start(
+        &fixture,
+        vec![
+            claude_reply(10, &[read_notes("read-1")]),
+            claude_reply_stopped_by(
+                10,
+                &[claude_text("half an ans")],
+                "model_context_window_exceeded",
+            ),
+            claude_reply(10, &[claude_text("SHORT_SUMMARY")]),
+            claude_reply(10, &[claude_text("done")]),
+        ],
+    )
+    .await;
+    session.prompt("read the notes").await;
+    let sent = session.sent_messages();
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    assert!(sent[3].contains("SHORT_SUMMARY"), "{}", sent[3]);
 }

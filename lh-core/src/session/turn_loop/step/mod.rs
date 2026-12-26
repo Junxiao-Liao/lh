@@ -75,6 +75,7 @@ pub(in crate::session::turn_loop) async fn run_turn(
     record_context_start(engine, leaf, now()).await?;
     ensure_session_title(engine, now()).await?;
     let mut compaction = TurnCompaction::default();
+    leaf = compaction.before_step(engine, leaf, now).await;
     loop {
         if engine.interrupt_signal.is_requested() {
             return Ok(None);
@@ -82,7 +83,7 @@ pub(in crate::session::turn_loop) async fn run_turn(
         let step = match execute_model_step(engine, leaf, now).await {
             Err(TurnLoopError::Provider(error)) if compaction.can_recover_from(&error) => {
                 leaf = compaction
-                    .after_overflow(engine, leaf, now)
+                    .after_overflow(engine, now)
                     .await
                     .ok_or(TurnLoopError::Provider(error))?;
                 continue;
@@ -99,7 +100,7 @@ pub(in crate::session::turn_loop) async fn run_turn(
         else {
             return Ok(None);
         };
-        leaf = compaction.after_tools(engine, next_leaf, now).await;
+        leaf = compaction.before_step(engine, next_leaf, now).await;
     }
 }
 

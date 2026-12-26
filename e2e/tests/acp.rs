@@ -7,6 +7,8 @@ mod claude_messages;
 mod close_and_resume;
 #[path = "acp/commands.rs"]
 mod commands;
+#[path = "acp/context_use.rs"]
+mod context_use;
 #[path = "acp/interop.rs"]
 mod interop;
 #[path = "acp/masked_output.rs"]

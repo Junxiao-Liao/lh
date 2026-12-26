@@ -1,13 +1,11 @@
 use crate::{
     compaction::{
-        CompactionError, CompactionSummaryPayload, SummarizeRequest, encode_summary,
-        estimate_entries, room_for_input, summarize, summarize_input, validate_checkpoint,
+        CompactionError, CompactionSummaryPayload, FallbackContextWindowKey, SummarizeRequest,
+        encode_summary, room_for_input, summarize, summarize_input, validate_checkpoint,
     },
     entry_tree::{EntryKind, EntryOrdinal},
     project_state::project_state_paths,
-    provider::{
-        Provider, ProviderErrorKind, RetryPatience, estimate_request_tokens, estimate_text_tokens,
-    },
+    provider::{Provider, ProviderErrorKind, RetryPatience, estimate_request_tokens},
     request_construction::ContextUsage,
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent},
@@ -37,13 +35,25 @@ pub(crate) async fn model_window(engine: &SessionEngine) -> (Option<u64>, Option
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    let entry = match model.split_once('/') {
-        Some((_, model_id)) => engine.provider.find_model(model_id).await,
-        None => None,
-    };
+    let without_provider = model.split_once('/').map(|(_, model_id)| model_id);
+    let mut entry = None;
+    for name in without_provider.into_iter().chain([model.as_str()]) {
+        if entry.is_none() {
+            entry = engine.provider.find_model(name).await;
+        }
+    }
     entry.map_or((None, None), |entry| {
-        (entry.context_window, entry.usable_output_limit())
+        (
+            entry.context_window.filter(|window| *window > 0),
+            entry.usable_output_limit(),
+        )
     })
+}
+
+async fn limits_for_compaction(engine: &SessionEngine) -> (Option<u64>, Option<u64>) {
+    let (window, output_limit) = model_window(engine).await;
+    let fallback = || FallbackContextWindowKey::resolve(&engine.configuration.get());
+    (window.or_else(|| Some(fallback())), output_limit)
 }
 
 pub(crate) async fn context_usage(engine: &SessionEngine) -> Result<ContextUsage, TurnLoopError> {
@@ -84,7 +94,7 @@ pub(crate) async fn run_pass(
     let Some(first_entry) = entries.first() else {
         return Ok(CompactionOutcome::NothingToCompact);
     };
-    let limits = model_window(engine).await;
+    let limits = limits_for_compaction(engine).await;
     let tokens = resolve_context_tokens(engine, &entries).await?;
     let Some(planned) = plan_cut(&entries, leaf, tokens, limits, &trigger) else {
         return Ok(CompactionOutcome::NothingToCompact);
@@ -119,15 +129,12 @@ pub(crate) async fn run_pass(
         .await
         .map_err(TurnLoopError::EntryTree)?
         .unwrap_or(leaf);
-    let span_tokens = estimate_entries(span);
-    if let Err(failure) = validate_checkpoint(
-        &call.text,
-        estimate_text_tokens(&call.text),
-        span_tokens,
-        leaf,
-        current_leaf,
-        kept,
-    ) {
+    let largest_summary = match trigger {
+        Trigger::Overflow(_) => None,
+        _ => Some(planned.span_tokens),
+    };
+    if let Err(failure) = validate_checkpoint(&call.text, largest_summary, leaf, current_leaf, kept)
+    {
         let reason = CompactionError::Checkpoint(failure).to_string();
         engine.debug_log.record(
             now(),
@@ -174,7 +181,6 @@ async fn summarize_span(
         SummarizeRequest {
             provider: engine.provider.as_ref(),
             model,
-            thinking: engine.thinking_value(),
             input: &input,
             instructions: match trigger {
                 Trigger::Manual(instructions) => instructions.as_deref(),
@@ -182,7 +188,7 @@ async fn summarize_span(
             },
             room: window.map(|window| room_for_input(window, output_limit)),
             patience: match trigger {
-                Trigger::Overflow => RetryPatience::Outage,
+                Trigger::Overflow(_) => RetryPatience::Overflow,
                 _ => RetryPatience::Brief,
             },
             on_pause: &|pause| engine.events.emit(SessionEvent::RequestPaused(pause)),

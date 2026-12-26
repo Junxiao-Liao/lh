@@ -26,6 +26,8 @@
 "config.section_custom" = "Custom"
 "config.section_debug_log" = "Debug log of each session"
 "config.section_api_format" = "API format"
+"config.section_context_window" = "Context window"
+"config.label_fallback_window" = "If unknown"
 "config.section_saved_permissions" = "Saved permissions"
 "config.section_kept_per_project" = "Kept per project"
 "config.section_unused_settings" = "Unused settings"

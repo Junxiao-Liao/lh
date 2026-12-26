@@ -1,6 +1,6 @@
 use crate::{
-    agents, configuration, dynamic_workflows, entry_tree, extensions, input_admission, mcp,
-    provider, session, session_debug_log, session_plan,
+    agents, compaction, configuration, dynamic_workflows, entry_tree, extensions, input_admission,
+    mcp, provider, session, session_debug_log, session_plan,
     tools::{approval, edit, results, tasks},
 };
 
@@ -62,6 +62,7 @@ pub(super) fn configuration_keys() -> Vec<configuration::KeyEntry> {
     keys.extend(dynamic_workflows::config_keys());
     keys.extend(approval::config_keys());
     keys.extend(provider::keys::config_keys());
+    keys.extend(compaction::config_keys());
     keys.extend(edit::config_keys());
     keys.extend(tasks::config_keys());
     keys.extend(session_debug_log::config_keys());

@@ -1,21 +1,28 @@
 use std::collections::BTreeSet;
 
-use super::summary::decode_summary;
+use super::{mask::MaskPlan, summary::decode_summary};
 use crate::agents::payload_subtask_report;
 use crate::{
     entry_tree::{EntryKind, MessageEntry, entry_text, payload_partial_assistant},
-    provider::estimate_text_tokens,
+    provider::{
+        ReasoningBlock, TOKENS_AROUND_A_MESSAGE, TOKENS_OF_AN_IMAGE, estimate_reasoning_tokens,
+        estimate_text_tokens,
+    },
     tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
 };
 
-const TOKENS_OF_AN_IMAGE: u64 = 1200;
-
-pub(crate) fn estimate_entries<'a>(entries: impl IntoIterator<Item = &'a MessageEntry>) -> u64 {
-    entries.into_iter().map(entry_tokens).sum()
+pub(crate) fn estimate_entries<'a>(
+    entries: impl IntoIterator<Item = &'a MessageEntry>,
+    mask: &MaskPlan,
+) -> u64 {
+    entries
+        .into_iter()
+        .map(|entry| entry_tokens(entry, mask))
+        .sum()
 }
 
-fn entry_tokens(entry: &MessageEntry) -> u64 {
-    match entry.kind {
+fn entry_tokens(entry: &MessageEntry, mask: &MaskPlan) -> u64 {
+    let content = match entry.kind {
         EntryKind::UserMessage | EntryKind::AssistantMessage => {
             entry_text(entry).map_or(0, |text| estimate_text_tokens(&text))
         }
@@ -25,7 +32,10 @@ fn entry_tokens(entry: &MessageEntry) -> u64 {
             estimate_text_tokens(&call.tool_name) + estimate_text_tokens(&call.arguments)
         }),
         EntryKind::ToolResult => payload_tool_result(&entry.payload).map_or(0, |result| {
-            estimate_text_tokens(&render_tool_result(&result))
+            let shown = mask
+                .masked_text(&result)
+                .unwrap_or_else(|| render_tool_result(&result));
+            estimate_text_tokens(&shown)
                 + (result.image.iter().count() + result.images.len()) as u64 * TOKENS_OF_AN_IMAGE
         }),
         EntryKind::CompactionSummary => decode_summary(&entry.payload)
@@ -33,8 +43,13 @@ fn entry_tokens(entry: &MessageEntry) -> u64 {
         EntryKind::SubtaskReport => payload_subtask_report(&entry.payload).map_or(0, |report| {
             estimate_text_tokens(&report.task) + estimate_text_tokens(&report.report)
         }),
-        EntryKind::TurnBoundary | EntryKind::AssistantReasoning => 0,
-    }
+        EntryKind::AssistantReasoning => {
+            serde_json::from_str::<Vec<ReasoningBlock>>(&entry.payload)
+                .map_or(0, |blocks| estimate_reasoning_tokens(&blocks))
+        }
+        EntryKind::TurnBoundary => return 0,
+    };
+    content + TOKENS_AROUND_A_MESSAGE
 }
 
 pub(crate) fn step_starts(entries: &[MessageEntry]) -> Vec<usize> {
@@ -76,11 +91,11 @@ pub(crate) fn step_starts(entries: &[MessageEntry]) -> Vec<usize> {
     starts
 }
 
-pub(crate) fn tail_start(entries: &[MessageEntry], tail_budget: u64) -> usize {
+pub(crate) fn tail_start(entries: &[MessageEntry], tail_budget: u64, mask: &MaskPlan) -> usize {
     let mut tail = 0u64;
     let mut start = entries.len();
     for (index, entry) in entries.iter().enumerate().rev() {
-        tail += entry_tokens(entry);
+        tail += entry_tokens(entry, mask);
         if tail > tail_budget {
             break;
         }

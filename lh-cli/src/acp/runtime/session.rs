@@ -221,29 +221,11 @@ impl AcpSession {
     }
 
     pub(crate) async fn usage_snapshot(&self) -> Option<UsageSnapshot> {
-        let report = self.runner.context_report().await.ok()?;
-        let totals = self.runner.usage_totals().await.ok()?;
-        let used = report.baseline.as_ref().map_or_else(
-            || {
-                [
-                    totals.turn,
-                    totals.side,
-                    totals.summary,
-                    totals.deep_research,
-                ]
-                .iter()
-                .map(|k| k.reported)
-                .sum()
-            },
-            |b| {
-                b.reported.uncached_input
-                    + b.reported.cache_read
-                    + b.reported.cache_write
-                    + b.reported.output
-            },
-        );
-        let size = report.window.unwrap_or(0);
-        Some(UsageSnapshot { used, size })
+        let usage = self.runner.context_usage().await.ok()?;
+        usage.window.map(|size| UsageSnapshot {
+            used: usage.tokens.unwrap_or_default(),
+            size,
+        })
     }
 
     pub(crate) async fn run_prompt_text(&self, prompt: &str) -> Result<PromptRunOutcome> {

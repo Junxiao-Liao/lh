@@ -18,7 +18,7 @@ use crate::engine::request_pause_text;
 
 use crate::acp::domain::{
     DomainUpdate, NoticeSeverityIr, PlanItemIr, PlanPriorityIr, PlanStatusIr, ToolKindIr,
-    ToolStatusIr,
+    ToolStatusIr, UsageSnapshot,
 };
 
 pub(crate) fn project_entries(
@@ -148,6 +148,27 @@ impl DomainEventSink {
         self.send(DomainUpdate::Notice { severity, message });
     }
 
+    fn emit_notice(&self, event: SessionEvent) {
+        match event {
+            SessionEvent::SystemNotice { message } => {
+                self.send_notice(NoticeSeverityIr::Info, message);
+            }
+            SessionEvent::RequestPaused(pause) => {
+                self.send_notice(NoticeSeverityIr::Warning, request_pause_text(&pause));
+            }
+            SessionEvent::Diagnostic { source, message } => {
+                self.send_notice(NoticeSeverityIr::Warning, format!("[{source}] {message}"));
+            }
+            SessionEvent::MemoryRebuildFailed { message } => {
+                self.send_notice(NoticeSeverityIr::Warning, message);
+            }
+            SessionEvent::CompactionFailed { message } => {
+                self.send_notice(NoticeSeverityIr::Error, message);
+            }
+            _ => {}
+        }
+    }
+
     fn send(&self, update: DomainUpdate) {
         let _ = self.tx.send(update);
     }
@@ -220,22 +241,15 @@ impl EventSink for DomainEventSink {
                     raw_output: None,
                 });
             }
+            SessionEvent::ContextUsed { used, window } => {
+                self.send(DomainUpdate::Usage(UsageSnapshot { used, size: window }));
+            }
             SessionEvent::PlanUpdated { entries } => self.send(plan_to_domain(&entries)),
-            SessionEvent::SystemNotice { message } => {
-                self.send_notice(NoticeSeverityIr::Info, message);
-            }
-            SessionEvent::RequestPaused(pause) => {
-                self.send_notice(NoticeSeverityIr::Warning, request_pause_text(&pause));
-            }
-            SessionEvent::Diagnostic { source, message } => {
-                self.send_notice(NoticeSeverityIr::Warning, format!("[{source}] {message}"));
-            }
-            SessionEvent::MemoryRebuildFailed { message } => {
-                self.send_notice(NoticeSeverityIr::Warning, message);
-            }
-            SessionEvent::CompactionFailed { message } => {
-                self.send_notice(NoticeSeverityIr::Error, message);
-            }
+            SessionEvent::SystemNotice { .. }
+            | SessionEvent::RequestPaused(_)
+            | SessionEvent::Diagnostic { .. }
+            | SessionEvent::MemoryRebuildFailed { .. }
+            | SessionEvent::CompactionFailed { .. } => self.emit_notice(event),
             SessionEvent::CompactionCompleted { .. } => {
                 let id = self.compaction_seq.fetch_add(1, Ordering::Relaxed) + 1;
                 self.send(DomainUpdate::CompactionCompleted {

@@ -1,5 +1,7 @@
 use crate::{
-    compaction::{estimate_entries, room_for_input, step_starts, tail_budget, tail_start},
+    compaction::{
+        MaskPlan, estimate_entries, plan_mask, room_for_input, step_starts, tail_budget, tail_start,
+    },
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry},
     provider::Usage,
     request_construction::UsageBaseline,
@@ -8,21 +10,28 @@ use crate::{
 pub(in crate::session::turn_loop) enum Trigger {
     TurnEnd,
     WithinTurn,
-    Overflow,
+    Overflow(OverflowCut),
     Manual(Option<String>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::session::turn_loop) enum OverflowCut {
+    KeepLatest,
+    Everything,
 }
 
 pub(in crate::session::turn_loop) struct PlannedCut {
     pub keep_index: usize,
     pub summarize_through: EntryOrdinal,
     pub previous_summary: Option<i64>,
+    pub span_tokens: u64,
 }
 
 pub(in crate::session::turn_loop) fn usage_baseline(
     entries: &[MessageEntry],
     last_turn: Option<(Usage, EntryOrdinal)>,
 ) -> Option<UsageBaseline> {
-    let (reported, leaf) = last_turn?;
+    let (reported, leaf) = last_turn.filter(|(usage, _)| usage.total_input() > 0)?;
     let last_summary = entries
         .iter()
         .rev()
@@ -38,6 +47,7 @@ pub(in crate::session::turn_loop) fn usage_baseline(
             .unwrap_or_default()
             .iter()
             .filter(|entry| !is_part_of_the_reported_answer(entry.kind)),
+        &MaskPlan::default(),
     );
     Some(UsageBaseline {
         reported,
@@ -65,27 +75,36 @@ pub(in crate::session::turn_loop) fn plan_cut(
         return None;
     }
     let tail = tail_budget(window.unwrap_or(tokens));
+    let mask = plan_mask(&entries.iter().collect::<Vec<_>>());
     let budget = match trigger {
         Trigger::TurnEnd | Trigger::WithinTurn => tail,
-        Trigger::Overflow | Trigger::Manual(_) => tail.min(estimate_entries(entries) / 2),
+        Trigger::Overflow(_) | Trigger::Manual(_) => tail.min(estimate_entries(entries, &mask) / 2),
     };
     let starts = step_starts(entries);
-    let tail_start = tail_start(entries, budget);
+    let tail_start = tail_start(entries, budget, &mask);
     let within_budget = starts.iter().copied().find(|start| *start >= tail_start);
     let keep_index = match trigger {
-        Trigger::TurnEnd | Trigger::Manual(_) => within_budget?,
-        Trigger::WithinTurn => within_budget
-            .or(starts.last().copied())
-            .filter(|start| estimate_entries(entries.iter().take(*start)) > excess)?,
-        Trigger::Overflow => within_budget.unwrap_or(entries.len()),
+        Trigger::TurnEnd | Trigger::WithinTurn | Trigger::Manual(_) => {
+            within_budget.or(starts.last().copied())?
+        }
+        Trigger::Overflow(OverflowCut::KeepLatest) => within_budget.unwrap_or(entries.len()),
+        Trigger::Overflow(OverflowCut::Everything) => entries.len(),
     };
+    let span = entries.get(..keep_index)?;
+    let span_tokens = estimate_entries(span, &mask);
+    let smallest_gain = match (trigger, within_budget) {
+        (Trigger::WithinTurn, None) => excess.min(tail / 2),
+        _ => 0,
+    };
+    if span_tokens < smallest_gain || !span.iter().any(|entry| says_something_new(entry.kind)) {
+        return None;
+    }
     let summarize_through = match entries.get(keep_index) {
         Some(first_kept) => first_kept.parent?,
         None => leaf,
     };
-    let previous_summary = entries
+    let previous_summary = span
         .iter()
-        .take(keep_index)
         .filter(|entry| entry.kind == EntryKind::CompactionSummary)
         .map(|entry| entry.ordinal.0)
         .next_back();
@@ -93,5 +112,10 @@ pub(in crate::session::turn_loop) fn plan_cut(
         keep_index,
         summarize_through,
         previous_summary,
+        span_tokens,
     })
+}
+
+fn says_something_new(kind: EntryKind) -> bool {
+    !matches!(kind, EntryKind::CompactionSummary | EntryKind::TurnBoundary)
 }

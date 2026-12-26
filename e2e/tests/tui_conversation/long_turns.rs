@@ -125,6 +125,105 @@ fn a_context_that_stays_too_long_after_a_summary_ends_the_turn() {
 }
 
 #[test]
+fn a_second_refusal_for_length_summarizes_the_latest_step_too() {
+    let server = MockLlmServer::start_texts(vec![
+        read("long-read"),
+        tool_call("short-read", "read", json!({ "path": "short.txt" })),
+        context_is_full(),
+        text("FIRST_SUMMARY"),
+        context_is_full(),
+        text("SECOND_SUMMARY"),
+        text("WORK_DONE"),
+    ]);
+    let fixture = fixture_with("context-refused-until-short", &server);
+    fs::write(
+        fixture.root.join("notes.txt"),
+        "a line of notes\n".repeat(400),
+    )
+    .unwrap();
+    fs::write(fixture.root.join("short.txt"), "one line\n").unwrap();
+    let mut pty = open(&fixture, 100, 30);
+    pty.write("read both files\r").unwrap();
+    let screen = wait_for_end_of_turn(&mut pty, "WORK_DONE");
+    assert!(!screen.contains('✗'), "{screen}");
+    let requests = server.recorded_json_requests();
+    assert_eq!(requests.len(), 7);
+    let after_the_first = conversation(&requests[4]);
+    assert!(
+        after_the_first.contains("FIRST_SUMMARY") && after_the_first.contains("short-read"),
+        "{after_the_first}"
+    );
+    let after_the_second = conversation(&requests[6]);
+    assert!(
+        after_the_second.contains("SECOND_SUMMARY") && !after_the_second.contains("short-read"),
+        "{after_the_second}"
+    );
+}
+
+#[test]
+fn a_failed_summary_is_tried_again_a_few_steps_later() {
+    let summary_is_refused = MockTurnReply::Status {
+        status: 400,
+        content_type: "application/json",
+        body: json!({ "error": { "message": "no summary now" } }).to_string(),
+    };
+    let server = MockLlmServer::start_texts(vec![
+        read_after("read-1", 2_000),
+        read_after("read-2", 25_000),
+        summary_is_refused,
+        read_after("read-3", 25_000),
+        read_after("read-4", 25_000),
+        read_after("read-5", 25_000),
+        read_after("read-6", 25_000),
+        text("LATER_SUMMARY"),
+        text("WORK_DONE"),
+    ]);
+    let fixture = fixture_with("summary-later", &server);
+    fs::write(
+        fixture.root.join("notes.txt"),
+        "a longer line of notes\n".repeat(1_900),
+    )
+    .unwrap();
+    let mut pty = open(&fixture, 100, 30);
+    pty.write("read the notes again and again\r").unwrap();
+    wait_for_end_of_turn(&mut pty, "WORK_DONE");
+    let requests = server.recorded_json_requests();
+    assert_eq!(requests.len(), 9);
+    assert!(conversation(&requests[8]).contains("LATER_SUMMARY"));
+}
+
+#[test]
+fn a_model_with_an_unknown_window_is_summarized_at_the_configured_size() {
+    let server = MockLlmServer::start_texts(vec![
+        read_after("first-read", 2_000),
+        read_after("second-read", 14_000),
+        text("SHORT_SUMMARY"),
+        text("WORK_DONE"),
+    ]);
+    let fixture = fixture_with("unknown-window", &MockLlmServer::start_texts(Vec::new()));
+    fixture.install_provider(
+        "nowindow",
+        "plain",
+        &server.base_url(),
+        "[[provider.models]]\nid = \"family/m1\"\ninput_image = false\n",
+        None,
+    );
+    fixture.configure_model_blocking("plain/family/m1");
+    fixture.configure_key("compaction.fallback_context_window", "32768");
+    fs::write(
+        fixture.root.join("notes.txt"),
+        "a longer line of notes\n".repeat(1_900),
+    )
+    .unwrap();
+    let mut pty = open(&fixture, 100, 30);
+    pty.write("read the notes twice\r").unwrap();
+    wait_for_end_of_turn(&mut pty, "WORK_DONE");
+    let requests = server.recorded_json_requests();
+    assert_eq!(requests.len(), 4);
+    assert!(conversation(&requests[3]).contains("SHORT_SUMMARY"));
+}
+
+#[test]
 fn a_conversation_larger_than_one_summary_request_is_summarized_in_parts() {
     const LARGEST_REQUEST: usize = 40_000;
     let long_answer: String = (0..4_000)

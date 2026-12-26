@@ -70,7 +70,7 @@ fn limit_item(snapshot: &ConfigSnapshot, key: &str, label: &str) -> ConfigItem {
     }
 }
 
-fn number_item(snapshot: &ConfigSnapshot, key: &str, label: &str) -> ConfigItem {
+pub(super) fn number_item(snapshot: &ConfigSnapshot, key: &str, label: &str) -> ConfigItem {
     let action = ConfigItemAction::EditText {
         key: key.to_owned(),
     };

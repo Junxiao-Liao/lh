@@ -3,7 +3,7 @@ use crate::{
     provider::{ProviderError, ProviderErrorKind},
     session::turn_loop::{
         compaction_pass::{self, CompactionOutcome},
-        compaction_plan::Trigger,
+        compaction_plan::{OverflowCut, Trigger},
         engine::SessionEngine,
         error::TurnLoopError,
     },
@@ -31,45 +31,58 @@ pub(super) async fn compact_at_boundary(
     compact(engine, boundary, trigger, now).await;
 }
 
+const STEPS_WITHOUT_A_TRY_AFTER_A_FAILURE: u32 = 3;
+const MOST_CUTS_FOR_ONE_REQUEST: u32 = 2;
+
 #[derive(Default)]
 pub(super) struct TurnCompaction {
-    failed: bool,
-    recovering: bool,
+    steps_without_a_try: u32,
+    cuts_for_this_request: u32,
 }
 
 impl TurnCompaction {
     pub(super) fn can_recover_from(&self, error: &ProviderError) -> bool {
-        error.kind == ProviderErrorKind::ContextLengthExceeded && !self.recovering
+        error.kind == ProviderErrorKind::ContextLengthExceeded
+            && self.cuts_for_this_request < MOST_CUTS_FOR_ONE_REQUEST
     }
 
     pub(super) async fn after_overflow(
         &mut self,
         engine: &SessionEngine,
-        leaf: EntryOrdinal,
         now: Clock<'_>,
     ) -> Option<EntryOrdinal> {
-        self.recovering = true;
-        match compact(engine, leaf, Trigger::Overflow, now).await {
-            CompactionOutcome::Compacted { ordinal } => Some(ordinal),
-            CompactionOutcome::Stopped => Some(leaf),
-            _ => None,
+        let leaf = engine.entry_tree.active_leaf().await.ok().flatten()?;
+        while self.cuts_for_this_request < MOST_CUTS_FOR_ONE_REQUEST {
+            let cut = match self.cuts_for_this_request {
+                0 => OverflowCut::KeepLatest,
+                _ => OverflowCut::Everything,
+            };
+            self.cuts_for_this_request += 1;
+            match compact(engine, leaf, Trigger::Overflow(cut), now).await {
+                CompactionOutcome::Compacted { ordinal } => return Some(ordinal),
+                CompactionOutcome::Stopped => return Some(leaf),
+                CompactionOutcome::NothingToCompact => {}
+                CompactionOutcome::Pending | CompactionOutcome::Failed { .. } => return None,
+            }
         }
+        None
     }
 
-    pub(super) async fn after_tools(
+    pub(super) async fn before_step(
         &mut self,
         engine: &SessionEngine,
         leaf: EntryOrdinal,
         now: Clock<'_>,
     ) -> EntryOrdinal {
-        self.recovering = false;
-        if self.failed {
+        self.cuts_for_this_request = 0;
+        if self.steps_without_a_try > 0 {
+            self.steps_without_a_try -= 1;
             return leaf;
         }
         match compact(engine, leaf, Trigger::WithinTurn, now).await {
             CompactionOutcome::Compacted { ordinal } => ordinal,
             CompactionOutcome::Failed { .. } => {
-                self.failed = true;
+                self.steps_without_a_try = STEPS_WITHOUT_A_TRY_AFTER_A_FAILURE;
                 leaf
             }
             _ => leaf,

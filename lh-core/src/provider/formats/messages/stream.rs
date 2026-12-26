@@ -1,8 +1,10 @@
+use rust_i18n::t;
 use serde_json::Value;
 
 use crate::provider::{
     FinishReason, ModelResponse, ModelStreamEvent, ProviderError, ReasoningBlock, ToolCall, Usage,
     formats::format::StreamDecoder, http::SseEvent, resilience::read_frame,
+    strings::ANSWER_FILLED_THE_WINDOW,
 };
 
 pub(super) struct MessagesStreamDecoder {
@@ -134,6 +136,12 @@ impl StreamDecoder for MessagesStreamDecoder {
             }
             Some("message_delta") => {
                 if let Some(reason) = data.pointer("/delta/stop_reason").and_then(Value::as_str) {
+                    if reason == "model_context_window_exceeded" {
+                        return Err(ProviderError::context_length_exceeded(
+                            &self.provider,
+                            t!(ANSWER_FILLED_THE_WINDOW),
+                        ));
+                    }
                     self.finish_reason = Some(parse_stop_reason(reason));
                 }
                 if let Some(output) = data.pointer("/usage/output_tokens").and_then(Value::as_u64) {
@@ -228,7 +236,7 @@ fn str_field(value: &Value, key: &str) -> String {
 fn parse_stop_reason(reason: &str) -> FinishReason {
     match reason {
         "end_turn" | "stop_sequence" => FinishReason::Stop,
-        "max_tokens" | "model_context_window_exceeded" => FinishReason::Length,
+        "max_tokens" => FinishReason::Length,
         "tool_use" => FinishReason::ToolCalls,
         "refusal" => FinishReason::ContentFilter,
         other => FinishReason::Other(other.to_owned()),

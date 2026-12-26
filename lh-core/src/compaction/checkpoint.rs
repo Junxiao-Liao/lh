@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::{
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry},
+    provider::estimate_text_tokens,
     tools::results::{payload_tool_call, payload_tool_result},
 };
 
@@ -15,8 +16,7 @@ pub enum CheckpointFailure {
 
 pub(crate) fn validate_checkpoint(
     summary: &str,
-    summary_tokens: u64,
-    span_tokens: u64,
+    largest_summary: Option<u64>,
     planned_leaf: EntryOrdinal,
     current_leaf: EntryOrdinal,
     kept_entries: &[MessageEntry],
@@ -27,7 +27,7 @@ pub(crate) fn validate_checkpoint(
     if summary.trim().is_empty() {
         return Err(CheckpointFailure::EmptySummary);
     }
-    if summary_tokens >= span_tokens {
+    if largest_summary.is_some_and(|largest| estimate_text_tokens(summary) >= largest) {
         return Err(CheckpointFailure::SummaryNotSmaller);
     }
     let mut open_calls: BTreeSet<String> = BTreeSet::new();
