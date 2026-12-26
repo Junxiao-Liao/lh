@@ -9,11 +9,11 @@ use super::{
 };
 
 pub(super) const PROTOCOL_VERSION: &str = "2025-03-26";
+const INITIALIZE: &str = "initialize";
 const METHOD_NOT_FOUND: i64 = -32601;
 pub(super) const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_TOOL_LIST_PAGES: usize = 20;
 pub(super) const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
-pub(super) const TOOL_CALL_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[async_trait::async_trait]
 pub(super) trait McpTransport: Send + Sync {
@@ -21,7 +21,7 @@ pub(super) trait McpTransport: Send + Sync {
         &self,
         method: &str,
         params: Json,
-        timeout: Duration,
+        timeout: Option<Duration>,
         cancel: &CancellationToken,
     ) -> Result<Json, McpError>;
 
@@ -45,7 +45,7 @@ pub(super) async fn initialize_session(
         }
     });
     let _ = transport
-        .request("initialize", params, DEFAULT_REQUEST_TIMEOUT, cancel)
+        .request(INITIALIZE, params, Some(DEFAULT_REQUEST_TIMEOUT), cancel)
         .await?;
     let _ = transport
         .notify("notifications/initialized", json!({}))
@@ -66,7 +66,7 @@ pub(super) async fn list_all_tools(
             None => json!({}),
         };
         let result = transport
-            .request("tools/list", params, DEFAULT_REQUEST_TIMEOUT, cancel)
+            .request("tools/list", params, Some(DEFAULT_REQUEST_TIMEOUT), cancel)
             .await?;
         let raw_tools = result
             .get("tools")
@@ -117,7 +117,6 @@ pub(super) async fn call_remote_tool(
     transport: &dyn McpTransport,
     tool_name: &str,
     arguments: Json,
-    timeout: Duration,
     cancel: &CancellationToken,
 ) -> Result<McpToolCallResult, McpError> {
     let params = json!({
@@ -125,7 +124,7 @@ pub(super) async fn call_remote_tool(
         "arguments": arguments,
     });
     let result = transport
-        .request("tools/call", params, timeout, cancel)
+        .request("tools/call", params, None, cancel)
         .await?;
     let is_error = result
         .get("isError")
@@ -192,6 +191,16 @@ pub(super) fn answered_request(message: &Json) -> Option<u64> {
     is_answer
         .then(|| message.get("id").and_then(Json::as_u64))
         .flatten()
+}
+
+pub(super) fn cancelled_notification(method: &str, request_id: u64) -> Option<Json> {
+    (method != INITIALIZE).then(|| {
+        json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": { "requestId": request_id },
+        })
+    })
 }
 
 pub(super) fn answer_for_server(message: &Json) -> Option<Json> {

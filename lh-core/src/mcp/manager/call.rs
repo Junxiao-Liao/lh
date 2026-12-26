@@ -3,7 +3,7 @@ use serde_json::Value as Json;
 use crate::{
     mcp::{
         error::McpError,
-        protocol::{TOOL_CALL_TIMEOUT, call_remote_tool, validate_tool_arguments},
+        protocol::{call_remote_tool, validate_tool_arguments},
         types::{McpServerConfig, McpToolCallResult, McpToolDescriptor},
     },
     tools::{Action, Decision, McpToolCallAction},
@@ -95,7 +95,6 @@ impl McpClientManager {
             connected.transport.as_ref(),
             call.tool_name,
             call.arguments.clone(),
-            TOOL_CALL_TIMEOUT,
             context.cancel,
         )
         .await;

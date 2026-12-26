@@ -22,7 +22,7 @@ use super::{
     error::McpError,
     protocol::{
         MAX_MESSAGE_BYTES, McpTransport, answer_for_server, answered_request,
-        extract_jsonrpc_result,
+        cancelled_notification, extract_jsonrpc_result,
     },
     strings::{SERVER_PROCESS_ENDED, STDIN_UNAVAILABLE, STDOUT_UNAVAILABLE},
     types::McpServerConfig,
@@ -131,6 +131,13 @@ impl StdioMcpTransport {
             .map_err(|_| not_sent())
     }
 
+    fn forget_request(&self, id: u64) {
+        self.pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id);
+    }
+
     fn disconnect(&self) -> Option<ProcessTree> {
         self.alive.store(false, Ordering::Release);
         *self
@@ -151,7 +158,7 @@ impl McpTransport for StdioMcpTransport {
         &self,
         method: &str,
         params: Json,
-        timeout: Duration,
+        timeout: Option<Duration>,
         cancel: &CancellationToken,
     ) -> Result<Json, McpError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
@@ -170,34 +177,27 @@ impl McpTransport for StdioMcpTransport {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(id, tx);
         if let Err(error) = self.send_line(encoded) {
-            self.pending
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&id);
+            self.forget_request(id);
             return Err(error);
         }
-        let outcome = tokio::select! {
+        let limit = timeout.unwrap_or(Duration::MAX);
+        tokio::select! {
             biased;
-            _ = cancel.cancelled() => {
-                self.pending
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .remove(&id);
-                return Err(McpError::Interrupted);
+            () = cancel.cancelled() => {
+                self.forget_request(id);
+                if let Some(notification) = cancelled_notification(method, id) {
+                    let _ = self.send_line(notification.to_string());
+                }
+                Err(McpError::Interrupted)
             }
-            result = tokio::time::timeout(timeout, rx) => result,
-        };
-        match outcome {
-            Ok(Ok(value)) => value,
-            Ok(Err(_)) => Err(process_ended(&self.server_name, true)),
-            Err(_) => {
-                self.pending
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .remove(&id);
+            answer = rx => {
+                answer.unwrap_or_else(|_| Err(process_ended(&self.server_name, true)))
+            }
+            () = tokio::time::sleep(limit) => {
+                self.forget_request(id);
                 Err(McpError::Timeout {
                     name: self.server_name.clone(),
-                    seconds: timeout.as_secs(),
+                    seconds: limit.as_secs(),
                 })
             }
         }

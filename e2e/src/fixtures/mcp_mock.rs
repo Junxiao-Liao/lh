@@ -36,6 +36,7 @@ struct McpMockState {
     token_checked_on_every_request: Mutex<Option<String>>,
     tools: Mutex<Vec<Value>>,
     answers_as_event_stream: AtomicBool,
+    never_answers_calls: AtomicBool,
     client_answers: watch::Sender<Vec<Value>>,
 }
 
@@ -93,6 +94,7 @@ impl MockMcpHttpServer {
             token_checked_on_every_request: Mutex::new(None),
             tools: Mutex::new(tools),
             answers_as_event_stream: AtomicBool::new(false),
+            never_answers_calls: AtomicBool::new(false),
             client_answers: watch::Sender::new(Vec::new()),
         });
         let app = axum::Router::new()
@@ -169,6 +171,10 @@ impl MockMcpHttpServer {
         self.state
             .answers_as_event_stream
             .store(true, Ordering::SeqCst);
+    }
+
+    pub fn never_answer_calls(&self) {
+        self.state.never_answers_calls.store(true, Ordering::SeqCst);
     }
 
     pub fn forget_sessions(&self) {
@@ -276,6 +282,9 @@ async fn mcp_http_handler(
             "tools": state.listed_tools(),
         }),
         "tools/call" => {
+            if state.never_answers_calls.load(Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
             let loss = state
                 .next_connection_loss
                 .lock()

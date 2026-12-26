@@ -19,7 +19,7 @@ use super::{
     error::McpError,
     protocol::{
         MAX_MESSAGE_BYTES, McpTransport, answer_for_server, answered_request,
-        extract_jsonrpc_result,
+        cancelled_notification, extract_jsonrpc_result,
     },
     secrets::McpServerSecrets,
     strings::{ANSWER_ENDED_EARLY, HTTP_REDIRECT_BLOCKED, HTTP_STATUS},
@@ -27,6 +27,7 @@ use super::{
 };
 
 const SHORT_REQUEST_TIME: Duration = Duration::from_secs(10);
+const LONGEST_SILENCE: Duration = Duration::from_secs(30 * 60);
 
 static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
@@ -89,14 +90,35 @@ impl HttpMcpTransport {
         out
     }
 
-    fn explain_failure(&self, error: reqwest::Error, timeout: Duration) -> McpError {
+    async fn wait_for<T>(
+        &self,
+        step: impl Future<Output = reqwest::Result<T>> + Send,
+        timeout: Option<Duration>,
+        cancel: &CancellationToken,
+    ) -> Result<T, McpError> {
+        let limit = timeout.unwrap_or(LONGEST_SILENCE);
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(McpError::Interrupted),
+            finished = tokio::time::timeout(limit, step) => match finished {
+                Ok(finished) => finished.map_err(|error| self.explain_failure(error, limit)),
+                Err(_) => Err(self.timed_out(limit)),
+            }
+        }
+    }
+
+    fn timed_out(&self, limit: Duration) -> McpError {
+        McpError::Timeout {
+            name: self.server_name.clone(),
+            seconds: limit.as_secs(),
+        }
+    }
+
+    fn explain_failure(&self, error: reqwest::Error, limit: Duration) -> McpError {
         let name = self.server_name.clone();
         let never_connected = error.is_builder() || error.is_connect();
         if !never_connected && error.is_timeout() {
-            return McpError::Timeout {
-                name,
-                seconds: timeout.as_secs(),
-            };
+            return self.timed_out(limit);
         }
         let reason = self.redact(&network_failure_reason(error));
         if never_connected {
@@ -144,32 +166,39 @@ impl HttpMcpTransport {
         }
     }
 
-    async fn post(
+    fn new_request(
         &self,
         body: &Json,
-        timeout: Duration,
-        cancel: &CancellationToken,
-    ) -> Result<reqwest::Response, McpError> {
-        let mut req = shared_http_client()
+        timeout: Option<Duration>,
+        session_id: Option<&str>,
+    ) -> reqwest::RequestBuilder {
+        let request = shared_http_client()
             .post(&self.url)
-            .timeout(timeout)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/event-stream")
             .json(body);
-        for (name, value) in &self.headers {
-            req = req.header(name.as_str(), value.as_str());
-        }
-        let session_id = self.session_id.lock().await.clone();
-        if let Some(session_id) = &session_id {
-            req = req.header("Mcp-Session-Id", session_id);
-        }
-        let response = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return Err(McpError::Interrupted),
-            response = req.send() => {
-                response.map_err(|error| self.explain_failure(error, timeout))?
-            }
+        let request = match timeout {
+            Some(limit) => request.timeout(limit),
+            None => request,
         };
+        self.headers
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .chain(session_id.map(|session_id| ("Mcp-Session-Id", session_id)))
+            .fold(request, |request, (name, value)| {
+                request.header(name, value)
+            })
+    }
+
+    async fn post(
+        &self,
+        body: &Json,
+        timeout: Option<Duration>,
+        cancel: &CancellationToken,
+    ) -> Result<reqwest::Response, McpError> {
+        let session_id = self.session_id.lock().await.clone();
+        let request = self.new_request(body, timeout, session_id.as_deref());
+        let response = self.wait_for(request.send(), timeout, cancel).await?;
         let status = response.status();
         if status.is_redirection() {
             return Err(McpError::Protocol {
@@ -203,7 +232,7 @@ impl HttpMcpTransport {
         &self,
         response: reqwest::Response,
         request_id: u64,
-        timeout: Duration,
+        timeout: Option<Duration>,
         cancel: &CancellationToken,
     ) -> Result<Json, McpError> {
         if matches!(
@@ -234,30 +263,15 @@ impl HttpMcpTransport {
         extract_jsonrpc_result(&self.server_name, &message)
     }
 
-    async fn next_chunk(
-        &self,
-        response: &mut reqwest::Response,
-        timeout: Duration,
-        cancel: &CancellationToken,
-    ) -> Result<Option<impl AsRef<[u8]>>, McpError> {
-        tokio::select! {
-            biased;
-            () = cancel.cancelled() => Err(McpError::Interrupted),
-            chunk = response.chunk() => {
-                chunk.map_err(|error| self.explain_failure(error, timeout))
-            }
-        }
-    }
-
     async fn read_bounded_body(
         &self,
         mut response: reqwest::Response,
         limit: usize,
-        timeout: Duration,
+        timeout: Option<Duration>,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, McpError> {
         let mut out = Vec::new();
-        while let Some(chunk) = self.next_chunk(&mut response, timeout, cancel).await? {
+        while let Some(chunk) = self.wait_for(response.chunk(), timeout, cancel).await? {
             let chunk = chunk.as_ref();
             if out.len().saturating_add(chunk.len()) > limit {
                 return Err(McpError::ResponseTooLarge {
@@ -274,13 +288,13 @@ impl HttpMcpTransport {
         &self,
         mut response: reqwest::Response,
         target_id: u64,
-        timeout: Duration,
+        timeout: Option<Duration>,
         cancel: &CancellationToken,
     ) -> Result<Json, McpError> {
         let mut parser = SseParser::default();
         let mut events = VecDeque::new();
         let mut total_bytes = 0usize;
-        while let Some(chunk) = self.next_chunk(&mut response, timeout, cancel).await? {
+        while let Some(chunk) = self.wait_for(response.chunk(), timeout, cancel).await? {
             let chunk = chunk.as_ref();
             total_bytes = total_bytes.saturating_add(chunk.len());
             if total_bytes > MAX_MESSAGE_BYTES {
@@ -318,7 +332,7 @@ impl HttpMcpTransport {
                 return Some(message);
             }
             if let Some(answer) = answer_for_server(&message) {
-                let _ = self.post(&answer, SHORT_REQUEST_TIME, cancel).await;
+                let _ = self.post(&answer, Some(SHORT_REQUEST_TIME), cancel).await;
             }
         }
         None
@@ -331,7 +345,7 @@ impl McpTransport for HttpMcpTransport {
         &self,
         method: &str,
         params: Json,
-        timeout: Duration,
+        timeout: Option<Duration>,
         cancel: &CancellationToken,
     ) -> Result<Json, McpError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
@@ -341,8 +355,19 @@ impl McpTransport for HttpMcpTransport {
             "method": method,
             "params": params,
         });
-        let response = self.post(&payload, timeout, cancel).await?;
-        self.read_answer(response, id, timeout, cancel).await
+        let answer = match self.post(&payload, timeout, cancel).await {
+            Ok(response) => self.read_answer(response, id, timeout, cancel).await,
+            Err(error) => Err(error),
+        };
+        if matches!(answer, Err(McpError::Interrupted))
+            && let Some(notification) = cancelled_notification(method, id)
+        {
+            let session_id = self.session_id.lock().await.clone();
+            let limit = Some(SHORT_REQUEST_TIME);
+            let request = self.new_request(&notification, limit, session_id.as_deref());
+            tokio::spawn(request.send());
+        }
+        answer
     }
 
     async fn notify(&self, method: &str, params: Json) -> Result<(), McpError> {
@@ -351,9 +376,13 @@ impl McpTransport for HttpMcpTransport {
             "method": method,
             "params": params,
         });
-        self.post(&payload, SHORT_REQUEST_TIME, &CancellationToken::new())
-            .await
-            .map(drop)
+        self.post(
+            &payload,
+            Some(SHORT_REQUEST_TIME),
+            &CancellationToken::new(),
+        )
+        .await
+        .map(drop)
     }
 
     fn is_alive(&self) -> bool {
