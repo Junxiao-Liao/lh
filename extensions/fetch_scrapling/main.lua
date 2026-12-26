@@ -54,7 +54,7 @@ register_tool(
         if headless == nil then
             headless = true
         end
-        local timeout_secs = math.floor(math.max(1, math.min(120, tonumber(get_config("timeout_secs")) or 45)))
+        local timeout_secs = math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 600))
 
         argv[#argv + 1] = "extract"
         argv[#argv + 1] = mode
@@ -71,6 +71,9 @@ register_tool(
             output_file_extension = "md",
         })
         local message = tostring(run.output or "")
+        if run.timed_out then
+            error("scrapling was stopped after " .. timeout_secs .. " s: " .. message)
+        end
         if tonumber(run.exit_code) ~= 0 then
             error("scrapling exited with code " .. tostring(run.exit_code) .. ": " .. message)
         end

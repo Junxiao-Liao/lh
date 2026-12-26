@@ -50,7 +50,7 @@ register_tool(
         if include_tables == nil then
             include_tables = true
         end
-        local timeout_secs = math.floor(math.max(1, math.min(120, tonumber(get_config("timeout_secs")) or 25)))
+        local timeout_secs = math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 600))
 
         argv[#argv + 1] = "-u"
         argv[#argv + 1] = url
@@ -68,6 +68,9 @@ register_tool(
             args = argv,
             timeout_secs = timeout_secs,
         })
+        if run.timed_out then
+            error("trafilatura was stopped after " .. timeout_secs .. " s: " .. tostring(run.output or ""))
+        end
         if tonumber(run.exit_code) ~= 0 then
             error("trafilatura exited with code " .. tostring(run.exit_code) .. ": " .. tostring(run.output or ""))
         end
@@ -75,6 +78,8 @@ register_tool(
             final_url = url,
             format = format,
             backend = "trafilatura",
+            complete = not run.truncated,
+            output_file = run.truncated and run.output_file or nil,
             text = tostring(run.output or ""),
         }
     end,

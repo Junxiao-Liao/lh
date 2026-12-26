@@ -1,8 +1,9 @@
 use std::{
-    fs,
-    io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, atomic::AtomicBool},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
 };
 
 use rust_i18n::t;
@@ -22,17 +23,28 @@ use crate::{
             EFFECT_WRITE_FILE_STALE,
         },
     },
+    lua::MEMORY_LIMIT,
+    project_state::{project_state_paths, session_output_file, session_output_recorded_path},
     provider::CredentialStore,
     session_events::{EventSink, SessionEvent, ToolProgress, ToolRole},
     store::TimestampMs,
     tools::{
-        Action, Approver, DEFAULT_OUTPUT_LIMITS, Decision, ExecutionLocation, OutputRecorder,
+        Action, Approver, Decision, ExecutionLocation, OutputFileId, OutputRecorder, OutputSpool,
         PathReadAction, PathWriteAction, PathWriteKind, PathWriteLocks, WebRequest,
         files::{self, FileAccess, HostFileAccess},
     },
 };
 
 use super::{exec::execute_command, fetch::execute_fetch};
+
+const MAX_READ_FILE_BYTES: u64 = MEMORY_LIMIT as u64 / 2;
+static NEXT_SAVED_OUTPUT: AtomicU64 = AtomicU64::new(1);
+
+pub(super) struct SavedOutput {
+    id: String,
+    file_name: String,
+    pub(super) path: PathBuf,
+}
 
 pub(crate) struct EffectContext<'a> {
     pub approver: Approver<'a>,
@@ -53,6 +65,33 @@ pub(crate) struct EffectContext<'a> {
 }
 
 impl EffectContext<'_> {
+    pub(super) fn new_saved_output(&self, primitive: &str) -> SavedOutput {
+        let number = NEXT_SAVED_OUTPUT.fetch_add(1, Ordering::Relaxed);
+        let id = format!("ext-{primitive}-{}-{number}", self.call_entry.0);
+        let file_name = format!("{id}.out");
+        SavedOutput {
+            path: session_output_file(&self.workspace_root, &self.session_id, &file_name),
+            id,
+            file_name,
+        }
+    }
+
+    pub(super) async fn record_saved_output(
+        &self,
+        saved: SavedOutput,
+        spool: OutputSpool,
+    ) -> Result<String, String> {
+        let id = OutputFileId::new(saved.id).map_err(|error| error.to_string())?;
+        let recorded_path = session_output_recorded_path(&self.session_id, &saved.file_name);
+        let recorded = spool
+            .finish(self.output, &id, &recorded_path, self.now)
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(recorded
+            .resolved_in(&project_state_paths(&self.workspace_root))
+            .path)
+    }
+
     pub(super) fn web_request(&self, method: &str, url: String) -> Option<WebRequest> {
         matches!(self.role, ToolRole::WebSearch | ToolRole::WebFetch).then(|| WebRequest {
             method: method.to_owned(),
@@ -254,26 +293,9 @@ impl EffectDispatcher<'_> {
             location: ExecutionLocation::Host,
         });
         context.authorize(&action).await?;
-        let file = fs::File::open(&path).map_err(|error| {
-            t!(
-                EFFECT_FAILED,
-                name = "read-file",
-                detail = error.to_string()
-            )
-            .to_string()
-        })?;
-        let mut content = String::new();
-        file.take(DEFAULT_OUTPUT_LIMITS.max_bytes)
-            .read_to_string(&mut content)
-            .map_err(|error| {
-                t!(
-                    EFFECT_FAILED,
-                    name = "read-file",
-                    detail = error.to_string()
-                )
-                .to_string()
-            })?;
-        Ok(Json::String(content))
+        read_text(&path).await.map(Json::String).map_err(|detail| {
+            t!(EFFECT_FAILED, name = "read-file", detail = detail.as_str()).to_string()
+        })
     }
 
     async fn write_file(
@@ -347,6 +369,18 @@ impl EffectDispatcher<'_> {
         }
         Ok(Json::Bool(true))
     }
+}
+
+async fn read_text(path: &Path) -> Result<String, String> {
+    let stat = HostFileAccess.stat(path).await?;
+    if let Some(problem) = stat.why_not_a_file(&path.display().to_string()) {
+        return Err(problem);
+    }
+    let bytes = HostFileAccess
+        .read_bytes(path, MAX_READ_FILE_BYTES)
+        .await
+        .map_err(|failure| failure.message())?;
+    String::from_utf8(bytes).map_err(|error| error.to_string())
 }
 
 async fn read_existing(path: &Path) -> Result<Option<Vec<u8>>, String> {

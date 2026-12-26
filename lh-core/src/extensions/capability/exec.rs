@@ -1,6 +1,6 @@
 use std::{
-    fs, io,
-    io::Read,
+    fs,
+    io::{self, Read},
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
     time::Duration,
@@ -9,22 +9,23 @@ use std::{
 use rust_i18n::t;
 use serde_json::{Map, Value as Json, json};
 
+use tokio_util::sync::CancellationToken;
+
 use crate::{
     extensions::strings::{EFFECT_EXEC_OUTPUT_FILE, EFFECT_EXEC_TYPE, EFFECT_FAILED},
-    project_state::{StagingDirectory, current_user_state_roots, session_output_file},
+    project_state::{StagingDirectory, current_user_state_roots},
     session_events::ToolProgress,
     tools::{
         Action, CommandAction, CommandEnvironment, DEFAULT_OUTPUT_LIMITS, ExecutionLocation,
-        RawExit, RawRun, RunCommandSpec, RunProgramSpec, program_command_line, run_command,
-        run_program,
+        OutputSpool, RawExit, RawRun, RunCommandSpec, RunProgramSpec, program_command_line,
+        run_command, run_program,
     },
 };
 
 use super::effect::EffectContext;
 
-const DEFAULT_TIMEOUT_SECONDS: u64 = 120;
-const MAX_PROGRAM_TIMEOUT_SECONDS: u64 = 120;
-const MAX_OUTPUT_FILE_BYTES: u64 = 1024 * 1024;
+const DEFAULT_TIMEOUT_SECONDS: u64 = 600;
+const MAX_OUTPUT_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_EXTENSION_LENGTH: usize = 16;
 const OUTPUT_FILE_PLACEHOLDER: &str = "{{output_file}}";
 
@@ -50,8 +51,14 @@ struct PlannedCommand {
 
 struct RunSurroundings {
     interrupt: Arc<AtomicBool>,
+    cancel: CancellationToken,
     spool_path: PathBuf,
     progress: ToolProgress,
+}
+
+struct FinishedCommand {
+    fields: Map<String, Json>,
+    spool: Option<OutputSpool>,
 }
 
 pub(super) async fn execute_command(
@@ -73,18 +80,23 @@ pub(super) async fn execute_command(
             location: ExecutionLocation::Host,
         }))
         .await?;
+    let saved_output = context.new_saved_output("exec");
     let surroundings = RunSurroundings {
         interrupt: Arc::clone(&context.interrupt),
-        spool_path: session_output_file(
-            &context.workspace_root,
-            &context.session_id,
-            &format!("ext-exec-{}.log", context.call_entry.0),
-        ),
+        cancel: context.cancel.clone(),
+        spool_path: saved_output.path.clone(),
         progress: context.progress.clone(),
     };
-    tokio::task::spawn_blocking(move || planned.run(surroundings))
-        .await
-        .map_err(|error| exec_failed(&error))?
+    let FinishedCommand { mut fields, spool } =
+        tokio::task::spawn_blocking(move || planned.run(surroundings))
+            .await
+            .map_err(|error| exec_failed(&error))?
+            .map_err(|error| exec_failed(&error))?;
+    if let Some(spool) = spool {
+        let path = context.record_saved_output(saved_output, spool).await?;
+        fields.insert("output_file".to_owned(), json!(path));
+    }
+    Ok(Json::Object(fields))
 }
 
 impl PlannedCommand {
@@ -95,26 +107,29 @@ impl PlannedCommand {
         }
     }
 
-    fn run(self, surroundings: RunSurroundings) -> Result<Json, String> {
+    fn run(self, surroundings: RunSurroundings) -> io::Result<FinishedCommand> {
         let RunSurroundings {
             interrupt,
+            cancel,
             spool_path,
             progress,
         } = surroundings;
         let progress = Arc::new(move |tail: &str| progress.progress(tail));
         match self.program {
-            HostProgram::Shell(command) => {
-                Ok(Json::Object(describe_run(&run_command(RunCommandSpec {
+            HostProgram::Shell(command) => describe_run(
+                run_command(RunCommandSpec {
                     command: &command,
                     working_directory: &self.working_directory,
                     timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECONDS),
                     interrupt: &interrupt,
+                    cancel: &cancel,
                     spool_path: &spool_path,
                     limits: DEFAULT_OUTPUT_LIMITS,
                     environment: CommandEnvironment::Minimal,
                     progress,
-                }))))
-            }
+                }),
+                &spool_path,
+            ),
             HostProgram::Program {
                 program,
                 args,
@@ -125,40 +140,69 @@ impl PlannedCommand {
                     Some(output_file) => insert_output_path(&args, &output_file.path),
                     None => args,
                 };
-                let mut fields = describe_run(&run_program(RunProgramSpec {
-                    program: &program,
-                    args: &args,
-                    working_directory: &self.working_directory,
-                    timeout: Duration::from_secs(timeout_secs),
-                    interrupt: &interrupt,
-                    spool_path: &spool_path,
-                    limits: DEFAULT_OUTPUT_LIMITS,
-                    environment: CommandEnvironment::Minimal,
-                    progress,
-                }));
+                let mut finished = describe_run(
+                    run_program(RunProgramSpec {
+                        program: &program,
+                        args: &args,
+                        working_directory: &self.working_directory,
+                        timeout: Duration::from_secs(timeout_secs),
+                        interrupt: &interrupt,
+                        cancel: &cancel,
+                        spool_path: &spool_path,
+                        limits: DEFAULT_OUTPUT_LIMITS,
+                        environment: CommandEnvironment::Minimal,
+                        progress,
+                    }),
+                    &spool_path,
+                )?;
                 if let Some(output_file) = output_file {
-                    fields.extend(
-                        read_output_file(&output_file.path).map_err(|error| exec_failed(&error))?,
-                    );
+                    finished.fields.extend(read_output_file(&output_file.path)?);
                 }
-                Ok(Json::Object(fields))
+                Ok(finished)
             }
         }
     }
 }
 
-fn describe_run(run: &RawRun) -> Map<String, Json> {
-    let exit_code = match run.exit {
-        RawExit::Exited { code } => code,
-        _ => -1,
+fn describe_run(run: RawRun, spool_path: &Path) -> io::Result<FinishedCommand> {
+    let RawRun {
+        tail,
+        exit,
+        mut spool,
+        ..
+    } = run;
+    let (exit_code, timed_out) = match exit {
+        RawExit::Exited { code } => (code, false),
+        RawExit::TimedOut { .. } => (-1, true),
+        RawExit::SpawnFailed { source } => return Err(source),
+        RawExit::Interrupted { .. } | RawExit::Signaled { .. } | RawExit::Unobserved => (-1, false),
     };
-    Map::from_iter([
-        ("exit_code".to_owned(), json!(exit_code)),
-        (
-            "output".to_owned(),
-            json!(String::from_utf8_lossy(run.tail.window())),
-        ),
-    ])
+    let output = match &mut spool {
+        Some(spool) => {
+            spool.finalize()?;
+            read_beginning(fs::File::open(spool_path)?)?
+        }
+        None => tail.window().to_vec(),
+    };
+    Ok(FinishedCommand {
+        fields: Map::from_iter([
+            ("exit_code".to_owned(), json!(exit_code)),
+            ("timed_out".to_owned(), json!(timed_out)),
+            ("output".to_owned(), json!(String::from_utf8_lossy(&output))),
+            (
+                "truncated".to_owned(),
+                json!(tail.total_bytes() > output.len() as u64),
+            ),
+            ("total_bytes".to_owned(), json!(tail.total_bytes())),
+        ]),
+        spool,
+    })
+}
+
+fn read_beginning(file: fs::File) -> io::Result<Vec<u8>> {
+    let mut content = Vec::new();
+    file.take(MAX_OUTPUT_BYTES).read_to_end(&mut content)?;
+    Ok(content)
 }
 
 fn read_output_file(path: &Path) -> io::Result<Vec<(String, Json)>> {
@@ -168,8 +212,7 @@ fn read_output_file(path: &Path) -> io::Result<Vec<(String, Json)>> {
         Err(error) => return Err(error),
     };
     let size = file.metadata()?.len();
-    let mut content = Vec::new();
-    file.take(MAX_OUTPUT_FILE_BYTES).read_to_end(&mut content)?;
+    let content = read_beginning(file)?;
     Ok(vec![
         (
             "output_file_content".to_owned(),
@@ -177,7 +220,7 @@ fn read_output_file(path: &Path) -> io::Result<Vec<(String, Json)>> {
         ),
         (
             "output_file_truncated".to_owned(),
-            json!(size > MAX_OUTPUT_FILE_BYTES),
+            json!(size > MAX_OUTPUT_BYTES),
         ),
     ])
 }
@@ -206,9 +249,7 @@ fn plan_program(spec: &Map<String, Json>, workspace_root: &Path) -> Result<Plann
         .get("timeout_secs")
         .or_else(|| spec.get("timeout_seconds"))
         .and_then(Json::as_u64)
-        .map_or(DEFAULT_TIMEOUT_SECONDS, |secs| {
-            secs.clamp(1, MAX_PROGRAM_TIMEOUT_SECONDS)
-        });
+        .map_or(DEFAULT_TIMEOUT_SECONDS, |secs| secs.max(1));
     let working_directory = spec.get("cwd").and_then(Json::as_str).map_or_else(
         || workspace_root.to_path_buf(),
         |path| workspace_root.join(path),

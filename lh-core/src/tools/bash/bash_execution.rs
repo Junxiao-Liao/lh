@@ -86,11 +86,6 @@ impl HostCommand {
         Arc::clone(&self.terminate)
     }
 
-    pub(super) fn wait(self, timeout: Option<Duration>, interrupt: &AtomicBool) -> RawRun {
-        let cancel = CancellationToken::new();
-        self.wait_with_cancel(timeout, interrupt, &cancel)
-    }
-
     pub(super) fn wait_with_cancel(
         mut self,
         timeout: Option<Duration>,
@@ -156,6 +151,7 @@ pub(crate) struct RunCommandSpec<'a> {
     pub working_directory: &'a Path,
     pub timeout: Duration,
     pub interrupt: &'a AtomicBool,
+    pub cancel: &'a CancellationToken,
     pub spool_path: &'a Path,
     pub limits: OutputLimits,
     pub environment: CommandEnvironment,
@@ -168,6 +164,7 @@ pub(crate) fn run_command(spec: RunCommandSpec<'_>) -> RawRun {
         working_directory,
         timeout,
         interrupt,
+        cancel,
         spool_path,
         limits,
         environment,
@@ -190,7 +187,7 @@ pub(crate) fn run_command(spec: RunCommandSpec<'_>) -> RawRun {
         spool: None,
         progress,
     }) {
-        Ok(host) => host.wait(Some(timeout), interrupt),
+        Ok(host) => host.wait_with_cancel(Some(timeout), interrupt, cancel),
         Err(source) => RawRun {
             tail: OutputTail::new(limits),
             exit: RawExit::SpawnFailed { source },
@@ -206,6 +203,7 @@ pub(crate) struct RunProgramSpec<'a> {
     pub working_directory: &'a Path,
     pub timeout: Duration,
     pub interrupt: &'a AtomicBool,
+    pub cancel: &'a CancellationToken,
     pub spool_path: &'a Path,
     pub limits: OutputLimits,
     pub environment: CommandEnvironment,
@@ -219,6 +217,7 @@ pub(crate) fn run_program(spec: RunProgramSpec<'_>) -> RawRun {
         working_directory,
         timeout,
         interrupt,
+        cancel,
         spool_path,
         limits,
         environment,
@@ -261,7 +260,7 @@ pub(crate) fn run_program(spec: RunProgramSpec<'_>) -> RawRun {
         limits,
         pipes,
     }
-    .wait(Some(timeout), interrupt)
+    .wait_with_cancel(Some(timeout), interrupt, cancel)
 }
 
 fn spawn(
@@ -352,7 +351,7 @@ fn wait_for_exit(
     terminate: &AtomicBool,
     cancel: &CancellationToken,
 ) -> RawExit {
-    let deadline = timeout.map(|timeout| Instant::now() + timeout);
+    let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
     loop {
         match processes.try_wait() {
             Ok(Some(status)) => return exited(status),
