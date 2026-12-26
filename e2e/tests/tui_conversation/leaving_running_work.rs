@@ -121,7 +121,7 @@ fn a_command_in_the_background_survives_a_change_of_provider() {
         "the command runs in the background",
     );
     pty.write("/model other/m9\r").unwrap();
-    wait_for(&mut pty, "model · Primary");
+    wait_for(&mut pty, "m9  other");
     pty.write("\r").unwrap();
     wait_for_screen(
         &mut pty,
