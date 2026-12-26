@@ -3,7 +3,7 @@ use lh_core::api::tools::{Answer, QuestionAnswer, QuestionPrompt};
 use tokio::sync::oneshot;
 
 use crate::{
-    app::background::LoadedBranch,
+    app::background::{LoadedBranch, LoadedTree},
     models::ModelCatalog,
     terminal::Input,
     ui::{HitTarget, ScrollZone},
@@ -96,10 +96,7 @@ pub enum EngineMessage {
         scope: lh_core::api::config::WriteScope,
         result: Result<(), String>,
     },
-    TreeLoaded {
-        entries: Vec<lh_core::api::session::MessageEntry>,
-        active_leaf: Option<lh_core::api::session::EntryOrdinal>,
-    },
+    TreeLoaded(LoadedTree),
     Rewound {
         session: String,
         prefill: Option<String>,

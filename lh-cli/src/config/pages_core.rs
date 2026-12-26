@@ -3,7 +3,7 @@ use lh_core::api::config::WriteScope;
 use super::{
     choice_values::value_meaning,
     extension_view::ConfigSnapshot,
-    grants::scope_label,
+    grants::{SavedPermissions, scope_label},
     model::{ConfigItem, ConfigItemAction, ConfigPageId, KeyRow, ValueTone},
     pages_extensions::build_extensions_page,
     pages_storage::build_storage_page,
@@ -160,11 +160,15 @@ fn build_approvals_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
         mode.tone = ValueTone::Warning;
     }
     let heading = tr(strings::SECTION_SAVED_PERMISSIONS);
-    if snapshot.grants.is_empty() {
+    let SavedPermissions { entries, problems } = &snapshot.grants;
+    let unreadable = problems
+        .iter()
+        .map(|problem| info_item(&tr(strings::GRANT_UNREADABLE), "", problem));
+    if entries.is_empty() && problems.is_empty() {
         let none = info_item(&heading, &tr(strings::STATE_NONE), "");
         return vec![mode, none];
     }
-    let grants = snapshot.grants.iter().map(|grant| ConfigItem {
+    let grants = entries.iter().map(|grant| ConfigItem {
         meta: scope_label(grant.scope).to_owned(),
         ..ConfigItem::new(
             grant.label.clone(),
@@ -173,6 +177,7 @@ fn build_approvals_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     });
     [mode, ConfigItem::heading(heading)]
         .into_iter()
+        .chain(unreadable)
         .chain(grants)
         .collect()
 }

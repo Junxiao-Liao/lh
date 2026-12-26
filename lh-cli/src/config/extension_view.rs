@@ -115,7 +115,7 @@ pub struct ExtensionToolInfo {
 pub struct ConfigSnapshot {
     pub keys: Vec<super::model::KeyRow>,
     pub model_protocols: Vec<lh_core::api::models::ModelProtocolOverride>,
-    pub grants: Vec<super::grants::GrantEntry>,
+    pub grants: super::grants::SavedPermissions,
     pub sandbox_range: Option<Vec<String>>,
     pub extensions: Vec<ExtensionSummary>,
     pub mcp_servers: Vec<lh_core::api::mcp::McpServerConfig>,

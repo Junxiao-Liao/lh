@@ -74,7 +74,10 @@ pub async fn run(options: ExecOptions) -> i32 {
 
     let effective_model = Some(runner.model());
     let usage = runner.usage_totals().await.ok().map(Into::into);
-    let branch_entries = runner.active_branch_entries().await.unwrap_or_default();
+    let (turn_result, branch_entries) = match (turn_result, runner.active_branch_entries().await) {
+        (Ok(_), Err(error)) => (Err(error), Vec::new()),
+        (turn_result, entries) => (turn_result, entries.unwrap_or_default()),
+    };
     let final_text = extract_final_assistant_text(&branch_entries, &secrets);
     let any_tool_failed = has_failed_tool_after_last_user(&branch_entries);
     let children = collect_bounded_children(&branch_entries, &runner.project_state(), &secrets);

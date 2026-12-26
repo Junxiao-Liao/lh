@@ -27,42 +27,43 @@ pub fn scope_label(scope: StoredGrantScope) -> &'static str {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct SavedPermissions {
+    pub entries: Vec<GrantEntry>,
+    pub problems: Vec<String>,
+}
+
+impl SavedPermissions {
+    fn add<Row>(
+        &mut self,
+        rows: Result<Vec<Row>, impl std::fmt::Display>,
+        entry_of: impl Fn(&Row) -> GrantEntry,
+    ) {
+        match rows {
+            Ok(rows) => self.entries.extend(rows.iter().map(entry_of)),
+            Err(error) => self.problems.push(error.to_string()),
+        }
+    }
+}
+
 pub async fn load_grants(
     project: &ProjectGrantStore,
     trust: &TrustStore,
-    session: &SessionGrants,
+    session: Option<&SessionGrants>,
     workspace_root: &Path,
-) -> Vec<GrantEntry> {
-    let mut entries = load_project_grants(project, trust, workspace_root).await;
-    if let Ok(rows) = session.grants().await {
-        entries.extend(
-            rows.iter()
-                .map(|row| grant_entry(row, StoredGrantScope::Session, workspace_root)),
-        );
+) -> SavedPermissions {
+    let in_scope = |scope| move |row: &GrantRow| grant_entry(row, scope, workspace_root);
+    let mut saved = SavedPermissions::default();
+    saved.add(project.grants().await, in_scope(StoredGrantScope::Project));
+    saved.add(trust.list().await, |record| GrantEntry {
+        target: GrantTarget::Trust(record.name.clone()),
+        scope: StoredGrantScope::Project,
+        label: trust_label(record),
+    });
+    if let Some(session) = session {
+        saved.add(session.grants().await, in_scope(StoredGrantScope::Session));
     }
-    entries
-}
-
-pub async fn load_project_grants(
-    project: &ProjectGrantStore,
-    trust: &TrustStore,
-    workspace_root: &Path,
-) -> Vec<GrantEntry> {
-    let mut entries = Vec::new();
-    if let Ok(rows) = project.grants().await {
-        entries.extend(
-            rows.iter()
-                .map(|row| grant_entry(row, StoredGrantScope::Project, workspace_root)),
-        );
-    }
-    if let Ok(records) = trust.list().await {
-        entries.extend(records.into_iter().map(|record| GrantEntry {
-            target: GrantTarget::Trust(record.name.clone()),
-            scope: StoredGrantScope::Project,
-            label: trust_label(&record),
-        }));
-    }
-    entries
+    saved
 }
 
 pub async fn revoke_grant(

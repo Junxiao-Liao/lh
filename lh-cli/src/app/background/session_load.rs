@@ -18,6 +18,7 @@ pub struct LoadedBranch {
     pub title: String,
     pub blocks: Vec<Block>,
     pub rewound_to_start: bool,
+    pub problem: Option<String>,
 }
 
 pub fn spawn_load_sessions(handles: &Handles) {
@@ -93,14 +94,11 @@ pub fn spawn_load_tree(handles: &Handles, session: &str) {
         .map(|bridge| std::sync::Arc::clone(bridge.runner()));
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
-        let (entries, active_leaf) = match runner {
-            Some(runner) => load_tree_entries(&runner).await,
-            None => (Vec::new(), None),
+        let tree = match runner {
+            Some(runner) => load_tree(&runner).await,
+            None => LoadedTree::default(),
         };
-        let _ = tx.send(EngineMessage::TreeLoaded {
-            entries,
-            active_leaf,
-        });
+        let _ = tx.send(EngineMessage::TreeLoaded(tree));
     });
 }
 
@@ -258,7 +256,10 @@ async fn task_output(
 }
 
 pub async fn load_active_branch(runner: &lh_core::api::session::SessionRunner) -> LoadedBranch {
-    let entries = runner.active_branch_entries().await.unwrap_or_default();
+    let (entries, problem) = match runner.active_branch_entries().await {
+        Ok(entries) => (entries, None),
+        Err(error) => (Vec::new(), Some(error.to_string())),
+    };
     let rewound_to_start = entries.is_empty()
         && runner
             .history_page(None, std::num::NonZeroU16::MIN)
@@ -274,6 +275,7 @@ pub async fn load_active_branch(runner: &lh_core::api::session::SessionRunner) -
         title: session_title(stored_title.as_deref(), &blocks),
         blocks,
         rewound_to_start,
+        problem,
     }
 }
 
@@ -288,29 +290,41 @@ pub fn session_title(stored: Option<&str>, blocks: &[Block]) -> String {
         .map_or_default(sessions::title_line)
 }
 
-pub async fn load_history_blocks(runner: &lh_core::api::session::SessionRunner) -> Vec<Block> {
-    let entries = runner.active_branch_entries().await.unwrap_or_default();
-    entries_to_blocks(&entries, &runner.project_state())
+pub async fn load_history_blocks(
+    runner: &lh_core::api::session::SessionRunner,
+) -> Result<Vec<Block>, String> {
+    let entries = runner
+        .active_branch_entries()
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(entries_to_blocks(&entries, &runner.project_state()))
 }
 
-async fn load_tree_entries(
-    runner: &lh_core::api::session::SessionRunner,
-) -> (
-    Vec<MessageEntry>,
-    Option<lh_core::api::session::EntryOrdinal>,
-) {
-    let mut entries = Vec::new();
+#[derive(Default)]
+pub struct LoadedTree {
+    pub entries: Vec<MessageEntry>,
+    pub active_leaf: Option<lh_core::api::session::EntryOrdinal>,
+    pub problem: Option<String>,
+}
+
+async fn load_tree(runner: &lh_core::api::session::SessionRunner) -> LoadedTree {
+    let mut tree = LoadedTree::default();
     let mut after = None;
     loop {
-        let Ok(page) = runner.history_page(after, PAGE_SIZE).await else {
-            break;
-        };
-        let Some(last) = page.last() else {
-            break;
-        };
-        after = Some(last.ordinal);
-        entries.extend(page);
+        match runner.history_page(after, PAGE_SIZE).await {
+            Err(error) => {
+                tree.problem = Some(error.to_string());
+                break;
+            }
+            Ok(page) => {
+                let Some(last) = page.last() else {
+                    break;
+                };
+                after = Some(last.ordinal);
+                tree.entries.extend(page);
+            }
+        }
     }
-    let active_leaf = runner.active_leaf().await.ok().flatten();
-    (entries, active_leaf)
+    tree.active_leaf = runner.active_leaf().await.ok().flatten();
+    tree
 }

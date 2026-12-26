@@ -3,6 +3,7 @@ use rust_i18n::t;
 
 use crate::{
     app::{
+        background::LoadedTree,
         effect::Effect,
         event::{BtwReply, MeasuredContext, ReadOnlySession},
         session_open::show_branch,
@@ -46,21 +47,7 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         }
         EngineMessage::SessionOpened(_) => Vec::new(),
         EngineMessage::ExportFinished(result) => export_finished(state, result),
-        EngineMessage::TreeLoaded {
-            entries,
-            active_leaf,
-        } => {
-            if entries.is_empty() {
-                state.set_toast(t!("app.no_turns_to_rewind"), ToastKind::Info);
-                return Vec::new();
-            }
-            state.push_overlay(Overlay::Tree(Box::new(crate::tree::TreeState::new(
-                &entries,
-                active_leaf,
-                &lh_core::api::project_state::project_state_paths(&state.workspace_root),
-            ))));
-            Vec::new()
-        }
+        EngineMessage::TreeLoaded(tree) => tree_loaded(state, tree),
         EngineMessage::Rewound {
             session,
             prefill,
@@ -108,6 +95,22 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         } => files_loaded(state, request_id, &session, &prefix, files),
         _ => Vec::new(),
     }
+}
+
+fn tree_loaded(state: &mut AppState, tree: LoadedTree) -> Vec<Effect> {
+    if !tree.entries.is_empty() {
+        state.push_overlay(Overlay::Tree(Box::new(crate::tree::TreeState::new(
+            &tree.entries,
+            tree.active_leaf,
+            &lh_core::api::project_state::project_state_paths(&state.workspace_root),
+        ))));
+    } else if tree.problem.is_none() {
+        state.set_toast(t!("app.no_turns_to_rewind"), ToastKind::Info);
+    }
+    if let Some(problem) = tree.problem {
+        state.set_toast(problem, ToastKind::Error);
+    }
+    Vec::new()
 }
 
 fn export_finished(

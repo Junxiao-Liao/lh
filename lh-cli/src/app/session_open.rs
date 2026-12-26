@@ -37,6 +37,9 @@ pub(super) fn show_branch(
     if !plan.is_empty() {
         session.transcript.push(Block::Plan { entries: plan });
     }
+    if let Some(problem) = branch.problem {
+        session.transcript.push_error(problem);
+    }
 }
 
 pub(super) async fn apply_startup_resume(
@@ -336,7 +339,7 @@ async fn export_transcript_inner(request: ExportTranscriptRequest) -> Result<Pat
     } = request;
     let (blocks, model) = match runner {
         Some(runner) => {
-            let blocks = background::load_history_blocks(&runner).await;
+            let blocks = background::load_history_blocks(&runner).await?;
             let model = model_hint.unwrap_or_else(|| rust_i18n::t!("app.no_model").to_string());
             (blocks, model)
         }
@@ -420,6 +423,7 @@ pub(super) async fn open_read_only_inner(
             title: background::session_title(metadata.title.as_deref(), &blocks),
             blocks,
             rewound_to_start,
+            problem: None,
         },
         model,
     ))

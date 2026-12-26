@@ -12,7 +12,7 @@ use super::{
     listing::{SessionListing, SessionProblem},
 };
 use crate::{
-    entry_tree::EntryTree,
+    entry_tree::{EntryTree, EntryTreeError},
     session::{Session, SessionError},
     store::{
         DatabaseError, SCHEMA_VERSION, SessionDatabase, SessionId, TimestampMs,
@@ -80,8 +80,15 @@ where
         return None;
     }
     let entry_tree = EntryTree::new(&database);
-    let first_message = entry_tree.first_user_text().await.ok().flatten();
-    let message_count = entry_tree.entry_count().await.unwrap_or(0);
+    let contents = async {
+        let first_message = entry_tree.first_user_text().await?;
+        Ok::<_, EntryTreeError>((first_message, entry_tree.entry_count().await?))
+    };
+    let (first_message, message_count) = match contents.await {
+        Ok(contents) => contents,
+        Err(EntryTreeError::Database(error)) => return unreadable(path, id, problem_of(&error)),
+        Err(_) => return unreadable(path, id, SessionProblem::Damaged),
+    };
     Some(SessionListing {
         id: metadata.id,
         title: metadata.title,

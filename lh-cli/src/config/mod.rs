@@ -21,7 +21,7 @@ pub use extension_view::{
     ConfigSnapshot, ExtensionSecretSummary, ExtensionSummary, ExtensionToolInfo,
 };
 pub use grants::{
-    GrantEntry, GrantTarget, load_grants, load_project_grants, revoke_grant, scope_label,
+    GrantEntry, GrantTarget, SavedPermissions, load_grants, revoke_grant, scope_label,
 };
 pub use key_catalog::{build_config_keys, wire_protocol_options};
 pub use mcp_servers::McpServerChange;

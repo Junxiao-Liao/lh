@@ -42,27 +42,12 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
         let (grants, sandbox_range, model_protocols) = tokio::join!(
-            async {
-                match session_grants {
-                    Some(session_grants) => {
-                        config::load_grants(
-                            &project_grants,
-                            &project_trust,
-                            &session_grants,
-                            &workspace_root,
-                        )
-                        .await
-                    }
-                    None => {
-                        config::load_project_grants(
-                            &project_grants,
-                            &project_trust,
-                            &workspace_root,
-                        )
-                        .await
-                    }
-                }
-            },
+            config::load_grants(
+                &project_grants,
+                &project_trust,
+                session_grants.as_ref(),
+                &workspace_root,
+            ),
             load_sandbox_range(active_runner),
             async { model_protocols_store.list().await.unwrap_or_default() },
         );
