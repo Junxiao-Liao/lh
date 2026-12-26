@@ -174,6 +174,9 @@ fn issue_field_name<'a>(ext: &'a ExtensionSummary, issue: &'a ConfigValidationIs
 pub(super) fn extension_about(ext: &ExtensionSummary) -> String {
     let version = tr_replace(strings::FORMAT_VERSION, &[("{version}", &ext.version)]);
     let source = (!ext.is_official).then(|| ext.source_label.clone());
+    let not_updated = ext
+        .left_out_of_updates
+        .then(|| tr(strings::EXTENSION_NOT_UPDATED));
     let provider = ext
         .provider_id
         .as_ref()
@@ -185,11 +188,19 @@ pub(super) fn extension_about(ext: &ExtensionSummary) -> String {
         let names: Vec<&str> = ext.tools.iter().map(|tool| tool.name.as_str()).collect();
         tr_replace(strings::FORMAT_TOOLS, &[("{names}", &names.join(", "))])
     });
-    let facts = [Some(version), source, provider, format, base_url, tools]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let facts = [
+        Some(version),
+        source,
+        not_updated,
+        provider,
+        format,
+        base_url,
+        tools,
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
     ext.description
         .clone()
         .into_iter()

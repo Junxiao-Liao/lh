@@ -17,6 +17,7 @@ pub struct ExtensionSummary {
     pub enabled: bool,
     pub enabled_scope: Option<WriteScope>,
     pub is_official: bool,
+    pub left_out_of_updates: bool,
     pub is_project: bool,
     pub provider_id: Option<String>,
     pub provider_format: Option<String>,
@@ -29,7 +30,7 @@ pub struct ExtensionSummary {
 }
 
 impl ExtensionSummary {
-    pub fn from_loaded(ext: &LoadedExtension) -> Self {
+    pub fn from_loaded(ext: &LoadedExtension, left_out_of_updates: bool) -> Self {
         let is_project = ext.source.is_project();
         let is_official = !is_project && crate::ext::is_official_extension(&ext.name);
         Self {
@@ -40,6 +41,7 @@ impl ExtensionSummary {
             enabled: ext.enabled,
             enabled_scope: ext.enabled_scope,
             is_official,
+            left_out_of_updates,
             is_project,
             provider_id: ext.provider.as_ref().map(|p| p.id.clone()),
             provider_format: ext.provider.as_ref().map(|p| p.format.clone()),

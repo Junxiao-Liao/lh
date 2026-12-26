@@ -7,9 +7,9 @@ use super::{ExtensionListStatus, extension_source_label, short_hash, stdout_styl
 use crate::{
     cli_ui,
     ext::strings::{
-        BADGE_INVALID_MANIFEST, BADGE_NEEDS_CONFIG, BADGE_OFF, BADGE_ON, BADGE_OVERRIDE,
-        BADGE_SHADOWED, BADGE_TRUSTED, BADGE_UNTRUSTED, GLOBAL_HEADING, LIST_EMPTY_HINT, NONE,
-        PATH_LINE, PROJECT_HEADING, SOURCE_LINE,
+        BADGE_INVALID_MANIFEST, BADGE_NEEDS_CONFIG, BADGE_NOT_UPDATED, BADGE_OFF, BADGE_ON,
+        BADGE_OVERRIDE, BADGE_SHADOWED, BADGE_TRUSTED, BADGE_UNTRUSTED, GLOBAL_HEADING,
+        LIST_EMPTY_HINT, NONE, PATH_LINE, PROJECT_HEADING, SOURCE_LINE,
     },
 };
 
@@ -141,6 +141,13 @@ pub(super) fn collect_badges(
         push_status_badges(status, styled, &mut badges);
         let source = extension_source_label(&entry.name, entry.scope, entry.read_only);
         badges.push(cli_ui::format_muted(&source, styled));
+        if status.left_out_of_updates {
+            badges.push(cli_ui::format_tone(
+                "33",
+                t!(BADGE_NOT_UPDATED).as_ref(),
+                styled,
+            ));
+        }
     }
     if entry.is_override {
         badges.push(cli_ui::format_tone(

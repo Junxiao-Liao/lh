@@ -13,6 +13,7 @@ use rust_i18n::t;
 
 use super::resolve::read_manifest;
 use crate::ext::{
+    directories_left_out_of_updates,
     output::{ExtensionListStatus, format_listed_with_status},
     strings::CONFIG_UNKNOWN_KEY,
 };
@@ -35,6 +36,7 @@ pub(super) async fn run_list(cwd: &Path, home: &Path) -> Result<String, String> 
     let auth = bootstrap::open_auth_database(home);
     let credentials = bootstrap::open_credential_store(auth);
 
+    let left_out_of_updates = directories_left_out_of_updates(home);
     let mut statuses = HashMap::new();
     for entry in &listed {
         if entry.shadowed_by.is_some() || entry.manifest_error.is_some() {
@@ -62,6 +64,7 @@ pub(super) async fn run_list(cwd: &Path, home: &Path) -> Result<String, String> 
             ExtensionListStatus {
                 enabled,
                 needs_config: !issues.is_empty(),
+                left_out_of_updates: left_out_of_updates.contains(&entry.directory),
             },
         );
     }

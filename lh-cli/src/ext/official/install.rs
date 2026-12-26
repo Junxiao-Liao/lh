@@ -5,7 +5,7 @@ use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    hash::official_content_hash,
+    hash::{SHIPPED_FILES, official_content_hash, shipped_files},
     state::{read_official_state, set_record, write_official_state},
 };
 use crate::{
@@ -171,16 +171,10 @@ pub(super) fn replace_extension_directory(
 
     let write_result = (|| -> Result<(), String> {
         fs::create_dir_all(&staging).map_err(|error| error.to_string())?;
-        lh_core::api::project_state::write_atomic(
-            &staging.join("extension.toml"),
-            extension.manifest.as_bytes(),
-        )
-        .map_err(|error| error.to_string())?;
-        if let Some(entry) = extension.entry {
-            lh_core::api::project_state::write_atomic(&staging.join("main.lua"), entry.as_bytes())
-                .map_err(|error| error.to_string())?;
-        }
-        Ok(())
+        shipped_files(extension).try_for_each(|(name, content)| {
+            lh_core::api::project_state::write_atomic(&staging.join(name), content)
+                .map_err(|error| error.to_string())
+        })
     })();
     if let Err(error) = write_result {
         remove_path_any(&staging);
@@ -200,7 +194,21 @@ pub(super) fn replace_extension_directory(
         return Err(error.to_string());
     }
     if had_target {
+        move_files_of_the_user(&backup, target).map_err(|error| error.to_string())?;
         remove_path_any(&backup);
+    }
+    Ok(())
+}
+
+fn move_files_of_the_user(previous: &Path, target: &Path) -> std::io::Result<()> {
+    if !fs::symlink_metadata(previous)?.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(previous)? {
+        let entry = entry?;
+        if SHIPPED_FILES.iter().all(|name| entry.file_name() != *name) {
+            fs::rename(entry.path(), target.join(entry.file_name()))?;
+        }
     }
     Ok(())
 }

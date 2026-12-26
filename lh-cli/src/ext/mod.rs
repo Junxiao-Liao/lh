@@ -8,6 +8,7 @@ pub mod strings;
 
 pub use mcp::McpSubcommand;
 
+pub(crate) use official::directories_left_out_of_updates;
 pub use official::{
     OfficialSyncReport, ensure_auto_installed, format_official_sync_summary, install_official,
     parse_official_spec, reconcile_official_extensions,

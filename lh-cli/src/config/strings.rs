@@ -51,6 +51,7 @@ pub(super) const FORMAT_DAYS: &str = "config.format_days";
 pub(super) const FORMAT_ONE_DAY: &str = "config.format_one_day";
 pub(super) const FORMAT_NEEDS: &str = "config.format_needs";
 pub(super) const FORMAT_VERSION: &str = "config.format_version";
+pub(super) const EXTENSION_NOT_UPDATED: &str = "config.extension_not_updated";
 pub(super) const FORMAT_PROVIDER: &str = "config.format_provider";
 pub(super) const FORMAT_TOOLS: &str = "config.format_tools";
 pub(super) const MESSAGE_EXPECTED_NUMBER: &str = "config.message_expected_number";

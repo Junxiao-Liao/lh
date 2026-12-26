@@ -2,14 +2,19 @@ mod hash;
 mod install;
 mod state;
 
-use std::{fs, path::Path, time::Duration};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
 
 pub use self::install::install_official;
 use self::{
-    hash::{directory_content_hash, official_content_hash},
+    hash::{installed_content_hash, official_content_hash},
     install::replace_extension_directory,
     state::{read_official_state, set_record, write_official_state},
 };
@@ -128,6 +133,31 @@ pub fn reconcile_official_extensions_with_progress(
     Ok(report)
 }
 
+pub(crate) fn directories_left_out_of_updates(home: &Path) -> BTreeSet<PathBuf> {
+    let roots = lh_core::api::project_state::user_state_roots(home);
+    let (state, _, _) = read_official_state(&roots.official_extensions_state_file());
+    OFFICIAL_EXTENSIONS
+        .iter()
+        .filter(|extension| {
+            state
+                .extensions
+                .get(extension.name)
+                .is_some_and(|record| !record.version.is_empty() && record.content_hash.is_none())
+        })
+        .map(|extension| {
+            (
+                extension,
+                roots.global_extensions_dir().join(extension.name),
+            )
+        })
+        .filter(|(extension, directory)| {
+            directory.exists()
+                && installed_content_hash(directory) != Some(official_content_hash(extension))
+        })
+        .map(|(_, directory)| directory)
+        .collect()
+}
+
 fn official_interrupted() -> CommandFailure {
     CommandFailure::Interrupted(t!(OFFICIAL_INTERRUPTED).to_string())
 }
@@ -169,7 +199,7 @@ fn reconcile_one_official(
                 report.installed.push(extension.name);
                 return Ok(());
             }
-            let disk_hash = directory_content_hash(&target).ok();
+            let disk_hash = installed_content_hash(&target);
             if disk_hash.as_deref() == Some(embedded_hash.as_str()) {
                 set_record(state, extension.name, version, Some(embedded_hash), dirty);
             } else if is_legacy_hash(extension.name, disk_hash.as_deref()) {
@@ -185,7 +215,7 @@ fn reconcile_one_official(
             if !target_exists {
                 return Ok(());
             }
-            let disk_hash = directory_content_hash(&target).ok();
+            let disk_hash = installed_content_hash(&target);
             if disk_hash.as_deref() == Some(embedded_hash.as_str()) {
                 set_record(state, extension.name, version, Some(embedded_hash), dirty);
             } else if record

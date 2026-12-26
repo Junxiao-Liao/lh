@@ -73,6 +73,7 @@
 "config.format_needs" = "needs {names}"
 "config.format_version" = "v{version}"
 "config.format_provider" = "provider {id}"
+"config.extension_not_updated" = "changed by you, not updated"
 "config.format_tools" = "tools: {names}"
 "config.message_expected_number" = "not saved: enter a whole number of at least {smallest}, or nothing for the default"
 "config.message_expected_model" = "write it as provider/model"

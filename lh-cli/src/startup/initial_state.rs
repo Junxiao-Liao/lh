@@ -151,11 +151,18 @@ fn is_bundled_variant() -> bool {
 
 pub fn summarize_extensions(
     loaded: &lh_core::api::extensions::LoadedExtensions,
+    home: &Path,
 ) -> Vec<crate::config::ExtensionSummary> {
+    let left_out_of_updates = crate::ext::directories_left_out_of_updates(home);
     let mut items: Vec<crate::config::ExtensionSummary> = loaded
         .extensions
         .iter()
-        .map(crate::config::ExtensionSummary::from_loaded)
+        .map(|extension| {
+            crate::config::ExtensionSummary::from_loaded(
+                extension,
+                left_out_of_updates.contains(&extension.directory),
+            )
+        })
         .collect();
     items.sort_by(|a, b| a.name.cmp(&b.name));
     items

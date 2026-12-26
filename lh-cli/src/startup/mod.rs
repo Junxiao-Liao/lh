@@ -209,7 +209,7 @@ impl Handles {
                 .iter()
                 .map(|entry| entry.name().to_owned())
                 .collect();
-        let loaded_extensions = summarize_extensions(runtime.extensions());
+        let loaded_extensions = summarize_extensions(runtime.extensions(), self.home());
 
         self.runtime = runtime;
         self.extension_config_keys = extension_config_keys;
@@ -326,7 +326,7 @@ pub async fn initialize(
         .map(|entry| entry.name().to_owned())
         .collect();
     let configuration = runtime.configuration().configuration();
-    let loaded_extensions = summarize_extensions(runtime.extensions());
+    let loaded_extensions = summarize_extensions(runtime.extensions(), &home);
     let default_model =
         ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());
     let thinking = ThinkingKey::resolve(configuration).as_f64();

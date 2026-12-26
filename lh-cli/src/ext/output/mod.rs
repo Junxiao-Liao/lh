@@ -31,6 +31,7 @@ use crate::{
 pub(super) struct ExtensionListStatus {
     pub enabled: bool,
     pub needs_config: bool,
+    pub left_out_of_updates: bool,
 }
 
 pub(crate) fn extension_source_label(name: &str, scope: InstallScope, read_only: bool) -> String {

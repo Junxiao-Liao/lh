@@ -75,6 +75,8 @@ After the name and the version:
   project                 Installed for this project
   project-ro              From .agents/ of the project, which lh never changes
   [override]              Editable copy, used instead of the original
+  [changed by you, not updated]
+                          Its files differ from those that come with lh, so an update of lh left them as they are
   [shadowed by ...]       Not used, because the named one comes first
   [trusted], [untrusted]  Whether you allowed this project extension to run
   (invalid manifest: ...) Cannot be used, because extension.toml has an error
@@ -232,6 +234,7 @@ Examples:
 "ext.badge_trusted" = "[trusted]"
 "ext.badge_untrusted" = "[untrusted]"
 "ext.badge_invalid_manifest" = "(invalid manifest: %{error})"
+"ext.badge_not_updated" = "[changed by you, not updated]"
 "ext.verified_header" = "verified %{name} %{version} (%{path})"
 "ext.verify_label_primitives" = "primitives"
 "ext.verify_label_kinds" = "kinds"
@@ -254,8 +257,6 @@ Examples:
 "ext.official_interrupted" = "cancelled; the remaining official extensions are set up on the next start"
 "ext.official_install_interrupted" = "cancelled before every official extension was installed; run the command again to finish"
 "ext.official_installed_one" = "installed %{name} in %{path}"
-"ext.error_not_directory" = "extension path is not a regular directory: %{path}"
-"ext.error_symlink" = "symlink not allowed in extension directory: %{path}"
 "ext.enable_usage" = """
 lh ext enable - turn an extension on
 
@@ -319,7 +320,6 @@ Without --set or --unset, shows every setting with its value, default and allowe
 "ext.field_default_tag" = "default: %{value}"
 "ext.field_options_tag" = "options: %{options}"
 "ext.field_range_tag" = "range: %{min}..%{max}"
-"ext.error_unsupported_file_type" = "unsupported file type in extension directory: %{path}"
 "ext.mcp_usage" = """
 lh ext mcp - set up MCP servers
 
