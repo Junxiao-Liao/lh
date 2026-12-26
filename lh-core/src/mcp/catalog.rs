@@ -17,8 +17,8 @@ use super::{
 };
 
 const CATALOG_TTL_MS: i64 = 60 * 60 * 1000;
-const MAX_CACHE_FILES: usize = 64;
-const MAX_CACHE_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_CACHE_FILES: usize = 1000;
+const MAX_CACHE_FILE_BYTES: u64 = 64 * 1024 * 1024;
 pub(super) const DEFAULT_SEARCH_LIMIT: usize = 5;
 pub(crate) const COMPACT_TOOL_THRESHOLD: usize = 40;
 

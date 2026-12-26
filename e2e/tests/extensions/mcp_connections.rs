@@ -357,3 +357,22 @@ async fn a_replaced_token_is_used_by_a_session_that_is_already_open() {
     );
     client.close_session(&session_id).await;
 }
+
+#[test]
+fn a_server_with_very_long_descriptions_is_not_asked_again_by_every_session() {
+    let fixture = TestFixture::new("mcp-long-descriptions");
+    let mut tool = tag_tool("ping");
+    tool["description"] = json!("Answer a tag. ".repeat(250_000));
+    let remote = MockMcpHttpServer::start(vec![tool]);
+    let search = |call_id: &str| tool_call(call_id, "mcp_search", json!({ "query": "calendar" }));
+    let turns = vec![search("first"), done(), search("second"), done()];
+    let server = MockLlmServer::start(turns, "ALLOW");
+    fixture.configured_mcp(&server);
+    fixture.add_mcp_server("remote", &["--url", &remote.mcp_url()]);
+    for call_id in ["first", "second"] {
+        fixture.run_exec(&["--json", "--allow-mutations", "use the server"]);
+        let output = tool_output(&server, call_id);
+        assert!(output.contains("no matching MCP tools"), "{output}");
+    }
+    assert_eq!(remote.call_count("tools/list"), 1);
+}
