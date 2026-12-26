@@ -159,6 +159,14 @@ impl ToolResult {
         }
     }
 
+    pub fn file_with_more_output(&self) -> Option<&OutputFileReference> {
+        let shows_everything = self.omission.is_none()
+            && !self.output_unavailable
+            && self.task.is_none()
+            && self.child.is_none();
+        self.output_file.as_ref().filter(|_| !shows_everything)
+    }
+
     pub fn outcome(&self) -> ToolOutcome {
         match (self.termination, self.exit_code) {
             (Some(Termination::Interrupted), _) => ToolOutcome::Interrupted,

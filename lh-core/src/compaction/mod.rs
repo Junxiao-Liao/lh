@@ -13,6 +13,7 @@ pub use branch_context::plan_branch_mask;
 pub(crate) use budget::{room_for_input, tail_budget};
 pub(crate) use checkpoint::validate_checkpoint;
 pub(crate) use error::CompactionError;
+pub(crate) use mask::MASK_MIN_CHARS;
 pub use mask::MaskPlan;
 pub(crate) use mask::plan_mask;
 pub(crate) use span::{estimate_entries, step_starts, tail_start};

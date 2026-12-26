@@ -78,7 +78,7 @@ fn footer(result: &ToolResult) -> Option<String> {
     if result.output_unavailable {
         sentences.push(t!(OUTPUT_UNAVAILABLE).to_string());
     }
-    if let Some(output_file) = &result.output_file {
+    if let Some(output_file) = result.file_with_more_output() {
         sentences.push(t!(FULL_OUTPUT, path = output_file.path.as_str()).to_string());
     }
     (!sentences.is_empty()).then(|| t!(FOOTER, sentences = sentences.join(" ")).to_string())

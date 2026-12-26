@@ -61,13 +61,14 @@ pub(crate) fn project_entries(
                 let raw_output = serde_json::to_value(result.as_ref()).ok();
                 let outcome = result.outcome();
                 let child = result.child.clone();
+                let output_file = result.file_with_more_output().map(|file| file.path.clone());
                 updates.push(DomainUpdate::ToolFinished {
                     call_id: result.call_id,
                     tool_name: result.tool_name,
                     status: tool_status(outcome),
                     exit_code: outcome.exit_code(),
                     bounded_output: result.bounded_output,
-                    output_file: result.output_file.map(|file| file.path),
+                    output_file,
                     raw_output,
                 });
                 if let Some(child) = child {

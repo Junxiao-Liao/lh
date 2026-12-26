@@ -1,6 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use crate::{
+    compaction::MASK_MIN_CHARS,
     entry_tree::{EntryKind, EntryOrdinal},
     project_state::project_state_paths,
     provider::ToolCall,
@@ -11,7 +12,7 @@ use crate::{
     session_events::{SessionEvent, ToolProgress},
     store::TimestampMs,
     tools::{
-        EffectOutcome, ExecutionLocation, Termination, ToolCallContext, ToolResult,
+        EffectOutcome, ExecutionLocation, ExternalOutput, Termination, ToolCallContext, ToolResult,
         interrupted_tool_result, tool_call_payload, tool_result_payload,
     },
 };
@@ -54,11 +55,13 @@ pub(super) async fn execute_tool_batch(
                 tool_name: call.tool_name.clone(),
             },
         );
-        let mut result = if call.has_json_arguments() {
+        let result = if call.has_json_arguments() {
             dispatch_tool_call(engine, &call, entry.ordinal, now).await
         } else {
             ToolResult::rejected(&call, malformed_call.to_owned())
         };
+        let mut result =
+            Box::pin(with_long_output_saved(engine, result, entry.ordinal, now())).await;
         for notice in engine.approval.drain_notices() {
             result.bounded_output = Some(match result.bounded_output.take() {
                 Some(text) => format!("{notice}\n{text}"),
@@ -140,6 +143,32 @@ async fn dispatch_tool_call(
     result
 }
 
+async fn with_long_output_saved(
+    engine: &SessionEngine,
+    result: ToolResult,
+    call_entry: EntryOrdinal,
+    now: TimestampMs,
+) -> ToolResult {
+    let Some(text) = result
+        .bounded_output
+        .as_ref()
+        .filter(|text| text.len() > MASK_MIN_CHARS)
+        .filter(|_| result.output_file.is_none() && result.served.is_none())
+    else {
+        return result;
+    };
+    let output = ExternalOutput {
+        text: text.clone(),
+        file_prefix: "tool",
+        workspace_root: &engine.workspace_root,
+        session_id: &engine.session_id,
+    };
+    ToolResult {
+        output_file: output.save(call_entry, &engine.output_recorder, now).await,
+        ..result
+    }
+}
+
 fn emit_tool_result(
     engine: &SessionEngine,
     result: &ToolResult,
@@ -153,7 +182,7 @@ fn emit_tool_result(
         tool_name: result.tool_name.clone(),
         outcome: result.outcome(),
         bounded_output: result.bounded_output.clone(),
-        output_file: result.output_file.as_ref().map(|file| {
+        output_file: result.file_with_more_output().map(|file| {
             project_state_paths(&engine.workspace_root)
                 .resolve_recorded_path(&file.path)
                 .to_string_lossy()

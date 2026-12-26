@@ -10,7 +10,7 @@ const MASKED_OUTPUT: &str = include_str!("../../prompts/compaction/masked_output
 const MASKED_OUTPUT_FILE: &str = include_str!("../../prompts/compaction/masked_output_file.md");
 
 const KEEP_BOUNDARIES: usize = 2;
-const MASK_MIN_CHARS: usize = 2000;
+pub(crate) const MASK_MIN_CHARS: usize = 2000;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MaskPlan {

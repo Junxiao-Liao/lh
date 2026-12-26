@@ -5,13 +5,14 @@ use std::{
 
 use super::{
     output_bounds::{DEFAULT_OUTPUT_LIMITS, bound_head},
-    output_files::OutputFileId,
+    output_files::{OutputFileId, OutputRecorder},
     output_spool::{SaveSpoolSpec, save_spool_with_cap},
     tool_result::{OutputFileReference, ToolResult},
 };
 use crate::{
+    entry_tree::EntryOrdinal,
     project_state::{session_output_file, session_output_recorded_path},
-    store::SpoolCap,
+    store::{SpoolCap, TimestampMs},
     tools::ToolCallContext,
 };
 
@@ -34,7 +35,9 @@ impl ExternalOutput<'_> {
         if bounded.omission.is_none() {
             return result.with_output(self.text);
         }
-        let output_file = self.save(context).await;
+        let output_file = self
+            .save(context.call_entry, context.output, context.now)
+            .await;
         ToolResult {
             omission: bounded.omission,
             output_unavailable: output_file.is_none(),
@@ -43,19 +46,24 @@ impl ExternalOutput<'_> {
         }
     }
 
-    async fn save(&self, context: &ToolCallContext<'_>) -> Option<OutputFileReference> {
+    pub(crate) async fn save(
+        &self,
+        call_entry: EntryOrdinal,
+        recorder: &OutputRecorder,
+        now: TimestampMs,
+    ) -> Option<OutputFileReference> {
         let number = NEXT_OUTPUT_FILE.fetch_add(1, Ordering::Relaxed);
-        let file_stem = format!("{}-{}-{number}", self.file_prefix, context.call_entry.0);
+        let file_stem = format!("{}-{}-{number}", self.file_prefix, call_entry.0);
         let file_name = format!("{file_stem}.out");
         let output_file_id = OutputFileId::new(file_stem).ok()?;
         save_spool_with_cap(SaveSpoolSpec {
             spool_path: &session_output_file(self.workspace_root, self.session_id, &file_name),
             bytes: self.text.as_bytes(),
             cap: SpoolCap::external_default(),
-            recorder: context.output,
+            recorder,
             output_file_id: &output_file_id,
             recorded_path: &session_output_recorded_path(self.session_id, &file_name),
-            created_at: context.now,
+            created_at: now,
         })
         .await
         .ok()

@@ -110,8 +110,8 @@ fn apply_entry(
             {
                 *outcome = Some(result.outcome());
                 *duration_ms = result.duration_ms;
+                *output_file = result.file_with_more_output().map(|file| file.path.clone());
                 *output = result.bounded_output;
-                *output_file = result.output_file.map(|file| file.path);
                 *masked = mask.contains(&result.call_id);
             }
         }
