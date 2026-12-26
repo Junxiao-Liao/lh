@@ -1,14 +1,15 @@
 use super::{ModelMessage, ModelRequest, ToolDefinition};
 
+pub(crate) const CHARACTERS_PER_TOKEN: u64 = 4;
 const IMAGE_CHARS: u64 = 4800;
 
 pub(crate) fn estimate_text_tokens(text: &str) -> u64 {
     let chars = text.chars().count() as u64;
-    chars.div_ceil(4)
+    chars.div_ceil(CHARACTERS_PER_TOKEN)
 }
 
 fn estimate_images(count: usize) -> u64 {
-    (count as u64 * IMAGE_CHARS).div_ceil(4)
+    (count as u64 * IMAGE_CHARS).div_ceil(CHARACTERS_PER_TOKEN)
 }
 
 pub(crate) fn estimate_message_tokens(message: &ModelMessage) -> u64 {

@@ -10,8 +10,8 @@ use serde_json::{Map, Value, json};
 
 use super::format::{StreamDecoder, WireFormat, join_base, selected_level};
 use crate::provider::{
-    ModelCapabilities, ModelRequest, ModelResponse, ProviderError, ResponseFormat, ThinkingStyle,
-    ToolUse, UNKNOWN_OUTPUT_LIMIT, http::HttpRequest,
+    ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ProviderError, ResponseFormat,
+    ThinkingStyle, ToolUse, UNKNOWN_OUTPUT_LIMIT, http::HttpRequest,
 };
 
 use self::{
@@ -23,6 +23,20 @@ use self::{
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 
 pub(crate) struct Messages;
+
+fn has_lost_its_thinking(messages: &[ModelMessage]) -> bool {
+    let mut has_open_call = false;
+    for message in messages.iter().rev() {
+        match message {
+            ModelMessage::AssistantReasoning { .. } => return false,
+            ModelMessage::AssistantToolCall { .. } => has_open_call = true,
+            ModelMessage::Assistant { .. } if !has_open_call => return false,
+            ModelMessage::User { .. } if has_open_call => return true,
+            _ => {}
+        }
+    }
+    has_open_call
+}
 
 fn output_tokens(request: &ModelRequest, capabilities: &ModelCapabilities) -> u64 {
     request
@@ -66,6 +80,7 @@ impl WireFormat for Messages {
         let mut output_config = Map::new();
         if let Some(level) = &level {
             match capabilities.thinking_style {
+                Some(ThinkingStyle::Budget) if has_lost_its_thinking(&request.messages) => {}
                 Some(ThinkingStyle::Budget) => {
                     let budget: u64 = level.parse().map_err(|_| {
                         ProviderError::invalid_request(

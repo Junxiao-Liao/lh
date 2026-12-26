@@ -9,7 +9,7 @@ use crate::{
 
 const TRUNCATED_OUTPUT: &str = include_str!("../../prompts/compaction/truncated_output.md");
 
-pub(super) const RESULT_CHAR_LIMIT: usize = 2000;
+const RESULT_CHAR_LIMIT: usize = 2000;
 
 fn truncate(text: &str) -> String {
     let mut chars = text.chars();
@@ -46,7 +46,8 @@ pub(crate) fn summarize_input(entries: &[MessageEntry], project: &ProjectStatePa
                 if let Ok(call) = payload_tool_call(&entry.payload) {
                     lines.push(format!(
                         "[Tool call {}]: {}",
-                        call.tool_name, call.arguments
+                        call.tool_name,
+                        truncate(&call.arguments)
                     ));
                 }
             }

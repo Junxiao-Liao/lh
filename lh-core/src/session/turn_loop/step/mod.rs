@@ -1,4 +1,4 @@
-mod boundary;
+mod compaction_points;
 mod draft;
 mod model_step;
 mod tool_batch;
@@ -28,7 +28,7 @@ use crate::{
 };
 
 use self::{
-    boundary::compact_at_boundary,
+    compaction_points::{TurnCompaction, compact_at_boundary},
     model_step::{StepResponse, execute_model_step},
     tool_batch::execute_tool_batch,
     usage::record_turn_usage_best_effort,
@@ -74,11 +74,22 @@ pub(in crate::session::turn_loop) async fn run_turn(
     let mut leaf = last.entry.ordinal;
     record_context_start(engine, leaf, now()).await?;
     ensure_session_title(engine, now()).await?;
+    let mut compaction = TurnCompaction::default();
     loop {
         if engine.interrupt_signal.is_requested() {
             return Ok(None);
         }
-        let Some(step) = execute_model_step(engine, leaf, now).await? else {
+        let step = match execute_model_step(engine, leaf, now).await {
+            Err(TurnLoopError::Provider(error)) if compaction.can_recover_from(&error) => {
+                leaf = compaction
+                    .after_overflow(engine, leaf, now)
+                    .await
+                    .ok_or(TurnLoopError::Provider(error))?;
+                continue;
+            }
+            outcome => outcome?,
+        };
+        let Some(step) = step else {
             return Ok(None);
         };
         if step.response.tool_calls.is_empty() {
@@ -88,7 +99,7 @@ pub(in crate::session::turn_loop) async fn run_turn(
         else {
             return Ok(None);
         };
-        leaf = next_leaf;
+        leaf = compaction.after_tools(engine, next_leaf, now).await;
     }
 }
 
@@ -134,20 +145,7 @@ async fn complete_final_turn(
     engine.events.emit(SessionEvent::TurnBoundary {
         ordinal: boundary_entry.ordinal,
     });
-    if let Err(error) = compact_at_boundary(engine, boundary_entry.ordinal, now).await {
-        let message = error.to_string();
-        engine.debug_log.record(
-            now(),
-            DebugEventKind::Error {
-                operation: "compact_at_boundary".to_owned(),
-                context: Some(format!("boundary={}", boundary_entry.ordinal.0)),
-                message: message.clone(),
-            },
-        );
-        engine
-            .events
-            .emit(SessionEvent::CompactionFailed { message });
-    }
+    compact_at_boundary(engine, boundary_entry.ordinal, now).await;
     Box::pin(subtask::run_pending(engine, now())).await?;
     rebuild_memory(engine).await;
     Ok(Some(CompletedTurn {

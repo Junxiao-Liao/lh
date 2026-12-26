@@ -1,11 +1,13 @@
 use crate::{
     compaction::{
         CompactionError, CompactionSummaryPayload, SummarizeRequest, encode_summary,
-        estimate_entries, summarize, summarize_input, validate_checkpoint,
+        estimate_entries, room_for_input, summarize, summarize_input, validate_checkpoint,
     },
     entry_tree::{EntryKind, EntryOrdinal},
     project_state::project_state_paths,
-    provider::{Provider, ProviderErrorKind, estimate_request_tokens, estimate_text_tokens},
+    provider::{
+        Provider, ProviderErrorKind, RetryPatience, estimate_request_tokens, estimate_text_tokens,
+    },
     request_construction::ContextUsage,
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent},
@@ -13,7 +15,7 @@ use crate::{
 };
 
 use crate::session::turn_loop::{
-    compaction_plan::{plan_cut, usage_baseline},
+    compaction_plan::{Trigger, plan_cut, usage_baseline},
     context_entries::{active_context_entries, context_entries, record_context_start},
     engine::SessionEngine,
     error::TurnLoopError,
@@ -27,11 +29,6 @@ pub enum CompactionOutcome {
     Pending,
     Stopped,
     Failed { reason: String },
-}
-
-pub(crate) enum Trigger {
-    Auto,
-    Manual(Option<String>),
 }
 
 pub(crate) async fn model_window(engine: &SessionEngine) -> (Option<u64>, Option<u64>) {
@@ -83,18 +80,13 @@ pub(crate) async fn run_pass(
     trigger: Trigger,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<CompactionOutcome, TurnLoopError> {
-    let is_auto = matches!(trigger, Trigger::Auto);
-    let instructions = match trigger {
-        Trigger::Auto => None,
-        Trigger::Manual(instructions) => instructions,
-    };
     let entries = context_entries(engine, leaf).await?;
     let Some(first_entry) = entries.first() else {
         return Ok(CompactionOutcome::NothingToCompact);
     };
-    let (window, output_limit) = model_window(engine).await;
+    let limits = model_window(engine).await;
     let tokens = resolve_context_tokens(engine, &entries).await?;
-    let Some(planned) = plan_cut(&entries, tokens, window, output_limit, is_auto) else {
+    let Some(planned) = plan_cut(&entries, leaf, tokens, limits, &trigger) else {
         return Ok(CompactionOutcome::NothingToCompact);
     };
     let Some((span, kept)) = entries.split_at_checked(planned.keep_index) else {
@@ -105,7 +97,7 @@ pub(crate) async fn run_pass(
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    let call = match summarize_span(engine, &model, span, instructions.as_deref(), now).await? {
+    let call = match summarize_span(engine, &model, limits, span, &trigger, now).await? {
         SummaryStep::Ready(call) => call,
         SummaryStep::Failed(outcome) => return Ok(outcome),
     };
@@ -171,8 +163,9 @@ enum SummaryStep {
 async fn summarize_span(
     engine: &SessionEngine,
     model: &str,
+    (window, output_limit): (Option<u64>, Option<u64>),
     span: &[crate::entry_tree::MessageEntry],
-    instructions: Option<&str>,
+    trigger: &Trigger,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<SummaryStep, TurnLoopError> {
     let input = summarize_input(span, &project_state_paths(&engine.workspace_root));
@@ -183,7 +176,16 @@ async fn summarize_span(
             model,
             thinking: engine.thinking_value(),
             input: &input,
-            instructions,
+            instructions: match trigger {
+                Trigger::Manual(instructions) => instructions.as_deref(),
+                _ => None,
+            },
+            room: window.map(|window| room_for_input(window, output_limit)),
+            patience: match trigger {
+                Trigger::Overflow => RetryPatience::Outage,
+                _ => RetryPatience::Brief,
+            },
+            on_pause: &|pause| engine.events.emit(SessionEvent::RequestPaused(pause)),
             cancel: engine.interrupt_signal.token(),
         },
         now,

@@ -22,7 +22,8 @@ use crate::{
 };
 
 use super::{
-    compaction_pass::{self, CompactionOutcome, Trigger},
+    compaction_pass::{self, CompactionOutcome},
+    compaction_plan::Trigger,
     completed_turn::CompletedTurn,
     delegation,
     engine::SessionEngine,

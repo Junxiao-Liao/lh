@@ -3,15 +3,10 @@ use std::collections::BTreeSet;
 use super::summary::decode_summary;
 use crate::agents::payload_subtask_report;
 use crate::{
-    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text, payload_partial_assistant},
+    entry_tree::{EntryKind, MessageEntry, entry_text, payload_partial_assistant},
     provider::estimate_text_tokens,
     tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
 };
-
-pub(crate) struct Cut {
-    pub summarize_through: EntryOrdinal,
-    pub keep_from: EntryOrdinal,
-}
 
 pub(crate) fn estimate_entries<'a>(entries: impl IntoIterator<Item = &'a MessageEntry>) -> u64 {
     entries.into_iter().map(entry_tokens).sum()
@@ -40,26 +35,29 @@ fn entry_tokens(entry: &MessageEntry) -> u64 {
     }
 }
 
-pub(crate) fn select_cut(entries: &[MessageEntry], tail_budget: u64) -> Option<Cut> {
-    let tokens: Vec<u64> = entries.iter().map(entry_tokens).collect();
-    let mut tail = 0u64;
-    let mut candidate = entries.len();
-    for (index, &entry_token) in tokens.iter().enumerate().rev() {
-        if tail + entry_token > tail_budget {
-            break;
-        }
-        tail += entry_token;
-        candidate = index;
-    }
+pub(crate) fn step_starts(entries: &[MessageEntry]) -> Vec<usize> {
+    let mut starts = Vec::new();
     let mut open_calls: BTreeSet<String> = BTreeSet::new();
+    let mut follows_reasoning = false;
     for (index, entry) in entries.iter().enumerate() {
-        if index >= candidate && open_calls.is_empty() && entry.kind != EntryKind::ToolResult {
-            return Some(Cut {
-                summarize_through: entry.parent.filter(|_| index > 0)?,
-                keep_from: entry.ordinal,
-            });
+        let continues_step = follows_reasoning
+            && matches!(
+                entry.kind,
+                EntryKind::AssistantMessage | EntryKind::PartialAssistant | EntryKind::ToolCall
+            );
+        if index > 0
+            && open_calls.is_empty()
+            && !continues_step
+            && entry.kind != EntryKind::ToolResult
+        {
+            starts.push(index);
         }
         match entry.kind {
+            EntryKind::AssistantReasoning => follows_reasoning = true,
+            EntryKind::UserMessage
+            | EntryKind::TurnBoundary
+            | EntryKind::CompactionSummary
+            | EntryKind::SubtaskReport => follows_reasoning = false,
             EntryKind::ToolCall => {
                 if let Ok(call) = payload_tool_call(&entry.payload) {
                     open_calls.insert(call.call_id);
@@ -70,8 +68,21 @@ pub(crate) fn select_cut(entries: &[MessageEntry], tail_budget: u64) -> Option<C
                     open_calls.remove(&result.call_id);
                 }
             }
-            _ => {}
+            EntryKind::AssistantMessage | EntryKind::PartialAssistant => {}
         }
     }
-    None
+    starts
+}
+
+pub(crate) fn tail_start(entries: &[MessageEntry], tail_budget: u64) -> usize {
+    let mut tail = 0u64;
+    let mut start = entries.len();
+    for (index, entry) in entries.iter().enumerate().rev() {
+        tail += entry_tokens(entry);
+        if tail > tail_budget {
+            break;
+        }
+        start = index;
+    }
+    start
 }

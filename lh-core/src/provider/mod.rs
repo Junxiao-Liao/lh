@@ -34,7 +34,8 @@ pub use declaration::{AuthEntry, FormatRule, ProviderDeclaration};
 pub use declared_provider::DeclaredProvider;
 pub use error::{ProviderError, ProviderErrorKind};
 pub(crate) use estimate::{
-    estimate_message_tokens, estimate_request_tokens, estimate_text_tokens, estimate_tool_tokens,
+    CHARACTERS_PER_TOKEN, estimate_message_tokens, estimate_request_tokens, estimate_text_tokens,
+    estimate_tool_tokens,
 };
 pub use factory::{ProviderFactory, ResolvedProvider};
 pub(crate) use format_resolution::resolve_effective_format_name;
