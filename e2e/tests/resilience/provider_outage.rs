@@ -149,3 +149,22 @@ fn used_up_credit_ends_the_run_at_once() {
     assert!(message.contains("check your plan"), "{message}");
     assert_eq!(server.requests().len(), 1);
 }
+
+#[test]
+fn a_time_that_no_clock_can_hold_ends_the_run_with_its_reason() {
+    let fixture = TestFixture::new("outage-endless");
+    let served = AtomicUsize::new(0);
+    let server =
+        MockWebBackendServer::start(move |_| match served.fetch_add(1, Ordering::SeqCst) {
+            0 | 1 => refusal(503, "overloaded"),
+            _ => refusal(429, "come back never").with_header("retry-after", &u64::MAX.to_string()),
+        });
+    let output = ask(&fixture, &server);
+    assert!(!output.status.success(), "{output:?}");
+    let events = events(&output);
+    let message = events.last().unwrap()["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("come back never; try again in "),
+        "{message}"
+    );
+}

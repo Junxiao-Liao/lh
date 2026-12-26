@@ -84,7 +84,8 @@ impl Retries {
             .get_or_insert_with(Instant::now)
             .elapsed();
         let delay = growing_pause(self.failures).max(retry_after.unwrap_or_default());
-        if self.broken_answers < MOST_BROKEN_ANSWERS && failing_for + delay <= self.longest_outage {
+        let ends_in_time = failing_for.saturating_add(delay) <= self.longest_outage;
+        if self.broken_answers < MOST_BROKEN_ANSWERS && ends_in_time {
             return Ok(RequestPause {
                 reason: error.message,
                 delay,
