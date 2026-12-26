@@ -13,10 +13,9 @@ use lh_core::api::models::{
     CredentialStore, ModelKey, ModelProtocolStore, ModelReference, OpenAiLogin, ProviderSet,
     ThinkingKey,
 };
+use lh_core::api::session::{EventSink as _, SessionCapabilities, SessionEvent};
 use lh_core::api::storage::SessionId;
-use lh_core::api::tools::{
-    ApplyModelKey, ModelReviewer, ReviewerEffortKey, ReviewerModelKey, ToolRegistry,
-};
+use lh_core::api::tools::{ModelReviewer, ToolRegistry};
 use lh_core::bootstrap;
 use tokio::sync::mpsc;
 
@@ -28,7 +27,7 @@ use crate::{
         state::{AppState, EngineMessage, PendingSessionAction},
     },
     approval::InteractiveAnswerer,
-    engine::{ChannelEventSink, SessionBridge, now_ms},
+    engine::{ChannelEventSink, SessionBridge, SideModels, now_ms},
     paths,
     question::InteractiveAsker,
     storage_cleanup::spawn_storage_cleanup,
@@ -39,7 +38,8 @@ pub struct PendingSessionOpen {
     pub workspace_root: PathBuf,
     pub project: bootstrap::ProjectDatabase,
     pub session_id: SessionId,
-    pub capabilities: lh_core::api::session::SessionCapabilities,
+    pub capabilities: SessionCapabilities,
+    pub reviewer_of_main_model: Option<Arc<ModelReviewer>>,
     pub engine_tx: mpsc::UnboundedSender<EngineMessage>,
 }
 
@@ -147,12 +147,13 @@ impl Handles {
             .default_model
             .clone()
             .ok_or_else(|| rust_i18n::t!("app.no_model_configured").to_string())?;
-        let capabilities = self.capabilities(&session_id, &model)?;
+        let (capabilities, reviewer_of_main_model) = self.capabilities(&session_id, &model)?;
         Ok(PendingSessionOpen {
             workspace_root: self.workspace_root().to_path_buf(),
             project: self.project().clone(),
             session_id,
             capabilities,
+            reviewer_of_main_model,
             engine_tx: self.engine_tx.clone(),
         })
     }
@@ -235,7 +236,7 @@ impl Handles {
         &self,
         id: &SessionId,
         model: &str,
-    ) -> Result<lh_core::api::session::SessionCapabilities, String> {
+    ) -> Result<(SessionCapabilities, Option<Arc<ModelReviewer>>), String> {
         let reference = ModelReference::parse(model)
             .ok_or_else(|| rust_i18n::t!("app.invalid_model", model = model).to_string())?;
         let factory = self.runtime.provider_factory();
@@ -245,34 +246,18 @@ impl Handles {
         let provider = resolved.provider;
         let tools = ToolRegistry::new();
         let configuration = self.writer().configuration();
-        let reviewer_reference =
-            ReviewerModelKey::resolve(configuration).unwrap_or_else(|| reference.clone());
-        let reviewer_provider = if reviewer_reference == reference {
-            Arc::clone(&provider)
-        } else {
-            factory
-                .resolve(&reviewer_reference)
-                .map_err(|error| error.to_string())?
-                .provider
-        };
-        let reviewer = ModelReviewer::new(
-            reviewer_provider,
-            reviewer_reference.as_str(),
-            ReviewerEffortKey::resolve(configuration).as_f64(),
-        );
-        let apply = match ApplyModelKey::resolve(configuration) {
-            Some(apply_ref) => {
-                let apply_provider = factory
-                    .resolve(&apply_ref)
-                    .map_err(|error| error.to_string())?
-                    .provider;
-                (Some(apply_provider), Some(apply_ref.as_str().to_owned()))
-            }
-            None => (None, None),
-        };
-        Ok(lh_core::api::session::SessionCapabilities {
+        let side_models = SideModels::choose(factory, configuration, &provider, reference.as_str());
+        let events = ChannelEventSink::new(id.as_str(), self.engine_tx.clone());
+        for message in side_models.problems {
+            events.emit(SessionEvent::SystemNotice { message });
+        }
+        let (apply_provider, apply_model) = side_models.apply.unzip();
+        let reviewer_of_main_model = side_models
+            .reviewer_follows_main
+            .then(|| Arc::clone(&side_models.reviewer));
+        let capabilities = SessionCapabilities {
             provider,
-            reviewer: Arc::new(reviewer),
+            reviewer: side_models.reviewer,
             answerer: Arc::new(InteractiveAnswerer::new(self.engine_tx.clone())),
             asker: Arc::new(InteractiveAsker::new(self.engine_tx.clone())),
             tools,
@@ -284,16 +269,17 @@ impl Handles {
                 }),
             }),
             current_dir: Some(self.current_dir.clone()),
-            events: Arc::new(ChannelEventSink::new(id.as_str(), self.engine_tx.clone())),
+            events: Arc::new(events),
             model: model.to_owned(),
             thinking: self.thinking,
             configuration: self.shared_configuration(),
-            apply_provider: apply.0,
-            apply_model: apply.1,
+            apply_provider,
+            apply_model,
             provider_factory: Some(factory.clone()),
             native_delegation: lh_core::api::session::NativeDelegation::Enabled,
             long_commands: lh_core::api::tools::LongCommands::move_to_background(),
-        })
+        };
+        Ok((capabilities, reviewer_of_main_model))
     }
 }
 

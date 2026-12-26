@@ -1,4 +1,4 @@
-use lh_core::api::config::WriteScope;
+use lh_core::api::{config::WriteScope, models::ModelReference};
 use rust_i18n::t;
 
 use crate::{
@@ -146,6 +146,34 @@ fn revoke_grant(handles: &Handles, state: &AppState, entry: config::GrantEntry) 
     });
 }
 
+async fn save_and_use_model(
+    session: &str,
+    reference: &str,
+    scope: WriteScope,
+    handles: &mut Handles,
+) -> Result<(), String> {
+    let provider = match ModelReference::parse(reference) {
+        Some(parsed) if handles.bridges.contains_key(session) => Some(
+            handles
+                .runtime
+                .provider_factory()
+                .resolve(&parsed)
+                .map_err(|error| error.to_string())?
+                .provider,
+        ),
+        _ => None,
+    };
+    handles
+        .writer_mut()
+        .set("model", reference, scope, now_ms())
+        .await
+        .map_err(|error| error.to_string())?;
+    match (handles.bridges.get(session), provider) {
+        (Some(bridge), Some(provider)) => bridge.switch_model(provider, reference).await,
+        _ => Ok(()),
+    }
+}
+
 async fn set_model(
     session: String,
     reference: String,
@@ -153,37 +181,7 @@ async fn set_model(
     state: &mut AppState,
     handles: &mut Handles,
 ) {
-    let previous_provider = handles
-        .default_model
-        .as_deref()
-        .and_then(|m| m.split('/').next())
-        .unwrap_or("")
-        .to_owned();
-    let next_provider = reference.split('/').next().unwrap_or("").to_owned();
-    let provider_changed = !previous_provider.is_empty() && previous_provider != next_provider;
-    let config_res = handles
-        .writer_mut()
-        .set("model", &reference, scope, now_ms())
-        .await
-        .map_err(|error| error.to_string());
-    let session_res = if provider_changed {
-        if let Some(old_bridge) = handles.bridges.remove(&session) {
-            tokio::spawn(async move {
-                old_bridge.close().await;
-            });
-        }
-        Ok(())
-    } else {
-        match handles.bridges.get(&session) {
-            Some(bridge) => bridge
-                .runner()
-                .set_model(&reference, now_ms())
-                .await
-                .map_err(|error| error.to_string()),
-            None => Ok(()),
-        }
-    };
-    let result = config_res.and(session_res);
+    let result = save_and_use_model(&session, &reference, scope, handles).await;
     if result.is_ok() {
         refresh_config_state(state, handles);
         handles.default_model = Some(reference.clone());

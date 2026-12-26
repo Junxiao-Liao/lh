@@ -105,6 +105,7 @@ pub(super) fn spawn_session_open(
             pending.project,
             &pending.session_id,
             pending.capabilities,
+            pending.reviewer_of_main_model,
             pending.engine_tx.clone(),
         )
         .await;

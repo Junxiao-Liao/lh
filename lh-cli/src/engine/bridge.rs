@@ -1,19 +1,17 @@
 use std::{
     path::Path,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use lh_core::api::models::{ProviderErrorKind, RequestPause};
+use lh_core::api::models::{Provider, ProviderErrorKind, RequestPause};
 use lh_core::api::session::{
     Interrupt, SessionCapabilities, SessionRunner, SubmitHandle, TurnLoopError,
 };
 use lh_core::api::storage::{SessionId, TimestampMs};
+use lh_core::api::tools::ModelReviewer;
 use lh_core::bootstrap;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use crate::app::state::{EngineMessage, TurnOutcome};
 
@@ -44,7 +42,8 @@ pub struct SessionBridge {
     interrupt: Interrupt,
     submit: SubmitHandle,
     engine_tx: mpsc::UnboundedSender<EngineMessage>,
-    turn_running: Arc<AtomicBool>,
+    turn_running: watch::Sender<bool>,
+    reviewer_of_main_model: Option<Arc<ModelReviewer>>,
 }
 
 impl SessionBridge {
@@ -53,6 +52,7 @@ impl SessionBridge {
         project: bootstrap::ProjectDatabase,
         id: &SessionId,
         capabilities: SessionCapabilities,
+        reviewer_of_main_model: Option<Arc<ModelReviewer>>,
         engine_tx: mpsc::UnboundedSender<EngineMessage>,
     ) -> Result<Self, String> {
         let runner = Box::pin(bootstrap::open_runner(
@@ -72,7 +72,8 @@ impl SessionBridge {
             interrupt,
             submit,
             engine_tx,
-            turn_running: Arc::new(AtomicBool::new(false)),
+            turn_running: watch::Sender::new(false),
+            reviewer_of_main_model,
         })
     }
 
@@ -80,8 +81,37 @@ impl SessionBridge {
         &self.runner
     }
 
+    pub async fn switch_model(
+        &self,
+        provider: Arc<dyn Provider>,
+        model: &str,
+    ) -> Result<(), String> {
+        let reviewer = self.reviewer_of_main_model.as_deref();
+        super::switch_model(&self.runner, reviewer, provider, model)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
     pub fn is_turn_running(&self) -> bool {
-        self.turn_running.load(Ordering::SeqCst)
+        *self.turn_running.borrow()
+    }
+
+    pub async fn turn_ended(&self) {
+        let _ = self
+            .turn_running
+            .subscribe()
+            .wait_for(|is_running| !is_running)
+            .await;
+    }
+
+    fn start_turn(&self) {
+        let is_first = self
+            .turn_running
+            .send_if_modified(|is_running| !std::mem::replace(is_running, true));
+        if is_first {
+            self.interrupt.reset();
+            self.spawn_turn();
+        }
     }
 
     pub fn interrupt(&self) {
@@ -93,20 +123,10 @@ impl SessionBridge {
     }
 
     pub async fn ensure_turn(&self) {
-        if self.turn_running.load(Ordering::SeqCst) {
+        if self.is_turn_running() || !self.runner.has_pending_input().await {
             return;
         }
-        if !self.runner.has_pending_input().await {
-            return;
-        }
-        if self
-            .turn_running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
-        {
-            self.interrupt.reset();
-            self.spawn_turn();
-        }
+        self.start_turn();
     }
 
     pub async fn submit(&self, text: &str) -> Result<(), String> {
@@ -114,14 +134,7 @@ impl SessionBridge {
             .submit(text, now_ms())
             .await
             .map_err(|error| error.to_string())?;
-        if self
-            .turn_running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
-        {
-            self.interrupt.reset();
-            self.spawn_turn();
-        }
+        self.start_turn();
         Ok(())
     }
 
@@ -129,7 +142,7 @@ impl SessionBridge {
         let runner = Arc::clone(&self.runner);
         let engine_tx = self.engine_tx.clone();
         let session = self.id.clone();
-        let turn_running = Arc::clone(&self.turn_running);
+        let turn_running = self.turn_running.clone();
         tokio::spawn(async move {
             let mut clock = now_ms;
             let outcome = match Box::pin(runner.run_turns(&mut clock)).await {
@@ -137,7 +150,7 @@ impl SessionBridge {
                 Err(TurnLoopError::Interrupted) => TurnOutcome::Interrupted,
                 Err(error) => TurnOutcome::Failed(describe_failure(&error)),
             };
-            turn_running.store(false, Ordering::SeqCst);
+            turn_running.send_replace(false);
             let sandbox_summary = cached_sandbox_summary(&runner);
             let _ = engine_tx.send(EngineMessage::TurnFinished {
                 session,

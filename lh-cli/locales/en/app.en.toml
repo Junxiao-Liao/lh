@@ -93,6 +93,7 @@
 "welcome.command_resume" = "earlier sessions"
 "welcome.command_help" = "commands and keys"
 "app.no_model" = "no model"
+"app.side_model_unavailable" = "%{setting}: %{error}"
 "app.brief_mode" = "brief mode · thinking and tools collapsed"
 "app.full_mode" = "full mode · thinking and tools shown"
 "app.draft_cleared" = "input cleared · ctrl+z brings it back"

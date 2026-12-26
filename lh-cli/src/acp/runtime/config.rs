@@ -5,21 +5,12 @@ use std::{
 
 use agent_client_protocol::{Error, Result};
 use lh_core::api::{
-    config::Configuration,
     extensions::FailClosedTrust,
-    models::{
-        ModelEntry, ModelKey, ModelReference, ModelRequest, ModelResponse, ModelStreamEvent,
-        ProtocolKey, Provider, ProviderError, ThinkingKey,
-    },
-    session::{EventSink, ExtensionRequest, NativeDelegation, SessionCapabilities},
-    tools::{
-        ApplyModelKey, ApprovalMode, EditModeKey, LongCommands, ModelReviewer, ReviewerEffortKey,
-        ReviewerModelKey, ToolRegistry,
-    },
+    models::{ModelKey, ModelReference, ProtocolKey, Provider, ThinkingKey},
+    session::{EventSink, ExtensionRequest, NativeDelegation, SessionCapabilities, SessionEvent},
+    tools::{ApprovalMode, EditModeKey, LongCommands, ModelReviewer, ToolRegistry},
 };
 use lh_core::bootstrap;
-use tokio::sync::mpsc::UnboundedSender;
-use tokio_util::sync::CancellationToken;
 
 use super::session::AcpSession;
 use crate::{
@@ -36,28 +27,8 @@ use crate::{
         permissions::AcpAnswerer,
         strings,
     },
-    engine::now_ms,
+    engine::{SideModels, UnavailableProvider, now_ms, switch_model},
 };
-
-struct UnconfiguredProvider {
-    reason: String,
-}
-
-#[async_trait::async_trait]
-impl Provider for UnconfiguredProvider {
-    async fn find_model(&self, _model_id: &str) -> Option<ModelEntry> {
-        None
-    }
-
-    async fn complete_stream(
-        &self,
-        _request: &ModelRequest,
-        _events: UnboundedSender<ModelStreamEvent>,
-        _cancel: CancellationToken,
-    ) -> std::result::Result<ModelResponse, ProviderError> {
-        Err(ProviderError::authentication("lh", self.reason.clone()))
-    }
-}
 
 pub(super) struct SessionControlParts {
     pub(super) capabilities: SessionCapabilities,
@@ -68,8 +39,6 @@ pub(super) struct SessionControlParts {
 struct ResolvedRuntimeProviders {
     provider: Arc<dyn Provider>,
     model: String,
-    apply_provider: Option<Arc<dyn Provider>>,
-    apply_model: Option<String>,
 }
 
 impl AcpSession {
@@ -173,16 +142,10 @@ impl AcpSession {
         let resolved = factory
             .resolve(&reference)
             .map_err(|error| Error::invalid_params().data(error.to_string()))?;
-        self.runner
-            .set_model(model_id, now_ms())
+        let reviewer = self.reviewer_follows_main.then_some(self.reviewer.as_ref());
+        switch_model(&self.runner, reviewer, resolved.provider, model_id)
             .await
-            .map_err(|error| Error::internal_error().data(error.to_string()))?;
-        self.runner.set_provider(Arc::clone(&resolved.provider));
-        if self.reviewer_follows_main {
-            self.reviewer.set_provider(resolved.provider);
-            self.reviewer.set_model(model_id);
-        }
-        Ok(())
+            .map_err(|error| Error::internal_error().data(error.to_string()))
     }
 
     pub(crate) async fn set_thought_level_id(&self, level_id: &str) -> Result<()> {
@@ -301,29 +264,22 @@ pub(super) fn build_session_control_parts(
         .or(configured_model);
     let thinking = ThinkingKey::resolve(&configuration).as_f64();
 
-    let resolved = resolve_runtime_providers(runtime, &configuration, default_model.as_deref());
-    let reviewer_effort = ReviewerEffortKey::resolve(&configuration).as_f64();
-    let configured_reviewer = ReviewerModelKey::resolve(&configuration);
-    let (reviewer_provider, reviewer_model, reviewer_follows_main) = match configured_reviewer {
-        Some(reference) => {
-            let reviewer_provider = runtime
-                .provider_factory()
-                .resolve(&reference)
-                .map_or_else(|_| Arc::clone(&resolved.provider), |item| item.provider);
-            (reviewer_provider, reference.as_str().to_owned(), false)
-        }
-        None => (Arc::clone(&resolved.provider), resolved.model.clone(), true),
-    };
-    let reviewer = Arc::new(ModelReviewer::new(
-        reviewer_provider,
-        reviewer_model,
-        reviewer_effort,
-    ));
+    let resolved = resolve_runtime_providers(runtime, default_model.as_deref());
+    let side_models = SideModels::choose(
+        runtime.provider_factory(),
+        &configuration,
+        &resolved.provider,
+        &resolved.model,
+    );
+    for message in side_models.problems {
+        events.emit(SessionEvent::SystemNotice { message });
+    }
+    let (apply_provider, apply_model) = side_models.apply.unzip();
 
     SessionControlParts {
         capabilities: SessionCapabilities {
             provider: resolved.provider,
-            reviewer: Arc::clone(&reviewer) as Arc<dyn lh_core::api::tools::Reviewer>,
+            reviewer: Arc::clone(&side_models.reviewer) as Arc<dyn lh_core::api::tools::Reviewer>,
             answerer,
             asker,
             tools: ToolRegistry::new(),
@@ -337,53 +293,37 @@ pub(super) fn build_session_control_parts(
             model: resolved.model,
             thinking,
             configuration: runtime.shared_configuration(),
-            apply_provider: resolved.apply_provider,
-            apply_model: resolved.apply_model,
+            apply_provider,
+            apply_model,
             provider_factory: Some(runtime.provider_factory().clone()),
             native_delegation: NativeDelegation::Enabled,
             long_commands: LongCommands::StayInForeground,
         },
-        reviewer,
-        reviewer_follows_main,
+        reviewer: side_models.reviewer,
+        reviewer_follows_main: side_models.reviewer_follows_main,
     }
 }
 
 fn resolve_runtime_providers(
     runtime: &bootstrap::WorkspaceRuntime,
-    configuration: &Configuration,
     default_model: Option<&str>,
 ) -> ResolvedRuntimeProviders {
     let Some(reference) = default_model.and_then(ModelReference::parse) else {
         return ResolvedRuntimeProviders {
-            provider: Arc::new(UnconfiguredProvider {
+            provider: Arc::new(UnavailableProvider {
                 reason: rust_i18n::t!(strings::ERROR_NO_MODEL).to_string(),
             }),
             model: String::new(),
-            apply_provider: None,
-            apply_model: None,
         };
     };
-    let built = match runtime.provider_factory().resolve(&reference) {
+    let provider = match runtime.provider_factory().resolve(&reference) {
         Ok(resolved) => resolved.provider,
-        Err(error) => {
-            return ResolvedRuntimeProviders {
-                provider: Arc::new(UnconfiguredProvider {
-                    reason: error.to_string(),
-                }),
-                model: reference.as_str().to_owned(),
-                apply_provider: None,
-                apply_model: None,
-            };
-        }
+        Err(error) => Arc::new(UnavailableProvider {
+            reason: error.to_string(),
+        }),
     };
-    let apply = ApplyModelKey::resolve(configuration).and_then(|apply_ref| {
-        let resolved = runtime.provider_factory().resolve(&apply_ref).ok()?;
-        Some((resolved.provider, apply_ref.as_str().to_owned()))
-    });
     ResolvedRuntimeProviders {
-        provider: built,
+        provider,
         model: reference.as_str().to_owned(),
-        apply_provider: apply.as_ref().map(|(p, _)| Arc::clone(p)),
-        apply_model: apply.map(|(_, m)| m),
     }
 }

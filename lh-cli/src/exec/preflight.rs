@@ -9,20 +9,20 @@ use std::{
 
 use lh_core::api::extensions::FailClosedTrust;
 use lh_core::api::models::{
-    Credential, CredentialStore, ModelKey, ModelReference, Provider, ThinkingKey,
-    resolve_credential,
+    Credential, CredentialStore, ModelKey, ModelReference, ThinkingKey, resolve_credential,
 };
 use lh_core::api::session::{SessionCapabilities, SessionRunner};
 use lh_core::api::storage::SessionId;
-use lh_core::api::tools::{
-    ApplyModelKey, ModelReviewer, ReviewerEffortKey, ReviewerModelKey, ToolRegistry,
-};
+use lh_core::api::tools::ToolRegistry;
 use lh_core::bootstrap;
 use rust_i18n::t;
 
 use crate::{
-    engine::now_ms, ext::ensure_auto_installed, paths,
-    startup::ignored_settings::ignored_settings_notice, storage_cleanup::spawn_storage_cleanup,
+    engine::{SideModels, now_ms},
+    ext::ensure_auto_installed,
+    paths,
+    startup::ignored_settings::ignored_settings_notice,
+    storage_cleanup::spawn_storage_cleanup,
     strings,
 };
 
@@ -210,39 +210,20 @@ fn build_exec_capabilities(
         .map_err(|error| invalid(&error))?
         .provider;
 
-    let reviewer_reference =
-        ReviewerModelKey::resolve(req.configuration).unwrap_or_else(|| req.reference.clone());
-    let reviewer_provider = if reviewer_reference == *req.reference {
-        Arc::clone(&provider)
-    } else {
-        req.runtime
-            .provider_factory()
-            .resolve(&reviewer_reference)
-            .map_err(|error| invalid(&error))?
-            .provider
-    };
-    let reviewer = Arc::new(ModelReviewer::new(
-        reviewer_provider,
-        reviewer_reference.as_str(),
-        ReviewerEffortKey::resolve(req.configuration).as_f64(),
-    ));
-
-    let (apply_provider, apply_model) = match ApplyModelKey::resolve(req.configuration) {
-        Some(apply_ref) => {
-            let built: Arc<dyn Provider> = req
-                .runtime
-                .provider_factory()
-                .resolve(&apply_ref)
-                .map_err(|error| invalid(&error))?
-                .provider;
-            (Some(built), Some(apply_ref.as_str().to_owned()))
-        }
-        None => (None, None),
-    };
+    let side_models = SideModels::choose(
+        req.runtime.provider_factory(),
+        req.configuration,
+        &provider,
+        req.reference.as_str(),
+    );
+    for problem in &side_models.problems {
+        req.events.emit_diagnostic(problem);
+    }
+    let (apply_provider, apply_model) = side_models.apply.unzip();
 
     Ok(SessionCapabilities {
         provider,
-        reviewer,
+        reviewer: side_models.reviewer,
         answerer: Arc::clone(req.answerer) as Arc<dyn lh_core::api::tools::Answerer>,
         asker: Arc::new(lh_core::api::tools::UnavailableAsker),
         tools: ToolRegistry::new(),
