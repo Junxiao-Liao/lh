@@ -13,6 +13,7 @@ use crate::{
 
 pub(in crate::sandbox) struct Guest {
     pub sandbox: Sandbox,
+    pub hosts_of_limited_network: Option<Vec<String>>,
     pub notice: Option<String>,
     commands: Arc<()>,
 }
@@ -36,6 +37,7 @@ impl RunningGuest {
     pub(super) fn for_a_command(&self, notice: Option<String>) -> Guest {
         Guest {
             sandbox: self.sandbox.clone(),
+            hosts_of_limited_network: (!self.full.open_network).then(|| self.full.egress.clone()),
             notice,
             commands: Arc::clone(&self.commands),
         }

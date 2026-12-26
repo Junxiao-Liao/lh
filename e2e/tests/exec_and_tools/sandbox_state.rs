@@ -167,6 +167,7 @@ async fn a_new_host_leaves_running_commands_in_the_previous_guest() {
                 "echo https://example.com; before=$(wc -l < ticks.txt); sleep 3; \
                  [ $(wc -l < ticks.txt) -gt $before ] && echo still-ticking",
             ),
+            bash("failure", "false"),
             done(),
         ],
         "ALLOW",
@@ -181,4 +182,7 @@ async fn a_new_host_leaves_running_commands_in_the_previous_guest() {
     assert!(seen.contains("[New sandbox:"), "{seen}");
     assert!(seen.contains("go on in the previous one"), "{seen}");
     assert!(seen.contains("still-ticking"), "{seen}");
+    let failure = tool_output(&server, "failure");
+    assert!(!failure.contains("[New sandbox:"), "{failure}");
+    assert!(failure.contains("only reaches example.com"), "{failure}");
 }

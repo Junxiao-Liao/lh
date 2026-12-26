@@ -10,6 +10,8 @@
 "sandbox.mask_missing" = "the directory is still visible in the guest"
 "sandbox.new_guest" = "[New sandbox: /tmp, installed packages and processes of the previous one are gone]"
 "sandbox.new_guest_beside_old" = "[New sandbox: /tmp, installed packages and running commands of the previous one are not in it; those commands go on in the previous one until they end]"
+"sandbox.network_closed" = "[This sandbox has no network access; a host written as https://host in the command is asked for]"
+"sandbox.network_limited" = "[The network of this sandbox only reaches %{hosts}; another host written as https://host in the command is asked for]"
 "sandbox.progress_retrying_image_pull" = "retrying sandbox image pull (%{attempt}/%{total})..."
 "sandbox.image_pull_failed" = "sandbox image pull failed"
 "sandbox.progress_pulling_image" = "pulling sandbox image %{reference}..."

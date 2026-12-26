@@ -5,6 +5,7 @@ use std::{
 };
 
 use microsandbox::ExecEvent;
+use rust_i18n::t;
 use tokio::sync::oneshot;
 
 use crate::tools::{
@@ -18,6 +19,7 @@ use super::{
     error::SandboxError,
     exec_mapping::{self, KillReason},
     session_sandbox::{Guest, SessionSandbox},
+    strings::{NETWORK_CLOSED, NETWORK_LIMITED},
 };
 
 const POLL: Duration = Duration::from_millis(25);
@@ -252,12 +254,26 @@ async fn wait_guest(
     if vm_died {
         Box::pin(sandbox.invalidate(guest)).await;
     }
+    if exit_code.is_some_and(|code| code != 0)
+        && killed.is_none()
+        && let Some(hosts) = &guest.hosts_of_limited_network
+    {
+        append_line(&capture, &limited_network(hosts), &request.spool_path);
+    }
     let (tail, spool, spool_failed) = finish_capture(&capture, request.limits);
     RawRun {
         tail,
         exit: exec_mapping::outcome(exit_code, killed, vm_died, started),
         spool,
         spool_failed,
+    }
+}
+
+fn limited_network(hosts: &[String]) -> String {
+    if hosts.is_empty() {
+        t!(NETWORK_CLOSED).to_string()
+    } else {
+        t!(NETWORK_LIMITED, hosts = hosts.join(", ")).to_string()
     }
 }
 

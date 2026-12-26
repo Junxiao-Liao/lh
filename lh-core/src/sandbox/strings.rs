@@ -11,6 +11,8 @@ pub(super) const STATE_NOT_HIDDEN: &str = "sandbox.state_not_hidden";
 pub(super) const MASK_MISSING: &str = "sandbox.mask_missing";
 pub(super) const NEW_GUEST: &str = "sandbox.new_guest";
 pub(super) const NEW_GUEST_BESIDE_OLD: &str = "sandbox.new_guest_beside_old";
+pub(super) const NETWORK_CLOSED: &str = "sandbox.network_closed";
+pub(super) const NETWORK_LIMITED: &str = "sandbox.network_limited";
 
 pub(crate) const PROGRESS_RETRYING_IMAGE_PULL: &str = "sandbox.progress_retrying_image_pull";
 pub(crate) const IMAGE_PULL_FAILED: &str = "sandbox.image_pull_failed";
