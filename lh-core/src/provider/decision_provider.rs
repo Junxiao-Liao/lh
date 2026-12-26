@@ -1,8 +1,8 @@
 use crate::provider::{
     DecisionModel, DecisionRequest, DecisionResponse, ProviderDeclaration, ProviderError,
+    auth_headers::auth_headers,
     credentials::{CredentialStore, resolve_credential},
     decision,
-    declared_provider::auth_headers,
     http::HttpClient,
 };
 use rust_i18n::t;

@@ -1,3 +1,4 @@
+mod auth_headers;
 pub(crate) mod catalog;
 mod complete;
 pub(crate) mod credentials;
@@ -20,6 +21,7 @@ mod swappable;
 mod thinking;
 mod types;
 
+pub use auth_headers::auth_headers;
 pub use catalog::{
     CatalogFetcher, CatalogRead, CatalogReader, CatalogStore, ReaderRegistry, infer_thinking,
 };
@@ -29,7 +31,7 @@ pub use credentials::{Credential, CredentialStore, LoginTokens, Secret, resolve_
 pub use decision::{DecisionChoice, DecisionModel, DecisionRequest, DecisionResponse};
 pub use decision_provider::DecisionProvider;
 pub use declaration::{AuthEntry, FormatRule, ProviderDeclaration};
-pub use declared_provider::{DeclaredProvider, auth_headers};
+pub use declared_provider::DeclaredProvider;
 pub use error::{ProviderError, ProviderErrorKind};
 pub(crate) use estimate::{
     estimate_message_tokens, estimate_request_tokens, estimate_text_tokens, estimate_tool_tokens,
