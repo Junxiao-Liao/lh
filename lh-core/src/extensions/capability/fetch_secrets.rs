@@ -6,9 +6,7 @@ use crate::{
     provider::{Credential, CredentialStore},
 };
 
-use super::fetch_policy::{
-    default_secret_env_var, extension_secret_provider_id, host_matches_allowlist,
-};
+use super::fetch_policy::{default_secret_env_var, host_matches_allowlist};
 
 pub(super) enum SecretSubstitutionError {
     Missing(String),
@@ -103,7 +101,7 @@ async fn resolve_extension_secret(
     decl: &SecretDecl,
     credentials: Option<&CredentialStore>,
 ) -> Result<String, SecretSubstitutionError> {
-    let store_provider = extension_secret_provider_id(extension_name);
+    let store_provider = crate::provider::extension_secret_provider_id(extension_name);
     if let Some(store) = credentials
         && let Ok(Some(Credential::ApiKey { api_key })) =
             store.get(&store_provider, &decl.name).await

@@ -56,6 +56,16 @@ impl std::error::Error for CredentialError {
     }
 }
 
+const EXTENSION_SECRET_OWNER_PREFIX: &str = "ext:";
+
+pub fn extension_secret_provider_id(extension_name: &str) -> String {
+    format!("{EXTENSION_SECRET_OWNER_PREFIX}{extension_name}")
+}
+
+fn is_extension_secret_owner(provider_id: &str) -> bool {
+    provider_id.starts_with(EXTENSION_SECRET_OWNER_PREFIX)
+}
+
 #[derive(Clone)]
 pub struct CredentialStore {
     database: LazyDatabase,
@@ -209,50 +219,19 @@ impl CredentialStore {
         provider_id: &str,
         auth_method: &str,
     ) -> Result<(), CredentialError> {
-        let Some(mut db) = self
-            .database
-            .existing()
+        self.delete_rows(|row| row.provider_id == provider_id && row.auth_method == auth_method)
             .await
-            .map_err(CredentialError::Database)?
-        else {
-            return Ok(());
-        };
-        let mut tx = begin_write_tx(&mut db)
-            .await
-            .map_err(failure::<CredentialError>(
-                self.database.path(),
-                t!(CREDENTIAL_DELETE),
-            ))?;
-        CredentialScopeRow::filter_by_provider_id_and_auth_method(
-            provider_id.to_owned(),
-            auth_method.to_owned(),
-        )
-        .delete()
-        .exec(&mut tx)
-        .await
-        .map_err(failure::<CredentialError>(
-            self.database.path(),
-            t!(CREDENTIAL_DELETE),
-        ))?;
-        CredentialRow::filter_by_provider_id_and_auth_method(
-            provider_id.to_owned(),
-            auth_method.to_owned(),
-        )
-        .delete()
-        .exec(&mut tx)
-        .await
-        .map_err(failure::<CredentialError>(
-            self.database.path(),
-            t!(CREDENTIAL_DELETE),
-        ))?;
-        tx.commit().await.map_err(failure::<CredentialError>(
-            self.database.path(),
-            t!(CREDENTIAL_DELETE),
-        ))?;
-        Ok(())
     }
 
-    pub async fn clear_all(&self) -> Result<(), CredentialError> {
+    pub async fn forget_model_providers(&self) -> Result<(), CredentialError> {
+        self.delete_rows(|row| !is_extension_secret_owner(&row.provider_id))
+            .await
+    }
+
+    async fn delete_rows(
+        &self,
+        is_deleted: impl Fn(&CredentialRow) -> bool,
+    ) -> Result<(), CredentialError> {
         let Some(mut db) = self
             .database
             .existing()
@@ -261,33 +240,33 @@ impl CredentialStore {
         else {
             return Ok(());
         };
-        let mut tx = begin_write_tx(&mut db)
-            .await
-            .map_err(failure::<CredentialError>(
-                self.database.path(),
-                t!(CREDENTIAL_DELETE),
-            ))?;
-        CredentialScopeRow::all()
-            .delete()
-            .exec(&mut tx)
-            .await
-            .map_err(failure::<CredentialError>(
-                self.database.path(),
-                t!(CREDENTIAL_DELETE),
-            ))?;
-        CredentialRow::all()
-            .delete()
-            .exec(&mut tx)
-            .await
-            .map_err(failure::<CredentialError>(
-                self.database.path(),
-                t!(CREDENTIAL_DELETE),
-            ))?;
-        tx.commit().await.map_err(failure::<CredentialError>(
+        let in_transaction = async {
+            let mut tx = begin_write_tx(&mut db).await?;
+            let rows = CredentialRow::all().exec(&mut tx).await?;
+            for row in rows.into_iter().filter(|row| is_deleted(row)) {
+                let CredentialRow {
+                    provider_id,
+                    auth_method,
+                    ..
+                } = row;
+                CredentialScopeRow::filter_by_provider_id_and_auth_method(
+                    provider_id.clone(),
+                    auth_method.clone(),
+                )
+                .delete()
+                .exec(&mut tx)
+                .await?;
+                CredentialRow::filter_by_provider_id_and_auth_method(provider_id, auth_method)
+                    .delete()
+                    .exec(&mut tx)
+                    .await?;
+            }
+            tx.commit().await
+        };
+        in_transaction.await.map_err(failure::<CredentialError>(
             self.database.path(),
             t!(CREDENTIAL_DELETE),
-        ))?;
-        Ok(())
+        ))
     }
 
     pub async fn read_host_id(&self) -> Result<Option<String>, CredentialError> {

@@ -25,7 +25,8 @@ use super::{
     fetch_secrets::{SecretSubstitutionContext, SecretSubstitutionError, substitute_secrets},
 };
 
-pub use super::fetch_policy::{default_secret_env_var, extension_secret_provider_id};
+pub use super::fetch_policy::default_secret_env_var;
+pub use crate::provider::extension_secret_provider_id;
 
 static FETCH_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 

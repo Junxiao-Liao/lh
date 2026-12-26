@@ -150,10 +150,6 @@ pub(super) fn resolve_redirect(base_url: &str, location: &str) -> Result<String,
     Ok(format!("{prefix}{location}"))
 }
 
-pub fn extension_secret_provider_id(extension_name: &str) -> String {
-    format!("ext:{extension_name}")
-}
-
 pub fn default_secret_env_var(extension_name: &str, secret_name: &str) -> String {
     format!(
         "LH_SECRET_{}_{}",

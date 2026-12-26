@@ -361,7 +361,7 @@ impl AcpHost {
         let auth = bootstrap::open_auth_database(&home);
         let credentials = bootstrap::open_credential_store(auth);
         credentials
-            .clear_all()
+            .forget_model_providers()
             .await
             .map_err(|error| Error::internal_error().data(error.to_string()))?;
         Ok(())

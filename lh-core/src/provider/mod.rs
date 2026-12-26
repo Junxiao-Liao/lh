@@ -27,7 +27,10 @@ pub use catalog::{
 };
 pub use complete::Provider;
 pub(crate) use complete::complete_answer;
-pub use credentials::{Credential, CredentialStore, LoginTokens, Secret, resolve_credential};
+pub use credentials::{
+    Credential, CredentialStore, LoginTokens, Secret, extension_secret_provider_id,
+    resolve_credential,
+};
 pub use decision::{DecisionChoice, DecisionModel, DecisionRequest, DecisionResponse};
 pub use decision_provider::DecisionProvider;
 pub use declaration::{AuthEntry, FormatRule, ProviderDeclaration};
