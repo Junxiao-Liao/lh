@@ -39,18 +39,6 @@ impl Provider for SwappableProvider {
         self.current().find_model(model_id).await
     }
 
-    async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
-        self.current().complete(request).await
-    }
-
-    async fn complete_cancellable(
-        &self,
-        request: &ModelRequest,
-        cancel: CancellationToken,
-    ) -> Result<ModelResponse, ProviderError> {
-        self.current().complete_cancellable(request, cancel).await
-    }
-
     async fn complete_stream(
         &self,
         request: &ModelRequest,

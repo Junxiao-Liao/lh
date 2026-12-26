@@ -190,12 +190,9 @@ impl DeclaredProvider {
         request: &ModelRequest,
         credential: &Credential,
         now: TimestampMs,
-        cancel: CancellationToken,
-        stream: Option<UnboundedSender<ModelStreamEvent>>,
+        cancel: &CancellationToken,
+        events: &UnboundedSender<ModelStreamEvent>,
     ) -> Result<ModelResponse, ProviderError> {
-        if cancel.is_cancelled() {
-            return Err(ProviderError::cancelled(&self.declaration.id));
-        }
         let catalog_headers = auth_headers(&self.declaration, credential);
         let (wire_model, capabilities, format_override) = self
             .resolve_wire_model_and_capabilities(&request.model, &catalog_headers, now)
@@ -221,48 +218,27 @@ impl DeclaredProvider {
             .ok()
             .flatten();
         filter_reasoning_messages(&mut wire_request, format.name(), &source_model);
-        let mut http_request = match &stream {
-            Some(_) => format.build_stream_request(
-                &self.declaration.base_url,
-                &wire_request,
-                &capabilities,
-            ),
-            None => format.build_request(&self.declaration.base_url, &wire_request, &capabilities),
-        }
-        .map_err(|error| error.with_request_metadata(format_name, thinking_level.clone()))?;
+        let mut http_request = format
+            .build_request(&self.declaration.base_url, &wire_request, &capabilities)
+            .map_err(|error| error.with_request_metadata(format_name, thinking_level.clone()))?;
         for (name, value) in &headers {
             http_request = http_request.with_header(name, value);
         }
-        let mut response = match stream {
-            Some(events) => {
-                let spec = http::ExecuteRequest {
-                    http: &self.http,
-                    format: &*format,
-                    provider: &self.declaration.id,
-                    request: &http_request,
-                    policy: RetryPolicy::default(),
-                };
-                http::execute_stream(
-                    &spec,
-                    &|event| {
-                        let _ = events.send(event);
-                    },
-                    &cancel,
-                )
-                .await
-            }
-            None => {
-                http::execute_with_cancel(
-                    &self.http,
-                    &*format,
-                    &self.declaration.id,
-                    &http_request,
-                    RetryPolicy::default(),
-                    &cancel,
-                )
-                .await
-            }
-        }
+        let spec = http::ExecuteRequest {
+            http: &self.http,
+            format: &*format,
+            provider: &self.declaration.id,
+            request: &http_request,
+            policy: RetryPolicy::default(),
+        };
+        let mut response = http::execute_stream(
+            &spec,
+            &|event| {
+                let _ = events.send(event);
+            },
+            cancel,
+        )
+        .await
         .map_err(|error| error.with_request_metadata(format_name, thinking_level.clone()))?;
         for block in &mut response.reasoning {
             block.source_model = Some(source_model.clone());
@@ -284,38 +260,6 @@ impl DeclaredProvider {
             )
         })
     }
-
-    async fn complete_with(
-        &self,
-        request: &ModelRequest,
-        cancel: CancellationToken,
-        stream: Option<UnboundedSender<ModelStreamEvent>>,
-    ) -> Result<ModelResponse, ProviderError> {
-        if cancel.is_cancelled() {
-            return Err(ProviderError::cancelled(&self.declaration.id));
-        }
-        let now = wall_clock_ms();
-        let credential = self.resolve_credential().await?;
-        let credential = self.ensure_fresh(credential, now).await?;
-        match self
-            .run(request, &credential, now, cancel.clone(), stream.clone())
-            .await
-        {
-            Err(error)
-                if error.kind == ProviderErrorKind::Authentication
-                    && matches!(credential, Credential::Login(_)) =>
-            {
-                let Credential::Login(tokens) = &credential else {
-                    return Err(error);
-                };
-                let flow = self.login_flow.as_ref().ok_or(error)?;
-                let refreshed = flow.refresh(&self.declaration.id, tokens, now).await?;
-                self.run(request, &Credential::Login(refreshed), now, cancel, stream)
-                    .await
-            }
-            result => result,
-        }
-    }
 }
 
 #[async_trait::async_trait]
@@ -326,26 +270,39 @@ impl Provider for DeclaredProvider {
             .await
     }
 
-    async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
-        self.complete_with(request, CancellationToken::new(), None)
-            .await
-    }
-
-    async fn complete_cancellable(
-        &self,
-        request: &ModelRequest,
-        cancel: CancellationToken,
-    ) -> Result<ModelResponse, ProviderError> {
-        self.complete_with(request, cancel, None).await
-    }
-
     async fn complete_stream(
         &self,
         request: &ModelRequest,
         events: UnboundedSender<ModelStreamEvent>,
         cancel: CancellationToken,
     ) -> Result<ModelResponse, ProviderError> {
-        self.complete_with(request, cancel, Some(events)).await
+        if cancel.is_cancelled() {
+            return Err(ProviderError::cancelled(&self.declaration.id));
+        }
+        let now = wall_clock_ms();
+        let credential = self.resolve_credential().await?;
+        let credential = self.ensure_fresh(credential, now).await?;
+        match self.run(request, &credential, now, &cancel, &events).await {
+            Err(error)
+                if error.kind == ProviderErrorKind::Authentication
+                    && matches!(credential, Credential::Login(_)) =>
+            {
+                let Credential::Login(tokens) = &credential else {
+                    return Err(error);
+                };
+                let flow = self.login_flow.as_ref().ok_or(error)?;
+                let refreshed = flow.refresh(&self.declaration.id, tokens, now).await?;
+                self.run(
+                    request,
+                    &Credential::Login(refreshed),
+                    now,
+                    &cancel,
+                    &events,
+                )
+                .await
+            }
+            result => result,
+        }
     }
 }
 

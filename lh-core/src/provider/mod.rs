@@ -24,6 +24,7 @@ pub use catalog::{
     CatalogFetcher, CatalogRead, CatalogReader, CatalogStore, ReaderRegistry, infer_thinking,
 };
 pub use complete::Provider;
+pub(crate) use complete::complete_answer;
 pub use credentials::{Credential, CredentialStore, LoginTokens, Secret, resolve_credential};
 pub use decision::{DecisionChoice, DecisionModel, DecisionRequest, DecisionResponse};
 pub use decision_provider::DecisionProvider;

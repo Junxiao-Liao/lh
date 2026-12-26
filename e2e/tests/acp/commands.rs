@@ -3,7 +3,7 @@ use std::{process::Stdio, time::Duration};
 use futures_util::future::join_all;
 use lh_e2e::acp_client::AcpClient;
 use lh_e2e::fixtures::{TestFixture, apply_isolated_env_tokio};
-use lh_e2e::mock_llm::MockLlmServer;
+use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use serde_json::json;
 
 use super::{
@@ -109,6 +109,33 @@ async fn acp_without_provider_credentials_omits_default_model_choice() {
             .flat_map(select_values)
             .any(|value| value == "default")
     );
+    let _ = client.child.kill().await;
+}
+
+#[tokio::test]
+async fn a_side_question_ends_when_the_client_cancels() {
+    let fixture = TestFixture::new("acp-side-question-cancel");
+    fixture.suppress_official_extensions();
+    let server = MockLlmServer::start_texts(vec![MockTurnReply::Hold]);
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+    let mut client = fixture.spawn_acp().await;
+    client.initialize_v1().await;
+    let session = client.new_session(&fixture.root).await;
+    let asked = client
+        .send_request(
+            "session/prompt",
+            json!({ "sessionId": session, "prompt": [{ "type": "text", "text": "/btw how far?" }] }),
+        )
+        .await;
+    server
+        .wait_for_requests_async(1, Duration::from_secs(5))
+        .await;
+    client
+        .notify("session/cancel", json!({ "sessionId": session }))
+        .await;
+    let answer = client.wait_for_id(asked, &mut |_, _| json!({})).await;
+    assert_eq!(answer["result"]["stopReason"], "cancelled", "{answer}");
     let _ = client.child.kill().await;
 }
 

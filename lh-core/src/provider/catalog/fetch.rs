@@ -58,7 +58,7 @@ impl CatalogFetcher {
             )
         })?;
 
-        let mut request = HttpRequest::get(url.clone());
+        let mut request = HttpRequest::get(url.clone()).within_lookup_time();
         for (name, value) in auth_headers {
             request = request.with_header(&name, &value);
         }

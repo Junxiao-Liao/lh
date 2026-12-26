@@ -1,14 +1,20 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 use rust_i18n::t;
 
 use crate::{
     configuration::ConfigurationKey,
-    provider::{ThinkingValue, ToolCall, keys::ThinkingKey},
+    provider::{
+        ModelResponse, ProviderError, ProviderErrorKind, ThinkingValue, ToolCall, complete_answer,
+        keys::ThinkingKey,
+    },
     session_debug_log::{CacheOutcome, DebugEventKind},
     store::TimestampMs,
     tools::{
-        PathWriteKind,
+        PathWriteKind, ToolCallContext,
         edit::{
             edit_arguments::EditArguments,
             edit_result,
@@ -20,6 +26,7 @@ use crate::{
             strings::{EDIT_APPLY_EMPTY, EDIT_APPLY_FAILED, EDIT_MISSING_FILE, HASHLINE_PARSE},
         },
         files::{self, FileText, PreparedWrite},
+        interrupted_tool_result,
         results::ToolResult,
         strings::{BINARY_TARGET, PATH_FAILED, WHOLE_FILE_UNREAD},
     },
@@ -132,7 +139,7 @@ impl EditTool {
         &self,
         call: &ToolCall,
         target: Target,
-        now: TimestampMs,
+        context: &ToolCallContext<'_>,
     ) -> Result<Prepared, Box<ToolResult>> {
         let (original, revision) = self.load_text_target(call, &target).await?;
         let whole_read = self.full_reads.revision(&target.resolved) == Some(revision.clone());
@@ -158,7 +165,7 @@ impl EditTool {
                         t!(WHOLE_FILE_UNREAD, path = target.display.as_str()).to_string(),
                     ));
                 }
-                self.apply_lazy(call, &target, &original, skeleton, now)
+                self.apply_lazy(call, &target, &original, skeleton, context)
                     .await?
             }
             Payload::Patch(file) => {
@@ -274,7 +281,7 @@ impl EditTool {
         target: &Target,
         original: &FileText,
         skeleton: &str,
-        now: TimestampMs,
+        context: &ToolCallContext<'_>,
     ) -> Result<String, Box<ToolResult>> {
         let config = self.configuration.get();
         let apply_effort = lazy::ApplyEffortKey::resolve(&config).map_or_else(
@@ -299,67 +306,32 @@ impl EditTool {
             skeleton,
             apply_effort,
         );
-        let apply_start = std::time::Instant::now();
-        let response = match self.apply_provider.complete(&request).await {
-            Ok(response) => {
-                let usage = response.usage;
-                self.debug_log.record(
-                    now,
-                    DebugEventKind::ProviderRequested {
-                        purpose: "apply".to_owned(),
-                        model: apply_model.clone(),
-                        protocol: response.protocol.clone(),
-                        thinking_level: response.thinking_level.clone(),
-                        duration_ms: apply_start.elapsed().as_millis() as u64,
-                        outcome: "completed".to_owned(),
-                        uncached_input_tokens: usage.map(|u| u.uncached_input),
-                        cache_read_tokens: usage.map(|u| u.cache_read),
-                        cache_write_tokens: usage.map(|u| u.cache_write),
-                        output_tokens: usage.map(|u| u.output),
-                        reasoning_tokens: usage.and_then(|u| u.reasoning),
-                        cache_outcome: CacheOutcome::from_counts(
-                            usage.is_some(),
-                            usage.map(|u| u.cache_read),
-                        ),
-                        error_kind: None,
-                    },
-                );
-                response
+        let started = Instant::now();
+        let answer = complete_answer(
+            self.apply_provider.as_ref(),
+            &request,
+            context.cancel.clone(),
+        )
+        .await;
+        self.record_apply_request(&apply_model, &answer, started.elapsed(), context.now);
+        let response = answer.map_err(|error| {
+            if error.kind == ProviderErrorKind::Cancelled {
+                return Box::new(interrupted_tool_result(call, self.file_access.location()));
             }
-            Err(error) => {
-                self.debug_log.record(
-                    now,
-                    DebugEventKind::ProviderRequested {
-                        purpose: "apply".to_owned(),
-                        model: apply_model.clone(),
-                        protocol: error.protocol.clone(),
-                        thinking_level: error.thinking_level.clone(),
-                        duration_ms: apply_start.elapsed().as_millis() as u64,
-                        outcome: "failed".to_owned(),
-                        uncached_input_tokens: None,
-                        cache_read_tokens: None,
-                        cache_write_tokens: None,
-                        output_tokens: None,
-                        reasoning_tokens: None,
-                        cache_outcome: CacheOutcome::Unavailable,
-                        error_kind: Some(format!("{:?}", error.kind).to_lowercase()),
-                    },
-                );
-                self.debug_log.record(
-                    now,
-                    DebugEventKind::Error {
-                        operation: "edit_apply".to_owned(),
-                        context: Some(target.display.clone()),
-                        message: error.to_string(),
-                    },
-                );
-                return Err(Box::new(edit_result::failed(
-                    call,
-                    target.display.clone(),
-                    t!(EDIT_APPLY_FAILED, detail = error.to_string()).to_string(),
-                )));
-            }
-        };
+            self.debug_log.record(
+                context.now,
+                DebugEventKind::Error {
+                    operation: "edit_apply".to_owned(),
+                    context: Some(target.display.clone()),
+                    message: error.to_string(),
+                },
+            );
+            Box::new(edit_result::failed(
+                call,
+                target.display.clone(),
+                t!(EDIT_APPLY_FAILED, detail = error.to_string()).to_string(),
+            ))
+        })?;
         let merged = response.text.and_then(|text| lazy::merged_content(&text));
         match merged {
             Some(text) => Ok(text.replace("\r\n", "\n")),
@@ -369,6 +341,49 @@ impl EditTool {
                 t!(EDIT_APPLY_EMPTY).to_string(),
             ))),
         }
+    }
+
+    fn record_apply_request(
+        &self,
+        model: &str,
+        answer: &Result<ModelResponse, ProviderError>,
+        duration: Duration,
+        now: TimestampMs,
+    ) {
+        let usage = answer.as_ref().ok().and_then(|response| response.usage);
+        let (protocol, thinking_level) = match answer {
+            Ok(response) => (&response.protocol, &response.thinking_level),
+            Err(error) => (&error.protocol, &error.thinking_level),
+        };
+        self.debug_log.record(
+            now,
+            DebugEventKind::ProviderRequested {
+                purpose: "apply".to_owned(),
+                model: model.to_owned(),
+                protocol: protocol.clone(),
+                thinking_level: thinking_level.clone(),
+                duration_ms: duration.as_millis() as u64,
+                outcome: if answer.is_ok() {
+                    "completed"
+                } else {
+                    "failed"
+                }
+                .to_owned(),
+                uncached_input_tokens: usage.map(|u| u.uncached_input),
+                cache_read_tokens: usage.map(|u| u.cache_read),
+                cache_write_tokens: usage.map(|u| u.cache_write),
+                output_tokens: usage.map(|u| u.output),
+                reasoning_tokens: usage.and_then(|u| u.reasoning),
+                cache_outcome: CacheOutcome::from_counts(
+                    usage.is_some(),
+                    usage.map(|u| u.cache_read),
+                ),
+                error_kind: answer
+                    .as_ref()
+                    .err()
+                    .map(|error| format!("{:?}", error.kind).to_lowercase()),
+            },
+        );
     }
 
     fn rejection(&self, call: &ToolCall, target: &Target, message: String) -> Box<ToolResult> {

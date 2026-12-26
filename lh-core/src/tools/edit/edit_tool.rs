@@ -109,7 +109,7 @@ impl EditTool {
         let mut prepared = Vec::new();
         for target in targets {
             let path = target.resolved.clone();
-            match self.prepare(call, target, context.now).await {
+            match self.prepare(call, target, context).await {
                 Ok(file) => prepared.push(file),
                 Err(failure) => return *approval.reveal_failure(&path, failure).await,
             }

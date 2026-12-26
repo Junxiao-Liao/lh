@@ -4,6 +4,7 @@ use std::{
     fmt,
     path::{Path, PathBuf},
 };
+use tokio_util::sync::CancellationToken;
 
 use crate::tools::approval::{action::Action, grant_key::GrantRecord, verdict::Verdict};
 
@@ -34,6 +35,7 @@ pub struct ReviewRequest<'a> {
     pub grants: &'a [GrantRecord],
     pub recent_paths: &'a [PathBuf],
     pub recent_hosts: &'a [String],
+    pub cancel: &'a CancellationToken,
 }
 
 #[async_trait::async_trait]

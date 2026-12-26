@@ -13,7 +13,7 @@ pub(super) struct Jwks {
 
 pub(super) async fn fetch(http: &HttpClient, uri: &str) -> Result<Jwks, ProviderError> {
     let response = http
-        .send(&HttpRequest::get(uri.to_owned()))
+        .send(&HttpRequest::get(uri.to_owned()).within_lookup_time())
         .await
         .map_err(|error| ProviderError::login("openai", error.to_string()))?;
     if response.status >= 400 {

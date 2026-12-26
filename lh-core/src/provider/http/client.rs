@@ -11,6 +11,10 @@ use super::{
     sse::{SseEvent, SseParser},
 };
 
+const CONNECT_TIME: Duration = Duration::from_secs(30);
+const LONGEST_SILENCE: Duration = Duration::from_secs(600);
+const LOOKUP_TIME: Duration = Duration::from_secs(60);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
     Get,
@@ -24,6 +28,7 @@ pub struct HttpRequest {
     pub headers: Vec<(String, String)>,
     pub content_type: Option<String>,
     pub body: Option<String>,
+    pub total_time: Option<Duration>,
 }
 
 impl HttpRequest {
@@ -34,6 +39,7 @@ impl HttpRequest {
             headers: Vec::new(),
             content_type: None,
             body: None,
+            total_time: None,
         }
     }
 
@@ -44,11 +50,17 @@ impl HttpRequest {
             headers: Vec::new(),
             content_type: Some(content_type.to_owned()),
             body: Some(body),
+            total_time: None,
         }
     }
 
     pub fn with_header(mut self, name: &str, value: &str) -> Self {
         self.headers.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    pub fn within_lookup_time(mut self) -> Self {
+        self.total_time = Some(LOOKUP_TIME);
         self
     }
 }
@@ -108,8 +120,8 @@ impl Default for HttpClient {
 impl HttpClient {
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(30))
-            .timeout(Duration::from_secs(300))
+            .connect_timeout(CONNECT_TIME)
+            .read_timeout(LONGEST_SILENCE)
             .pool_max_idle_per_host(8)
             .tcp_keepalive(Some(Duration::from_secs(30)))
             .build()
@@ -118,29 +130,10 @@ impl HttpClient {
     }
 
     pub async fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
-        let token = CancellationToken::new();
-        self.send_cancellable(request, &token).await
-    }
-
-    pub async fn send_cancellable(
-        &self,
-        request: &HttpRequest,
-        cancel: &CancellationToken,
-    ) -> Result<HttpResponse, HttpError> {
-        let response = self.execute(request, cancel).await?;
+        let response = self.execute(request).await?;
         let status = response.status().as_u16();
-        let retry_after_ms = response
-            .headers()
-            .get("retry-after")
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| parse_retry_after_ms(value, SystemTime::now()));
-        let body = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return Err(HttpError::Cancelled),
-            result = response.text() => {
-                result.map_err(HttpError::from)?
-            }
-        };
+        let retry_after_ms = retry_after_ms(&response);
+        let body = response.text().await?;
         Ok(HttpResponse {
             status,
             body,
@@ -153,18 +146,18 @@ impl HttpClient {
         request: &HttpRequest,
         cancel: &CancellationToken,
     ) -> Result<SseStream, HttpError> {
-        let response = self.execute(request, cancel).await?;
+        let response = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(HttpError::Cancelled),
+            response = self.execute(request) => response?,
+        };
         let status = response.status().as_u16();
         let content_type = response
             .headers()
             .get("content-type")
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let retry_after_ms = response
-            .headers()
-            .get("retry-after")
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| parse_retry_after_ms(value, SystemTime::now()));
+        let retry_after_ms = retry_after_ms(&response);
         Ok(SseStream {
             status,
             content_type,
@@ -176,14 +169,7 @@ impl HttpClient {
         })
     }
 
-    async fn execute(
-        &self,
-        request: &HttpRequest,
-        cancel: &CancellationToken,
-    ) -> Result<reqwest::Response, HttpError> {
-        if cancel.is_cancelled() {
-            return Err(HttpError::Cancelled);
-        }
+    async fn execute(&self, request: &HttpRequest) -> Result<reqwest::Response, HttpError> {
         let mut builder = match request.method {
             Method::Get => self.client.get(&request.url),
             Method::Post => self.client.post(&request.url),
@@ -197,13 +183,10 @@ impl HttpClient {
         if let Some(body) = &request.body {
             builder = builder.body(body.clone());
         }
-        tokio::select! {
-            biased;
-            _ = cancel.cancelled() => Err(HttpError::Cancelled),
-            result = builder.send() => {
-                result.map_err(HttpError::from)
-            }
+        if let Some(total_time) = request.total_time {
+            builder = builder.timeout(total_time);
         }
+        builder.send().await.map_err(HttpError::from)
     }
 }
 
@@ -276,7 +259,15 @@ impl SseStream {
     }
 }
 
-pub(crate) fn parse_retry_after_ms(header: &str, now: SystemTime) -> Option<u64> {
+fn retry_after_ms(response: &reqwest::Response) -> Option<u64> {
+    response
+        .headers()
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| parse_retry_after_ms(value, SystemTime::now()))
+}
+
+fn parse_retry_after_ms(header: &str, now: SystemTime) -> Option<u64> {
     let trimmed = header.trim();
     if let Ok(seconds) = trimmed.parse::<u64>() {
         return Some(seconds.saturating_mul(1000));

@@ -1,7 +1,7 @@
 use rust_i18n::t;
 use std::sync::{Arc, RwLock};
 
-use crate::provider::{ModelMessage, ModelRequest, Provider};
+use crate::provider::{ModelMessage, ModelRequest, Provider, complete_answer};
 
 use crate::tools::approval::{
     review_prompt,
@@ -67,8 +67,7 @@ impl Reviewer for ModelReviewer {
             thinking: self.thinking,
             ..Default::default()
         };
-        let response = provider
-            .complete(&model_request)
+        let response = complete_answer(provider.as_ref(), &model_request, request.cancel.clone())
             .await
             .map_err(|error| ReviewError::new(error.to_string()))?;
         let text = response.text.ok_or_else(|| {

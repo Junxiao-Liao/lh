@@ -44,17 +44,6 @@ pub(crate) trait WireFormat: Send + Sync {
         capabilities: &ModelCapabilities,
     ) -> Result<HttpRequest, ProviderError>;
 
-    fn build_stream_request(
-        &self,
-        base_url: &str,
-        request: &ModelRequest,
-        capabilities: &ModelCapabilities,
-    ) -> Result<HttpRequest, ProviderError> {
-        self.build_request(base_url, request, capabilities)
-    }
-
-    fn uses_stream(&self) -> bool;
-
     fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError>;
 
     fn new_stream_decoder(&self, provider: &str) -> Box<dyn StreamDecoder>;

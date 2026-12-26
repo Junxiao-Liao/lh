@@ -28,20 +28,6 @@ impl WireFormat for ChatCompletions {
         request: &ModelRequest,
         capabilities: &ModelCapabilities,
     ) -> Result<HttpRequest, ProviderError> {
-        let body = self.body(request, capabilities)?;
-        Ok(HttpRequest::post(
-            self.endpoint(base_url),
-            "application/json",
-            Value::Object(body).to_string(),
-        ))
-    }
-
-    fn build_stream_request(
-        &self,
-        base_url: &str,
-        request: &ModelRequest,
-        capabilities: &ModelCapabilities,
-    ) -> Result<HttpRequest, ProviderError> {
         let mut body = self.body(request, capabilities)?;
         body.insert("stream".to_owned(), json!(true));
         body.insert(
@@ -53,10 +39,6 @@ impl WireFormat for ChatCompletions {
             "application/json",
             Value::Object(body).to_string(),
         ))
-    }
-
-    fn uses_stream(&self) -> bool {
-        false
     }
 
     fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError> {

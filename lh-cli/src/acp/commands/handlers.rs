@@ -160,13 +160,14 @@ async fn cmd_btw(session: &AcpSession, name: &str, trimmed: &str) -> SlashDispos
         return usage_failure(name);
     }
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-    let cancel = tokio_util::sync::CancellationToken::new();
+    let cancel = session.runner.interrupt().token();
     let mut clock = now_ms;
     match session
         .runner
         .side_request(trimmed, tx, cancel, &mut clock)
         .await
     {
+        Ok(answer) if answer.cancelled => SlashDisposition::Cancelled,
         Ok(answer) => SlashDisposition::Handled {
             output: answer.text.unwrap_or_default(),
         },

@@ -21,32 +21,9 @@ pub(crate) struct ExecuteRequest<'a> {
     pub policy: RetryPolicy,
 }
 
-pub(super) struct StreamControl<'a> {
-    pub events: &'a (dyn Fn(ModelStreamEvent) + Send + Sync),
-    pub cancel: &'a CancellationToken,
-}
-
-pub(crate) async fn execute_with_cancel(
-    http: &HttpClient,
-    format: &dyn WireFormat,
-    provider: &str,
-    request: &HttpRequest,
-    policy: RetryPolicy,
-    cancel: &CancellationToken,
-) -> Result<ModelResponse, ProviderError> {
-    let noop = |_| {};
-    let control = StreamControl {
-        events: &noop,
-        cancel,
-    };
-    let spec = ExecuteRequest {
-        http,
-        format,
-        provider,
-        request,
-        policy,
-    };
-    run_with_retry(&spec, format.uses_stream(), &control).await
+struct StreamControl<'a> {
+    events: &'a (dyn Fn(ModelStreamEvent) + Send + Sync),
+    cancel: &'a CancellationToken,
 }
 
 pub(crate) async fn execute_stream(
@@ -54,42 +31,28 @@ pub(crate) async fn execute_stream(
     events: &(dyn Fn(ModelStreamEvent) + Send + Sync),
     cancel: &CancellationToken,
 ) -> Result<ModelResponse, ProviderError> {
-    let control = StreamControl { events, cancel };
-    run_with_retry(spec, true, &control).await
-}
-
-struct AttemptFailure {
-    error: ProviderError,
-    retry_after_ms: Option<u64>,
-}
-
-async fn run_with_retry(
-    spec: &ExecuteRequest<'_>,
-    streamed: bool,
-    control: &StreamControl<'_>,
-) -> Result<ModelResponse, ProviderError> {
     let answer_started = AtomicBool::new(false);
     let earlier_answer_shown = AtomicBool::new(false);
-    let events = |event: ModelStreamEvent| {
+    let noting_events = |event: ModelStreamEvent| {
         if event.is_answer_part() {
             if earlier_answer_shown.swap(false, Ordering::Relaxed) {
-                (control.events)(ModelStreamEvent::AnswerRestarted);
+                events(ModelStreamEvent::AnswerRestarted);
             }
             answer_started.store(true, Ordering::Relaxed);
         }
-        (control.events)(event);
+        events(event);
     };
     let attempt_control = StreamControl {
-        events: &events,
-        cancel: control.cancel,
+        events: &noting_events,
+        cancel,
     };
     let mut attempt = 0;
     loop {
         attempt += 1;
-        if control.cancel.is_cancelled() {
+        if cancel.is_cancelled() {
             return Err(ProviderError::cancelled(spec.provider));
         }
-        match run_once(spec, streamed, &attempt_control).await {
+        match run_once(spec, &attempt_control).await {
             Ok(response) => return Ok(response),
             Err(failure) if failure.error.is_retryable() && spec.policy.allows(attempt) => {
                 earlier_answer_shown
@@ -100,7 +63,7 @@ async fn run_with_retry(
                 );
                 tokio::select! {
                     biased;
-                    _ = control.cancel.cancelled() => {
+                    _ = cancel.cancelled() => {
                         return Err(ProviderError::cancelled(spec.provider));
                     }
                     _ = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
@@ -111,19 +74,12 @@ async fn run_with_retry(
     }
 }
 
-async fn run_once(
-    spec: &ExecuteRequest<'_>,
-    streamed: bool,
-    control: &StreamControl<'_>,
-) -> Result<ModelResponse, AttemptFailure> {
-    if streamed {
-        run_once_streamed(spec, control).await
-    } else {
-        run_once_buffered(spec, control).await
-    }
+struct AttemptFailure {
+    error: ProviderError,
+    retry_after_ms: Option<u64>,
 }
 
-async fn run_once_streamed(
+async fn run_once(
     spec: &ExecuteRequest<'_>,
     control: &StreamControl<'_>,
 ) -> Result<ModelResponse, AttemptFailure> {
@@ -183,36 +139,6 @@ async fn run_once_streamed(
         error,
         retry_after_ms: None,
     })
-}
-
-async fn run_once_buffered(
-    spec: &ExecuteRequest<'_>,
-    control: &StreamControl<'_>,
-) -> Result<ModelResponse, AttemptFailure> {
-    let response = spec
-        .http
-        .send_cancellable(spec.request, control.cancel)
-        .await
-        .map_err(|error| AttemptFailure {
-            error: http_error(spec.provider, error),
-            retry_after_ms: None,
-        })?;
-    if response.status >= 400 {
-        return Err(AttemptFailure {
-            error: spec
-                .format
-                .classify_error(spec.provider, response.status, &response.body),
-            retry_after_ms: matches!(response.status, 429 | 503)
-                .then_some(response.retry_after_ms)
-                .flatten(),
-        });
-    }
-    spec.format
-        .parse_response(spec.provider, &response.body)
-        .map_err(|error| AttemptFailure {
-            error,
-            retry_after_ms: None,
-        })
 }
 
 fn emit_response_events(

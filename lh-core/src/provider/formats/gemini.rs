@@ -30,30 +30,11 @@ impl WireFormat for Gemini {
     ) -> Result<HttpRequest, ProviderError> {
         let body = self.body(request, capabilities)?;
         let url = format!(
-            "{}/{}:generateContent",
-            self.endpoint(base_url),
-            request.model
-        );
-        Ok(HttpRequest::post(url, "application/json", body.to_string()))
-    }
-
-    fn build_stream_request(
-        &self,
-        base_url: &str,
-        request: &ModelRequest,
-        capabilities: &ModelCapabilities,
-    ) -> Result<HttpRequest, ProviderError> {
-        let body = self.body(request, capabilities)?;
-        let url = format!(
             "{}/{}:streamGenerateContent?alt=sse",
             self.endpoint(base_url),
             request.model
         );
         Ok(HttpRequest::post(url, "application/json", body.to_string()))
-    }
-
-    fn uses_stream(&self) -> bool {
-        false
     }
 
     fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError> {

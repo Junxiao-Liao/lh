@@ -349,6 +349,7 @@ impl ApprovalGate {
             grants,
             recent_paths: &[],
             recent_hosts: &[],
+            cancel,
         };
         tokio::select! {
             biased;

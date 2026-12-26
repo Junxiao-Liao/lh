@@ -112,10 +112,6 @@ impl WireFormat for Responses {
         ))
     }
 
-    fn uses_stream(&self) -> bool {
-        true
-    }
-
     fn parse_response(&self, provider: &str, _body: &str) -> Result<ModelResponse, ProviderError> {
         Err(ProviderError::invalid_request(
             provider,

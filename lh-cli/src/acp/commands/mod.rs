@@ -21,6 +21,7 @@ const DELEGATING_COMMAND: &str = "subtask";
 pub(super) enum SlashDisposition {
     NotSlash,
     Handled { output: String },
+    Cancelled,
     Failed { message: String },
     ForwardPrompt { text: String },
 }

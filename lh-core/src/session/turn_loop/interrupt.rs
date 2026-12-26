@@ -96,6 +96,10 @@ impl Interrupt {
         self.signal.is_requested()
     }
 
+    pub fn token(&self) -> CancellationToken {
+        self.signal.token()
+    }
+
     pub fn reset(&self) {
         self.signal.reset();
     }

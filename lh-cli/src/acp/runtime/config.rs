@@ -8,8 +8,8 @@ use lh_core::api::{
     config::Configuration,
     extensions::FailClosedTrust,
     models::{
-        ModelEntry, ModelKey, ModelReference, ModelRequest, ModelResponse, ProtocolKey, Provider,
-        ProviderError, ThinkingKey,
+        ModelEntry, ModelKey, ModelReference, ModelRequest, ModelResponse, ModelStreamEvent,
+        ProtocolKey, Provider, ProviderError, ThinkingKey,
     },
     session::{EventSink, ExtensionRequest, NativeDelegation, SessionCapabilities},
     tools::{
@@ -18,6 +18,8 @@ use lh_core::api::{
     },
 };
 use lh_core::bootstrap;
+use tokio::sync::mpsc::UnboundedSender;
+use tokio_util::sync::CancellationToken;
 
 use super::session::AcpSession;
 use crate::{
@@ -47,9 +49,11 @@ impl Provider for UnconfiguredProvider {
         None
     }
 
-    async fn complete(
+    async fn complete_stream(
         &self,
         _request: &ModelRequest,
+        _events: UnboundedSender<ModelStreamEvent>,
+        _cancel: CancellationToken,
     ) -> std::result::Result<ModelResponse, ProviderError> {
         Err(ProviderError::authentication("lh", self.reason.clone()))
     }

@@ -257,6 +257,7 @@ impl AcpSession {
                 SlashDisposition::Handled { output } => {
                     Ok(PromptRunOutcome::CommandOutput { text: output })
                 }
+                SlashDisposition::Cancelled => Ok(PromptRunOutcome::Cancelled),
                 SlashDisposition::Failed { message } => {
                     Err(Error::new(Error::invalid_params().code, message.clone()).data(message))
                 }

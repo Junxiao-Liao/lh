@@ -258,7 +258,7 @@ impl OpenAiLogin {
     async fn discover(&self) -> Result<WellKnown, ProviderError> {
         let response = self
             .http
-            .send(&HttpRequest::get(self.endpoints.well_known.clone()))
+            .send(&HttpRequest::get(self.endpoints.well_known.clone()).within_lookup_time())
             .await
             .map_err(login)?;
         if response.status >= 400 {
@@ -292,7 +292,8 @@ impl OpenAiLogin {
             url.to_owned(),
             "application/x-www-form-urlencoded",
             form.to_owned(),
-        );
+        )
+        .within_lookup_time();
         let response = self.http.send(&request).await.map_err(login)?;
         Ok((response.status, response.body))
     }
