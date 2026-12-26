@@ -15,7 +15,7 @@ use crate::{
     provider::{
         ProviderError,
         credentials::{Credential, CredentialStore, LoginTokens, Secret},
-        formats::classify_status,
+        formats::{classify_status, error_text},
         http::{HttpClient, HttpError, HttpRequest},
     },
     store::TimestampMs,
@@ -372,7 +372,7 @@ fn oauth_error(body: &str) -> String {
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         })
-        .unwrap_or_else(|| body.chars().take(200).collect())
+        .unwrap_or_else(|| error_text(body))
 }
 
 fn is_permanent_refresh_error(code: &str) -> bool {

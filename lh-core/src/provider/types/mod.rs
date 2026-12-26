@@ -12,6 +12,7 @@ mod tool_definition;
 mod usage;
 
 pub use image_part::ImagePart;
+pub(in crate::provider) use model_entry::UNKNOWN_OUTPUT_LIMIT;
 pub use model_entry::{ModelCapabilities, ModelEntry};
 pub use model_message::ModelMessage;
 pub use model_reference::ModelReference;

@@ -1,6 +1,7 @@
 use super::super::thinking::ThinkingStyle;
 
 const LARGEST_OUTPUT_WINDOW_DIVISOR: u64 = 3;
+pub(in crate::provider) const UNKNOWN_OUTPUT_LIMIT: u64 = 64_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelEntry {
@@ -40,12 +41,17 @@ impl ModelEntry {
         }
     }
 
+    fn largest_output_share(&self) -> Option<u64> {
+        self.context_window
+            .map(|window| window / LARGEST_OUTPUT_WINDOW_DIVISOR)
+    }
+
     pub(crate) fn usable_output_limit(&self) -> Option<u64> {
-        let largest_share = self
-            .context_window
-            .map(|window| window / LARGEST_OUTPUT_WINDOW_DIVISOR);
-        self.output_limit
-            .map(|limit| largest_share.map_or(limit, |share| limit.min(share)))
+        let limit = self.output_limit?;
+        Some(
+            self.largest_output_share()
+                .map_or(limit, |share| limit.min(share)),
+        )
     }
 
     pub fn capabilities(&self) -> ModelCapabilities {
@@ -53,7 +59,10 @@ impl ModelEntry {
             thinking_levels: self.thinking_levels.clone(),
             thinking_style: self.thinking_style,
             input_image: self.input_image,
-            output_limit: self.usable_output_limit(),
+            output_limit: self.usable_output_limit().or_else(|| {
+                self.largest_output_share()
+                    .map(|share| share.min(UNKNOWN_OUTPUT_LIMIT))
+            }),
         }
     }
 }

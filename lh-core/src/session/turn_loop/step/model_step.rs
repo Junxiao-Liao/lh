@@ -150,6 +150,9 @@ fn spawn_stream_relay(
                     Some(ModelStreamEvent::RequestPaused(pause)) => {
                         sink.emit(SessionEvent::RequestPaused(pause));
                     }
+                    Some(ModelStreamEvent::Notice(message)) => {
+                        sink.emit(SessionEvent::SystemNotice { message });
+                    }
                     Some(ModelStreamEvent::Usage(_)) => {}
                     None => break,
                 },

@@ -17,6 +17,8 @@ mod image_read;
 mod memory;
 #[path = "exec_and_tools/protocols.rs"]
 mod protocols;
+#[path = "exec_and_tools/provider_replies.rs"]
+mod provider_replies;
 #[path = "exec_and_tools/reasoning.rs"]
 mod reasoning;
 #[cfg(feature = "bundled")]

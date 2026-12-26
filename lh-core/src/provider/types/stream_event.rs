@@ -13,6 +13,7 @@ pub enum ModelStreamEvent {
     Usage(Usage),
     AnswerRestarted,
     RequestPaused(RequestPause),
+    Notice(String),
 }
 
 impl ModelStreamEvent {

@@ -44,6 +44,7 @@ pub use protocol::{ModelProtocolOverride, ModelProtocolStore, ProtocolStoreError
 pub use resolution::ProviderSet;
 pub(crate) use swappable::SwappableProvider;
 pub use thinking::{ThinkingStyle, ThinkingValue, select_level};
+use types::UNKNOWN_OUTPUT_LIMIT;
 pub use types::{
     FinishReason, ImagePart, ModelCapabilities, ModelEntry, ModelMessage, ModelReference,
     ModelRequest, ModelResponse, ModelStreamEvent, ReasoningBlock, RequestPause, ResponseFormat,

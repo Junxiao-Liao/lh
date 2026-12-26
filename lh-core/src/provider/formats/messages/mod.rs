@@ -1,6 +1,9 @@
 mod cache_marks;
 mod conversation;
+mod output_limit;
 mod stream;
+
+pub(crate) use output_limit::lower_output_limit;
 
 use rust_i18n::t;
 use serde_json::{Map, Value, json};
@@ -8,7 +11,7 @@ use serde_json::{Map, Value, json};
 use super::format::{StreamDecoder, WireFormat, join_base, selected_level};
 use crate::provider::{
     ModelCapabilities, ModelRequest, ModelResponse, ProviderError, ResponseFormat, ThinkingStyle,
-    ToolUse, http::HttpRequest,
+    ToolUse, UNKNOWN_OUTPUT_LIMIT, http::HttpRequest,
 };
 
 use self::{
@@ -18,9 +21,15 @@ use self::{
 };
 
 const ANTHROPIC_VERSION: &str = "2023-06-01";
-const DEFAULT_MAX_TOKENS: u64 = 8192;
 
 pub(crate) struct Messages;
+
+fn output_tokens(request: &ModelRequest, capabilities: &ModelCapabilities) -> u64 {
+    request
+        .max_output_tokens
+        .or(capabilities.output_limit)
+        .unwrap_or(UNKNOWN_OUTPUT_LIMIT)
+}
 
 impl WireFormat for Messages {
     fn name(&self) -> &'static str {
@@ -40,10 +49,7 @@ impl WireFormat for Messages {
         let mut messages = conversation_json(&request.messages, capabilities);
         mark_turn_ends(&mut messages);
         let level = selected_level(self.name(), request, capabilities)?;
-        let mut max_tokens = request
-            .max_output_tokens
-            .or(capabilities.output_limit)
-            .unwrap_or(DEFAULT_MAX_TOKENS);
+        let mut max_tokens = output_tokens(request, capabilities);
         let mut body = Map::new();
         body.insert("model".to_owned(), json!(request.model));
         body.insert("messages".to_owned(), Value::Array(messages));
@@ -126,6 +132,14 @@ impl WireFormat for Messages {
             Value::Object(body).to_string(),
         )
         .with_header("anthropic-version", ANTHROPIC_VERSION))
+    }
+
+    fn output_tokens_asked_for(
+        &self,
+        request: &ModelRequest,
+        capabilities: &ModelCapabilities,
+    ) -> Option<u64> {
+        Some(output_tokens(request, capabilities))
     }
 
     fn parse_response(&self, provider: &str, _body: &str) -> Result<ModelResponse, ProviderError> {

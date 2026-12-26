@@ -4,6 +4,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use rust_i18n::t;
 use serde_json::Value;
 
+use super::error_text::error_text;
 use crate::provider::{
     ImagePart, ModelCapabilities, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
     ThinkingValue,
@@ -46,6 +47,14 @@ pub(crate) trait WireFormat: Send + Sync {
         capabilities: &ModelCapabilities,
     ) -> Result<HttpRequest, ProviderError>;
 
+    fn output_tokens_asked_for(
+        &self,
+        _request: &ModelRequest,
+        _capabilities: &ModelCapabilities,
+    ) -> Option<u64> {
+        None
+    }
+
     fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError>;
 
     fn new_stream_decoder(&self, provider: &str) -> Box<dyn StreamDecoder>;
@@ -80,7 +89,7 @@ pub(crate) fn selected_level(
 }
 
 pub(crate) fn classify_status(provider: &str, status: u16, body: &str) -> ProviderError {
-    let raw_detail = error_detail(body);
+    let raw_detail = error_text(body);
     let detail = if raw_detail.trim().is_empty() {
         format!("HTTP {status}")
     } else {
@@ -151,6 +160,7 @@ pub(crate) fn is_context_length_exceeded(body: &str, detail: &str) -> bool {
     lowered.contains("context_length_exceeded")
         || lowered.contains("prompt is too long")
         || lowered.contains("maximum context length")
+        || lowered.contains("exceed context limit")
         || lowered.contains("exceeds the maximum number of tokens")
         || lowered.contains("input token count exceeds")
         || lowered.contains("too many tokens")
@@ -165,23 +175,6 @@ pub(crate) fn is_context_length_exceeded(body: &str, detail: &str) -> bool {
 fn rejects_replayed_reasoning(body: &str) -> bool {
     let lowered = body.to_ascii_lowercase();
     lowered.contains("signature") && lowered.contains("thinking")
-}
-
-pub(crate) fn error_detail(body: &str) -> String {
-    if let Ok(value) = serde_json::from_str::<Value>(body)
-        && let Some(message) = value
-            .pointer("/error/message")
-            .and_then(Value::as_str)
-            .or_else(|| value.get("detail").and_then(Value::as_str))
-            .or_else(|| value.get("message").and_then(Value::as_str))
-    {
-        return truncate(message);
-    }
-    truncate(body)
-}
-
-fn truncate(text: &str) -> String {
-    text.chars().take(500).collect()
 }
 
 pub(crate) fn join_base(base_url: &str, path: &str) -> String {

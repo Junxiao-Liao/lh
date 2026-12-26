@@ -38,6 +38,7 @@ pub(crate) const NO_LOGIN_FLOW: &str = "provider.no_login_flow";
 pub(crate) const EXPECTED_PROVIDER_MODEL: &str = "provider.expected_provider_model";
 pub(crate) const UNKNOWN_PROVIDER: &str = "provider.unknown_provider";
 pub(crate) const HTTP_TRANSPORT_FAILED: &str = "provider.http_transport_failed";
+pub(crate) const MODEL_LIST_MISSING: &str = "provider.model_list_missing";
 pub(crate) const TRY_AGAIN_IN: &str = "provider.try_again_in";
 pub(crate) const ANSWER_CUT_OFF: &str = "provider.answer_cut_off";
 pub(crate) const HTTP_REQUEST_CANCELLED: &str = "provider.http_request_cancelled";

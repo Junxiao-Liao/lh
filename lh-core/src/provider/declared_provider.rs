@@ -1,5 +1,9 @@
 use rust_i18n::t;
-use std::{borrow::Borrow, sync::Arc};
+use std::{
+    borrow::Borrow,
+    collections::HashMap,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc::UnboundedSender;
@@ -13,10 +17,11 @@ use crate::{
         ProviderErrorKind, RetryPatience, WireProtocol,
         catalog::CatalogFetcher,
         credentials::{Credential, CredentialStore, LoginTokens, resolve_credential},
-        formats::{self, WireFormat},
+        formats::{self, WireFormat, lower_output_limit},
         http::{self, HttpClient, Retries},
         login::{LoginFlow, LoginRegistry},
         resolve_effective_format_name,
+        strings::MODEL_LIST_MISSING,
     },
     store::TimestampMs,
 };
@@ -27,6 +32,12 @@ struct RequestControl<'a> {
     cancel: &'a CancellationToken,
 }
 
+struct WireCall<'a> {
+    format: &'a dyn WireFormat,
+    request: &'a ModelRequest,
+    headers: &'a [(String, String)],
+}
+
 pub struct DeclaredProvider {
     declaration: ProviderDeclaration,
     credentials: CredentialStore,
@@ -35,6 +46,7 @@ pub struct DeclaredProvider {
     login_flow: Option<Arc<dyn LoginFlow>>,
     configuration: Option<SharedConfiguration>,
     protocols: Option<ModelProtocolStore>,
+    output_limits: Mutex<HashMap<String, u64>>,
 }
 
 impl DeclaredProvider {
@@ -79,6 +91,7 @@ impl DeclaredProvider {
             login_flow,
             configuration: None,
             protocols: None,
+            output_limits: Mutex::default(),
         })
     }
 
@@ -178,20 +191,27 @@ impl DeclaredProvider {
     async fn resolve_wire_model_and_capabilities(
         &self,
         raw_model: &str,
-        headers: &[(String, String)],
+        headers: Vec<(String, String)>,
         now: TimestampMs,
+        control: &RequestControl<'_>,
     ) -> Result<(String, ModelCapabilities, Option<String>), ProviderError> {
-        let fetched = if self.declaration.catalog_url.is_some() {
-            match self.catalog.cached(&self.declaration.id).await? {
-                Some(entries) => entries,
-                None => {
-                    self.catalog
-                        .fetch(&self.declaration, headers.to_vec(), now)
-                        .await?
-                }
-            }
-        } else {
-            Vec::new()
+        let provider = self.declaration.id.as_str();
+        let on_failure = |error: &ProviderError| {
+            let _ = control.events.send(ModelStreamEvent::Notice(
+                t!(
+                    MODEL_LIST_MISSING,
+                    provider = provider,
+                    detail = error.message.as_str()
+                )
+                .to_string(),
+            ));
+        };
+        let fetched = tokio::select! {
+            biased;
+            _ = control.cancel.cancelled() => return Err(ProviderError::cancelled(provider)),
+            models = self
+                .catalog
+                .known_models(&self.declaration, headers, now, on_failure) => models,
         };
         let find = |model_id| self.declaration.find_model_among(&fetched, model_id);
         let prefix = format!("{}/", self.declaration.id);
@@ -239,9 +259,12 @@ impl DeclaredProvider {
         control: &RequestControl<'_>,
     ) -> Result<ModelResponse, ProviderError> {
         let catalog_headers = auth_headers(&self.declaration, credential);
-        let (wire_model, capabilities, format_override) = self
-            .resolve_wire_model_and_capabilities(&request.model, &catalog_headers, now)
+        let (wire_model, mut capabilities, format_override) = self
+            .resolve_wire_model_and_capabilities(&request.model, catalog_headers, now, control)
             .await?;
+        if let Some(limit) = self.accepted_output_limit(&wire_model) {
+            capabilities.output_limit = Some(limit);
+        }
         let (model_protocol, global_protocol) = self
             .resolve_protocol_overrides(&request.model, &wire_model)
             .await;
@@ -253,7 +276,6 @@ impl DeclaredProvider {
             global_protocol,
         );
         let format = self.resolve_format(format_name)?;
-        let headers = auth_headers_for_format(&self.declaration, credential, format_name);
         let endpoint = self.declaration.base_url.trim_end_matches('/');
         let endpoint_hash = Sha256::digest(endpoint.as_bytes());
         let source_model = format!("{endpoint_hash:x}:{}/{}", self.declaration.id, wire_model);
@@ -263,34 +285,82 @@ impl DeclaredProvider {
             .ok()
             .flatten();
         filter_reasoning_messages(&mut wire_request, format.name(), &source_model);
-        let mut http_request = format
-            .build_request(&self.declaration.base_url, &wire_request, &capabilities)
-            .map_err(|error| error.with_request_metadata(format_name, thinking_level.clone()))?;
-        for (name, value) in &headers {
-            http_request = http_request.with_header(name, value);
-        }
-        let spec = http::ExecuteRequest {
-            http: &self.http,
+        let call = WireCall {
             format: &*format,
-            provider: &self.declaration.id,
-            request: &http_request,
-            patience: control.patience,
+            request: &wire_request,
+            headers: &auth_headers_for_format(&self.declaration, credential, format_name),
         };
-        let mut response = http::execute_stream(
-            &spec,
-            &|event| {
-                let _ = control.events.send(event);
-            },
-            control.cancel,
-        )
-        .await
-        .map_err(|error| error.with_request_metadata(format_name, thinking_level.clone()))?;
+        let mut response = self
+            .send_within_output_limit(&call, capabilities, control)
+            .await
+            .map_err(|error| error.with_request_metadata(format_name, thinking_level.clone()))?;
         for block in &mut response.reasoning {
             block.source_model = Some(source_model.clone());
         }
         response.protocol = Some(format_name.to_owned());
         response.thinking_level = thinking_level;
         Ok(response)
+    }
+
+    async fn send_within_output_limit(
+        &self,
+        call: &WireCall<'_>,
+        mut capabilities: ModelCapabilities,
+        control: &RequestControl<'_>,
+    ) -> Result<ModelResponse, ProviderError> {
+        loop {
+            let error = match self.send(call, &capabilities, control).await {
+                Ok(response) => return Ok(response),
+                Err(error) => error,
+            };
+            let lower_limit = call
+                .format
+                .output_tokens_asked_for(call.request, &capabilities)
+                .and_then(|asked| lower_output_limit(&error, asked));
+            let Some(limit) = lower_limit else {
+                return Err(error);
+            };
+            if error.kind == ProviderErrorKind::InvalidRequest {
+                self.output_limits
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(call.request.model.clone(), limit);
+            }
+            capabilities.output_limit = Some(limit);
+        }
+    }
+
+    fn accepted_output_limit(&self, wire_model: &str) -> Option<u64> {
+        self.output_limits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(wire_model)
+            .copied()
+    }
+
+    async fn send(
+        &self,
+        call: &WireCall<'_>,
+        capabilities: &ModelCapabilities,
+        control: &RequestControl<'_>,
+    ) -> Result<ModelResponse, ProviderError> {
+        let mut request =
+            call.format
+                .build_request(&self.declaration.base_url, call.request, capabilities)?;
+        for (name, value) in call.headers {
+            request = request.with_header(name, value);
+        }
+        let spec = http::ExecuteRequest {
+            http: &self.http,
+            format: call.format,
+            provider: &self.declaration.id,
+            request: &request,
+            patience: control.patience,
+        };
+        let on_event = |event| {
+            let _ = control.events.send(event);
+        };
+        http::execute_stream(&spec, &on_event, control.cancel).await
     }
 
     fn resolve_format(&self, format_name: &str) -> Result<Box<dyn WireFormat>, ProviderError> {

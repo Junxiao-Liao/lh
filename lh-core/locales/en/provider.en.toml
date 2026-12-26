@@ -36,6 +36,7 @@
 "provider.expected_provider_model" = "expected provider/model"
 "provider.unknown_provider" = "unknown provider %{provider}"
 "provider.http_transport_failed" = "http transport failed: %{detail}"
+"provider.model_list_missing" = "no model list of %{provider}, so context window and image support are unknown: %{detail}"
 "provider.try_again_in" = "%{detail}; try again in %{time}"
 "provider.answer_cut_off" = "the connection closed before the answer was complete"
 "provider.http_request_cancelled" = "http request cancelled"

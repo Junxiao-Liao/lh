@@ -1,6 +1,7 @@
 mod chat_completions;
 mod chat_messages;
 mod chat_reasoning;
+mod error_text;
 mod format;
 mod gemini;
 mod messages;
@@ -8,9 +9,10 @@ mod responses;
 mod stream_driver;
 
 pub(crate) use chat_completions::ChatCompletions;
+pub(crate) use error_text::error_text;
 pub(crate) use format::{StreamDecoder, WireFormat};
 pub(crate) use gemini::Gemini;
-pub(crate) use messages::Messages;
+pub(crate) use messages::{Messages, lower_output_limit};
 pub(crate) use responses::Responses;
 
 pub(crate) use format::{classify_status, retry_after_in_body, selected_level};
