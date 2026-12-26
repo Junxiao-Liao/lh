@@ -6,7 +6,7 @@ use serde_json::{Value as Json, json};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::{
-    lua::{InstructionBudget, LuaError, bind_json, from_lua, to_lua},
+    lua::{InstructionBudget, LuaError, MEMORY_LIMIT, bind_json, from_lua, to_lua},
     store::MAX_SAVED_OUTPUT_BYTES,
 };
 
@@ -17,7 +17,6 @@ use super::{
     strings::{LUA_ARGUMENTS_NOT_TABLE, LUA_FAILED_AFTER_OUTPUT, LUA_OUTPUT_LEFT_OUT, UNAVAILABLE},
 };
 
-const MEMORY_LIMIT: usize = 512 * 1024 * 1024;
 const INSTRUCTION_BUDGET: u64 = 1_000_000_000;
 
 #[derive(Clone, Default)]

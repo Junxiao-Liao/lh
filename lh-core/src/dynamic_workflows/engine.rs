@@ -22,10 +22,7 @@ use crate::{
 
 use super::{
     error::DynamicWorkflowsError,
-    primitives::{
-        self, DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET, DYNAMIC_WORKFLOW_MEMORY_LIMIT, RunInner,
-        RunState,
-    },
+    primitives::{self, DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET, RunInner, RunState},
     scheduler,
     script::DynamicWorkflowOrigin,
     store::{DynamicWorkflowRunRecord, DynamicWorkflowStore},
@@ -193,10 +190,8 @@ async fn execute(
         DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET,
         Arc::clone(&request.interrupt),
     );
-    let lua = sandboxed_state(DYNAMIC_WORKFLOW_MEMORY_LIMIT, &budget).map_err(|error| {
-        DynamicWorkflowsError::Script {
-            detail: error.to_string(),
-        }
+    let lua = sandboxed_state(&budget).map_err(|error| DynamicWorkflowsError::Script {
+        detail: error.to_string(),
     })?;
     primitives::bind(&lua, Arc::clone(state)).map_err(|error| DynamicWorkflowsError::Script {
         detail: error.to_string(),

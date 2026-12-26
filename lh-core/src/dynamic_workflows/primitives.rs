@@ -15,8 +15,7 @@ use crate::{
 };
 
 pub(super) const PRELUDE: &str = include_str!("prelude.lua");
-pub(super) const DYNAMIC_WORKFLOW_MEMORY_LIMIT: usize = 8 << 20;
-pub(super) const DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET: u64 = 10_000_000;
+pub(super) const DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET: u64 = 10_000_000_000;
 pub(super) const FANOUT_ASK_THRESHOLD: u64 = 10;
 pub(super) const SCHEMA_RETRIES: usize = 5;
 

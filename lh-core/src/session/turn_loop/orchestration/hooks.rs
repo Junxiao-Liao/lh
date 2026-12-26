@@ -211,7 +211,7 @@ pub(in crate::session::turn_loop) async fn session_end(engine: &SessionEngine) {
         children.terminate_all(now).await;
     }
     engine.sandbox.stop().await;
-    if engine.owns_extensions
+    if engine.owns_mcp_manager
         && let Some(mcp_manager) = &engine.mcp_manager
     {
         mcp_manager.close_all().await;
@@ -224,9 +224,6 @@ pub(in crate::session::turn_loop) async fn session_end(engine: &SessionEngine) {
         if scripted.hooks.contains(&HookKind::SessionEnd) {
             let payload = json!({"session_id": engine.session_id});
             dispatch(extension, scripted, "session-end", payload, engine, &cancel).await;
-        }
-        if engine.owns_extensions {
-            scripted.runtime.close().await;
         }
     }
     engine.database.checkpoint_wal_truncate().await;
@@ -254,24 +251,12 @@ async fn dispatch(
         .await
     {
         Ok(value) => Some(value),
-        Err(RuntimeError::Disabled | RuntimeError::Cancelled) => None,
-        Err(RuntimeError::Handler(message)) => {
-            engine.debug_log.record(
-                crate::tools::tasks::current_timestamp(),
-                DebugEventKind::Error {
-                    operation: "extension_hook".to_owned(),
-                    context: Some(format!("{extension_name}:{event}")),
-                    message: message.clone(),
-                },
-            );
-            engine.events.emit(SessionEvent::Diagnostic {
-                source: format!("extension:{extension_name}"),
-                message: format!("{event} failed: {message}"),
-            });
-            None
-        }
+        Err(RuntimeError::Cancelled) => None,
         Err(error) => {
-            let message = error.to_string();
+            let message = match error {
+                RuntimeError::Handler(message) => message,
+                other => other.to_string(),
+            };
             engine.debug_log.record(
                 crate::tools::tasks::current_timestamp(),
                 DebugEventKind::Error {
@@ -284,9 +269,6 @@ async fn dispatch(
                 source: format!("extension:{extension_name}"),
                 message: format!("{event} failed: {message}"),
             });
-            if matches!(error, RuntimeError::Memory | RuntimeError::Crashed) {
-                scripted.runtime.close().await;
-            }
             None
         }
     }

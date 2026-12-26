@@ -316,11 +316,6 @@ impl WorkspaceRuntime {
 
     pub async fn close_extensions(&self) {
         self.mcp_manager.close_all().await;
-        for extension in &self.extensions.extensions {
-            if let Some(scripted) = &extension.scripted {
-                scripted.runtime.close().await;
-            }
-        }
         self.project.database.checkpoint_if_open().await;
         self.user.database.checkpoint_if_open().await;
         self.auth.database.checkpoint_if_open().await;

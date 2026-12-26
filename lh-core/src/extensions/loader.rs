@@ -57,13 +57,34 @@ pub struct LoadedExtension {
 
 pub struct LoadedExtensions {
     pub extensions: Vec<LoadedExtension>,
-    pub errors: Vec<ExtensionError>,
+    pub errors: Arc<Vec<ExtensionError>>,
 }
 
 impl LoadedExtensions {
+    pub(crate) fn for_new_session(&self) -> Self {
+        Self {
+            extensions: with_own_states(&self.extensions),
+            errors: Arc::clone(&self.errors),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.extensions.is_empty()
     }
+}
+
+pub(crate) fn with_own_states(extensions: &[LoadedExtension]) -> Vec<LoadedExtension> {
+    extensions
+        .iter()
+        .cloned()
+        .map(|extension| LoadedExtension {
+            scripted: extension.scripted.map(|scripted| ScriptedExtension {
+                runtime: Arc::new(scripted.runtime.with_own_state()),
+                ..scripted
+            }),
+            ..extension
+        })
+        .collect()
 }
 
 pub(crate) struct LoadRequest<'a> {
@@ -119,7 +140,10 @@ pub(crate) async fn load(request: LoadRequest<'_>) -> LoadedExtensions {
             Err(error) => errors.push(error),
         }
     }
-    LoadedExtensions { extensions, errors }
+    LoadedExtensions {
+        extensions,
+        errors: Arc::new(errors),
+    }
 }
 
 struct LoadOneRequest<'a> {
@@ -275,7 +299,7 @@ async fn load_scripted_extension(
     interrupt: Arc<AtomicBool>,
 ) -> Result<ScriptedExtension, ExtensionError> {
     let chunk_name = format!("@{}", entry_path.display());
-    let (runtime, registrations) = ExtensionRuntime::load_named(
+    let (runtime, registrations) = ExtensionRuntime::load(
         &chunk_name,
         entry_source,
         manifest.kinds.clone(),

@@ -206,8 +206,8 @@ pub(super) async fn open_runner_from_runtime(
         ownership,
         capabilities,
         project_grants: runtime.project_grants().clone(),
-        extensions: Arc::clone(runtime.extensions()),
-        owns_extensions: false,
+        extensions: Arc::new(runtime.extensions().for_new_session()),
+        owns_mcp_manager: false,
         extension_credentials: Some(runtime.credentials().clone()),
         mcp_manager: Some(mcp_manager),
         mcp_active,
@@ -233,7 +233,7 @@ async fn open_runner_with_policy(
         .await
         .map_err(turn_loop::TurnLoopError::Session)?;
     let interrupt = Arc::new(AtomicBool::new(false));
-    let (extensions, owns_extensions, extension_credentials, mcp_manager) =
+    let (extensions, owns_mcp_manager, extension_credentials, mcp_manager) =
         match &capabilities.extensions {
             Some(request) => {
                 let user = open_user_database(&request.home);
@@ -267,7 +267,7 @@ async fn open_runner_with_policy(
             None => (
                 Arc::new(extensions::LoadedExtensions {
                     extensions: Vec::new(),
-                    errors: Vec::new(),
+                    errors: Arc::default(),
                 }),
                 false,
                 None,
@@ -286,7 +286,7 @@ async fn open_runner_with_policy(
         capabilities,
         project_grants: approval::ProjectGrantStore::new(project.database),
         extensions,
-        owns_extensions,
+        owns_mcp_manager,
         extension_credentials,
         mcp_manager,
         mcp_active,
@@ -330,7 +330,7 @@ struct AssembleRunnerRequest<'a> {
     capabilities: turn_loop::SessionCapabilities,
     project_grants: approval::ProjectGrantStore,
     extensions: Arc<extensions::LoadedExtensions>,
-    owns_extensions: bool,
+    owns_mcp_manager: bool,
     extension_credentials: Option<CredentialStore>,
     mcp_manager: Option<Arc<mcp::McpClientManager>>,
     mcp_active: bool,
@@ -350,7 +350,7 @@ async fn assemble_and_reconcile(
         capabilities,
         project_grants,
         extensions,
-        owns_extensions,
+        owns_mcp_manager,
         extension_credentials,
         mcp_manager,
         mcp_active,
@@ -390,7 +390,7 @@ async fn assemble_and_reconcile(
         capabilities,
         project_grants,
         extensions,
-        owns_extensions,
+        owns_mcp_manager,
         extension_credentials,
         mcp_manager: mcp_manager.clone(),
         interrupt_signal: Arc::new(turn_loop::InterruptSignal::new(interrupt)),

@@ -220,7 +220,7 @@ pub(in crate::session::turn_loop) fn register_extension_tools(
             }
         }
     }
-    for error in &extensions.errors {
+    for error in extensions.errors.iter() {
         events.emit(SessionEvent::SystemNotice {
             message: error.to_string(),
         });

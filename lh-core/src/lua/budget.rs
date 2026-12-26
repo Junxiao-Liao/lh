@@ -48,12 +48,6 @@ impl InstructionBudget {
                 .is_some_and(CancellationToken::is_cancelled)
     }
 
-    pub(crate) fn reset(&self) {
-        self.spent.store(0, Ordering::Relaxed);
-        self.exceeded.store(false, Ordering::Relaxed);
-        self.cancelled.store(false, Ordering::Relaxed);
-    }
-
     pub(crate) fn install(&self, lua: &Lua) -> Result<(), LuaError> {
         let budget = self.clone();
         lua.set_global_hook(

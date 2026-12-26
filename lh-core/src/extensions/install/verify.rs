@@ -57,7 +57,7 @@ pub(crate) async fn verify_extension_directory(
     let mut catalog_readers = Vec::new();
     if let Some((entry_path, entry_source)) = entry_info {
         let chunk_name = format!("@{}", entry_path.display());
-        let (_runtime, registrations) = ExtensionRuntime::load_named(
+        let (_runtime, registrations) = ExtensionRuntime::load(
             &chunk_name,
             &entry_source,
             manifest.kinds.clone(),

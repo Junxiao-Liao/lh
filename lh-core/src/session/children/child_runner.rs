@@ -15,7 +15,7 @@ use crate::{
     },
     configuration::{ConfigurationKey, SharedConfiguration},
     entry_tree::{EntryKind, EntryTree, entry_text, payload_partial_assistant},
-    extensions::{LoadedExtension, LoadedExtensions},
+    extensions::{LoadedExtension, LoadedExtensions, with_own_states},
     provider::{ProviderFactory, ThinkingValue, Usage, keys::ThinkingKey},
     session::{
         RequestUsages, Session,
@@ -269,10 +269,10 @@ fn assemble_child_runner(
             capabilities,
             project_grants: assembly.project_grants.clone(),
             extensions: Arc::new(LoadedExtensions {
-                extensions: assembly.extensions.clone(),
-                errors: Vec::new(),
+                extensions: with_own_states(&assembly.extensions),
+                errors: Arc::default(),
             }),
-            owns_extensions: false,
+            owns_mcp_manager: false,
             extension_credentials: None,
             mcp_manager: None,
             interrupt_signal: interrupt,

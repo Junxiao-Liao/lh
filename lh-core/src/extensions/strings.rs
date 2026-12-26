@@ -47,7 +47,6 @@ pub(super) const EFFECT_UNAVAILABLE: &str = "extensions.effect_unavailable";
 pub(super) const EFFECT_DENIED: &str = "extensions.effect_denied";
 pub(super) const EFFECT_FAILED: &str = "extensions.effect_failed";
 
-pub(super) const RUNTIME_DISABLED: &str = "extensions.runtime_disabled";
 pub(super) const RUNTIME_BUDGET: &str = "extensions.runtime_budget";
 pub(super) const RUNTIME_CANCELLED: &str = "extensions.runtime_cancelled";
 pub(super) const RUNTIME_MEMORY: &str = "extensions.runtime_memory";
