@@ -12,7 +12,7 @@ use crate::project_state::{
 pub(crate) struct PathError;
 
 pub(crate) fn resolve(working_directory: &Path, raw: &str) -> Result<PathBuf, PathError> {
-    let raw_path = Path::new(raw);
+    let raw_path = with_home_directory(raw);
     if !raw_path.is_absolute()
         && raw_path
             .components()
@@ -20,12 +20,8 @@ pub(crate) fn resolve(working_directory: &Path, raw: &str) -> Result<PathBuf, Pa
     {
         return Err(PathError);
     }
-    let joined = if raw_path.is_absolute() {
-        raw_path.to_path_buf()
-    } else {
-        working_directory.join(raw_path)
-    };
-    let normalized = strip_windows_verbatim_prefix(&normalize_lexically(&joined));
+    let normalized =
+        strip_windows_verbatim_prefix(&normalize_lexically(&working_directory.join(raw_path)));
     match canonicalize_clean(&normalized) {
         Ok(canonical) => Ok(canonical),
         Err(source) if source.kind() == io::ErrorKind::NotFound => {
@@ -33,6 +29,16 @@ pub(crate) fn resolve(working_directory: &Path, raw: &str) -> Result<PathBuf, Pa
         }
         Err(_) => Err(PathError),
     }
+}
+
+fn with_home_directory(raw: &str) -> PathBuf {
+    raw.strip_prefix('~')
+        .filter(|rest| rest.is_empty() || rest.starts_with(std::path::is_separator))
+        .zip(std::env::home_dir())
+        .map_or_else(
+            || PathBuf::from(raw),
+            |(rest, home)| home.join(rest.trim_start_matches(std::path::is_separator)),
+        )
 }
 
 pub(super) fn canonicalize_or_keep(path: &Path) -> PathBuf {

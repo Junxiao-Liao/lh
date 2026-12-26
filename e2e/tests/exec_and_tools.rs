@@ -17,6 +17,8 @@ mod image_read;
 mod long_files;
 #[path = "exec_and_tools/memory.rs"]
 mod memory;
+#[path = "exec_and_tools/project_limits.rs"]
+mod project_limits;
 #[path = "exec_and_tools/protocols.rs"]
 mod protocols;
 #[path = "exec_and_tools/provider_replies.rs"]
@@ -41,6 +43,15 @@ pub(crate) struct ToolRun {
 }
 
 pub(crate) fn run_tool_calls(fixture: &TestFixture, calls: Vec<(&str, &str, Value)>) -> ToolRun {
+    let run = run_tool_calls_of_any_outcome(fixture, calls);
+    assert!(run.output.status.success(), "{:?}", run.output);
+    run
+}
+
+pub(crate) fn run_tool_calls_of_any_outcome(
+    fixture: &TestFixture,
+    calls: Vec<(&str, &str, Value)>,
+) -> ToolRun {
     fixture.suppress_official_extensions();
     let mut turns = calls
         .into_iter()
@@ -57,7 +68,8 @@ pub(crate) fn run_tool_calls(fixture: &TestFixture, calls: Vec<(&str, &str, Valu
     let server = MockLlmServer::start(turns, "ALLOW");
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model_blocking("mock/m1");
-    let output = fixture.run_exec(&[
+    let output = fixture.run_lh(&[
+        "exec",
         "--json",
         "--allow-mutations",
         "exercise the requested tools",
