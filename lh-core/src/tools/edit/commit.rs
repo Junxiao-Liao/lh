@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use rust_i18n::t;
 
 use crate::{
@@ -14,7 +12,7 @@ use crate::{
             prepare::{Payload, Prepared},
             strings::{EDIT_STALE, EDIT_STALE_DELETED},
         },
-        files,
+        files::{self, LineCoverage},
         results::{
             DEFAULT_OUTPUT_LIMITS, FileWrite, OutputFileId, ToolResult, bound_head, save_spool,
         },
@@ -113,7 +111,7 @@ impl EditTool {
             _ => file.revision.clone(),
         };
         if committed {
-            self.after_write(file, mode);
+            self.after_write(file, mode, &new_revision);
             diff.push_str(&file.diff());
         }
         FileWrite {
@@ -150,27 +148,28 @@ impl EditTool {
         }
     }
 
-    fn after_write(&self, file: &Prepared, mode: EditMode) {
-        self.full_reads.forget(&file.target.resolved);
+    fn after_write(&self, file: &Prepared, mode: EditMode, new_revision: &str) {
+        self.read_coverage.forget(&file.target.resolved);
         if mode == EditMode::Hashline {
             let carried = self
                 .snapshots
                 .head(&file.target.resolved)
                 .and_then(|snapshot| snapshot.seen)
                 .map(|seen| {
-                    let mut carried = BTreeSet::new();
+                    let mut carried = LineCoverage::default();
                     for run in files::line_runs(&file.original.text, &file.new_text) {
                         for offset in 0..run.len {
                             let old_line = (run.old_start + offset) as u64 + 1;
-                            if seen.contains(&old_line) {
-                                carried.insert((run.new_start + offset) as u64 + 1);
+                            if seen.contains(old_line) {
+                                let new_line = (run.new_start + offset) as u64 + 1;
+                                carried.add(new_line, new_line);
                             }
                         }
                     }
                     carried
                 });
             self.snapshots
-                .record_write(&file.target.resolved, &file.new_text, carried);
+                .record_write(&file.target.resolved, new_revision, carried);
         } else {
             self.snapshots.invalidate(&file.target.resolved);
         }

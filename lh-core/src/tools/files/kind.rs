@@ -7,24 +7,11 @@ pub(crate) enum ImageFormat {
     Bmp,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FileKind {
-    Text,
-    Image(ImageFormat),
-    Binary,
+pub(crate) fn is_editable_text(bytes: &[u8]) -> bool {
+    image_format(bytes).is_none() && !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok()
 }
 
-pub(crate) fn sniff(bytes: &[u8]) -> FileKind {
-    if let Some(format) = image_format(bytes) {
-        return FileKind::Image(format);
-    }
-    if bytes.contains(&0) || std::str::from_utf8(bytes).is_err() {
-        return FileKind::Binary;
-    }
-    FileKind::Text
-}
-
-fn image_format(bytes: &[u8]) -> Option<ImageFormat> {
+pub(super) fn image_format(bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         return Some(ImageFormat::Png);
     }
@@ -37,7 +24,7 @@ fn image_format(bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice()) {
         return Some(ImageFormat::WebP);
     }
-    if bytes.starts_with(b"BM") {
+    if bytes.starts_with(b"BM") && bytes.get(6..10) == Some([0; 4].as_slice()) {
         return Some(ImageFormat::Bmp);
     }
     None

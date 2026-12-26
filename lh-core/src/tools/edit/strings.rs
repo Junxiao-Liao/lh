@@ -78,6 +78,5 @@ pub(super) const HASHLINE_ANCHOR_EXPECTED: &str = "tools.edit.hashline.anchor_ex
 pub(super) const HASHLINE_PUT_WITHOUT_COLON: &str = "tools.edit.hashline.put_without_colon";
 pub(super) const HASHLINE_OPERATION_EXPECTED: &str = "tools.edit.hashline.operation_expected";
 pub(super) const HASHLINE_RANGE_INVERTED: &str = "tools.edit.hashline.range_inverted";
-pub(super) const HASHLINE_RANGE_TOO_LONG: &str = "tools.edit.hashline.range_too_long";
 pub(super) const HASHLINE_LINE_NUMBER_EXPECTED: &str = "tools.edit.hashline.line_number_expected";
 pub(super) const HASHLINE_LINE_NUMBER_TOO_LARGE: &str = "tools.edit.hashline.line_number_too_large";

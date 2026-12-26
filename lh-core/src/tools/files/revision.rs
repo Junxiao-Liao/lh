@@ -1,10 +1,24 @@
 use sha2::{Digest, Sha256};
 
-pub(crate) fn revision(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut text = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        text.push_str(&format!("{byte:02x}"));
+#[derive(Default)]
+pub(super) struct RevisionHasher(Sha256);
+
+impl RevisionHasher {
+    pub(super) fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
     }
-    text
+
+    pub(super) fn finish(self) -> String {
+        self.0
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+}
+
+pub(crate) fn revision(bytes: &[u8]) -> String {
+    let mut hasher = RevisionHasher::default();
+    hasher.update(bytes);
+    hasher.finish()
 }

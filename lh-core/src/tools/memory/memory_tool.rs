@@ -11,8 +11,8 @@ use crate::{
     provider::ToolCall,
     tools::{
         Action, Decision, MemoryWriteAction, MemoryWriteKind, Tool, ToolCallContext,
-        files::revision,
-        read::{range, strings::READ_OFFSET_BEYOND_EOF},
+        files::{LineRange, revision, serve_lines},
+        read::strings::READ_OFFSET_BEYOND_EOF,
         results::{
             DEFAULT_OUTPUT_LIMITS, OutputFileId, OutputFileReference, ServedFile, ToolResult,
             save_spool,
@@ -296,16 +296,24 @@ impl MemoryTool {
             Ok(entry) => entry,
             Err(error) => return read_failure(call, path, &error),
         };
-        let served = match range::serve(&entry.body, offset, limit, &DEFAULT_OUTPUT_LIMITS) {
-            Ok(served) => served,
-            Err(range::RangeError::OffsetBeyondEof { offset, total }) => {
-                return memory_result::rejected(
-                    call,
-                    path.to_owned(),
-                    t!(READ_OFFSET_BEYOND_EOF, offset = offset, total = total).to_string(),
-                );
-            }
+        let range = LineRange {
+            first: offset.unwrap_or(1),
+            count: limit,
+            limits: DEFAULT_OUTPUT_LIMITS,
         };
+        let served = serve_lines(&entry.body, range);
+        if served.first_line > served.total_lines {
+            return memory_result::rejected(
+                call,
+                path.to_owned(),
+                t!(
+                    READ_OFFSET_BEYOND_EOF,
+                    offset = served.first_line,
+                    total = served.total_lines
+                )
+                .to_string(),
+            );
+        }
         let header = format!(
             "title: {}\ntype: {}\nhook: {}\ncreated: {}\nupdated: {}\nsource: {}\n\n",
             entry.title,

@@ -2,8 +2,8 @@ use rust_i18n::t;
 
 use super::{
     strings::{
-        CONTINUE_OFFSET, FOOTER, FULL_OUTPUT, HEADER, HEADER_STATUS, OMISSION_BYTES,
-        OMISSION_LINES, OUTPUT_UNAVAILABLE, PARTIAL_LINE, SERVED_RANGE,
+        CONTINUE_OFFSET, FOOTER, FULL_OUTPUT, HEADER, HEADER_STATUS, LINE_BEGINNING,
+        OMISSION_BYTES, OMISSION_LINES, OUTPUT_UNAVAILABLE, PARTIAL_LINE, SERVED_RANGE,
     },
     tool_result::{ReachedLimit, ToolResult},
     tool_result_status::status_clauses,
@@ -61,6 +61,13 @@ fn footer(result: &ToolResult) -> Option<String> {
             )
             .to_string(),
         );
+        if let Some(omission) = &result.omission
+            && omission.first_line_partial
+        {
+            let line = served.first_line;
+            sentences
+                .push(t!(LINE_BEGINNING, line = line, bytes = omission.omitted_bytes).to_string());
+        }
         if served.last_line < served.total_lines {
             sentences.push(t!(CONTINUE_OFFSET, offset = served.last_line + 1).to_string());
         }
@@ -69,11 +76,9 @@ fn footer(result: &ToolResult) -> Option<String> {
             ReachedLimit::Lines => t!(OMISSION_LINES, count = omission.omitted_lines).to_string(),
             ReachedLimit::Bytes => t!(OMISSION_BYTES, count = omission.omitted_bytes).to_string(),
         });
-    }
-    if let Some(omission) = &result.omission
-        && omission.first_line_partial
-    {
-        sentences.push(t!(PARTIAL_LINE).to_string());
+        if omission.first_line_partial {
+            sentences.push(t!(PARTIAL_LINE).to_string());
+        }
     }
     if result.output_unavailable {
         sentences.push(t!(OUTPUT_UNAVAILABLE).to_string());

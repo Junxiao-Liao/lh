@@ -15,15 +15,17 @@ use crate::{
             EditMode, EditModeKey,
             hashline::{self, EditSnapshots},
         },
-        files::{self, FileAccess, FileKind, FileStat, FullReads},
+        files::{
+            FileAccess, FileStat, ImageFormat, LineRange, MAX_IMAGE_BYTES, ReadCoverage,
+            ReadFailure, ScannedFile, ScannedText, TextEncoding, revision,
+        },
         read::{
-            image,
-            range::{self, RangeError},
-            read_arguments, read_result,
+            image, read_arguments, read_result,
             strings::{
                 READ_BINARY_RECORD, READ_BROKEN_SYMLINK, READ_DIRECTORY, READ_EMPTY_FILE,
                 READ_EMPTY_FILE_PAST_OFFSET, READ_IMAGE_FAILED, READ_IMAGE_RECORD, READ_NOT_FOUND,
-                READ_OFFSET_BEYOND_EOF, READ_PERMISSION_DENIED, READ_SPECIAL_FILE,
+                READ_OFFSET_BEYOND_EOF, READ_PERMISSION_DENIED, READ_REPLACED_BYTES,
+                READ_SPECIAL_FILE, READ_UTF16,
             },
         },
         results::{DEFAULT_OUTPUT_LIMITS, ImageRecord, OutputFileId, ServedFile, ToolResult},
@@ -34,7 +36,7 @@ pub(crate) struct ReadTool {
     workspace_root: PathBuf,
     session_id: String,
     configuration: SharedConfiguration,
-    full_reads: FullReads,
+    read_coverage: ReadCoverage,
     snapshots: EditSnapshots,
     file_access: Arc<dyn FileAccess>,
 }
@@ -44,7 +46,7 @@ impl ReadTool {
         workspace_root: &Path,
         session_id: &str,
         configuration: SharedConfiguration,
-        full_reads: FullReads,
+        read_coverage: ReadCoverage,
         snapshots: EditSnapshots,
         file_access: Arc<dyn FileAccess>,
     ) -> Self {
@@ -52,7 +54,7 @@ impl ReadTool {
             workspace_root: workspace_root.to_path_buf(),
             session_id: session_id.to_owned(),
             configuration,
-            full_reads,
+            read_coverage,
             snapshots,
             file_access,
         }
@@ -130,49 +132,31 @@ impl ReadTool {
         if let Decision::Denied { reason } = decision {
             return read_result::rejected(call, display, reason);
         }
-        let bytes = match self.load(call, &resolved).await {
-            Ok(bytes) => bytes,
-            Err(result) => return *result,
+        if let Some(result) = self.refusal(call, &resolved).await {
+            return *result;
+        }
+        let range = LineRange {
+            first: arguments.offset.unwrap_or(1),
+            count: arguments.limit,
+            limits: DEFAULT_OUTPUT_LIMITS,
         };
-        let revision = files::revision(&bytes);
-        match files::sniff(&bytes) {
-            FileKind::Image(format) => {
-                self.serve_image(
-                    call,
-                    context,
-                    ImagePayload {
-                        display: &display,
-                        bytes: &bytes,
-                        format,
-                        revision: &revision,
-                    },
-                )
-                .await
+        match self.file_access.scan(&resolved, range).await {
+            Ok(ScannedFile::Image(format)) => {
+                self.serve_image(call, context, &resolved, format).await
             }
-            FileKind::Binary => read_result::record(
+            Ok(ScannedFile::Binary { revision, bytes }) => read_result::record(
                 call,
                 display.clone(),
                 t!(
                     READ_BINARY_RECORD,
                     path = display.as_str(),
-                    bytes = bytes.len(),
+                    bytes = bytes,
                     revision = revision.as_str()
                 )
                 .to_string(),
             ),
-            FileKind::Text => {
-                self.serve_text(
-                    call,
-                    context,
-                    TextPayload {
-                        resolved: &resolved,
-                        bytes: &bytes,
-                        revision: &revision,
-                        arguments: &arguments,
-                    },
-                )
-                .await
-            }
+            Ok(ScannedFile::Text(text)) => self.serve_text(call, &resolved, text),
+            Err(failure) => read_failure(call, display, &failure),
         }
     }
 }
@@ -185,12 +169,12 @@ impl ReadTool {
         )
     }
 
-    async fn load(&self, call: &ToolCall, resolved: &Path) -> Result<Vec<u8>, Box<ToolResult>> {
+    async fn refusal(&self, call: &ToolCall, resolved: &Path) -> Option<Box<ToolResult>> {
         let display = self.display(resolved);
         let stat = match self.file_access.stat(resolved).await {
             Ok(stat) => stat,
             Err(message) => {
-                return Err(Box::new(read_result::failed(call, display, message)));
+                return Some(Box::new(read_result::failed(call, display, message)));
             }
         };
         let rejection = match &stat {
@@ -214,41 +198,26 @@ impl ReadTool {
                 .to_string(),
             ),
             FileStat::PermissionDenied => {
-                return Err(Box::new(read_result::failed(
-                    call,
-                    display.clone(),
-                    t!(READ_PERMISSION_DENIED, path = display.as_str()).to_string(),
-                )));
+                return Some(Box::new(permission_denied(call, display)));
             }
         };
-        if let Some(message) = rejection {
-            return Err(Box::new(read_result::rejected(call, display, message)));
-        }
-        match self.file_access.read_bytes(resolved).await {
-            Ok(bytes) => Ok(bytes),
-            Err(failure) => {
-                let message = match &failure {
-                    files::ReadFailure::Io(source)
-                        if source.kind() == std::io::ErrorKind::PermissionDenied =>
-                    {
-                        t!(READ_PERMISSION_DENIED, path = display.as_str()).to_string()
-                    }
-                    _ => failure.message(),
-                };
-                Err(Box::new(read_result::failed(call, display, message)))
-            }
-        }
+        rejection.map(|message| Box::new(read_result::rejected(call, display, message)))
     }
 
     async fn serve_image(
         &self,
         call: &ToolCall,
         context: &ToolCallContext<'_>,
-        payload: ImagePayload<'_>,
+        resolved: &Path,
+        format: ImageFormat,
     ) -> ToolResult {
-        let owned = payload.bytes.to_vec();
-        let format = payload.format;
-        let prepared = tokio::task::spawn_blocking(move || image::prepare(&owned, format))
+        let display = self.display(resolved);
+        let bytes = match self.file_access.read_bytes(resolved, MAX_IMAGE_BYTES).await {
+            Ok(bytes) => bytes,
+            Err(failure) => return read_failure(call, display, &failure),
+        };
+        let revision = revision(&bytes);
+        let prepared = tokio::task::spawn_blocking(move || image::prepare(&bytes, format))
             .await
             .map_err(|_| t!(super::super::strings::TASK_FAILED).to_string());
         let prepared = match prepared {
@@ -256,19 +225,19 @@ impl ReadTool {
             Ok(Err(detail)) | Err(detail) => {
                 return read_result::failed(
                     call,
-                    payload.display.to_owned(),
+                    display,
                     t!(READ_IMAGE_FAILED, detail = detail.as_str()).to_string(),
                 );
             }
         };
         let message = t!(
             READ_IMAGE_RECORD,
-            path = payload.display,
+            path = display.as_str(),
             mime = prepared.mime.as_str(),
             width = prepared.width,
             height = prepared.height,
             bytes = prepared.bytes.len(),
-            revision = payload.revision
+            revision = revision.as_str()
         )
         .to_string();
         let extension = if prepared.mime == "image/jpeg" {
@@ -277,10 +246,10 @@ impl ReadTool {
             "png"
         };
         let (output_file, output_unavailable) =
-            self.spool(context, extension, &prepared.bytes).await;
+            self.save_image(context, extension, &prepared.bytes).await;
         read_result::image(
             call,
-            payload.display.to_owned(),
+            display,
             message,
             ImageRecord {
                 mime: prepared.mime,
@@ -292,100 +261,58 @@ impl ReadTool {
         )
     }
 
-    async fn serve_text(
-        &self,
-        call: &ToolCall,
-        context: &ToolCallContext<'_>,
-        payload: TextPayload<'_>,
-    ) -> ToolResult {
-        let display = self.display(payload.resolved);
-        let display = display.as_str();
-        let Some(file_text) = files::normalize(payload.bytes) else {
-            return read_result::record(
-                call,
-                display.to_owned(),
-                t!(
-                    READ_BINARY_RECORD,
-                    path = display,
-                    bytes = payload.bytes.len(),
-                    revision = payload.revision
-                )
-                .to_string(),
-            );
-        };
-        if file_text.text.is_empty() {
-            let offset = payload.arguments.offset.unwrap_or(1);
-            if offset > 1 {
-                return read_result::rejected(
-                    call,
-                    display.to_owned(),
-                    t!(READ_EMPTY_FILE_PAST_OFFSET, path = display, offset = offset).to_string(),
-                );
-            }
-            self.full_reads.record(payload.resolved, payload.revision);
-            return read_result::record(
-                call,
-                display.to_owned(),
-                t!(READ_EMPTY_FILE, path = display, revision = payload.revision).to_string(),
-            );
+    fn serve_text(&self, call: &ToolCall, resolved: &Path, file: ScannedText) -> ToolResult {
+        let display = self.display(resolved);
+        let ScannedText {
+            revision, served, ..
+        } = &file;
+        let total = served.total_lines;
+        if served.first_line > total.max(1) {
+            let offset = served.first_line;
+            let message = if total == 0 {
+                t!(READ_EMPTY_FILE_PAST_OFFSET, path = display, offset = offset)
+            } else {
+                t!(READ_OFFSET_BEYOND_EOF, offset = offset, total = total)
+            };
+            return read_result::rejected(call, display, message.to_string());
         }
-        let served = match range::serve(
-            &file_text.text,
-            payload.arguments.offset,
-            payload.arguments.limit,
-            &DEFAULT_OUTPUT_LIMITS,
-        ) {
-            Ok(served) => served,
-            Err(RangeError::OffsetBeyondEof { offset, total }) => {
-                return read_result::rejected(
-                    call,
-                    display.to_owned(),
-                    t!(READ_OFFSET_BEYOND_EOF, offset = offset, total = total).to_string(),
-                );
-            }
-        };
+        if total == 0 {
+            self.read_coverage.record_whole(resolved, revision);
+            let message = t!(READ_EMPTY_FILE, path = display, revision = revision).to_string();
+            return read_result::record(call, display, message);
+        }
+        if !served.ends_inside_a_line() {
+            let lines = (served.first_line, served.last_line);
+            self.read_coverage
+                .record_lines(resolved, revision, lines, total);
+        }
         let hashline_mode = EditModeKey::resolve(&self.configuration.get()) == EditMode::Hashline;
-        let output_text = if hashline_mode {
-            let tag = hashline::tag(&file_text.text);
-            let all = files::lines(&file_text.text);
-            let from = (served.first_line - 1) as usize;
-            let to = served.last_line as usize;
-            let displayed = all.get(from..to.min(all.len())).unwrap_or_default();
-            let (text, seen) = hashline::format_body(display, &tag, displayed, served.first_line);
-            self.snapshots
-                .record_read(payload.resolved, &file_text.text, seen);
-            text
+        let body = if hashline_mode {
+            let shown = hashline::format_body(&display, &hashline::tag(revision), served);
+            self.snapshots.record_read(resolved, revision, &shown.whole);
+            shown.text
         } else {
             served.text.clone()
         };
-        if served.whole_file {
-            self.full_reads.record(payload.resolved, payload.revision);
-        }
-        let (output_file, output_unavailable) = if served.omission.is_some() {
-            self.spool(context, "txt", payload.bytes).await
-        } else {
-            (None, false)
+        let text = match encoding_note(&file) {
+            Some(note) => format!("{}\n\n{note}", body.trim_end_matches('\n')),
+            None => body,
         };
         read_result::body(
             call,
-            read_result::ReadBody {
-                operation: display.to_owned(),
-                text: output_text,
-                served: ServedFile {
-                    path: display.to_owned(),
-                    revision: payload.revision.to_owned(),
-                    first_line: served.first_line,
-                    last_line: served.last_line,
-                    total_lines: served.total_lines,
-                },
-                omission: served.omission,
-                output_file,
-                output_unavailable,
+            text,
+            ServedFile {
+                path: display,
+                revision: file.revision,
+                first_line: file.served.first_line,
+                last_line: file.served.last_line,
+                total_lines: total,
             },
+            file.served.omission,
         )
     }
 
-    async fn spool(
+    async fn save_image(
         &self,
         context: &ToolCallContext<'_>,
         extension: &str,
@@ -414,16 +341,28 @@ impl ReadTool {
     }
 }
 
-struct ImagePayload<'a> {
-    display: &'a str,
-    bytes: &'a [u8],
-    format: files::ImageFormat,
-    revision: &'a str,
+fn encoding_note(file: &ScannedText) -> Option<String> {
+    match file.encoding {
+        TextEncoding::Utf8 if file.replaced_bytes == 0 => None,
+        TextEncoding::Utf8 => {
+            Some(t!(READ_REPLACED_BYTES, count = file.replaced_bytes).to_string())
+        }
+        TextEncoding::Utf16LittleEndian | TextEncoding::Utf16BigEndian => {
+            Some(t!(READ_UTF16).to_string())
+        }
+    }
 }
 
-struct TextPayload<'a> {
-    resolved: &'a Path,
-    bytes: &'a [u8],
-    revision: &'a str,
-    arguments: &'a read_arguments::ReadArguments,
+fn permission_denied(call: &ToolCall, display: String) -> ToolResult {
+    let message = t!(READ_PERMISSION_DENIED, path = display).to_string();
+    read_result::failed(call, display, message)
+}
+
+fn read_failure(call: &ToolCall, display: String, failure: &ReadFailure) -> ToolResult {
+    match failure {
+        ReadFailure::Io(source) if source.kind() == std::io::ErrorKind::PermissionDenied => {
+            permission_denied(call, display)
+        }
+        _ => read_result::failed(call, display, failure.message()),
+    }
 }

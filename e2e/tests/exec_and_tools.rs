@@ -13,6 +13,8 @@ mod exec;
 mod full_output_path;
 #[path = "exec_and_tools/image_read.rs"]
 mod image_read;
+#[path = "exec_and_tools/long_files.rs"]
+mod long_files;
 #[path = "exec_and_tools/memory.rs"]
 mod memory;
 #[path = "exec_and_tools/protocols.rs"]

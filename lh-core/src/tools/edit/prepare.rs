@@ -142,7 +142,7 @@ impl EditTool {
         context: &ToolCallContext<'_>,
     ) -> Result<Prepared, Box<ToolResult>> {
         let (original, revision) = self.load_text_target(call, &target).await?;
-        let whole_read = self.full_reads.revision(&target.resolved) == Some(revision.clone());
+        let whole_read = self.read_coverage.is_whole(&target.resolved, &revision);
         let mut delete = false;
         let new_text = match &target.payload {
             Payload::Exact(replacements) => {
@@ -178,7 +178,9 @@ impl EditTool {
                     })?
                 }
             }
-            Payload::Hashline(section) => self.apply_hashline(call, &target, &original, section)?,
+            Payload::Hashline(section) => {
+                self.apply_hashline(call, &target, (&original, &revision), section)?
+            }
         };
         Ok(Prepared {
             target,
@@ -219,14 +221,10 @@ impl EditTool {
                 ));
             }
         };
-        if !matches!(files::sniff(&bytes), files::FileKind::Text) {
-            return Err(self.rejection(
-                call,
-                target,
-                t!(BINARY_TARGET, path = target.display.as_str()).to_string(),
-            ));
-        }
-        let Some(original) = files::normalize(&bytes) else {
+        let original = files::is_editable_text(&bytes)
+            .then(|| files::normalize(&bytes))
+            .flatten();
+        let Some(original) = original else {
             return Err(self.rejection(
                 call,
                 target,
@@ -241,28 +239,21 @@ impl EditTool {
         &self,
         call: &ToolCall,
         target: &Target,
-        original: &FileText,
+        (original, revision): (&FileText, &str),
         section: &hashline::Section,
     ) -> Result<String, Box<ToolResult>> {
-        let live_tag = hashline::tag(&original.text);
         let snapshot = self.snapshots.head(&target.resolved);
         hashline::check(
             &target.display,
             snapshot.as_ref(),
             section,
             &original.text,
-            &live_tag,
+            revision,
         )
         .map_err(|failure| {
-            if let hashline::GuardFailure::Unseen { context, .. } = &failure
-                && let Some(snapshot) = &snapshot
-            {
-                let revealed: Vec<u64> = context
-                    .lines()
-                    .filter_map(|row| row.split(':').next()?.parse().ok())
-                    .collect();
+            if let hashline::GuardFailure::Unseen { context, .. } = &failure {
                 self.snapshots
-                    .record_seen(&target.resolved, &snapshot.tag, &revealed);
+                    .record_read(&target.resolved, revision, &context.whole);
             }
             self.rejection(call, target, hashline::guard_message(&failure))
         })?;

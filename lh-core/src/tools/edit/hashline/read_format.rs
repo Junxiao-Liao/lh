@@ -1,60 +1,63 @@
-use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
-pub(super) const MAX_COLUMN_BYTES: usize = 512;
+use crate::tools::files::{LineCoverage, ServedLines, lines};
+
+const CONTEXT_LINE_BYTES: usize = 512;
 const CONTEXT_RADIUS: u64 = 3;
-const CONTEXT_CAP: usize = 40;
+const CONTEXT_LINES: usize = 40;
+const CUT_MARK: &str = "…";
 
-pub(crate) fn format_body(
-    path: &str,
-    tag: &str,
-    lines: &[&str],
-    first_line: u64,
-) -> (String, BTreeSet<u64>) {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ShownLines {
+    pub text: String,
+    pub whole: LineCoverage,
+}
+
+pub(crate) fn format_body(path: &str, tag: &str, served: &ServedLines) -> ShownLines {
     let mut text = format!("[{path}#{tag}]\n");
-    let mut seen = BTreeSet::new();
-    for (index, line) in lines.iter().enumerate() {
-        let number = first_line + index as u64;
-        if line.len() > MAX_COLUMN_BYTES {
-            let cut = cut_at_char_boundary(line, MAX_COLUMN_BYTES);
-            text.push_str(&format!("{number}:{cut}...\n"));
+    for (number, line) in (served.first_line..).zip(lines(&served.text)) {
+        let mark = if served.ends_inside_a_line() {
+            CUT_MARK
         } else {
-            text.push_str(&format!("{number}:{line}\n"));
-            seen.insert(number);
-        }
+            ""
+        };
+        let _ = writeln!(text, "{number}:{line}{mark}");
     }
-    (text, seen)
+    let mut whole = LineCoverage::default();
+    if !served.ends_inside_a_line() {
+        whole.add(served.first_line, served.last_line);
+    }
+    ShownLines { text, whole }
 }
 
-pub(super) fn format_context(lines: &[&str], anchors: &[u64]) -> String {
-    let mut numbers: Vec<u64> = Vec::new();
+pub(super) fn format_context(lines: &[&str], anchors: &[u64]) -> ShownLines {
+    let mut wanted = LineCoverage::default();
     for anchor in anchors {
-        let start = anchor.saturating_sub(CONTEXT_RADIUS).max(1);
-        let end = (anchor + CONTEXT_RADIUS).min(lines.len() as u64);
-        for number in start..=end {
-            if !numbers.contains(&number) {
-                numbers.push(number);
-            }
-        }
+        wanted.add(
+            anchor.saturating_sub(CONTEXT_RADIUS).max(1),
+            anchor
+                .saturating_add(CONTEXT_RADIUS)
+                .min(lines.len() as u64),
+        );
     }
-    numbers.sort_unstable();
-    numbers.truncate(CONTEXT_CAP);
+    let mut rows = (1..)
+        .zip(lines)
+        .filter(|(number, _)| wanted.contains(*number));
     let mut text = String::new();
-    for number in numbers {
-        if let Some(line) = lines.get((number - 1) as usize) {
-            let cut = cut_at_char_boundary(line, MAX_COLUMN_BYTES);
-            text.push_str(&format!("{number}:{cut}\n"));
+    let mut whole = LineCoverage::default();
+    for (number, line) in rows.by_ref().take(CONTEXT_LINES) {
+        if line.len() <= CONTEXT_LINE_BYTES {
+            whole.add(number, number);
+            let _ = writeln!(text, "{number}:{line}");
+        } else {
+            let start = line
+                .get(..line.floor_char_boundary(CONTEXT_LINE_BYTES))
+                .unwrap_or_default();
+            let _ = writeln!(text, "{number}:{start}{CUT_MARK}");
         }
     }
-    text
-}
-
-fn cut_at_char_boundary(line: &str, limit: usize) -> &str {
-    if line.len() <= limit {
-        return line;
+    if rows.next().is_some() {
+        let _ = writeln!(text, "{CUT_MARK}");
     }
-    let mut end = limit;
-    while end > 0 && !line.is_char_boundary(end) {
-        end -= 1;
-    }
-    &line[..end]
+    ShownLines { text, whole }
 }

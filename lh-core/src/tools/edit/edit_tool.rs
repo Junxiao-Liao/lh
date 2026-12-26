@@ -15,7 +15,9 @@ use crate::{
             mode::{EditMode, EditModeKey},
             schema,
         },
-        files::{FileAccess, FullReads, PathWriteLocks, ReadFailure, WriteApproval},
+        files::{
+            FileAccess, MAX_FILE_BYTES, PathWriteLocks, ReadCoverage, ReadFailure, WriteApproval,
+        },
         results::ToolResult,
     },
 };
@@ -24,7 +26,7 @@ pub(crate) struct EditTool {
     pub(super) workspace_root: PathBuf,
     pub(super) session_id: String,
     pub(super) configuration: SharedConfiguration,
-    pub(super) full_reads: FullReads,
+    pub(super) read_coverage: ReadCoverage,
     pub(super) write_locks: PathWriteLocks,
     pub(super) snapshots: EditSnapshots,
     pub(super) apply_provider: Arc<dyn Provider>,
@@ -38,7 +40,7 @@ pub(crate) struct EditToolSpec<'a> {
     pub workspace_root: &'a Path,
     pub session_id: &'a str,
     pub configuration: SharedConfiguration,
-    pub full_reads: FullReads,
+    pub read_coverage: ReadCoverage,
     pub write_locks: PathWriteLocks,
     pub snapshots: EditSnapshots,
     pub apply_provider: Arc<dyn Provider>,
@@ -52,7 +54,7 @@ impl EditTool {
             workspace_root: spec.workspace_root.to_path_buf(),
             session_id: spec.session_id.to_owned(),
             configuration: spec.configuration,
-            full_reads: spec.full_reads,
+            read_coverage: spec.read_coverage,
             write_locks: spec.write_locks,
             snapshots: spec.snapshots,
             apply_provider: spec.apply_provider,
@@ -123,7 +125,7 @@ impl EditTool {
     }
 
     pub(super) async fn read_existing(&self, path: &Path) -> Result<Option<Vec<u8>>, String> {
-        match self.file_access.read_bytes(path).await {
+        match self.file_access.read_bytes(path, MAX_FILE_BYTES).await {
             Ok(bytes) => Ok(Some(bytes)),
             Err(ReadFailure::Io(source)) if source.kind() == std::io::ErrorKind::NotFound => {
                 Ok(None)

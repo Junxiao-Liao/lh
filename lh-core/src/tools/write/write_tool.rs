@@ -15,7 +15,8 @@ use crate::{
             hashline::EditSnapshots, rejected as file_write_rejected,
         },
         files::{
-            self, FileAccess, FullReads, PathWriteLocks, PreparedWrite, ReadFailure, WriteApproval,
+            self, FileAccess, MAX_FILE_BYTES, PathWriteLocks, PreparedWrite, ReadCoverage,
+            ReadFailure, WriteApproval,
         },
         results::{DEFAULT_OUTPUT_LIMITS, FileWrite, OutputFileId, ToolResult, bound_head},
         strings::{BINARY_TARGET, PATH_FAILED, WHOLE_FILE_UNREAD, WRITE_FAILED},
@@ -26,7 +27,7 @@ use crate::{
 pub(crate) struct WriteTool {
     workspace_root: PathBuf,
     session_id: String,
-    full_reads: FullReads,
+    read_coverage: ReadCoverage,
     write_locks: PathWriteLocks,
     snapshots: EditSnapshots,
     file_access: Arc<dyn FileAccess>,
@@ -36,7 +37,7 @@ impl WriteTool {
     pub(crate) fn new(
         workspace_root: &Path,
         session_id: &str,
-        full_reads: FullReads,
+        read_coverage: ReadCoverage,
         write_locks: PathWriteLocks,
         snapshots: EditSnapshots,
         file_access: Arc<dyn FileAccess>,
@@ -44,7 +45,7 @@ impl WriteTool {
         Self {
             workspace_root: workspace_root.to_path_buf(),
             session_id: session_id.to_owned(),
-            full_reads,
+            read_coverage,
             write_locks,
             snapshots,
             file_access,
@@ -176,18 +177,18 @@ impl WriteTool {
         let Some(bytes) = &existing else {
             return Ok((None, String::new()));
         };
-        let original_text = match files::sniff(bytes) {
-            files::FileKind::Text => String::from_utf8_lossy(bytes).into_owned(),
-            _ => {
-                return Err(Box::new(file_write_rejected(
-                    call,
-                    display.to_owned(),
-                    t!(BINARY_TARGET, path = display).to_string(),
-                )));
-            }
-        };
-        let revision = files::revision(bytes);
-        if self.full_reads.revision(resolved) != Some(revision) {
+        if !files::is_editable_text(bytes) {
+            return Err(Box::new(file_write_rejected(
+                call,
+                display.to_owned(),
+                t!(BINARY_TARGET, path = display).to_string(),
+            )));
+        }
+        let original_text = String::from_utf8_lossy(bytes).into_owned();
+        if !self
+            .read_coverage
+            .is_whole(resolved, &files::revision(bytes))
+        {
             return Err(Box::new(file_write_rejected(
                 call,
                 display.to_owned(),
@@ -241,11 +242,10 @@ impl WriteTool {
         original_text: &str,
         new_revision: String,
     ) -> ToolResult {
-        self.full_reads.record(target.resolved, &new_revision);
-        let normalized = files::normalize(target.content.as_bytes())
-            .map_or_else(|| target.content.to_owned(), |file| file.text);
+        self.read_coverage
+            .record_whole(target.resolved, &new_revision);
         self.snapshots
-            .record_write(target.resolved, &normalized, None);
+            .record_write(target.resolved, &new_revision, None);
         let diff = files::unified_diff(target.display, original_text, target.content);
         let bounded = bound_head(&diff, &DEFAULT_OUTPUT_LIMITS);
         let (output_file, output_unavailable) = if bounded.omission.is_some() {
@@ -307,7 +307,7 @@ struct WriteTarget<'a> {
 
 impl WriteTool {
     async fn load(&self, resolved: &Path) -> Result<Option<Vec<u8>>, String> {
-        match self.file_access.read_bytes(resolved).await {
+        match self.file_access.read_bytes(resolved, MAX_FILE_BYTES).await {
             Ok(bytes) => Ok(Some(bytes)),
             Err(ReadFailure::Io(source)) if source.kind() == std::io::ErrorKind::NotFound => {
                 Ok(None)

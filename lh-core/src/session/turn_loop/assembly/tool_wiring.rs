@@ -18,8 +18,8 @@ use crate::{
     skills::discover as discover_skills,
     store::SessionDatabase,
     tools::{
-        AskTool, BashTool, EditSnapshots, EditTool, FileAccess, FullReads, LongCommands,
-        MemoryTool, PathWriteLocks, PlanTool, QuestionAsker, ReadTool, SkillTool, ToolRegistry,
+        AskTool, BashTool, EditSnapshots, EditTool, FileAccess, LongCommands, MemoryTool,
+        PathWriteLocks, PlanTool, QuestionAsker, ReadCoverage, ReadTool, SkillTool, ToolRegistry,
         WriteTool, tasks::TaskRegistry,
     },
 };
@@ -119,7 +119,7 @@ pub(in crate::session::turn_loop) fn register_workspace_tools(
         Some(child) => child.allowed_tools.contains(&name),
         None => true,
     };
-    let full_reads = FullReads::new();
+    let read_coverage = ReadCoverage::new();
     let snapshots = EditSnapshots::new();
     if allowed("bash") {
         tools.register(Arc::new(BashTool::new(
@@ -133,7 +133,7 @@ pub(in crate::session::turn_loop) fn register_workspace_tools(
             workspace_root,
             session_id,
             configuration.clone(),
-            full_reads.clone(),
+            read_coverage.clone(),
             snapshots.clone(),
             Arc::clone(file_access),
         )));
@@ -146,7 +146,7 @@ pub(in crate::session::turn_loop) fn register_workspace_tools(
                 workspace_root,
                 session_id,
                 configuration: configuration.clone(),
-                full_reads: full_reads.clone(),
+                read_coverage: read_coverage.clone(),
                 write_locks: write_locks.clone(),
                 snapshots: snapshots.clone(),
                 apply_provider: apply_provider.unwrap_or_else(|| Arc::clone(provider)),
@@ -161,7 +161,7 @@ pub(in crate::session::turn_loop) fn register_workspace_tools(
         tools.register(Arc::new(WriteTool::new(
             workspace_root,
             session_id,
-            full_reads,
+            read_coverage,
             write_locks.clone(),
             snapshots,
             Arc::clone(file_access),

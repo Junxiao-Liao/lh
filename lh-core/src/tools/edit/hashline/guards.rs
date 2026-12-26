@@ -1,7 +1,8 @@
 use super::{
     patch_parse::{Op, Section},
-    read_format::format_context,
+    read_format::{ShownLines, format_context},
     snapshots::Snapshot,
+    tag::tag,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,7 +22,7 @@ pub(crate) enum GuardFailure {
     Unseen {
         path: String,
         line: u64,
-        context: String,
+        context: ShownLines,
     },
 }
 
@@ -30,7 +31,7 @@ pub(crate) fn check(
     snapshot: Option<&Snapshot>,
     section: &Section,
     live_text: &str,
-    live_tag: &str,
+    live_revision: &str,
 ) -> Result<(), GuardFailure> {
     let live_lines = crate::tools::files::lines(live_text);
     let Some(snapshot) = snapshot else {
@@ -44,17 +45,17 @@ pub(crate) fn check(
         });
     };
     let anchors = anchor_lines(&section.ops);
-    if bound != snapshot.tag || snapshot.text != live_text {
+    if bound != snapshot.tag || snapshot.revision != live_revision {
         return Err(GuardFailure::StaleTag {
             path: path.to_owned(),
             old: bound.to_owned(),
-            current: live_tag.to_owned(),
-            context: format_context(&live_lines, &anchors),
+            current: tag(live_revision),
+            context: format_context(&live_lines, &anchors).text,
         });
     }
     if let Some(seen) = &snapshot.seen {
-        for line in guarded_lines(&section.ops) {
-            if !seen.contains(&line) {
+        for line in guarded_lines(&section.ops, live_lines.len() as u64) {
+            if !seen.contains(line) {
                 return Err(GuardFailure::Unseen {
                     path: path.to_owned(),
                     line,
@@ -84,12 +85,12 @@ fn anchor_lines(ops: &[Op]) -> Vec<u64> {
     anchors
 }
 
-fn guarded_lines(ops: &[Op]) -> Vec<u64> {
+fn guarded_lines(ops: &[Op], total_lines: u64) -> Vec<u64> {
     let mut guarded = Vec::new();
     for op in ops {
         match op {
             Op::Replace { start, end, .. } | Op::Delete { start, end } => {
-                guarded.extend(*start..=*end);
+                guarded.extend(*start..=(*end).min(total_lines));
             }
             Op::InsertBefore { line, .. } if *line > 1 => guarded.push(*line),
             Op::InsertAfter {

@@ -3,7 +3,7 @@ use crate::tools::files::lines;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ApplyError {
-    AnchorOutOfRange { line: u64 },
+    AnchorOutOfRange { start: u64, end: u64, total: u64 },
     Overlap { line: u64 },
     NoChange,
 }
@@ -11,25 +11,26 @@ pub(crate) enum ApplyError {
 pub(crate) fn apply(text: &str, section: &Section) -> Result<String, ApplyError> {
     let lines = lines(text);
     let total = lines.len() as u64;
+    let out_of_range = |start, end| ApplyError::AnchorOutOfRange { start, end, total };
     let mut spans: Vec<(u64, u64)> = Vec::new();
     for op in &section.ops {
         match op {
             Op::Replace { start, end, .. } | Op::Delete { start, end } => {
                 if *start < 1 || *end > total || end < start {
-                    return Err(ApplyError::AnchorOutOfRange { line: *start });
+                    return Err(out_of_range(*start, *end));
                 }
                 spans.push((*start, *end));
             }
             Op::InsertBefore { line, .. } => {
                 if *line < 1 || *line > total + 1 {
-                    return Err(ApplyError::AnchorOutOfRange { line: *line });
+                    return Err(out_of_range(*line, *line));
                 }
             }
             Op::InsertAfter {
                 line: Some(line), ..
             } => {
                 if *line < 1 || *line > total {
-                    return Err(ApplyError::AnchorOutOfRange { line: *line });
+                    return Err(out_of_range(*line, *line));
                 }
             }
             Op::InsertAfter { line: None, .. } => {}

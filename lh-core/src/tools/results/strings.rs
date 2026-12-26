@@ -16,6 +16,7 @@ pub(super) const OMISSION_BYTES: &str = "tools.omission.bytes";
 pub(super) const SERVED_RANGE: &str = "tools.served_range";
 pub(super) const CONTINUE_OFFSET: &str = "tools.continue_offset";
 pub(super) const PARTIAL_LINE: &str = "tools.partial_line";
+pub(super) const LINE_BEGINNING: &str = "tools.line_beginning";
 pub(super) const FULL_OUTPUT: &str = "tools.full_output";
 pub(super) const OUTPUT_UNAVAILABLE: &str = "tools.output_unavailable";
 pub(super) const FOOTER: &str = "tools.footer";

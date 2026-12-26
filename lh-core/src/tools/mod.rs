@@ -46,7 +46,7 @@ pub use bash::{BashTool, LongCommands, PlatformShellError, verify_platform_shell
 pub(crate) use bash::{RunCommandSpec, RunProgramSpec, run_command, run_program};
 pub use edit::{ApplyEffortKey, ApplyModelKey, EditMode, EditModeKey};
 pub(crate) use edit::{EditTool, hashline::EditSnapshots};
-pub(crate) use files::{FileAccess, FullReads, HostFileAccess, PathWriteLocks};
+pub(crate) use files::{FileAccess, HostFileAccess, PathWriteLocks, ReadCoverage};
 pub(crate) use host_processes::{ProcessTree, stop_leftover_processes};
 pub(crate) use memory::MemoryTool;
 pub(crate) use plan::PlanTool;

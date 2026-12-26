@@ -54,35 +54,23 @@ pub(super) fn record(call: &ToolCall, operation: String, message: String) -> Too
     )
 }
 
-pub(super) struct ReadBody {
-    pub operation: String,
-    pub text: String,
-    pub served: ServedFile,
-    pub omission: Option<Omission>,
-    pub output_file: Option<OutputFileReference>,
-    pub output_unavailable: bool,
-}
-
-pub(super) fn body(call: &ToolCall, spec: ReadBody) -> ToolResult {
-    let ReadBody {
-        operation,
-        text,
-        served,
-        omission,
-        output_file,
-        output_unavailable,
-    } = spec;
+pub(super) fn body(
+    call: &ToolCall,
+    text: String,
+    served: ServedFile,
+    omission: Option<Omission>,
+) -> ToolResult {
     base(
         call,
         ReadResultBase {
-            operation,
+            operation: served.path.clone(),
             execution_outcome: ExecutionOutcome::Completed,
             bounded_output: (!text.is_empty()).then_some(text),
             omission,
             served: Some(served),
             image: None,
-            output_file,
-            output_unavailable,
+            output_file: None,
+            output_unavailable: false,
         },
     )
 }

@@ -2,7 +2,10 @@ use rust_i18n::t;
 use std::path::{Path, PathBuf};
 
 use crate::project_state::write_atomic;
-use crate::tools::{ExecutionLocation, files::ReadFailure};
+use crate::tools::{
+    ExecutionLocation,
+    files::{LineRange, ReadFailure, ScannedFile},
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FileStat {
@@ -72,7 +75,8 @@ impl FileStat {
 #[async_trait::async_trait]
 pub(crate) trait FileAccess: Send + Sync {
     fn location(&self) -> ExecutionLocation;
-    async fn read_bytes(&self, path: &Path) -> Result<Vec<u8>, ReadFailure>;
+    async fn read_bytes(&self, path: &Path, limit: u64) -> Result<Vec<u8>, ReadFailure>;
+    async fn scan(&self, path: &Path, range: LineRange) -> Result<ScannedFile, ReadFailure>;
     async fn stat(&self, path: &Path) -> Result<FileStat, String>;
     async fn write_atomic(&self, path: &Path, bytes: &[u8]) -> Result<(), String>;
     async fn remove(&self, path: &Path) -> Result<(), String>;
@@ -139,6 +143,14 @@ fn stat_error(error: &std::io::Error) -> Result<FileStat, String> {
     }
 }
 
+async fn read_in_background<T: Send + 'static>(
+    read: impl FnOnce() -> Result<T, ReadFailure> + Send + 'static,
+) -> Result<T, ReadFailure> {
+    tokio::task::spawn_blocking(read)
+        .await
+        .map_err(|error| ReadFailure::Io(std::io::Error::other(error.to_string())))?
+}
+
 pub(crate) struct HostFileAccess;
 
 #[async_trait::async_trait]
@@ -147,11 +159,14 @@ impl FileAccess for HostFileAccess {
         ExecutionLocation::Host
     }
 
-    async fn read_bytes(&self, path: &Path) -> Result<Vec<u8>, ReadFailure> {
+    async fn read_bytes(&self, path: &Path, limit: u64) -> Result<Vec<u8>, ReadFailure> {
         let path = path.to_path_buf();
-        tokio::task::spawn_blocking(move || super::reading::read_bytes(&path))
-            .await
-            .map_err(|error| ReadFailure::Io(std::io::Error::other(error.to_string())))?
+        read_in_background(move || super::reading::read_bytes(&path, limit)).await
+    }
+
+    async fn scan(&self, path: &Path, range: LineRange) -> Result<ScannedFile, ReadFailure> {
+        let path = path.to_path_buf();
+        read_in_background(move || super::scan::scan(&path, range)).await
     }
 
     async fn stat(&self, path: &Path) -> Result<FileStat, String> {

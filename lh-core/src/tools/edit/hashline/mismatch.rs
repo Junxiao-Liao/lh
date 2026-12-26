@@ -33,7 +33,7 @@ pub(crate) fn guard_message(failure: &GuardFailure) -> String {
             HASHLINE_UNSEEN,
             path = path.as_str(),
             line = line,
-            context = context.as_str()
+            context = context.text.as_str()
         ),
     }
     .to_string()
@@ -41,9 +41,13 @@ pub(crate) fn guard_message(failure: &GuardFailure) -> String {
 
 pub(crate) fn apply_message(path: &str, error: &ApplyError) -> String {
     match error {
-        ApplyError::AnchorOutOfRange { line } => {
-            t!(HASHLINE_RANGE, path = path, start = line, end = line)
-        }
+        ApplyError::AnchorOutOfRange { start, end, total } => t!(
+            HASHLINE_RANGE,
+            path = path,
+            start = start,
+            end = end,
+            total = total
+        ),
         ApplyError::Overlap { line } => t!(HASHLINE_OVERLAP, path = path, line = line),
         ApplyError::NoChange => t!(HASHLINE_NO_CHANGE, path = path),
     }
