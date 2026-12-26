@@ -4,7 +4,7 @@ use std::{
     path::Path,
     process::{Command, Stdio},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
@@ -24,7 +24,10 @@ use super::{
         MAX_MESSAGE_BYTES, McpTransport, answer_for_server, answered_request,
         cancelled_notification, extract_jsonrpc_result,
     },
-    strings::{SERVER_PROCESS_ENDED, STDIN_UNAVAILABLE, STDOUT_UNAVAILABLE},
+    server_stderr::ServerStderr,
+    strings::{
+        SERVER_PROCESS_ENDED, SERVER_PROCESS_ENDED_AFTER, STDIN_UNAVAILABLE, STDOUT_UNAVAILABLE,
+    },
     types::McpServerConfig,
 };
 
@@ -36,6 +39,7 @@ pub(super) struct StdioMcpTransport {
     writer: Mutex<Option<mpsc::UnboundedSender<String>>>,
     pending: PendingMap,
     alive: Arc<AtomicBool>,
+    end_reason: Arc<OnceLock<String>>,
     processes: Mutex<Option<ProcessTree>>,
 }
 
@@ -93,19 +97,22 @@ impl StdioMcpTransport {
                 name: config.name.clone(),
                 detail: t!(STDOUT_UNAVAILABLE).to_string(),
             })?;
-        if let Some(stderr) = processes.take_stderr() {
-            spawn_stderr_drain(stderr);
-        }
+        let stderr = ServerStderr::read_from(processes.take_stderr(), config);
         let (writer_tx, writer_rx) = mpsc::unbounded_channel::<String>();
         let alive = Arc::new(AtomicBool::new(true));
+        let end_reason = Arc::new(OnceLock::new());
         let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
         spawn_writer(stdin, writer_rx, Arc::clone(&alive));
         spawn_reader(
-            config.name.clone(),
+            ServerOutput {
+                server_name: config.name.clone(),
+                writer: writer_tx.downgrade(),
+                pending: Arc::clone(&pending),
+                alive: Arc::clone(&alive),
+                end_reason: Arc::clone(&end_reason),
+                stderr,
+            },
             stdout,
-            writer_tx.downgrade(),
-            Arc::clone(&pending),
-            Arc::clone(&alive),
         );
         Ok(Self {
             server_name: config.name.clone(),
@@ -113,12 +120,13 @@ impl StdioMcpTransport {
             writer: Mutex::new(Some(writer_tx)),
             pending,
             alive,
+            end_reason,
             processes: Mutex::new(Some(processes)),
         })
     }
 
     fn send_line(&self, line: String) -> Result<(), McpError> {
-        let not_sent = || process_ended(&self.server_name, false);
+        let not_sent = || self.process_ended(false);
         if !self.alive.load(Ordering::Acquire) {
             return Err(not_sent());
         }
@@ -138,13 +146,17 @@ impl StdioMcpTransport {
             .remove(&id);
     }
 
+    fn process_ended(&self, request_sent: bool) -> McpError {
+        process_ended(&self.server_name, &self.end_reason, request_sent)
+    }
+
     fn disconnect(&self) -> Option<ProcessTree> {
         self.alive.store(false, Ordering::Release);
         *self
             .writer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-        fail_all_pending(&self.pending, &self.server_name);
+        fail_all_pending(&self.pending, || self.process_ended(true));
         self.processes
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -191,7 +203,7 @@ impl McpTransport for StdioMcpTransport {
                 Err(McpError::Interrupted)
             }
             answer = rx => {
-                answer.unwrap_or_else(|_| Err(process_ended(&self.server_name, true)))
+                answer.unwrap_or_else(|_| Err(self.process_ended(true)))
             }
             () = tokio::time::sleep(limit) => {
                 self.forget_request(id);
@@ -249,58 +261,75 @@ fn spawn_writer(
     });
 }
 
-fn spawn_reader(
+struct ServerOutput {
     server_name: String,
-    stdout: impl Read + Send + 'static,
     writer: mpsc::WeakUnboundedSender<String>,
     pending: PendingMap,
     alive: Arc<AtomicBool>,
-) {
-    thread::spawn(move || {
+    end_reason: Arc<OnceLock<String>>,
+    stderr: ServerStderr,
+}
+
+impl ServerOutput {
+    fn read_messages(&self, stdout: impl Read) {
         let mut reader = BufReader::new(stdout);
         let mut line = Vec::new();
         loop {
             line.clear();
             let read = match read_bounded_line(&mut reader, &mut line, MAX_MESSAGE_BYTES) {
-                Ok(0) | Err(_) => break,
+                Ok(0) | Err(_) => return,
                 Ok(bytes) => bytes,
             };
             if read > MAX_MESSAGE_BYTES {
-                fail_all_pending_with(
-                    &pending,
-                    &McpError::ResponseTooLarge {
-                        name: server_name.clone(),
-                        limit: MAX_MESSAGE_BYTES,
-                    },
-                );
-                break;
+                fail_all_pending(&self.pending, || McpError::ResponseTooLarge {
+                    name: self.server_name.clone(),
+                    limit: MAX_MESSAGE_BYTES,
+                });
+                return;
             }
-            let text = String::from_utf8_lossy(&line);
-            let trimmed = text.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let Ok(message) = serde_json::from_str::<Json>(trimmed) else {
-                continue;
-            };
-            if let Some(answer) = answer_for_server(&message)
-                && let Some(writer) = writer.upgrade()
-            {
-                let _ = writer.send(answer.to_string());
-            }
-            let Some(id) = answered_request(&message) else {
-                continue;
-            };
-            let sender = pending
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&id);
-            if let Some(sender) = sender {
-                let _ = sender.send(extract_jsonrpc_result(&server_name, &message));
+            if let Ok(message) = serde_json::from_str::<Json>(&String::from_utf8_lossy(&line)) {
+                self.handle_message(&message);
             }
         }
-        alive.store(false, Ordering::Release);
-        fail_all_pending(&pending, &server_name);
+    }
+
+    fn handle_message(&self, message: &Json) {
+        if let Some(answer) = answer_for_server(message)
+            && let Some(writer) = self.writer.upgrade()
+        {
+            let _ = writer.send(answer.to_string());
+        }
+        let Some(id) = answered_request(message) else {
+            return;
+        };
+        let sender = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id);
+        if let Some(sender) = sender {
+            let _ = sender.send(extract_jsonrpc_result(&self.server_name, message));
+        }
+    }
+
+    fn end(&self) {
+        let printed = self.stderr.text_at_the_end();
+        if !printed.is_empty() {
+            let _ = self
+                .end_reason
+                .set(t!(SERVER_PROCESS_ENDED_AFTER, output = printed).to_string());
+        }
+        self.alive.store(false, Ordering::Release);
+        fail_all_pending(&self.pending, || {
+            process_ended(&self.server_name, &self.end_reason, true)
+        });
+    }
+}
+
+fn spawn_reader(output: ServerOutput, stdout: impl Read + Send + 'static) {
+    thread::spawn(move || {
+        output.read_messages(stdout);
+        output.end();
     });
 }
 
@@ -338,50 +367,24 @@ fn read_bounded_line(
     }
 }
 
-fn spawn_stderr_drain(mut stderr: impl Read + Send + 'static) {
-    thread::spawn(move || {
-        let mut buffer = [0u8; 4096];
-        loop {
-            match stderr.read(&mut buffer) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
-            }
-        }
-    });
-}
-
-fn fail_all_pending(pending: &PendingMap, server_name: &str) {
-    let waiters: Vec<oneshot::Sender<Result<Json, McpError>>> = pending
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .drain()
-        .map(|(_, tx)| tx)
-        .collect();
-    for tx in waiters {
-        let _ = tx.send(Err(process_ended(server_name, true)));
+fn fail_all_pending(pending: &PendingMap, error: impl Fn() -> McpError) {
+    let waiting = std::mem::take(
+        &mut *pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+    );
+    for waiter in waiting.into_values() {
+        let _ = waiter.send(Err(error()));
     }
 }
 
-fn process_ended(server_name: &str, request_sent: bool) -> McpError {
+fn process_ended(server_name: &str, end_reason: &OnceLock<String>, request_sent: bool) -> McpError {
     McpError::ConnectionLost {
         name: server_name.to_owned(),
-        reason: t!(SERVER_PROCESS_ENDED).to_string(),
+        reason: end_reason
+            .get()
+            .cloned()
+            .unwrap_or_else(|| t!(SERVER_PROCESS_ENDED).to_string()),
         request_sent,
-    }
-}
-
-fn fail_all_pending_with(pending: &PendingMap, error: &McpError) {
-    let message = error.to_string();
-    let waiters: Vec<oneshot::Sender<Result<Json, McpError>>> = pending
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .drain()
-        .map(|(_, tx)| tx)
-        .collect();
-    for tx in waiters {
-        let _ = tx.send(Err(McpError::Protocol {
-            name: "mcp".to_owned(),
-            detail: message.clone(),
-        }));
     }
 }

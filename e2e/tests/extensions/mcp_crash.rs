@@ -165,7 +165,7 @@ fn a_write_call_lost_over_http_is_reported_instead_of_repeated() {
             "the model is not warned: {output}"
         );
         assert!(
-            output.contains("before it answered: error "),
+            output.contains("The reason: error "),
             "the reason is missing: {output}"
         );
     }

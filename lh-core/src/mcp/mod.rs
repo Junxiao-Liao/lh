@@ -6,6 +6,7 @@ mod orm;
 mod protocol;
 mod sandbox_lua;
 mod secrets;
+mod server_stderr;
 mod stdio;
 mod store;
 mod strings;

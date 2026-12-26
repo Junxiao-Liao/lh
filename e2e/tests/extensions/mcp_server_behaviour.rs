@@ -202,3 +202,31 @@ fn a_script_that_fails_keeps_what_it_printed() {
         "the complete output is not saved: {output}"
     );
 }
+
+#[test]
+fn a_server_that_ends_is_shown_with_what_it_printed_last() {
+    let fixture = TestFixture::new("mcp-server-stderr");
+    let server = MockLlmServer::start(vec![work("work"), done()], "ALLOW");
+    fixture.configured_mcp(&server);
+    let on_start = r#"
+        head -c 20000 /dev/zero | tr '\0' '.' >&2
+        printf '\nError: API_KEY %s was refused\n' "$API_KEY" >&2
+        exit 1"#;
+    let options = ["--env", "API_KEY=key-of-the-person"];
+    let crashing = ShellMcpServer {
+        on_start,
+        ..ShellMcpServer::default()
+    };
+    fixture.add_shell_mcp_server("shell", &options, &crashing);
+    fixture.run_exec(&["--json", "--allow-mutations", "use the server"]);
+
+    let output = tool_output(&server, "work");
+    assert!(
+        output.contains("Error: API_KEY *** was refused"),
+        "{output}"
+    );
+    assert!(
+        !output.contains("key-of-the-person") && !output.contains("...."),
+        "{output}"
+    );
+}

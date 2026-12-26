@@ -17,6 +17,7 @@ pub(super) const NO_SERVER_AVAILABLE: &str = "mcp.no_server_available";
 pub(super) const PROTOCOL_ERROR: &str = "mcp.protocol_error";
 pub(super) const CONNECTION_LOST: &str = "mcp.connection_lost";
 pub(super) const SERVER_PROCESS_ENDED: &str = "mcp.server_process_ended";
+pub(super) const SERVER_PROCESS_ENDED_AFTER: &str = "mcp.server_process_ended_after";
 pub(super) const ANSWER_ENDED_EARLY: &str = "mcp.answer_ended_early";
 pub(super) const SESSION_REJECTED: &str = "mcp.session_rejected";
 pub(super) const CALL_OUTCOME_UNKNOWN: &str = "mcp.call_outcome_unknown";
