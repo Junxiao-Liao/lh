@@ -146,7 +146,7 @@ async fn complete_final_turn(
         ordinal: boundary_entry.ordinal,
     });
     compact_at_boundary(engine, boundary_entry.ordinal, now).await;
-    Box::pin(subtask::run_pending(engine, now())).await?;
+    Box::pin(subtask::run_waiting(engine, now)).await?;
     rebuild_memory(engine).await;
     Ok(Some(CompletedTurn {
         user_entries,

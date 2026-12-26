@@ -1,4 +1,5 @@
 use std::{
+    collections::VecDeque,
     path::PathBuf,
     sync::{
         Arc, Mutex, RwLock,
@@ -99,8 +100,8 @@ pub(crate) struct SessionEngine {
     pub(in crate::session::turn_loop) interrupt_signal: Arc<InterruptSignal>,
     pub(in crate::session::turn_loop) turn_active: Arc<AtomicBool>,
     pub(in crate::session::turn_loop) pending_compaction: Arc<Mutex<Option<Option<String>>>>,
-    pub(in crate::session::turn_loop) pending_subtask:
-        Arc<Mutex<Option<crate::session::turn_loop::subtask::SubtaskRequest>>>,
+    pub(in crate::session::turn_loop) waiting_subtasks:
+        Mutex<VecDeque<crate::session::turn_loop::subtask::SubtaskRequest>>,
     pub(in crate::session::turn_loop) provider_factory: Option<ProviderFactory>,
     pub(in crate::session::turn_loop) extensions: Arc<LoadedExtensions>,
     pub(in crate::session::turn_loop) owns_extensions: bool,
@@ -240,7 +241,7 @@ impl SessionEngine {
             interrupt_signal,
             turn_active: Arc::new(AtomicBool::new(false)),
             pending_compaction: Arc::new(Mutex::new(None)),
-            pending_subtask: Arc::new(Mutex::new(None)),
+            waiting_subtasks: Mutex::default(),
             provider_factory,
             extensions,
             owns_extensions,

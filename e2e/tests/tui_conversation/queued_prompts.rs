@@ -1,4 +1,4 @@
-use lh_e2e::mock_llm::{MockLlmServer, request_role_text};
+use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, request_role_text};
 use lh_e2e::pty::{line_containing, wait_for, wait_for_screen};
 use serde_json::json;
 
@@ -126,4 +126,33 @@ fn the_report_of_a_background_command_is_short_and_the_same_after_a_resume() {
         Some(title.trim_end()),
         "{resumed}"
     );
+}
+
+#[test]
+fn every_task_given_to_a_subagent_during_a_turn_runs_also_after_an_interrupt() {
+    let server = MockLlmServer::start_texts(vec![
+        MockTurnReply::GatedPartialText {
+            prefix: "FIRST_PART".to_owned(),
+        },
+        text("REPORT_ONE"),
+        text("REPORT_TWO"),
+    ]);
+    let fixture = fixture_with("waiting-subtasks", &server);
+    let mut pty = open(&fixture, 100, 36);
+    pty.write("question\r").unwrap();
+    wait_for(&mut pty, "FIRST_PART");
+    for task in ["count the files", "read the notes"] {
+        pty.write(&format!("/subtask explore {task}\r")).unwrap();
+        wait_for(&mut pty, "starts when this turn ends");
+    }
+    pty.write("\x1b").unwrap();
+    let screen = wait_for(&mut pty, "REPORT_TWO");
+    assert!(
+        position(&screen, "REPORT_ONE") < position(&screen, "REPORT_TWO"),
+        "{screen}"
+    );
+    let requests = server.recorded_json_requests();
+    assert!(request_role_text(&requests[1], "user").contains("count the files"));
+    assert!(request_role_text(&requests[2], "user").contains("read the notes"));
+    server.release_holds();
 }

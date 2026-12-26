@@ -1,3 +1,5 @@
+use std::{collections::VecDeque, sync::MutexGuard};
+
 use crate::{
     agents::{
         ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, SpawnApprovalRequest, SpawnApprover,
@@ -157,24 +159,40 @@ async fn resolve_call_entry(
     }
 }
 
-pub(in crate::session::turn_loop) async fn run_pending(
+pub(in crate::session::turn_loop) async fn run_waiting(
     engine: &SessionEngine,
-    now: TimestampMs,
+    now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<(), TurnLoopError> {
-    let pending = engine
-        .pending_subtask
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .take();
-    let Some(request) = pending else {
-        return Ok(());
-    };
-    if let SubtaskOutcome::Refused(reason) = Box::pin(run(engine, &request, now)).await? {
-        engine
-            .events
-            .emit(SessionEvent::SystemNotice { message: reason });
+    while !engine.interrupt_signal.is_requested()
+        && let Some(request) = next_waiting(engine)
+    {
+        if let SubtaskOutcome::Refused(reason) = Box::pin(run(engine, &request, now())).await? {
+            engine
+                .events
+                .emit(SessionEvent::SystemNotice { message: reason });
+        }
     }
     Ok(())
+}
+
+pub(in crate::session::turn_loop) fn next_waiting(
+    engine: &SessionEngine,
+) -> Option<SubtaskRequest> {
+    waiting(engine).pop_front()
+}
+
+pub(in crate::session::turn_loop) fn wait_for_turn_end(
+    engine: &SessionEngine,
+    request: SubtaskRequest,
+) {
+    waiting(engine).push_back(request);
+}
+
+fn waiting(engine: &SessionEngine) -> MutexGuard<'_, VecDeque<SubtaskRequest>> {
+    engine
+        .waiting_subtasks
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 async fn record(
@@ -197,11 +215,4 @@ async fn record(
         report: report.report.clone(),
     });
     Ok(entry.ordinal)
-}
-
-pub(in crate::session::turn_loop) fn park(engine: &SessionEngine, request: SubtaskRequest) {
-    *engine
-        .pending_subtask
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(request);
 }

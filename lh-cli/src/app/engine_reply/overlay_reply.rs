@@ -173,7 +173,9 @@ fn subtask_finished(
         }
         Err(error) => state.set_toast(error, ToastKind::Error),
     }
-    Vec::new()
+    vec![Effect::RunWaitingSubtask {
+        session: session.to_owned(),
+    }]
 }
 
 fn dynamic_workflow_finished(

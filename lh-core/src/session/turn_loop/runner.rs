@@ -377,6 +377,10 @@ impl SessionRunner {
         Box::pin(delegation::request_subtask(&self.engine, request, now)).await
     }
 
+    pub fn next_waiting_subtask(&self) -> Option<super::subtask::SubtaskRequest> {
+        super::subtask::next_waiting(&self.engine)
+    }
+
     pub async fn run_dynamic_workflow(
         &self,
         request: super::delegation::DynamicWorkflowRequest,

@@ -139,6 +139,9 @@ pub enum Effect {
     LoadDynamicWorkflows {
         direct_args: Option<String>,
     },
+    RunWaitingSubtask {
+        session: String,
+    },
     RunSubtask {
         session: String,
         agent: String,

@@ -354,6 +354,9 @@ fn turn_finished(
         Effect::EnsureTurn {
             session: session.to_owned(),
         },
+        Effect::RunWaitingSubtask {
+            session: session.to_owned(),
+        },
     ]
 }
 

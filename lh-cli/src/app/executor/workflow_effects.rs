@@ -1,4 +1,6 @@
+use lh_core::api::session::SubtaskRequest;
 use rust_i18n::t;
+use tokio::sync::mpsc::UnboundedSender;
 
 use super::begin_slash_run;
 use crate::{
@@ -7,7 +9,7 @@ use crate::{
         session_open::spawn_session_open,
         state::{AppState, EngineMessage, PendingSessionAction, ToastKind},
     },
-    engine::now_ms,
+    engine::{SessionBridge, now_ms},
     startup::Handles,
 };
 
@@ -18,6 +20,7 @@ pub(super) fn execute(effect: Effect, state: &mut AppState, handles: &mut Handle
             agent,
             task,
         } => run_subtask(session, agent, task, state, handles),
+        Effect::RunWaitingSubtask { session } => run_waiting_subtask(session, state, handles),
         Effect::RunDynamicWorkflow {
             session,
             name,
@@ -59,20 +62,41 @@ fn run_subtask(
     let Some(bridge) = handles.bridges.get(&session) else {
         return;
     };
+    let request = SubtaskRequest {
+        agent,
+        task,
+        label: None,
+        model: None,
+    };
+    request_subtask(session, request, bridge, state, &handles.engine_tx);
+}
+
+fn run_waiting_subtask(session: String, state: &mut AppState, handles: &Handles) {
+    let Some(bridge) = handles
+        .bridges
+        .get(&session)
+        .filter(|bridge| !bridge.is_turn_running())
+    else {
+        return;
+    };
+    if let Some(request) = bridge.runner().next_waiting_subtask() {
+        request_subtask(session, request, bridge, state, &handles.engine_tx);
+    }
+}
+
+fn request_subtask(
+    session: String,
+    request: SubtaskRequest,
+    bridge: &SessionBridge,
+    state: &mut AppState,
+    engine_tx: &UnboundedSender<EngineMessage>,
+) {
     begin_slash_run(state, &session, bridge);
     let runner = std::sync::Arc::clone(bridge.runner());
-    let tx = handles.engine_tx.clone();
+    let tx = engine_tx.clone();
     tokio::spawn(async move {
         let result = runner
-            .request_subtask(
-                lh_core::api::session::SubtaskRequest {
-                    agent,
-                    task,
-                    label: None,
-                    model: None,
-                },
-                now_ms(),
-            )
+            .request_subtask(request, now_ms())
             .await
             .map(Box::new)
             .map_err(|error| error.to_string());

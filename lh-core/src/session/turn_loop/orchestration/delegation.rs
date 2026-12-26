@@ -23,7 +23,7 @@ pub(in crate::session::turn_loop) async fn request_subtask(
     now: TimestampMs,
 ) -> Result<SubtaskOutcome, TurnLoopError> {
     if engine.turn_active.load(Ordering::Relaxed) {
-        subtask::park(engine, request);
+        subtask::wait_for_turn_end(engine, request);
         return Ok(SubtaskOutcome::Pending);
     }
     Box::pin(subtask::run(engine, &request, now)).await
