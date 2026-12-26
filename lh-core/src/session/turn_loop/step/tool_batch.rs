@@ -153,7 +153,8 @@ async fn with_long_output_saved(
         .bounded_output
         .as_ref()
         .filter(|text| text.len() > MASK_MIN_CHARS)
-        .filter(|_| result.output_file.is_none() && result.served.is_none())
+        .filter(|_| result.output_file.is_none() && !result.output_unavailable)
+        .filter(|_| result.served.is_none())
     else {
         return result;
     };

@@ -174,6 +174,34 @@ fn masked_output_and_background_notifications_name_readable_files() {
 }
 
 #[test]
+fn a_shortened_output_that_could_not_be_saved_is_not_called_full() {
+    let fixture = TestFixture::new("full-output-unsaved");
+    let first = start_mock(&fixture, vec![text_reply("ready")], "ALLOW");
+    let id = session_id(&fixture.run_exec(&["--json", "begin"]));
+    drop(first);
+    for entry in 1..40 {
+        let blocked = format!("bash-{entry}.log");
+        fs::create_dir_all(fixture.session_output_dir(&id).join(blocked)).unwrap();
+    }
+    let second = start_mock(
+        &fixture,
+        vec![
+            tool_reply(
+                "long-output",
+                "bash",
+                json!({ "command": print_many_lines() }),
+            ),
+            text_reply("printed"),
+        ],
+        "ALLOW",
+    );
+    fixture.run_exec(&["--json", "--session", &id, "--allow-mutations", "print"]);
+    let output = tool_output(&second, "long-output");
+    assert!(output.contains("Full output was not saved"), "{output}");
+    assert!(!output.contains("Full output: "), "{output}");
+}
+
+#[test]
 fn a_diff_of_several_mebibytes_is_saved_to_its_end() {
     let fixture = TestFixture::new("full-output-diff");
     fixture.configure_key("edit.mode", "patch");
