@@ -83,11 +83,15 @@ impl SessionState {
         (remaining > 0).then(|| remaining.unsigned_abs().div_ceil(1000))
     }
 
+    pub fn forget_pauses(&mut self) {
+        self.next_try_ms = None;
+        self.last_pause_reason = None;
+    }
+
     pub fn turn_started(&mut self, now: TimestampMs) {
         self.running_turn = true;
         self.turn_started_ms = Some(now.0);
-        self.next_try_ms = None;
-        self.last_pause_reason = None;
+        self.forget_pauses();
     }
 
     pub fn send_prompt(&mut self, text: String) {

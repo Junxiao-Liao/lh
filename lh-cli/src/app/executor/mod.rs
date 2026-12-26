@@ -165,15 +165,11 @@ pub(super) fn begin_slash_run(
     session: &str,
     bridge: &crate::engine::SessionBridge,
 ) {
-    if !bridge.is_turn_running()
-        && state
-            .sessions
-            .get(session)
-            .is_some_and(|session_state| session_state.active_slash_runs == 0)
-    {
-        bridge.reset_interrupt();
-    }
     if let Some(session_state) = state.sessions.get_mut(session) {
+        if !bridge.is_turn_running() && session_state.active_slash_runs == 0 {
+            bridge.reset_interrupt();
+            session_state.forget_pauses();
+        }
         session_state.active_slash_runs += 1;
     }
 }

@@ -1,6 +1,10 @@
 use std::{
     process::Output,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    time::Duration,
 };
 
 use lh_e2e::{
@@ -85,7 +89,7 @@ fn a_long_pause_is_shown_and_ends_with_esc() {
 #[cfg(unix)]
 #[test]
 fn a_run_ends_with_ctrl_c_during_a_pause() {
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use lh_e2e::process::ChildGuard;
     use nix::{
@@ -228,4 +232,38 @@ fn the_pause_of_a_subagent_is_shown_while_the_turn_waits_for_it() {
     pty.write("\x1b").unwrap();
     let ended = wait_for(&mut pty, "│ interrupted");
     assert!(!ended.contains("next try"), "{ended}");
+}
+
+#[test]
+fn an_ended_pause_is_not_shown_for_the_work_after_it() {
+    let served = AtomicUsize::new(0);
+    let work_was_seen = Arc::new(AtomicBool::new(false));
+    let may_answer = Arc::clone(&work_was_seen);
+    let server =
+        MockWebBackendServer::start(move |_| match served.fetch_add(1, Ordering::SeqCst) {
+            0 => refusal(429, "too many requests this minute").with_header("retry-after", "300"),
+            _ => {
+                while !may_answer.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                answer("BACK_AGAIN")
+            }
+        });
+    let fixture = TestFixture::new("outage-ended-pause");
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_tui(100, 30);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("question\r").unwrap();
+    wait_for(&mut pty, "next try in ");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "│ interrupted");
+    pty.write("/subtask explore look around\r").unwrap();
+    let working = wait_for_screen(
+        &mut pty,
+        |screen| status_line(screen).contains("esc stop"),
+        "the work of the subagent",
+    );
+    work_was_seen.store(true, Ordering::SeqCst);
+    assert!(!working.contains("next try"), "{working}");
+    wait_for(&mut pty, "BACK_AGAIN");
 }

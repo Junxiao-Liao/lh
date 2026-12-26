@@ -18,6 +18,9 @@ pub(super) fn apply_session_event(
     let Some(session_state) = state.sessions.get_mut(session) else {
         return effects;
     };
+    if is_part_of_an_answer(&event) {
+        session_state.next_try_ms = None;
+    }
     match event {
         SessionEvent::TurnStarted => {
             session_state.turn_started(crate::engine::now_ms());
@@ -107,6 +110,15 @@ pub(super) fn apply_session_event(
         }
     }
     effects
+}
+
+fn is_part_of_an_answer(event: &SessionEvent) -> bool {
+    matches!(
+        event,
+        SessionEvent::AssistantTextDelta { .. }
+            | SessionEvent::AssistantThinkingDelta { .. }
+            | SessionEvent::ToolCallDelta { .. }
+    )
 }
 
 fn apply_tool_event(session_state: &mut SessionState, event: SessionEvent) {
