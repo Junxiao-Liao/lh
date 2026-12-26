@@ -20,6 +20,7 @@ use crate::{
     mcp::{
         catalog::McpCatalogCache,
         error::McpError,
+        sandbox_lua::{arguments_from_lua, run_mcp_lua},
         strings::{UNAVAILABLE, UNKNOWN_ACTION},
         types::{McpServerConfig, McpServerSummary, McpToolDescriptor},
     },
@@ -205,7 +206,8 @@ impl McpClientManager {
                     .get("tool")
                     .and_then(Json::as_str)
                     .ok_or_else(|| t!(UNAVAILABLE).to_string())?;
-                let arguments = obj.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                let arguments =
+                    arguments_from_lua(obj.get("arguments").cloned().unwrap_or_default());
                 let result = Box::pin(self.call_tool(server, tool, arguments, context))
                     .await
                     .map_err(|error| error.to_string())?;
@@ -220,19 +222,7 @@ impl McpClientManager {
                     .get("script")
                     .and_then(Json::as_str)
                     .ok_or_else(|| t!(UNKNOWN_ACTION, action = "run").to_string())?;
-                let timeout_ms = obj
-                    .get("timeout_ms")
-                    .and_then(Json::as_u64)
-                    .unwrap_or(super::sandbox_lua::DEFAULT_TIMEOUT_MS);
-                let output = Box::pin(super::sandbox_lua::run_mcp_lua(
-                    self,
-                    script,
-                    timeout_ms,
-                    max_sub_calls,
-                    context,
-                ))
-                .await
-                .map_err(|error| error.to_string())?;
+                let output = Box::pin(run_mcp_lua(self, script, max_sub_calls, context)).await?;
                 Ok(Json::String(output))
             }
             other => Err(t!(UNKNOWN_ACTION, action = other).to_string()),

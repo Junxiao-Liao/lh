@@ -1,41 +1,18 @@
-use std::sync::Arc;
-
 use rust_i18n::t;
 use serde_json::{Value as Json, json};
 
 use crate::{
-    configuration::SharedConfiguration,
-    extension_trust::TrustDecider,
     mcp::{
-        manager::{McpCallContext, McpClientManager},
-        sandbox_lua::{DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, run_mcp_lua},
+        sandbox_lua::run_mcp_lua,
         strings::{INVALID_ARGUMENTS, SCRIPT_NOT_TEXT},
     },
     provider::ToolCall,
     tools::{Tool, ToolCallContext, ToolResult},
 };
 
-use super::{configured_idle_timeout, configured_max_sub_calls, parse_object_with_allowed_keys};
+use super::{McpToolSetup, configured_max_sub_calls, parse_object_with_allowed_keys};
 
-pub struct McpRunTool {
-    manager: Arc<McpClientManager>,
-    configuration: SharedConfiguration,
-    trust: Arc<dyn TrustDecider>,
-}
-
-impl McpRunTool {
-    pub fn new(
-        manager: Arc<McpClientManager>,
-        configuration: SharedConfiguration,
-        trust: Arc<dyn TrustDecider>,
-    ) -> Self {
-        Self {
-            manager,
-            configuration,
-            trust,
-        }
-    }
-}
+pub(super) struct McpRunTool(pub(super) McpToolSetup);
 
 #[async_trait::async_trait]
 impl Tool for McpRunTool {
@@ -52,8 +29,7 @@ impl Tool for McpRunTool {
         json!({
             "type": "object",
             "properties": {
-                "script": { "type": "string", "description": def.param("script") },
-                "timeout_ms": { "type": "integer", "description": def.param("timeout_ms") }
+                "script": { "type": "string", "description": def.param("script") }
             },
             "required": ["script"],
             "additionalProperties": false
@@ -81,30 +57,20 @@ impl Tool for McpRunTool {
                 .to_string(),
             );
         };
-        let timeout_ms = args
-            .get("timeout_ms")
-            .and_then(Json::as_u64)
-            .map_or(DEFAULT_TIMEOUT_MS, |ms| ms.clamp(100, MAX_TIMEOUT_MS));
-        let max_sub_calls = configured_max_sub_calls(&self.configuration);
-        let mcp_ctx = McpCallContext {
-            approver: context.approval,
-            trust: self.trust.as_ref(),
-            call_entry: context.call_entry,
-            now: context.now,
-            cancel: &context.cancel,
-            default_idle_timeout: configured_idle_timeout(&self.configuration),
-        };
-        match Box::pin(run_mcp_lua(
-            &self.manager,
+        let ran = Box::pin(run_mcp_lua(
+            &self.0.manager,
             script,
-            timeout_ms,
-            max_sub_calls,
-            &mcp_ctx,
+            configured_max_sub_calls(Some(&self.0.configuration), "mcp"),
+            &self.0.call_context(context),
         ))
-        .await
-        {
-            Ok(output) => ToolResult::completed(call, output),
-            Err(error) => ToolResult::failed(call, error.to_string(), true),
-        }
+        .await;
+        let (text, result) = match ran {
+            Ok(output) => (output, ToolResult::completed(call, String::new())),
+            Err(output) => (output, ToolResult::failed(call, String::new(), true)),
+        };
+        self.0
+            .output(text, "mcp-run")
+            .attach_to(result, context)
+            .await
     }
 }

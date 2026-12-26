@@ -90,11 +90,7 @@ local run_schema = {
     properties = {
         script = {
             type = "string",
-            description = "Lua 5.4 script returning a JSON-serializable value.",
-        },
-        timeout_ms = {
-            type = "integer",
-            description = "Optional wall-clock timeout in milliseconds (default 30000, max 120000).",
+            description = "Lua 5.4 script that prints its results or returns a JSON-serializable value.",
         },
     },
     required = { "script" },
@@ -103,7 +99,7 @@ local run_schema = {
 
 register_tool(
     "mcp_run",
-    "Execute a restricted Lua 5.4 script in an ephemeral 4 MiB sandbox to batch or filter MCP calls.",
+    "Execute a restricted Lua 5.4 script in an ephemeral sandbox to batch or filter MCP calls.",
     run_schema,
     function(args)
         if type(args) ~= "table" or type(args.script) ~= "string" then
@@ -112,7 +108,6 @@ register_tool(
         return mcp({
             action = "run",
             script = args.script,
-            timeout_ms = args.timeout_ms,
         })
     end
 )

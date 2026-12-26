@@ -1,30 +1,57 @@
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
-};
+use std::sync::{Arc, Mutex};
 
-use mlua::{Lua, LuaOptions, StdLib, Table, Value};
+use mlua::{Lua, LuaOptions, StdLib, Table, Value, Variadic};
 use rust_i18n::t;
 use serde_json::{Value as Json, json};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::lua::{InstructionBudget, LuaError, bind_json, from_lua, to_lua};
+use crate::{
+    lua::{InstructionBudget, LuaError, bind_json, from_lua, to_lua},
+    store::MAX_SAVED_OUTPUT_BYTES,
+};
 
 use super::{
     catalog::DEFAULT_SEARCH_LIMIT,
     error::McpError,
     manager::{McpCallContext, McpClientManager, McpToolSearch},
-    strings::{LUA_ARGUMENTS_NOT_TABLE, LUA_OUTPUT_TRUNCATED, UNAVAILABLE},
+    strings::{LUA_ARGUMENTS_NOT_TABLE, LUA_FAILED_AFTER_OUTPUT, LUA_OUTPUT_LEFT_OUT, UNAVAILABLE},
 };
 
-pub(crate) const MCP_LUA_MEMORY_LIMIT: usize = 4 * 1024 * 1024;
-pub(crate) const MCP_LUA_INSTRUCTION_BUDGET: u64 = 2_000_000;
-pub(super) const DEFAULT_TIMEOUT_MS: u64 = 30_000;
-pub(crate) const MAX_TIMEOUT_MS: u64 = 120_000;
-pub(crate) const MAX_OUTPUT_BYTES: usize = 64 * 1024;
+const MEMORY_LIMIT: usize = 512 * 1024 * 1024;
+const INSTRUCTION_BUDGET: u64 = 1_000_000_000;
+
+#[derive(Clone, Default)]
+struct PrintedOutput(Arc<Mutex<String>>);
+
+impl PrintedOutput {
+    fn add_line(&self, line: &str) {
+        let mut text = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let limit = MAX_SAVED_OUTPUT_BYTES as usize;
+        if text.len() >= limit {
+            return;
+        }
+        text.push_str(line);
+        text.push('\n');
+        if text.len() > limit {
+            let kept = text.floor_char_boundary(limit);
+            text.truncate(kept);
+            text.push('\n');
+            text.push_str(&t!(LUA_OUTPUT_LEFT_OUT, limit = limit / (1024 * 1024)));
+        }
+    }
+
+    fn take(&self) -> String {
+        std::mem::take(
+            &mut *self
+                .0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        )
+    }
+}
 
 enum BridgeCommand {
     Servers,
@@ -51,19 +78,40 @@ struct BridgeRequest {
 pub(super) async fn run_mcp_lua(
     manager: &McpClientManager,
     script: &str,
-    timeout_ms: u64,
     max_sub_calls: usize,
     context: &McpCallContext<'_>,
-) -> Result<String, McpError> {
-    let effective_timeout_ms = timeout_ms.clamp(100, MAX_TIMEOUT_MS);
-    let interrupt = Arc::new(AtomicBool::new(false));
-    let budget = InstructionBudget::new(MCP_LUA_INSTRUCTION_BUDGET, Arc::clone(&interrupt));
+) -> Result<String, String> {
+    let printed = PrintedOutput::default();
+    let returned = run_script(manager, script, max_sub_calls, &printed, context).await;
+    let printed = printed.take();
+    match returned {
+        Ok(Json::Null) => Ok(printed),
+        Ok(value) => Ok(printed + &text_of(&value)),
+        Err(error) if printed.is_empty() => Err(error.to_string()),
+        Err(error) => Err(t!(
+            LUA_FAILED_AFTER_OUTPUT,
+            error = error.to_string(),
+            output = printed
+        )
+        .to_string()),
+    }
+}
+
+async fn run_script(
+    manager: &McpClientManager,
+    script: &str,
+    max_sub_calls: usize,
+    printed: &PrintedOutput,
+    context: &McpCallContext<'_>,
+) -> Result<Json, McpError> {
+    let budget = InstructionBudget::for_async_call(INSTRUCTION_BUDGET, context.cancel.clone());
     let lua = build_restricted_lua(&budget)?;
     let (tx, mut rx) = mpsc::unbounded_channel::<BridgeRequest>();
     bind_json(&lua).map_err(|error| McpError::LuaRuntime {
         detail: error.to_string(),
     })?;
     bind_mcp_global(&lua, tx)?;
+    bind_print(&lua, printed.clone())?;
 
     let function = lua
         .load(script)
@@ -71,27 +119,18 @@ pub(super) async fn run_mcp_lua(
         .into_function()
         .map_err(|error| classify_lua_error(&budget, error))?;
     let mut call_future = Box::pin(function.call_async::<Value>(()));
-    let deadline = tokio::time::sleep(Duration::from_millis(effective_timeout_ms));
-    tokio::pin!(deadline);
     let mut sub_call_count = 0usize;
 
-    let raw_value = loop {
+    loop {
         tokio::select! {
             biased;
-            _ = context.cancel.cancelled() => {
-                interrupt.store(true, Ordering::Relaxed);
-                return Err(McpError::LuaCancelled);
-            }
-            _ = &mut deadline => {
-                interrupt.store(true, Ordering::Relaxed);
-                return Err(McpError::LuaTimeout { ms: effective_timeout_ms });
-            }
+            _ = context.cancel.cancelled() => return Err(McpError::LuaCancelled),
             result = &mut call_future => {
-                break match result {
+                return match result {
                     Ok(value) => from_lua(value).map_err(|error| McpError::LuaRuntime {
                         detail: error.to_string(),
-                    })?,
-                    Err(error) => return Err(classify_lua_error(&budget, error)),
+                    }),
+                    Err(error) => Err(classify_lua_error(&budget, error)),
                 };
             }
             request = rx.recv() => {
@@ -111,12 +150,7 @@ pub(super) async fn run_mcp_lua(
                 let _ = request.response.send(outcome);
             }
         }
-    };
-
-    drop(call_future);
-    drop(function);
-    drop(lua);
-    Ok(format_capped_output(&raw_value))
+    }
 }
 
 fn build_restricted_lua(budget: &InstructionBudget) -> Result<Lua, McpError> {
@@ -127,13 +161,12 @@ fn build_restricted_lua(budget: &InstructionBudget) -> Result<Lua, McpError> {
     .map_err(|error| McpError::LuaRuntime {
         detail: error.to_string(),
     })?;
-    lua.set_memory_limit(MCP_LUA_MEMORY_LIMIT)
+    lua.set_memory_limit(MEMORY_LIMIT)
         .map_err(|error| McpError::LuaRuntime {
             detail: error.to_string(),
         })?;
     let globals = lua.globals();
     for forbidden in [
-        "print",
         "dofile",
         "loadfile",
         "load",
@@ -176,6 +209,23 @@ fn build_restricted_lua(budget: &InstructionBudget) -> Result<Lua, McpError> {
         detail: error.to_string(),
     })?;
     Ok(lua)
+}
+
+fn bind_print(lua: &Lua, printed: PrintedOutput) -> Result<(), McpError> {
+    let print = lua
+        .create_function(move |_, values: Variadic<Value>| {
+            let texts = values
+                .into_iter()
+                .map(|value| from_lua(value).map(|value| text_of(&value)))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+            printed.add_line(&texts.join("\t"));
+            Ok(())
+        })
+        .map_err(|error| runtime_err(&error))?;
+    lua.globals()
+        .raw_set("print", print)
+        .map_err(|error| runtime_err(&error))
 }
 
 fn bind_mcp_global(
@@ -280,11 +330,9 @@ fn build_mcp_call_fn(
         move |lua, (server, tool, args): (String, String, Option<Value>)| {
             let tx = sender.clone();
             async move {
-                let arguments = match args {
-                    Some(value) if !matches!(value, Value::Nil) => from_lua(value)
-                        .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?,
-                    _ => json!({}),
-                };
+                let arguments = from_lua(args.unwrap_or(Value::Nil))
+                    .map(arguments_from_lua)
+                    .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
                 if !arguments.is_object() {
                     return Err(mlua::Error::RuntimeError(
                         McpError::LuaInvalidArgs {
@@ -308,6 +356,14 @@ fn build_mcp_call_fn(
         },
     )
     .map_err(|error| runtime_err(&error))
+}
+
+pub(super) fn arguments_from_lua(arguments: Json) -> Json {
+    match arguments {
+        Json::Null => json!({}),
+        Json::Array(items) if items.is_empty() => json!({}),
+        other => other,
+    }
 }
 
 async fn send_bridge(
@@ -388,21 +444,11 @@ async fn handle_bridge_command(
     }
 }
 
-fn format_capped_output(value: &Json) -> String {
-    let text = match value {
-        Json::Null => String::new(),
+fn text_of(value: &Json) -> String {
+    match value {
         Json::String(text) => text.clone(),
         other => other.to_string(),
-    };
-    if text.len() <= MAX_OUTPUT_BYTES {
-        return text;
     }
-    let mut cut = MAX_OUTPUT_BYTES;
-    while cut > 0 && !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    let notice = t!(LUA_OUTPUT_TRUNCATED, limit = MAX_OUTPUT_BYTES.to_string()).to_string();
-    format!("{}\n\n[{notice}]", text.get(..cut).unwrap_or(""))
 }
 
 fn classify_lua_error(budget: &InstructionBudget, error: mlua::Error) -> McpError {

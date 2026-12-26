@@ -1,14 +1,10 @@
-use std::sync::Arc;
-
 use rust_i18n::t;
 use serde_json::{Value as Json, json};
 
 use crate::{
-    configuration::SharedConfiguration,
-    extension_trust::TrustDecider,
     mcp::{
         catalog::{DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT},
-        manager::{McpCallContext, McpClientManager, McpToolSearch},
+        manager::McpToolSearch,
         strings::{
             INVALID_ARGUMENTS, NAMES_NOT_LIST, NAMES_NOT_TEXT, TOOL_LIST_EMPTY, UNAVAILABLE_SERVERS,
         },
@@ -18,27 +14,9 @@ use crate::{
     tools::{Tool, ToolCallContext, ToolResult},
 };
 
-use super::{configured_idle_timeout, parse_object_with_allowed_keys};
+use super::{McpToolSetup, parse_object_with_allowed_keys};
 
-pub struct McpSearchTool {
-    manager: Arc<McpClientManager>,
-    configuration: SharedConfiguration,
-    trust: Arc<dyn TrustDecider>,
-}
-
-impl McpSearchTool {
-    pub fn new(
-        manager: Arc<McpClientManager>,
-        configuration: SharedConfiguration,
-        trust: Arc<dyn TrustDecider>,
-    ) -> Self {
-        Self {
-            manager,
-            configuration,
-            trust,
-        }
-    }
-}
+pub(super) struct McpSearchTool(pub(super) McpToolSetup);
 
 #[async_trait::async_trait]
 impl Tool for McpSearchTool {
@@ -118,15 +96,7 @@ impl Tool for McpSearchTool {
                 (n as usize).clamp(1, MAX_SEARCH_LIMIT)
             });
         let refresh = args.get("refresh").and_then(Json::as_bool).unwrap_or(false);
-        let mcp_ctx = McpCallContext {
-            approver: context.approval,
-            trust: self.trust.as_ref(),
-            call_entry: context.call_entry,
-            now: context.now,
-            cancel: &context.cancel,
-            default_idle_timeout: configured_idle_timeout(&self.configuration),
-        };
-        match Box::pin(self.manager.search_tools(
+        match Box::pin(self.0.manager.search_tools(
             &McpToolSearch {
                 query,
                 server_filter: server,
@@ -135,7 +105,7 @@ impl Tool for McpSearchTool {
                 limit,
                 refresh,
             },
-            &mcp_ctx,
+            &self.0.call_context(context),
         ))
         .await
         {

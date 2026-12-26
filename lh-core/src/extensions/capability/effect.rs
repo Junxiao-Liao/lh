@@ -15,7 +15,7 @@ use crate::{
     configuration::SharedConfiguration,
     entry_tree::EntryOrdinal,
     extensions::{
-        config_keys::{extension_config_key_name, resolve_config_json},
+        config_keys::resolve_config_json,
         lua::EffectHandler,
         manifest::{ConfigKeyDecl, Primitive, SecretDecl},
         strings::{
@@ -229,19 +229,10 @@ impl EffectDispatcher<'_> {
         let spec = items
             .first()
             .ok_or_else(|| t!(EFFECT_UNAVAILABLE, name = "mcp").to_string())?;
-        let max_sub_calls = context
-            .configuration
-            .as_ref()
-            .and_then(|shared| {
-                let key = extension_config_key_name(&self.extension_name, "max_sub_calls");
-                shared
-                    .get()
-                    .resolved_text(&key)
-                    .and_then(|text| text.trim().parse::<usize>().ok())
-            })
-            .map_or(crate::mcp::DEFAULT_MAX_SUB_CALLS, |limit| {
-                limit.clamp(1, crate::mcp::MAX_SUB_CALLS_LIMIT)
-            });
+        let max_sub_calls = crate::mcp::configured_max_sub_calls(
+            context.configuration.as_ref(),
+            &self.extension_name,
+        );
         let trust = crate::mcp::default_trust_decider();
         let mcp_ctx = crate::mcp::McpCallContext {
             approver: context.approver,

@@ -141,23 +141,28 @@ impl Tool for ExtensionTool {
                 self.config_keys.clone(),
                 self.secrets.clone(),
             );
-        match self
+        let (text, result) = match self
             .runtime
             .dispatch("tool-call", payload, &mut dispatcher, &cancel)
             .await
         {
-            Ok(value) => {
-                ExternalOutput {
-                    text: output_text(value),
-                    file_prefix: "ext-tool",
-                    workspace_root: &self.workspace_root,
-                    session_id: &self.session_id,
-                }
-                .attach_to(ToolResult::completed(call, String::new()), context)
-                .await
-            }
-            Err(error) => ToolResult::failed(call, error.to_string(), dispatcher.side_effect_ran()),
+            Ok(value) => (
+                output_text(value),
+                ToolResult::completed(call, String::new()),
+            ),
+            Err(error) => (
+                error.to_string(),
+                ToolResult::failed(call, String::new(), dispatcher.side_effect_ran()),
+            ),
+        };
+        ExternalOutput {
+            text,
+            file_prefix: "ext-tool",
+            workspace_root: &self.workspace_root,
+            session_id: &self.session_id,
         }
+        .attach_to(result, context)
+        .await
     }
 }
 

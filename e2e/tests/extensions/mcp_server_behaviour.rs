@@ -157,3 +157,48 @@ async fn a_cancelled_call_ends_at_once_and_the_server_is_told() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn a_script_that_only_computes_can_be_cancelled() {
+    let fixture = TestFixture::new("mcp-cancel-script");
+    let script = "mcp.call('shell', 'work', {}); while true do end";
+    let run = tool_call("run", "mcp_run", json!({ "script": script }));
+    let server = MockLlmServer::start(vec![run], "ALLOW");
+    fixture.configured_mcp(&server);
+    let log = fixture.add_shell_mcp_server("shell", &[], &ShellMcpServer::default());
+    cancel_a_call(&fixture, || log.count("called") == 1, || true).await;
+}
+
+#[test]
+fn a_script_that_fails_keeps_what_it_printed() {
+    let fixture = TestFixture::new("mcp-script-partial");
+    let script = r#"
+        for i = 1, 5 do
+            local answer = mcp.call('shell', 'work', {})
+            for line = 1, 1000 do print(i, line, answer.text) end
+        end"#;
+    let run = tool_call("run", "mcp_run", json!({ "script": script }));
+    let server = MockLlmServer::start(vec![run, done()], "ALLOW");
+    fixture.configured_mcp(&server);
+    let limited = fixture.run_lh(&["ext", "config", "mcp", "--set", "max_sub_calls=3"]);
+    assert!(limited.status.success());
+    let log = fixture.add_shell_mcp_server("shell", &[], &ShellMcpServer::default());
+    let run = fixture.run_exec(&["--json", "--allow-mutations", "use the server"]);
+
+    assert_eq!(log.count("called"), 3, "{}", tool_output(&server, "run"));
+    let output = tool_output(&server, "run");
+    assert!(output.contains("has made its 3 MCP calls"), "{output}");
+    assert!(output.contains("1\t1000\tdone"), "{output}");
+    let session = serde_json::from_slice::<Value>(&run.stdout).unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let saved = std::fs::read_dir(fixture.session_output_dir(&session))
+        .unwrap()
+        .filter_map(|entry| std::fs::read_to_string(entry.unwrap().path()).ok())
+        .find(|text| text.contains("3\t1000\tdone"));
+    assert!(
+        saved.is_some(),
+        "the complete output is not saved: {output}"
+    );
+}

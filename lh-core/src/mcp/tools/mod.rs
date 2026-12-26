@@ -2,7 +2,7 @@ mod call_tool;
 mod run_tool;
 mod search_tool;
 
-use std::{sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use rust_i18n::t;
 use serde_json::Value as Json;
@@ -11,15 +11,56 @@ use crate::{
     configuration::{SharedConfiguration, extension_config_key_name},
     extension_trust::{FailClosedTrust, TrustDecider},
     mcp::{
+        manager::{McpCallContext, McpClientManager},
         strings::{ARGUMENTS_NOT_OBJECT, INVALID_ARGUMENTS},
         types::{
             DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_MAX_SUB_CALLS, MAX_IDLE_TIMEOUT_SECS,
-            MAX_SUB_CALLS_LIMIT, MIN_IDLE_TIMEOUT_SECS,
+            MIN_IDLE_TIMEOUT_SECS,
         },
     },
+    tools::{ExternalOutput, Tool, ToolCallContext},
 };
 
-pub use self::{call_tool::McpCallTool, run_tool::McpRunTool, search_tool::McpSearchTool};
+use self::{call_tool::McpCallTool, run_tool::McpRunTool, search_tool::McpSearchTool};
+
+#[derive(Clone)]
+pub(crate) struct McpToolSetup {
+    pub(crate) manager: Arc<McpClientManager>,
+    pub(crate) configuration: SharedConfiguration,
+    pub(crate) trust: Arc<dyn TrustDecider>,
+    pub(crate) workspace_root: PathBuf,
+    pub(crate) session_id: String,
+}
+
+impl McpToolSetup {
+    fn call_context<'a>(&'a self, context: &'a ToolCallContext<'_>) -> McpCallContext<'a> {
+        McpCallContext {
+            approver: context.approval,
+            trust: self.trust.as_ref(),
+            call_entry: context.call_entry,
+            now: context.now,
+            cancel: &context.cancel,
+            default_idle_timeout: configured_idle_timeout(&self.configuration),
+        }
+    }
+
+    fn output(&self, text: String, file_prefix: &'static str) -> ExternalOutput<'_> {
+        ExternalOutput {
+            text,
+            file_prefix,
+            workspace_root: &self.workspace_root,
+            session_id: &self.session_id,
+        }
+    }
+}
+
+pub(crate) fn mcp_tools(setup: McpToolSetup) -> [Arc<dyn Tool>; 3] {
+    [
+        Arc::new(McpSearchTool(setup.clone())),
+        Arc::new(McpCallTool(setup.clone())),
+        Arc::new(McpRunTool(setup)),
+    ]
+}
 
 pub(crate) fn configured_idle_timeout(configuration: &SharedConfiguration) -> Duration {
     let key = extension_config_key_name("mcp", "idle_timeout_secs");
@@ -33,15 +74,19 @@ pub(crate) fn configured_idle_timeout(configuration: &SharedConfiguration) -> Du
     Duration::from_secs(secs)
 }
 
-pub(super) fn configured_max_sub_calls(configuration: &SharedConfiguration) -> usize {
-    let key = extension_config_key_name("mcp", "max_sub_calls");
+pub(crate) fn configured_max_sub_calls(
+    configuration: Option<&SharedConfiguration>,
+    extension_name: &str,
+) -> usize {
+    let key = extension_config_key_name(extension_name, "max_sub_calls");
     configuration
-        .get()
-        .resolved_text(&key)
-        .and_then(|text| text.trim().parse::<usize>().ok())
-        .map_or(DEFAULT_MAX_SUB_CALLS, |limit| {
-            limit.clamp(1, MAX_SUB_CALLS_LIMIT)
+        .and_then(|configuration| {
+            configuration
+                .get()
+                .resolved_text(&key)
+                .and_then(|text| text.trim().parse::<usize>().ok())
         })
+        .unwrap_or(DEFAULT_MAX_SUB_CALLS)
 }
 
 pub(super) fn parse_object_with_allowed_keys(

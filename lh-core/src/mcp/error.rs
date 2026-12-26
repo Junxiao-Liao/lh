@@ -6,10 +6,10 @@ use super::strings::{
     APPROVAL_DENIED, CALL_OUTCOME_UNKNOWN, CONNECT_FAILED, CONNECTION_LOST, EGRESS_DENIED,
     INTERRUPTED, INVALID_FIELD, INVALID_JSON, INVALID_SERVER_NAME, INVALID_TRANSPORT, INVALID_URL,
     JSON_PARSE_ERROR, LUA_BUDGET, LUA_CALL_LIMIT, LUA_CANCELLED, LUA_INVALID_ARGS, LUA_MEMORY,
-    LUA_RUNTIME, LUA_TIMEOUT, MISSING_COMMAND, MISSING_RESULT, NO_SERVER_AVAILABLE,
-    PAGINATION_LIMIT, PROTOCOL_ERROR, RESPONSE_TOO_LARGE, SCHEMA_MISMATCH, SECRET_INVALID_ENV,
-    SECRET_NOT_CONFIGURED, SECRET_STORE, SECRET_UNCLOSED, SERVER_NOT_FOUND, SESSION_REJECTED,
-    TIMEOUT, TOOL_NOT_FOUND, TRUST_REQUIRED, WAITING_TO_RETRY,
+    LUA_RUNTIME, MISSING_COMMAND, MISSING_RESULT, NO_SERVER_AVAILABLE, PAGINATION_LIMIT,
+    PROTOCOL_ERROR, RESPONSE_TOO_LARGE, SCHEMA_MISMATCH, SECRET_INVALID_ENV, SECRET_NOT_CONFIGURED,
+    SECRET_STORE, SECRET_UNCLOSED, SERVER_NOT_FOUND, SESSION_REJECTED, TIMEOUT, TOOL_NOT_FOUND,
+    TRUST_REQUIRED, WAITING_TO_RETRY,
 };
 use super::types::{UnavailableServer, list_unavailable_servers};
 
@@ -115,9 +115,6 @@ pub enum McpError {
     LuaMemory,
     LuaBudget,
     LuaCancelled,
-    LuaTimeout {
-        ms: u64,
-    },
     LuaRuntime {
         detail: String,
     },
@@ -304,7 +301,6 @@ impl McpError {
             Self::LuaMemory => t!(LUA_MEMORY).to_string(),
             Self::LuaBudget => t!(LUA_BUDGET).to_string(),
             Self::LuaCancelled => t!(LUA_CANCELLED).to_string(),
-            Self::LuaTimeout { ms } => t!(LUA_TIMEOUT, ms = ms.to_string()).to_string(),
             Self::LuaRuntime { detail } => t!(LUA_RUNTIME, detail = detail.as_str()).to_string(),
             Self::LuaInvalidArgs { function, detail } => t!(
                 LUA_INVALID_ARGS,

@@ -18,9 +18,11 @@ pub use error::McpError;
 pub use manager::{McpCallContext, McpClientManager};
 pub use secrets::{McpServerSecrets, SecretsOfRemovedServer};
 pub use store::{McpServerStore, parse_mcp_json_servers};
-pub use tools::{McpCallTool, McpRunTool, McpSearchTool};
-pub(crate) use tools::{configured_idle_timeout, default_trust_decider};
-pub(crate) use types::{DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_MAX_SUB_CALLS, MAX_SUB_CALLS_LIMIT};
+pub(crate) use tools::{
+    McpToolSetup, configured_idle_timeout, configured_max_sub_calls, default_trust_decider,
+    mcp_tools,
+};
+pub(crate) use types::DEFAULT_IDLE_TIMEOUT_SECS;
 pub use types::{
     INHERITED_IDLE_TIMEOUT_SECS, McpServerConfig, McpServerSummary, McpToolCallResult,
     McpToolDescriptor, McpTransportKind, UnavailableServer, validate_server_name,

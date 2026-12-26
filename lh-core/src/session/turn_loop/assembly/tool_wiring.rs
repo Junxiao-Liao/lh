@@ -227,33 +227,6 @@ pub(in crate::session::turn_loop) fn register_extension_tools(
     }
 }
 
-pub(in crate::session::turn_loop) fn register_mcp_tools(
-    tools: &mut ToolRegistry,
-    manager: Arc<crate::mcp::McpClientManager>,
-    configuration: &SharedConfiguration,
-    trust: Arc<dyn crate::extensions::TrustDecider>,
-    workspace_root: &Path,
-    session_id: &str,
-) {
-    tools.register(Arc::new(crate::mcp::McpSearchTool::new(
-        Arc::clone(&manager),
-        configuration.clone(),
-        Arc::clone(&trust),
-    )));
-    tools.register(Arc::new(crate::mcp::McpCallTool::new(
-        Arc::clone(&manager),
-        configuration.clone(),
-        Arc::clone(&trust),
-        workspace_root.to_path_buf(),
-        session_id.to_owned(),
-    )));
-    tools.register(Arc::new(crate::mcp::McpRunTool::new(
-        manager,
-        configuration.clone(),
-        trust,
-    )));
-}
-
 pub(in crate::session::turn_loop) struct DelegationToolsRequest<'a> {
     pub children: &'a Arc<ChildRegistry>,
     pub factory: &'a ProviderFactory,

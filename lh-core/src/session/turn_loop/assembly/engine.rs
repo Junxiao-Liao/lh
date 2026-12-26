@@ -136,14 +136,16 @@ impl SessionEngine {
             && self.mcp_active
             && let Some(manager) = manager
         {
-            crate::session::turn_loop::tool_wiring::register_mcp_tools(
-                &mut self.tools,
+            let setup = crate::mcp::McpToolSetup {
                 manager,
-                &self.configuration,
-                Arc::clone(&self.mcp_trust),
-                &self.workspace_root,
-                &self.session_id,
-            );
+                configuration: self.configuration.clone(),
+                trust: Arc::clone(&self.mcp_trust),
+                workspace_root: self.workspace_root.clone(),
+                session_id: self.session_id.clone(),
+            };
+            for tool in crate::mcp::mcp_tools(setup) {
+                self.tools.register(tool);
+            }
         }
     }
 

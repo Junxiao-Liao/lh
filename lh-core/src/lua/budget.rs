@@ -5,6 +5,7 @@ use std::sync::{
 };
 
 use mlua::{HookTriggers, Lua, VmState};
+use tokio_util::sync::CancellationToken;
 
 use super::error::LuaError;
 
@@ -17,6 +18,7 @@ pub(crate) struct InstructionBudget {
     exceeded: Arc<AtomicBool>,
     cancelled: Arc<AtomicBool>,
     interrupt: Arc<AtomicBool>,
+    cancel: Option<CancellationToken>,
 }
 
 impl InstructionBudget {
@@ -27,7 +29,23 @@ impl InstructionBudget {
             exceeded: Arc::new(AtomicBool::new(false)),
             cancelled: Arc::new(AtomicBool::new(false)),
             interrupt,
+            cancel: None,
         }
+    }
+
+    pub(crate) fn for_async_call(budget: u64, cancel: CancellationToken) -> Self {
+        Self {
+            cancel: Some(cancel),
+            ..Self::new(budget, Arc::default())
+        }
+    }
+
+    fn is_interrupted(&self) -> bool {
+        self.interrupt.load(Ordering::Relaxed)
+            || self
+                .cancel
+                .as_ref()
+                .is_some_and(CancellationToken::is_cancelled)
     }
 
     pub(crate) fn reset(&self) {
@@ -37,34 +55,36 @@ impl InstructionBudget {
     }
 
     pub(crate) fn install(&self, lua: &Lua) -> Result<(), LuaError> {
-        let spent = Arc::clone(&self.spent);
-        let exceeded = Arc::clone(&self.exceeded);
-        let cancelled = Arc::clone(&self.cancelled);
-        let interrupt = Arc::clone(&self.interrupt);
-        let budget = self.budget;
+        let budget = self.clone();
         lua.set_global_hook(
             HookTriggers::new().every_nth_instruction(HOOK_INTERVAL),
             move |_lua, _debug| {
-                if interrupt.load(Ordering::Relaxed) {
-                    cancelled.store(true, Ordering::Relaxed);
+                if budget.is_interrupted() {
+                    budget.cancelled.store(true, Ordering::Relaxed);
                     return Err(mlua::Error::RuntimeError("cancelled".to_owned()));
                 }
-                let total = spent.fetch_add(u64::from(HOOK_INTERVAL), Ordering::Relaxed)
+                let total = budget
+                    .spent
+                    .fetch_add(u64::from(HOOK_INTERVAL), Ordering::Relaxed)
                     + u64::from(HOOK_INTERVAL);
-                if total > budget {
-                    exceeded.store(true, Ordering::Relaxed);
+                if total > budget.budget {
+                    budget.exceeded.store(true, Ordering::Relaxed);
                     return Err(mlua::Error::RuntimeError(
                         t!(super::strings::BUDGET_EXCEEDED).to_string(),
                     ));
                 }
-                Ok(VmState::Continue)
+                Ok(if budget.cancel.is_some() {
+                    VmState::Yield
+                } else {
+                    VmState::Continue
+                })
             },
         )?;
         Ok(())
     }
 
     pub(crate) fn failure(&self) -> Option<LuaError> {
-        if self.cancelled.load(Ordering::Relaxed) || self.interrupt.load(Ordering::Relaxed) {
+        if self.cancelled.load(Ordering::Relaxed) || self.is_interrupted() {
             return Some(LuaError::Cancelled);
         }
         if self.exceeded.load(Ordering::Relaxed) {

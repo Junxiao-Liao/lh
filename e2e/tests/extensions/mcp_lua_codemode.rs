@@ -31,10 +31,9 @@ fn mcp_run_lua_sandbox_batches_calls_and_enforces_limits() {
 
     let batch_script = "local a = mcp.call('batch', 'ping', { tag = 'one' }); local b = mcp.call('batch', 'ping', { tag = 'two' }); return { first = a, second = b }";
     let escape_script = "return { has_os = (os ~= nil), has_io = (io ~= nil) }";
-    let memory_script =
-        "local t = {}; for i = 1, 200000 do t[i] = string.rep('x', 1024) end; return #t";
+    let memory_script = "local s = 'x'; while true do s = s .. s end";
     let budget_script = "local s = 0; while true do s = s + 1 end";
-    let call_limit_script = "for i = 1, 40 do mcp.call('batch', 'ping', { tag = tostring(i) }) end; return 'unreachable'";
+    let many_calls_script = "for i = 1, 40 do mcp.call('batch', 'ping', { tag = tostring(i) }) end; return 'forty calls'";
 
     let server = MockLlmServer::start(
         vec![
@@ -59,9 +58,9 @@ fn mcp_run_lua_sandbox_batches_calls_and_enforces_limits() {
                 args: json!({ "script": budget_script }),
             },
             MockTurnReply::ToolCall {
-                call_id: "lua-limit".to_owned(),
+                call_id: "lua-many-calls".to_owned(),
                 name: "mcp_run".to_owned(),
-                args: json!({ "script": call_limit_script }),
+                args: json!({ "script": many_calls_script, "timeout_ms": 100 }),
             },
             MockTurnReply::Text {
                 text: "lua sandbox complete".to_owned(),
@@ -86,18 +85,15 @@ fn mcp_run_lua_sandbox_batches_calls_and_enforces_limits() {
         "escape: {escape_out}"
     );
     let mem_out = tool_output(&server, "lua-mem");
-    assert!(
-        mem_out.contains("4 MiB memory limit") || mem_out.contains("memory"),
-        "mem: {mem_out}"
-    );
+    assert!(mem_out.contains("ran out of memory"), "mem: {mem_out}");
     let budget_out = tool_output(&server, "lua-budget");
     assert!(
-        budget_out.contains("instruction budget") || budget_out.contains("budget"),
+        budget_out.contains("compute without an end"),
         "budget: {budget_out}"
     );
-    let limit_out = tool_output(&server, "lua-limit");
+    let many_calls_out = tool_output(&server, "lua-many-calls");
     assert!(
-        limit_out.contains("sub-call limit") || limit_out.contains("32"),
-        "limit: {limit_out}"
+        many_calls_out.contains("forty calls"),
+        "many calls: {many_calls_out}"
     );
 }
