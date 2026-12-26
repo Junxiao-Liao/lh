@@ -51,7 +51,7 @@ fn a_person_decides_when_the_reviewer_gives_no_answer() {
     pty.write("read it\r").unwrap();
     let asked = wait_for(&mut pty, "enter confirm");
     assert!(
-        asked.contains("The reviewer model gave no answer") && asked.contains("perhaps"),
+        asked.contains("The reviewer model did not decide: its answer was \"perhaps\""),
         "{asked}"
     );
     assert_eq!(server.reviewer_request_count(), 2);
