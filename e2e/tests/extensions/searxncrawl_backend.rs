@@ -192,7 +192,7 @@ fn searxncrawl_searches_and_crawls_through_its_mcp_endpoint() {
         Some(&json!({
             "urls": ["https://example.invalid/page"],
             "output_format": "json",
-            "timeout": 40
+            "timeout": 115
         }))
     );
 }

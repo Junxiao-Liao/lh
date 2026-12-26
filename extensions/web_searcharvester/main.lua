@@ -1,4 +1,5 @@
-local max_pages = 20
+local max_results = 500
+local max_pages = 500
 
 local function base_and_timeout()
     local base_url = get_config("base_url")
@@ -6,7 +7,7 @@ local function base_and_timeout()
         error("web_searcharvester requires base_url to be configured")
     end
     local trimmed = base_url:gsub("/+$", "")
-    local timeout_secs = math.floor(math.max(1, math.min(120, tonumber(get_config("timeout_secs")) or 30)))
+    local timeout_secs = math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 120))
     return trimmed, timeout_secs
 end
 
@@ -24,12 +25,14 @@ local function request_json(method, url, payload, timeout_secs)
             ["X-API-Key"] = "{{secret:secret_key}}",
         },
         body = payload and json.encode(payload) or nil,
-        max_bytes = 1048576,
         timeout_seconds = timeout_secs,
     })
     local status = tonumber(response.status) or 0
     if status < 200 or status >= 300 then
         error("Searcharvester answered HTTP " .. tostring(status) .. ": " .. tostring(response.body):sub(1, 300))
+    end
+    if response.truncated then
+        error("the Searcharvester reply is larger than " .. #response.body // 1048576 .. " MiB; it is saved in " .. tostring(response.output_file))
     end
     local decoded = json.decode(tostring(response.body))
     return type(decoded) == "table" and decoded or {}
@@ -49,7 +52,7 @@ local search_schema = {
         },
         limit = {
             type = "integer",
-            description = "Maximum number of results to return (1..50)",
+            description = "Maximum number of results to return (1..500)",
         },
     },
     required = { "query" },
@@ -66,7 +69,8 @@ register_tool(
             error("searcharvester_search requires a non-empty query string")
         end
         local trimmed, timeout_secs = base_and_timeout()
-        local limit = math.floor(math.max(1, math.min(50, tonumber(args.limit) or tonumber(get_config("default_limit")) or 8)))
+        local asked = math.floor(math.max(1, tonumber(args.limit) or tonumber(get_config("default_limit")) or 8))
+        local limit = math.min(asked, max_results)
         local decoded = request_json("POST", trimmed .. "/search", { query = query, max_results = limit }, timeout_secs)
         local raw = type(decoded.results) == "table" and decoded.results or {}
         local results = {}
@@ -85,6 +89,7 @@ register_tool(
         return {
             backend = "searcharvester",
             results = results,
+            note = asked > limit and "at most " .. max_results .. " results can be asked for" or nil,
         }
     end,
     "web_search"
@@ -128,6 +133,7 @@ register_tool(
             title = type(title) == "string" and title ~= "" and title or nil,
             text = table.concat(texts),
             complete = next_path == nil,
+            note = next_path and "more pages not read; the next page is " .. trimmed .. next_path or nil,
         }
     end,
     "web_fetch"

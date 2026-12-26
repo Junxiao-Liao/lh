@@ -1,3 +1,4 @@
+local max_results = 100
 local max_extracted_results = 5
 
 local function url_encode(text)
@@ -28,7 +29,7 @@ local schema = {
         },
         limit = {
             type = "integer",
-            description = "Maximum number of results to return (1..50)",
+            description = "Maximum number of results to return (1..100)",
         },
         extract_markdown = {
             type = "boolean",
@@ -54,12 +55,13 @@ register_tool(
         end
         local trimmed = base_url:gsub("/+$", "")
         local engine = tostring(args.engine or get_config("engine") or "google")
-        local limit = math.floor(math.max(1, math.min(50, tonumber(args.limit) or tonumber(get_config("default_limit")) or 10)))
+        local asked = math.floor(math.max(1, tonumber(args.limit) or tonumber(get_config("default_limit")) or 10))
+        local limit = math.min(asked, max_results)
         local extract = args.extract_markdown
         if extract == nil then
             extract = get_config("extract_markdown") == true
         end
-        local timeout_secs = math.floor(math.max(1, math.min(120, tonumber(get_config("timeout_secs")) or 30)))
+        local timeout_secs = math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 120))
 
         local url = trimmed
             .. "/"
@@ -76,7 +78,6 @@ register_tool(
                 ["User-Agent"] = "lh/0.7",
                 ["Accept"] = "application/json",
             },
-            max_bytes = 1048576,
             timeout_seconds = timeout_secs,
         })
         local status = tonumber(response.status) or 0
@@ -84,7 +85,7 @@ register_tool(
             error("OpenSERP search failed (HTTP " .. tostring(status) .. ")")
         end
         if response.truncated then
-            error("the OpenSERP reply is larger than 1 MiB; ask for fewer results or turn extract_markdown off")
+            error("the OpenSERP reply is larger than " .. #response.body // 1048576 .. " MiB; it is saved in " .. tostring(response.output_file))
         end
         local decoded = json.decode(tostring(response.body or "[]"))
         local raw_results = type(decoded) == "table" and (decoded.results or decoded) or {}
@@ -105,6 +106,7 @@ register_tool(
         return {
             engine = engine,
             results = results,
+            note = asked > limit and "at most " .. max_results .. " results can be asked for" or nil,
             backend = "openserp",
         }
     end,

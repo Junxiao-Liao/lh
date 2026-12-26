@@ -12,7 +12,7 @@ label = "Default limit"
 type = "integer"
 default = "8"
 min = 1
-max = 20
+max = 500
 description = "Default maximum number of search results to return"
 
 [[config]]
@@ -26,7 +26,6 @@ description = "DuckDuckGo region code (for example wt-wt, us-en, uk-en)"
 name = "timeout_secs"
 label = "Timeout (s)"
 type = "integer"
-default = "15"
+default = "60"
 min = 1
-max = 120
-description = "HTTP request timeout in seconds"
+description = "Seconds without an answer after which a request is given up"

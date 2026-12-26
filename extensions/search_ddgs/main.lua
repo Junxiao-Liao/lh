@@ -1,3 +1,5 @@
+local max_results = 500
+
 local function split_command(text)
     local parts = {}
     for token in text:gmatch("%S+") do
@@ -47,7 +49,7 @@ local schema = {
         },
         limit = {
             type = "integer",
-            description = "Maximum number of results to return (1..50)",
+            description = "Maximum number of results to return (1..500)",
         },
         backend = {
             type = "string",
@@ -72,8 +74,9 @@ register_tool(
         local backend = tostring(args.backend or get_config("backend") or "auto")
         local region = tostring(get_config("region") or "wt-wt")
         local safesearch = tostring(get_config("safesearch") or "moderate")
-        local limit = math.floor(math.max(1, math.min(50, tonumber(args.limit) or tonumber(get_config("default_limit")) or 10)))
-        local timeout_secs = math.floor(math.max(1, math.min(120, tonumber(get_config("timeout_secs")) or 20)))
+        local asked = math.floor(math.max(1, tonumber(args.limit) or tonumber(get_config("default_limit")) or 10))
+        local limit = math.min(asked, max_results)
+        local timeout_secs = math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 600))
 
         argv[#argv + 1] = "text"
         argv[#argv + 1] = "-q"
@@ -96,12 +99,16 @@ register_tool(
             output_file_extension = "json",
         })
         local message = tostring(run.output or "")
+        if run.timed_out then
+            error("ddgs was stopped after " .. timeout_secs .. " s: " .. message)
+        end
         if tonumber(run.exit_code) ~= 0 then
             error("ddgs exited with code " .. tostring(run.exit_code) .. ": " .. message)
         end
         return {
             backend = "ddgs",
             results = parse_results(run.output_file_content, message, limit),
+            note = asked > limit and "at most " .. max_results .. " results can be asked for" or nil,
         }
     end,
     "web_search"

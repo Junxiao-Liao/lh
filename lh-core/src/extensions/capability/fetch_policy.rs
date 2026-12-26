@@ -3,22 +3,19 @@ use serde_json::Value as Json;
 
 use crate::store::MAX_SAVED_OUTPUT_BYTES;
 
-pub(super) const DEFAULT_MAX_BYTES: usize = 512 * 1024;
-pub(super) const MAX_IN_MEMORY_BYTES: usize = 1024 * 1024;
-pub(super) const DEFAULT_TIMEOUT_SECONDS: u64 = 30;
-pub(super) const MAX_TIMEOUT_SECONDS: u64 = 120;
-pub(super) const DEFAULT_MAX_REDIRECTS: usize = 5;
-pub(super) const MAX_REDIRECTS_CAP: usize = 10;
+const DEFAULT_MAX_BYTES: u64 = 16 * 1024 * 1024;
+const DEFAULT_TIMEOUT_SECONDS: u64 = 60;
+const MAX_REDIRECTS: u64 = 20;
 
 pub(super) struct FetchOptions {
     pub(super) method: String,
     pub(super) headers: Vec<(String, String)>,
     pub(super) optional_headers: Vec<(String, String)>,
     pub(super) body: Option<String>,
-    pub(super) max_bytes: usize,
+    pub(super) max_bytes: u64,
     pub(super) max_spool_bytes: u64,
     pub(super) timeout_seconds: u64,
-    pub(super) max_redirects: usize,
+    pub(super) max_redirects: u64,
 }
 
 pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String> {
@@ -29,7 +26,7 @@ pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String
     let mut max_bytes = DEFAULT_MAX_BYTES;
     let mut max_spool_bytes = MAX_SAVED_OUTPUT_BYTES;
     let mut timeout_seconds = DEFAULT_TIMEOUT_SECONDS;
-    let mut max_redirects = DEFAULT_MAX_REDIRECTS;
+    let mut max_redirects = MAX_REDIRECTS;
 
     if let Some(Json::Object(map)) = value {
         if let Some(m) = map.get("method").and_then(Json::as_str) {
@@ -66,16 +63,16 @@ pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String
             });
         }
         if let Some(limit) = map.get("max_bytes").and_then(Json::as_u64) {
-            max_bytes = (limit as usize).clamp(1, MAX_IN_MEMORY_BYTES);
+            max_bytes = limit.clamp(1, MAX_SAVED_OUTPUT_BYTES);
         }
         if let Some(limit) = map.get("max_spool_bytes").and_then(Json::as_u64) {
             max_spool_bytes = limit.clamp(1, MAX_SAVED_OUTPUT_BYTES);
         }
         if let Some(timeout) = map.get("timeout_seconds").and_then(Json::as_u64) {
-            timeout_seconds = timeout.clamp(1, MAX_TIMEOUT_SECONDS);
+            timeout_seconds = timeout.max(1);
         }
         if let Some(limit) = map.get("max_redirects").and_then(Json::as_u64) {
-            max_redirects = (limit as usize).min(MAX_REDIRECTS_CAP);
+            max_redirects = limit.min(MAX_REDIRECTS);
         }
     }
 

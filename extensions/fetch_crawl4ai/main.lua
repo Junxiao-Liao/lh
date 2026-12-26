@@ -37,7 +37,7 @@ register_tool(
         end
         local trimmed = base_url:gsub("/+$", "")
         local cache_mode = tostring(args.cache_mode or get_config("cache_mode") or "enabled")
-        local timeout_secs = math.floor(math.max(1, math.min(120, tonumber(get_config("timeout_secs")) or 45)))
+        local timeout_secs = math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 120))
 
         local body = json.encode({
             urls = { url },
@@ -57,12 +57,14 @@ register_tool(
                 ["Authorization"] = "Bearer {{secret:api_token}}",
             },
             body = body,
-            max_bytes = 1048576,
             timeout_seconds = timeout_secs,
         })
         local status = tonumber(response.status) or 0
         if status < 200 or status >= 300 then
             error("Crawl4AI request failed (HTTP " .. tostring(status) .. ")")
+        end
+        if response.truncated then
+            error("the Crawl4AI reply is larger than " .. #response.body // 1048576 .. " MiB; it is saved in " .. tostring(response.output_file))
         end
         local decoded = json.decode(tostring(response.body or "{}"))
         local first = type(decoded) == "table" and type(decoded.results) == "table" and decoded.results[1] or decoded

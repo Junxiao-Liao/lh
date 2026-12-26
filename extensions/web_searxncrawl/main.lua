@@ -1,4 +1,4 @@
-local max_reply_bytes = 1048576
+local max_results = 500
 local excerpt_characters = 300
 local searcrawl_max_limit = 20
 
@@ -13,7 +13,7 @@ local function base_and_timeout()
         error("web_searxncrawl requires base_url to be configured")
     end
     local trimmed = base_url:gsub("/+$", "")
-    local timeout_secs = math.floor(math.max(1, math.min(120, tonumber(get_config("timeout_secs")) or 45)))
+    local timeout_secs = math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 120))
     return trimmed, timeout_secs
 end
 
@@ -33,11 +33,10 @@ local function post_json(url, body, timeout_secs, extra_headers)
             ["Authorization"] = "Bearer {{secret:api_key}}",
         },
         body = body,
-        max_bytes = max_reply_bytes,
         timeout_seconds = timeout_secs,
     })
     if response.truncated then
-        error("the reply from " .. url .. " is larger than 1 MiB")
+        error("the reply from " .. url .. " is larger than " .. #response.body // 1048576 .. " MiB; it is saved in " .. tostring(response.output_file))
     end
     return response
 end
@@ -183,7 +182,7 @@ local function search_searcrawl(query, limit)
     local base_url, timeout_secs = base_and_timeout()
     local response = post_json(
         base_url .. "/search",
-        json.encode({ query = query, limit = math.min(limit, searcrawl_max_limit) }),
+        json.encode({ query = query, limit = limit }),
         timeout_secs
     )
     if reports_no_results(response) then
@@ -213,7 +212,7 @@ local search_schema = {
         },
         limit = {
             type = "integer",
-            description = "Maximum number of results to return (1..50, at most 20 from SearCrawl)",
+            description = "Maximum number of results to return (1..500, at most 20 from SearCrawl)",
         },
     },
     required = { "query" },
@@ -229,8 +228,10 @@ register_tool(
         if type(query) ~= "string" or query:match("^%s*$") then
             error("searxncrawl_search requires a non-empty query string")
         end
-        local limit = math.floor(math.max(1, math.min(50, tonumber(args.limit) or tonumber(get_config("default_limit")) or 8)))
         local server = get_config("server") == "searcrawl" and "searcrawl" or "searxncrawl"
+        local highest = server == "searcrawl" and searcrawl_max_limit or max_results
+        local asked = math.floor(math.max(1, tonumber(args.limit) or tonumber(get_config("default_limit")) or 8))
+        local limit = math.min(asked, highest)
         local search = server == "searcrawl" and search_searcrawl or search_searxncrawl
         local items, to_result = search(query, limit)
         local results = {}
@@ -245,6 +246,7 @@ register_tool(
         return {
             backend = server,
             results = results,
+            note = asked > limit and "at most " .. highest .. " results can be asked for" or nil,
         }
     end,
     "web_search"

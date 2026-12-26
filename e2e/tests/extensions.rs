@@ -12,6 +12,8 @@ mod command_backends;
 mod enable_apply;
 #[path = "extensions/fetch_search.rs"]
 mod fetch_search;
+#[path = "extensions/large_and_slow_work.rs"]
+mod large_and_slow_work;
 #[path = "extensions/mcp_connections.rs"]
 mod mcp_connections;
 #[cfg(unix)]

@@ -182,6 +182,7 @@ pub(super) const FETCH_DENIED: &str = "extensions.fetch_denied";
 pub(super) const FETCH_MAX_REDIRECTS: &str = "extensions.fetch_max_redirects";
 pub(super) const FETCH_UNSUPPORTED_METHOD: &str = "extensions.fetch_unsupported_method";
 pub(super) const FETCH_TRANSPORT_ERROR: &str = "extensions.fetch_transport_error";
+pub(super) const FETCH_SILENT: &str = "extensions.fetch_silent";
 pub(super) const FETCH_READ_ERROR: &str = "extensions.fetch_read_error";
 pub(super) const FETCH_SPOOL_WRITE_ERROR: &str = "extensions.fetch_spool_write_error";
 pub(super) const FETCH_SPOOL_CREATE_ERROR: &str = "extensions.fetch_spool_create_error";

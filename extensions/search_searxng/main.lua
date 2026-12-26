@@ -1,3 +1,5 @@
+local max_results = 500
+
 local function url_encode(text)
     return (text:gsub("([^%w%-_%.~])", function(ch)
         return string.format("%%%02X", string.byte(ch))
@@ -13,7 +15,7 @@ local schema = {
         },
         limit = {
             type = "integer",
-            description = "Maximum number of results to return (1..50)",
+            description = "Maximum number of results to return (1..500)",
         },
         categories = {
             type = "string",
@@ -49,8 +51,9 @@ register_tool(
         local categories = args.categories or get_config("categories") or "general"
         local engines = args.engines or get_config("engines") or ""
         local language = args.language or get_config("language") or "auto"
-        local limit = math.floor(math.max(1, math.min(50, tonumber(args.limit) or tonumber(get_config("default_limit")) or 10)))
-        local timeout_secs = math.floor(math.max(1, math.min(120, tonumber(get_config("timeout_secs")) or 20)))
+        local asked = math.floor(math.max(1, tonumber(args.limit) or tonumber(get_config("default_limit")) or 10))
+        local limit = math.min(asked, max_results)
+        local timeout_secs = math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 60))
 
         local url = trimmed
             .. "/search?format=json&q="
@@ -72,7 +75,6 @@ register_tool(
             optional_headers = {
                 ["Authorization"] = "{{secret:auth_header}}",
             },
-            max_bytes = 524288,
             timeout_seconds = timeout_secs,
         })
         local status = tonumber(response.status) or 0
@@ -83,6 +85,9 @@ register_tool(
             error("SearXNG search failed (HTTP " .. tostring(status) .. ")")
         end
 
+        if response.truncated then
+            error("the SearXNG reply is larger than " .. #response.body // 1048576 .. " MiB; it is saved in " .. tostring(response.output_file))
+        end
         local decoded = json.decode(tostring(response.body or "{}"))
         local raw_results = type(decoded) == "table" and type(decoded.results) == "table" and decoded.results or {}
         local results = {}
@@ -106,6 +111,7 @@ register_tool(
         end
         return {
             results = results,
+            note = asked > limit and "at most " .. max_results .. " results can be asked for" or nil,
             backend = "searxng",
         }
     end,

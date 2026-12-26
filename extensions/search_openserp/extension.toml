@@ -28,7 +28,7 @@ label = "Default limit"
 type = "integer"
 default = "10"
 min = 1
-max = 50
+max = 100
 description = "Default maximum number of search results to return"
 
 [[config]]
@@ -42,7 +42,6 @@ description = "Return the page text of the top 5 results as markdown with every 
 name = "timeout_secs"
 label = "Timeout (s)"
 type = "integer"
-default = "30"
+default = "120"
 min = 1
-max = 120
-description = "HTTP request timeout in seconds"
+description = "Seconds without an answer after which a request is given up"

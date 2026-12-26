@@ -1,10 +1,12 @@
+local max_results = 100
+
 local function base_and_timeout()
     local base_url = get_config("base_url")
     if type(base_url) ~= "string" or base_url:match("^%s*$") then
         error("fetch_firecrawl requires base_url to be configured")
     end
     local trimmed = base_url:gsub("/+$", "")
-    local timeout_secs = math.floor(math.max(1, math.min(120, tonumber(get_config("timeout_secs")) or 45)))
+    local timeout_secs = math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 120))
     return trimmed, timeout_secs
 end
 
@@ -57,12 +59,14 @@ register_tool(
                 ["Authorization"] = "Bearer {{secret:api_key}}",
             },
             body = body,
-            max_bytes = 1048576,
             timeout_seconds = timeout_secs,
         })
         local status = tonumber(response.status) or 0
         if status < 200 or status >= 300 then
             error("Firecrawl scrape failed (HTTP " .. tostring(status) .. ")")
+        end
+        if response.truncated then
+            error("the Firecrawl reply is larger than " .. #response.body // 1048576 .. " MiB; it is saved in " .. tostring(response.output_file))
         end
         local decoded = json.decode(tostring(response.body or "{}"))
         local data = type(decoded) == "table" and type(decoded.data) == "table" and decoded.data or decoded
@@ -88,7 +92,7 @@ local search_schema = {
         },
         limit = {
             type = "integer",
-            description = "Maximum number of results to return (1..50)",
+            description = "Maximum number of results to return (1..100)",
         },
     },
     required = { "query" },
@@ -105,7 +109,8 @@ register_tool(
             error("firecrawl_search requires a non-empty query string")
         end
         local trimmed, timeout_secs = base_and_timeout()
-        local limit = math.floor(math.max(1, math.min(50, tonumber(args.limit) or 8)))
+        local asked = math.floor(math.max(1, tonumber(args.limit) or 8))
+        local limit = math.min(asked, max_results)
         local body = json.encode({ query = query, limit = limit })
         local response = fetch(trimmed .. "/v1/search", {
             method = "POST",
@@ -118,12 +123,14 @@ register_tool(
                 ["Authorization"] = "Bearer {{secret:api_key}}",
             },
             body = body,
-            max_bytes = 524288,
             timeout_seconds = timeout_secs,
         })
         local status = tonumber(response.status) or 0
         if status < 200 or status >= 300 then
             error("Firecrawl search failed (HTTP " .. tostring(status) .. ")")
+        end
+        if response.truncated then
+            error("the Firecrawl reply is larger than " .. #response.body // 1048576 .. " MiB; it is saved in " .. tostring(response.output_file))
         end
         local decoded = json.decode(tostring(response.body or "{}"))
         local raw = type(decoded) == "table" and (decoded.data or decoded.results) or {}
@@ -143,6 +150,7 @@ register_tool(
         return {
             backend = "firecrawl",
             results = results,
+            note = asked > limit and "at most " .. max_results .. " results can be asked for" or nil,
         }
     end,
     { role = "web_search", enabled_when = { enable_search = true } }

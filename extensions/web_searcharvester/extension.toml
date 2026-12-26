@@ -20,17 +20,16 @@ label = "Default limit"
 type = "integer"
 default = "8"
 min = 1
-max = 50
+max = 500
 description = "Default maximum number of search results to return"
 
 [[config]]
 name = "timeout_secs"
 label = "Timeout (s)"
 type = "integer"
-default = "30"
+default = "120"
 min = 1
-max = 120
-description = "HTTP request timeout in seconds"
+description = "Seconds without an answer after which a request is given up"
 
 [[secrets]]
 name = "secret_key"

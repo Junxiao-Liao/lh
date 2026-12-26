@@ -32,10 +32,9 @@ description = "Offer the firecrawl_search tool, which calls /v1/search on the sa
 name = "timeout_secs"
 label = "Timeout (s)"
 type = "integer"
-default = "45"
+default = "120"
 min = 1
-max = 120
-description = "HTTP request timeout in seconds"
+description = "Seconds without an answer after which a request is given up"
 
 [[secrets]]
 name = "api_key"

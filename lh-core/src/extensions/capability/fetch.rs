@@ -4,7 +4,7 @@ use std::{
     path::Path,
     sync::{
         OnceLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
@@ -14,12 +14,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     extensions::manifest::SecretDecl,
-    project_state::project_state_paths,
     provider::{CredentialStore, network_failure_reason},
     store::SpoolCap,
-    tools::{
-        Action, Decision, EgressAction, ExecutionLocation, OutputFileId, OutputSpool, WebRequest,
-    },
+    tools::{Action, Decision, EgressAction, ExecutionLocation, OutputSpool, WebRequest},
 };
 
 use super::{
@@ -30,7 +27,6 @@ use super::{
 
 pub use super::fetch_policy::{default_secret_env_var, extension_secret_provider_id};
 
-static FETCH_SPOOL_SEQ: AtomicU64 = AtomicU64::new(1);
 static FETCH_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
 fn shared_fetch_client() -> &'static reqwest::Client {
@@ -90,7 +86,7 @@ pub(crate) async fn execute_fetch(
 
     let mut method = options.method;
     let mut body = options.body;
-    let mut redirects = 0usize;
+    let mut redirects = 0;
 
     loop {
         if context.interrupt.load(Ordering::Relaxed) {
@@ -108,17 +104,7 @@ pub(crate) async fn execute_fetch(
         let web_request = context.web_request(&method, redacted_url);
         authorize_egress(context, &host, request, web_request).await?;
 
-        let seq = FETCH_SPOOL_SEQ.fetch_add(1, Ordering::Relaxed);
-        let spool_file_name = format!("ext-fetch-{}-{seq}.out", context.call_entry.0);
-        let spool_rel_path = crate::project_state::session_output_recorded_path(
-            &context.session_id,
-            &spool_file_name,
-        );
-        let spool_abs_path = crate::project_state::session_output_file(
-            &context.workspace_root,
-            &context.session_id,
-            &spool_file_name,
-        );
+        let saved_output = context.new_saved_output("fetch");
         let request_headers: Vec<(String, String)> = headers
             .iter()
             .map(|entry| (entry.name.clone(), entry.value.clone()))
@@ -132,7 +118,7 @@ pub(crate) async fn execute_fetch(
             timeout_seconds: options.timeout_seconds,
             max_bytes: options.max_bytes,
             max_spool_bytes: options.max_spool_bytes,
-            spool_path: &spool_abs_path,
+            spool_path: &saved_output.path,
             interrupt: &context.interrupt,
             cancel: &context.cancel,
         })
@@ -160,8 +146,10 @@ pub(crate) async fn execute_fetch(
             continue;
         }
 
-        let spool = outcome.spool.take();
-        let output_file = finish_fetch_spool(context, seq, &spool_rel_path, spool).await?;
+        let output_file = match outcome.spool.take() {
+            Some(spool) => Some(context.record_saved_output(saved_output, spool).await?),
+            None => None,
+        };
         let final_url = redact(&current_url, &redacted_secrets);
         return Ok(build_fetch_response(outcome, &final_url, output_file));
     }
@@ -286,25 +274,6 @@ async fn authorize_egress(
     }
 }
 
-async fn finish_fetch_spool(
-    context: &EffectContext<'_>,
-    seq: u64,
-    spool_rel_path: &str,
-    spool: Option<OutputSpool>,
-) -> Result<Option<String>, String> {
-    let Some(spool) = spool else {
-        return Ok(None);
-    };
-    let output_file_id = OutputFileId::new(format!("ext-fetch-{}-{seq}", context.call_entry.0))
-        .map_err(|error| error.to_string())?;
-    let recorded = spool
-        .finish(context.output, &output_file_id, spool_rel_path, context.now)
-        .await
-        .map_err(|error| error.to_string())?;
-    let readable = recorded.resolved_in(&project_state_paths(&context.workspace_root));
-    Ok(Some(readable.path))
-}
-
 fn build_fetch_response(outcome: HopOutcome, final_url: &str, output_file: Option<String>) -> Json {
     let mut response_obj = Map::new();
     response_obj.insert("status".to_owned(), json!(outcome.status));
@@ -330,7 +299,7 @@ struct HopRequest<'a> {
     headers: &'a [(String, String)],
     body: Option<&'a str>,
     timeout_seconds: u64,
-    max_bytes: usize,
+    max_bytes: u64,
     max_spool_bytes: u64,
     spool_path: &'a Path,
     interrupt: &'a AtomicBool,
@@ -364,9 +333,7 @@ fn spool_write_error(error: impl std::fmt::Display) -> String {
 async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, String> {
     let client = shared_fetch_client();
     let req_method = parse_http_method(request.method)?;
-    let mut req = client
-        .request(req_method, request.url)
-        .timeout(Duration::from_secs(request.timeout_seconds));
+    let mut req = client.request(req_method, request.url);
     for (name, value) in request.headers {
         req = req.header(name.as_str(), value.as_str());
     }
@@ -376,7 +343,7 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
     let mut response = tokio::select! {
         biased;
         _ = request.cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
-        response = req.send() => response.map_err(|error| {
+        response = before_silence(&request, req.send()) => response?.map_err(|error| {
             t!(crate::extensions::strings::FETCH_TRANSPORT_ERROR, error = network_failure_reason(error)).to_string()
         })?,
     };
@@ -429,6 +396,21 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
     })
 }
 
+async fn before_silence<T>(
+    request: &HopRequest<'_>,
+    progress: impl Future<Output = T>,
+) -> Result<T, String> {
+    tokio::time::timeout(Duration::from_secs(request.timeout_seconds), progress)
+        .await
+        .map_err(|_| {
+            t!(
+                crate::extensions::strings::FETCH_SILENT,
+                seconds = request.timeout_seconds
+            )
+            .to_string()
+        })
+}
+
 async fn read_hop_body(
     response: &mut reqwest::Response,
     request: &HopRequest<'_>,
@@ -442,7 +424,7 @@ async fn read_hop_body(
         let chunk = tokio::select! {
             biased;
             _ = request.cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
-            chunk = response.chunk() => chunk.map_err(|error| {
+            chunk = before_silence(request, response.chunk()) => chunk?.map_err(|error| {
                 t!(crate::extensions::strings::FETCH_READ_ERROR, error = network_failure_reason(error)).to_string()
             })?,
         };
@@ -452,27 +434,26 @@ async fn read_hop_body(
         if request.interrupt.load(Ordering::Relaxed) {
             return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string());
         }
-        let read = chunk.len();
-        if read == 0 {
+        if chunk.is_empty() {
             continue;
         }
-        total_bytes = total_bytes.saturating_add(read as u64);
+        total_bytes = total_bytes.saturating_add(chunk.len() as u64);
 
         if let Some(active_spool) = spool.as_mut() {
             active_spool.write(&chunk).map_err(spool_write_error)?;
+            if active_spool.unsaved_bytes() > 0 {
+                break;
+            }
             continue;
         }
-        if preview.len() + read <= request.max_bytes {
+        if total_bytes <= request.max_bytes {
             preview.extend_from_slice(&chunk);
             continue;
         }
         truncated = true;
-        let room = request.max_bytes.saturating_sub(preview.len());
-        if let Some(head) = chunk.get(..room)
-            && !head.is_empty()
-        {
-            preview.extend_from_slice(head);
-        }
+        let room = request.max_bytes as usize - preview.len();
+        let (head, tail) = chunk.split_at(room);
+        preview.extend_from_slice(head);
         let mut created = OutputSpool::create_with_cap(
             request.spool_path,
             SpoolCap::external(request.max_spool_bytes),
@@ -485,11 +466,7 @@ async fn read_hop_body(
             .to_string()
         })?;
         created.write(&preview).map_err(spool_write_error)?;
-        if let Some(tail) = chunk.get(room..)
-            && !tail.is_empty()
-        {
-            created.write(tail).map_err(spool_write_error)?;
-        }
+        created.write(tail).map_err(spool_write_error)?;
         spool = Some(created);
     }
 

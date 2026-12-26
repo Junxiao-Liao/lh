@@ -274,28 +274,11 @@ local function html_to_markdown(html)
 end
 
 local function resolve_max_bytes(requested)
-    local configured = tonumber(get_config("max_bytes")) or 524288
-    local value = tonumber(requested) or configured
-    local clamped_from = nil
-    if value < 1024 then
-        clamped_from = math.floor(value)
-        value = 1024
-    elseif value > 1048576 then
-        clamped_from = math.floor(value)
-        value = 1048576
-    end
-    return math.floor(value), clamped_from
+    return math.floor(math.max(1024, tonumber(requested) or tonumber(get_config("max_bytes")) or 16777216))
 end
 
 local function resolve_timeout()
-    local configured = tonumber(get_config("timeout_secs")) or 20
-    if configured < 1 then
-        return 1
-    end
-    if configured > 120 then
-        return 120
-    end
-    return math.floor(configured)
+    return math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 60))
 end
 
 local schema = {
@@ -307,7 +290,7 @@ local schema = {
         },
         max_bytes = {
             type = "integer",
-            description = "Optional maximum response bytes to read in memory (1024..1048576)",
+            description = "Optional number of response bytes to read; the rest is only saved to a file",
         },
     },
     required = { "url" },
@@ -334,14 +317,13 @@ register_tool(
             extract_md = true
         end
 
-        local effective_max_bytes, max_bytes_clamped_from = resolve_max_bytes(args.max_bytes)
         local response = fetch(url, {
             method = "GET",
             headers = {
                 ["User-Agent"] = user_agent,
                 ["Accept"] = "text/markdown, text/html, text/plain, application/json;q=0.9, */*;q=0.5",
             },
-            max_bytes = effective_max_bytes,
+            max_bytes = resolve_max_bytes(args.max_bytes),
             timeout_seconds = resolve_timeout(),
         })
 
@@ -367,11 +349,9 @@ register_tool(
         if title then
             result.title = title
         end
-        if max_bytes_clamped_from then
-            result.note = "max_bytes clamped from "
-                .. tostring(max_bytes_clamped_from)
-                .. " to "
-                .. tostring(effective_max_bytes)
+        if response.truncated then
+            result.note = "only the first " .. #raw_body .. " bytes of the page were read; the whole page is in output_file"
+            result.output_file = response.output_file
         end
         return result
     end,

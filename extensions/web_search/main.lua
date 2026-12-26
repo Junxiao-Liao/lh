@@ -1,3 +1,5 @@
+local max_results = 500
+
 local ENTITY_MAP = {
     amp = "&",
     lt = "<",
@@ -77,28 +79,12 @@ local function looks_like_bot_challenge(status, body)
 end
 
 local function resolve_timeout()
-    local configured = tonumber(get_config("timeout_secs")) or 15
-    if configured < 1 then
-        return 1
-    end
-    if configured > 120 then
-        return 120
-    end
-    return math.floor(configured)
+    return math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 60))
 end
 
 local function resolve_limit(requested)
     local configured = tonumber(get_config("default_limit")) or 8
-    local value = tonumber(requested) or configured
-    local clamped_from = nil
-    if value < 1 then
-        clamped_from = math.floor(value)
-        value = 1
-    elseif value > 20 then
-        clamped_from = math.floor(value)
-        value = 20
-    end
-    return math.floor(value), clamped_from
+    return math.floor(math.max(1, tonumber(requested) or configured))
 end
 
 local function search_duckduckgo(query, limit, region)
@@ -112,7 +98,6 @@ local function search_duckduckgo(query, limit, region)
             ["User-Agent"] = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
             ["Accept"] = "text/html",
         },
-        max_bytes = 262144,
         timeout_seconds = resolve_timeout(),
     })
     local status = tonumber(response.status) or 0
@@ -171,7 +156,7 @@ local schema = {
         },
         limit = {
             type = "integer",
-            description = "Maximum number of results to return (1..20)",
+            description = "Maximum number of results to return (1..500)",
         },
         scope = {
             type = "string",
@@ -203,7 +188,8 @@ register_tool(
             region = "wt-wt"
         end
 
-        local limit, limit_clamped_from = resolve_limit(args.limit)
+        local asked = resolve_limit(args.limit)
+        local limit = math.min(asked, max_results)
         local results, warning = search_duckduckgo(effective_query, limit, region)
 
         local output = {
@@ -214,11 +200,8 @@ register_tool(
         if warning then
             output.warning = warning
         end
-        if limit_clamped_from then
-            output.note = "limit clamped from "
-                .. tostring(limit_clamped_from)
-                .. " to "
-                .. tostring(limit)
+        if asked > limit then
+            output.note = "at most " .. max_results .. " results can be asked for"
         end
         return output
     end,

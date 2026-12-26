@@ -146,6 +146,7 @@
 "extensions.fetch_max_redirects" = "fetch exceeded maximum redirects (%{count})"
 "extensions.fetch_unsupported_method" = "unsupported HTTP method %{method}"
 "extensions.fetch_transport_error" = "fetch transport error: %{error}"
+"extensions.fetch_silent" = "nothing arrived for %{seconds} s"
 "extensions.fetch_read_error" = "fetch read error: %{error}"
 "extensions.fetch_spool_write_error" = "fetch spool write error: %{error}"
 "extensions.fetch_spool_create_error" = "fetch spool create error: %{error}"
