@@ -66,3 +66,26 @@ fn an_answer_that_hit_the_output_limit_says_so() {
     wait_for_end_of_turn(&mut pty, "LONG_ANSWER");
     wait_for(&mut pty, "output limit of the model");
 }
+
+#[test]
+fn a_tool_call_that_was_cut_at_the_output_limit_is_explained() {
+    let server = MockLlmServer::start_texts(vec![
+        stream(&[json!({ "choices": [{
+            "delta": { "tool_calls": [{
+                "index": 0,
+                "id": "long-write",
+                "function": { "name": "write", "arguments": "{\"path\":\"long.txt\",\"content\":\"only the st" }
+            }] },
+            "finish_reason": "length"
+        }] })]),
+        text("IN_PARTS"),
+    ]);
+    let fixture = fixture_with("cut-tool-call", &server);
+    let mut pty = open(&fixture, 100, 30);
+    pty.write("write a long file\r").unwrap();
+    let screen = wait_for_end_of_turn(&mut pty, "IN_PARTS");
+    assert!(screen.contains("output limit of the model"), "{screen}");
+    let answered = server.recorded_json_requests()[1]["messages"].to_string();
+    assert!(answered.contains("several smaller calls"), "{answered}");
+    assert!(!fixture.root.join("long.txt").exists());
+}

@@ -17,6 +17,7 @@
 "tools.full_output" = "Full output: %{path}"
 "tools.output_unavailable" = "Full output was not saved; only the bounded tail is available."
 "tools.footer" = "[%{sentences}]"
+"tools.call_cut_at_output_limit" = "Tool call rejected: the answer reached the output limit in the middle of this call, so its arguments are incomplete. Do not send it again as it was; split the content over several smaller calls."
 "tools.malformed_arguments" = "Tool call rejected: arguments are missing or malformed JSON. Retry the tool with a complete JSON arguments object that matches its schema."
 "tools.unknown_tool" = "unknown tool %{tool_name}"
 "tools.lost_result" = "the result of this command was lost when the owning process stopped; it may have run to completion"

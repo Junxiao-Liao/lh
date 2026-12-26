@@ -193,6 +193,7 @@ async fn run_tool_step(
         tool_calls,
         usage,
         reasoning,
+        finish_reason,
         ..
     } = response;
     let assistant_entry = persist_assistant_completion(
@@ -222,7 +223,17 @@ async fn run_tool_step(
         now(),
     )
     .await;
-    let Some(next_leaf) = execute_tool_batch(engine, tool_calls, leaf, now).await? else {
+    if let Some(message) = finish_reason.as_ref().and_then(early_end_message) {
+        engine.events.emit(SessionEvent::SystemNotice { message });
+    }
+    let malformed_call = if finish_reason == Some(FinishReason::Length) {
+        t!("tools.call_cut_at_output_limit")
+    } else {
+        t!("tools.malformed_arguments")
+    };
+    let Some(next_leaf) =
+        execute_tool_batch(engine, tool_calls, &malformed_call, leaf, now).await?
+    else {
         return Ok(None);
     };
     leaf = next_leaf;

@@ -23,6 +23,7 @@ const TOOL_CANCEL_GRACE: Duration = Duration::from_millis(2500);
 pub(super) async fn execute_tool_batch(
     engine: &SessionEngine,
     tool_calls: Vec<ToolCall>,
+    malformed_call: &str,
     mut leaf: EntryOrdinal,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<Option<EntryOrdinal>, TurnLoopError> {
@@ -53,7 +54,11 @@ pub(super) async fn execute_tool_batch(
                 tool_name: call.tool_name.clone(),
             },
         );
-        let mut result = dispatch_tool_call(engine, &call, entry.ordinal, now).await;
+        let mut result = if call.has_json_arguments() {
+            dispatch_tool_call(engine, &call, entry.ordinal, now).await
+        } else {
+            ToolResult::rejected(&call, malformed_call.to_owned())
+        };
         for notice in engine.approval.drain_notices() {
             result.bounded_output = Some(match result.bounded_output.take() {
                 Some(text) => format!("{notice}\n{text}"),
@@ -90,9 +95,6 @@ async fn dispatch_tool_call(
     let cancel = engine.interrupt_signal.token();
     if cancel.is_cancelled() {
         return interrupted_tool_result(call, engine.tools.execution_location(&call.tool_name));
-    }
-    if !call.has_json_arguments() {
-        return ToolResult::rejected(call, rust_i18n::t!("tools.malformed_arguments").to_string());
     }
     let before_denial = tokio::select! {
         biased;
