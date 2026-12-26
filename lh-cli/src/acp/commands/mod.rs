@@ -5,7 +5,7 @@ use lh_core::api::{session::NativeDelegation, storage::TimestampMs};
 use rust_i18n::t;
 
 use crate::{
-    commands::{ArgShape, find, parse, registry, strings, unknown_command},
+    commands::{ArgShape, find, moved_command, parse, registry, strings},
     skills::slash_available,
 };
 
@@ -89,10 +89,11 @@ pub(super) async fn try_execute_slash(
         ))
         .await;
     }
+    if let Some(message) = moved_command(&invocation.name) {
+        return SlashDisposition::Failed { message };
+    }
     if !slash_available(&invocation.name) {
-        return SlashDisposition::Failed {
-            message: unknown_command(&invocation.name),
-        };
+        return SlashDisposition::NotSlash;
     }
     let root = session.workspace.root.clone();
     let cwd = session.cwd.clone();
@@ -105,9 +106,7 @@ pub(super) async fn try_execute_slash(
     .ok()
     .flatten();
     let Some(skill) = loaded else {
-        return SlashDisposition::Failed {
-            message: unknown_command(&invocation.name),
-        };
+        return SlashDisposition::NotSlash;
     };
     if skill.body.trim().is_empty() {
         return SlashDisposition::Failed {

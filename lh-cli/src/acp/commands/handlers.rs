@@ -1,8 +1,7 @@
-use std::num::NonZeroU16;
-
 use lh_core::api::{
     session::{
-        CompactionOutcome, EntryOrdinal, EntryPayload, SubtaskOutcome, SubtaskRequest, decode_entry,
+        CompactionOutcome, EntryOrdinal, EntryPayload, MessageEntry, SubtaskOutcome,
+        SubtaskRequest, decode_entry,
     },
     storage::TimestampMs,
 };
@@ -12,7 +11,10 @@ use super::{SlashDisposition, available_commands, export::export_session_markdow
 use crate::{
     acp::{runtime::AcpSession, strings as acp_strings},
     engine::now_ms,
+    ui::truncate_ellipsis,
 };
+
+const TREE_PREVIEW_WIDTH: usize = 60;
 
 pub(super) async fn execute_command(
     name: &str,
@@ -177,6 +179,18 @@ async fn cmd_btw(session: &AcpSession, name: &str, trimmed: &str) -> SlashDispos
     }
 }
 
+fn tree_line(entry: &MessageEntry) -> Option<String> {
+    let (text, mark) = match decode_entry(entry) {
+        EntryPayload::UserMessage(text) | EntryPayload::AssistantMessage(text) => (text, ""),
+        EntryPayload::PartialAssistant(partial) if !partial.text.trim().is_empty() => {
+            (partial.text, " [interrupted]")
+        }
+        _ => return None,
+    };
+    let preview = truncate_ellipsis(&text, TREE_PREVIEW_WIDTH);
+    Some(format!("#{} {preview}{mark}", entry.ordinal.0))
+}
+
 async fn cmd_tree(
     session: &AcpSession,
     name: &str,
@@ -184,25 +198,9 @@ async fn cmd_tree(
     now: TimestampMs,
 ) -> SlashDisposition {
     if trimmed.is_empty() {
-        let limit = NonZeroU16::new(200).unwrap_or(NonZeroU16::MIN);
-        return match session.runner.history_page(None, limit).await {
+        return match session.runner.active_branch_entries().await {
             Ok(entries) => {
-                let lines: Vec<String> = entries
-                    .iter()
-                    .filter_map(|entry| match decode_entry(entry) {
-                        EntryPayload::UserMessage(text) | EntryPayload::AssistantMessage(text) => {
-                            let preview: String = text.chars().take(60).collect();
-                            Some(format!("#{} {preview}", entry.ordinal.0))
-                        }
-                        EntryPayload::PartialAssistant(partial)
-                            if !partial.text.trim().is_empty() =>
-                        {
-                            let preview: String = partial.text.chars().take(60).collect();
-                            Some(format!("#{} {preview} [interrupted]", entry.ordinal.0))
-                        }
-                        _ => None,
-                    })
-                    .collect();
+                let lines: Vec<String> = entries.iter().filter_map(tree_line).collect();
                 SlashDisposition::Handled {
                     output: if lines.is_empty() {
                         t!(acp_strings::TREE_EMPTY).to_string()

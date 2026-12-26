@@ -185,3 +185,35 @@ async fn acp_deep_research_names_the_app_that_has_it_v1() {
 async fn acp_deep_research_names_the_app_that_has_it_v2() {
     deep_research_names_the_app_that_has_it(2).await;
 }
+
+#[tokio::test]
+async fn text_that_only_looks_like_a_command_reaches_the_model() {
+    let fixture = TestFixture::new("acp-leading-slash");
+    fixture.suppress_official_extensions();
+    let reply = |text: &str| MockTurnReply::Text {
+        text: text.to_owned(),
+        delay_ms: 0,
+    };
+    let server = MockLlmServer::start_texts(vec![reply("PATH_READ"), reply("WORD_READ")]);
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+    let mut client = fixture.spawn_acp().await;
+    client.initialize_v1().await;
+    let session = client.new_session(&fixture.root).await;
+    for message in ["/etc/hosts is wrong", "/nothing-like-this is wrong"] {
+        let answer = acp_prompt_text(&mut client, &session, message).await;
+        assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+        let sent = server.recorded_requests().join("\n");
+        assert!(sent.contains(message), "{sent}");
+    }
+    client.notifications.clear();
+    acp_prompt_text(&mut client, &session, "/tree").await;
+    client
+        .collect_notifications(Duration::from_millis(500))
+        .await;
+    let tree = json!(client.notifications).to_string();
+    for shown in ["/etc/hosts is wrong", "PATH_READ", "WORD_READ"] {
+        assert!(tree.contains(shown), "{shown} is missing in {tree}");
+    }
+    let _ = client.child.kill().await;
+}

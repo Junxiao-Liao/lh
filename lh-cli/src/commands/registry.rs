@@ -160,6 +160,10 @@ pub fn registry() -> Vec<Command> {
     COMMANDS.to_vec()
 }
 
+pub fn full_name(name: &str) -> &str {
+    find(name).map_or(name, |command| command.name)
+}
+
 pub fn find(name: &str) -> Option<Command> {
     registry()
         .into_iter()

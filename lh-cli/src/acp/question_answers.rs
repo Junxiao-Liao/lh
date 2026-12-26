@@ -51,10 +51,15 @@ fn read_answers<'a>(
     read: impl Fn(&str) -> Option<AnswerValue<'a>>,
 ) -> Result<QuestionAnswer, QuestionError> {
     let mut any_answered = false;
+    let mut any_unusable = false;
     let mut replies = Vec::with_capacity(prompt.questions.len());
     for (index, item) in prompt.questions.iter().enumerate() {
         let (answer, other, note) = question_fields(index, prompt.questions.len());
-        let answers = question_selections(item, read(&answer).as_ref(), read(&other).as_ref())?;
+        let answers = question_selections(item, read(&answer).as_ref(), read(&other).as_ref())
+            .unwrap_or_else(|_| {
+                any_unusable = true;
+                Vec::new()
+            });
         let note = optional_text(read(&note).as_ref())?;
         any_answered |= !answers.is_empty();
         replies.push(format_answer(
@@ -63,6 +68,9 @@ fn read_answers<'a>(
             note,
             prompt.questions.len() > 1,
         ));
+    }
+    if !any_answered && any_unusable {
+        return Err(invalid_answer());
     }
     if !any_answered {
         return Err(QuestionError::new(
@@ -111,39 +119,25 @@ fn question_selections(
         };
     }
 
-    if !item.allow_freeform && custom.is_some() {
-        return Err(invalid_answer());
-    }
-    let mut selected = Vec::new();
-    match answer {
-        None => {}
-        Some(&AnswerValue::Text(text)) if !item.allow_multiple => {
-            if !text.is_empty() {
-                if !item.options.iter().any(|option| option.label == text) {
-                    return Err(invalid_answer());
-                }
-                selected.push(text.to_owned());
-            }
-        }
-        Some(&AnswerValue::Selections(items)) if item.allow_multiple => {
-            let mut seen = HashSet::new();
-            for label in items {
-                if label.is_empty()
-                    || !item.options.iter().any(|option| option.label == *label)
-                    || !seen.insert(label)
-                {
-                    return Err(invalid_answer());
-                }
-                selected.push(label.clone());
-            }
-        }
+    let labels: Vec<&str> = match answer {
+        None => Vec::new(),
+        Some(AnswerValue::Text(text)) => vec![text],
+        Some(AnswerValue::Selections(items)) => items.iter().map(String::as_str).collect(),
         Some(_) => return Err(invalid_answer()),
-    }
-    if custom.is_some() && !item.allow_multiple && !selected.is_empty() {
+    };
+    let most = if item.allow_multiple { usize::MAX } else { 1 };
+    let mut seen = HashSet::new();
+    let selected: Vec<String> = labels
+        .iter()
+        .filter(|label| item.options.iter().any(|option| option.label == **label))
+        .filter(|label| seen.insert(**label))
+        .take(most)
+        .map(|label| (*label).to_owned())
+        .chain(custom)
+        .collect();
+    let has_unknown_label = labels.iter().any(|label| !label.is_empty());
+    if selected.is_empty() && has_unknown_label {
         return Err(invalid_answer());
-    }
-    if let Some(custom) = custom {
-        selected.push(custom);
     }
     Ok(selected)
 }

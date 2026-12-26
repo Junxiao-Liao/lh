@@ -86,7 +86,8 @@ fn handle_v1_elicitation(params: &Value) -> Value {
         "action": "accept",
         "content": {
             "question_1": "blue",
-            "question_2": ["lint"],
+            "question_1_other": "a dark one",
+            "question_2": ["lint", "lint", "a choice nobody offered"],
             "question_2_note": "run lint first"
         }
     })
@@ -210,7 +211,7 @@ async fn verify_v1_prompt_permissions_and_elicitation(
     assert_eq!(prompt_resp["result"]["stopReason"], "end_turn");
     assert!(saw_elicitation);
     let answer_output = lh_e2e::mock_llm::tool_output(server, "a1");
-    assert!(answer_output.contains("Q: Which color?\nA: blue"));
+    assert!(answer_output.contains("Q: Which color?\nA:\n- blue\n- a dark one"));
     assert!(answer_output.contains("Q: Which checks?\nA: lint"));
     assert!(answer_output.contains("Note: run lint first"));
     let write_shape = saw_perm_shapes
