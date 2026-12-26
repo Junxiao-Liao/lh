@@ -22,8 +22,10 @@ use toasty_core::{
 use crate::project_state::database_initialization_lock;
 
 use super::{
-    DatabaseError, DbSchemaKind, LockFile, ensure_schema_version, error::is_busy,
-    lease::BUSY_DATABASE_PATIENCE, strings::OPERATION_OPEN,
+    DatabaseError, DbSchemaKind, LockFile, ensure_schema_version,
+    error::is_busy,
+    lease::{BUSY_DATABASE_PATIENCE, LeaseMode},
+    strings::OPERATION_OPEN,
 };
 
 pub(crate) const SQLITE_JOURNAL_SIZE_LIMIT_BYTES: i64 = 8 * 1024 * 1024;
@@ -45,7 +47,7 @@ impl PragmaTurso {
     ) -> Self {
         Self {
             inner: toasty_driver_turso::Turso::file(path)
-                .experimental_multiprocess_wal(!cfg!(windows)),
+                .experimental_multiprocess_wal(LeaseMode::current() == LeaseMode::MultiprocessWal),
             _access_lock: access_lock,
             _drop_signal: drop_signal,
         }
@@ -184,20 +186,7 @@ async fn connect_with(
     let deadline = Instant::now() + BUSY_DATABASE_PATIENCE;
     let mut attempt = 0u32;
     loop {
-        let result: Result<toasty::Db, toasty::Error> = async {
-            let mut db = toasty::Db::builder()
-                .models(models.clone())
-                .build(PragmaTurso::file(
-                    path,
-                    None,
-                    crate::store::lease::DriverDropSignal::new(),
-                ))
-                .await?;
-            toasty::sql::query("SELECT 1").exec(&mut db).await?;
-            Ok(db)
-        }
-        .await;
-        match result {
+        match connect_once(path, models.clone()).await {
             Ok(db) => return Ok(db),
             Err(error) if is_busy(&error) && Instant::now() < deadline => {
                 attempt += 1;
@@ -206,6 +195,22 @@ async fn connect_with(
             Err(error) => return Err(failure::<DatabaseError>(path, operation.clone())(error)),
         }
     }
+}
+
+pub(crate) async fn connect_once(
+    path: &Path,
+    models: toasty::ModelSet,
+) -> Result<toasty::Db, toasty::Error> {
+    let mut db = toasty::Db::builder()
+        .models(models)
+        .build(PragmaTurso::file(
+            path,
+            None,
+            crate::store::lease::DriverDropSignal::new(),
+        ))
+        .await?;
+    toasty::sql::query("SELECT 1").exec(&mut db).await?;
+    Ok(db)
 }
 
 pub(crate) struct SchemaInitialization {

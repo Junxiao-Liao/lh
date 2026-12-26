@@ -1,5 +1,6 @@
 pub(crate) mod bounded_spool;
 mod connect;
+mod copy_for_reading;
 mod error;
 mod lazy_database;
 pub(crate) mod lease;
@@ -18,6 +19,8 @@ pub(crate) use connect::{
     SQLITE_INCREMENTAL_VACUUM_PAGES, begin_write_tx, checkpoint_wal_truncate, connect,
     connect_existing_raw, failure, incremental_vacuum,
 };
+pub use copy_for_reading::copy_database_in_use;
+pub(crate) use copy_for_reading::{ReadableDatabase, connect_for_reading};
 pub use error::DatabaseError;
 pub(crate) use lazy_database::LazyDatabase;
 pub(crate) use lock_file::LockFile;

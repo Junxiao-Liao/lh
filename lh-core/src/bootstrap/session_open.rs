@@ -15,7 +15,7 @@ use crate::{
     },
     store::{
         DatabaseError, LockFile, SessionDatabase, SessionDatabaseShared, SessionId, TimestampMs,
-        connect,
+        connect, connect_for_reading,
     },
     tools::{ToolPolicy, approval},
 };
@@ -40,6 +40,22 @@ pub async fn open_shared_session_database(
     let db = connect(path, session_models()).await?;
     let shared = Arc::new(SessionDatabaseShared::new(db));
     *open_database = Arc::downgrade(&shared);
+    Ok(SessionDatabase::new(shared, path.to_path_buf(), id.clone()))
+}
+
+async fn open_session_database_for_reading(
+    path: &Path,
+    id: &SessionId,
+) -> Result<SessionDatabase, DatabaseError> {
+    let slot = shared_session_database(path);
+    let mut open_database = slot.lock().await;
+    let shared = match open_database.upgrade() {
+        Some(shared) => shared,
+        None => Arc::new(connect_for_reading(path, session_models()).await?.into()),
+    };
+    if !shared.is_copy() {
+        *open_database = Arc::downgrade(&shared);
+    }
     Ok(SessionDatabase::new(shared, path.to_path_buf(), id.clone()))
 }
 
@@ -91,7 +107,10 @@ pub async fn fork_session(
     let source_path = sessions_dir.join(format!("{}.db", source_id.as_str()));
     let _source_use = LockFile::try_acquire(database_use_lock(&source_path));
     let result = async {
-        let source = open_session(&sessions_dir, source_id, now)
+        let source = open_session_database_for_reading(&source_path, source_id)
+            .await
+            .map_err(|error| turn_loop::TurnLoopError::Session(SessionError::Database(error)))?;
+        initialize(&mut source.db(), &source_path, source_id, now)
             .await
             .map_err(turn_loop::TurnLoopError::Session)?;
         let target = open_session(&sessions_dir, &target_id, now)
@@ -131,7 +150,7 @@ pub async fn open_read_only_session(
     id: &SessionId,
 ) -> Result<ReadOnlySession, SessionError> {
     let path = sessions_directory.join(format!("{}.db", id.as_str()));
-    let database = open_shared_session_database(&path, id)
+    let database = open_session_database_for_reading(&path, id)
         .await
         .map_err(SessionError::Database)?;
     Ok(ReadOnlySession::new(database))
@@ -140,7 +159,7 @@ pub async fn open_read_only_session(
 pub async fn list_sessions(workspace_root: &Path) -> Vec<session::SessionListing> {
     Box::pin(session::list_sessions(
         &sessions_directory(workspace_root),
-        |path, id| async move { open_shared_session_database(&path, &id).await },
+        |path, id| async move { open_session_database_for_reading(&path, &id).await },
     ))
     .await
 }
@@ -375,7 +394,7 @@ async fn assemble_and_reconcile(
                     if !path.is_file() {
                         return Ok(None);
                     }
-                    open_shared_session_database(&path, &id)
+                    open_session_database_for_reading(&path, &id)
                         .await
                         .map(Some)
                         .map_err(SessionError::Database)

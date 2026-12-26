@@ -14,6 +14,17 @@ pub(crate) enum LeaseMode {
     MultiprocessWal,
 }
 
+impl LeaseMode {
+    pub(crate) fn current() -> Self {
+        let requested = std::env::var("LH_DB_LEASE_POLICY").unwrap_or_default();
+        if cfg!(windows) || requested == "exclusive" {
+            Self::ExclusiveLease
+        } else {
+            Self::MultiprocessWal
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct LeasePolicy {
     pub(crate) mode: LeaseMode,
@@ -25,19 +36,7 @@ pub(crate) struct LeasePolicy {
 
 impl LeasePolicy {
     pub(crate) fn for_current_platform(kind: DbKind) -> Self {
-        let override_mode = std::env::var("LH_DB_LEASE_POLICY")
-            .ok()
-            .and_then(|value| match value.as_str() {
-                "exclusive" => Some(LeaseMode::ExclusiveLease),
-                "wal" => Some(LeaseMode::MultiprocessWal),
-                _ => None,
-            });
-        let mode = override_mode.unwrap_or(if cfg!(windows) {
-            LeaseMode::ExclusiveLease
-        } else {
-            LeaseMode::MultiprocessWal
-        });
-        Self::for_mode(kind, mode)
+        Self::for_mode(kind, LeaseMode::current())
     }
 
     pub(crate) fn for_mode(kind: DbKind, mode: LeaseMode) -> Self {

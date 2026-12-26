@@ -1,19 +1,31 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::SessionId;
+use super::{ReadableDatabase, SessionId};
+use crate::project_state::StagingDirectory;
 
 pub(crate) struct SessionDatabaseShared {
     db: toasty::Db,
+    copy: Option<StagingDirectory>,
 }
 
 impl SessionDatabaseShared {
     pub(crate) fn new(db: toasty::Db) -> Self {
-        Self { db }
+        Self { db, copy: None }
+    }
+
+    pub(crate) fn is_copy(&self) -> bool {
+        self.copy.is_some()
     }
 
     pub(crate) fn db(&self) -> &toasty::Db {
         &self.db
+    }
+}
+
+impl From<ReadableDatabase> for SessionDatabaseShared {
+    fn from(ReadableDatabase { db, copy }: ReadableDatabase) -> Self {
+        Self { db, copy }
     }
 }
 
