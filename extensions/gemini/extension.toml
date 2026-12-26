@@ -9,7 +9,7 @@ kinds = ["catalog-reader"]
 id = "gemini"
 base_url = "https://generativelanguage.googleapis.com/v1beta"
 format = "gemini"
-catalog_url = "https://generativelanguage.googleapis.com/v1beta/models"
+catalog_url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"
 catalog_reader = "gemini-list"
 
 [provider.auth]

@@ -134,7 +134,12 @@ impl CustomProviderForm {
         let env_var = (auth_kind == "api-key").then(|| default_env_var(&id));
         let raw_models = values.text("catalog_or_models").unwrap_or_default().trim();
         let (catalog_url, static_models) = if raw_models.is_empty() {
-            (Some(format!("{base_url}/models")), Vec::new())
+            let whole_list = match format.as_str() {
+                "messages" => "?limit=1000",
+                "gemini" => "?pageSize=1000",
+                _ => "",
+            };
+            (Some(format!("{base_url}/models{whole_list}")), Vec::new())
         } else if raw_models.starts_with("http://") || raw_models.starts_with("https://") {
             (Some(raw_models.to_owned()), Vec::new())
         } else {
