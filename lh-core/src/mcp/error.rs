@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use rust_i18n::t;
 
 use crate::store::DatabaseError;
@@ -8,12 +10,12 @@ use super::strings::{
     JSON_PARSE_ERROR, LUA_BUDGET, LUA_CALL_LIMIT, LUA_CANCELLED, LUA_INVALID_ARGS, LUA_MEMORY,
     LUA_RUNTIME, MISSING_COMMAND, MISSING_RESULT, NO_SERVER_AVAILABLE, PAGINATION_LIMIT,
     PROTOCOL_ERROR, RESPONSE_TOO_LARGE, SCHEMA_MISMATCH, SECRET_INVALID_ENV, SECRET_NOT_CONFIGURED,
-    SECRET_STORE, SECRET_UNCLOSED, SERVER_NOT_FOUND, SESSION_REJECTED, TIMEOUT, TOOL_NOT_FOUND,
-    TRUST_REQUIRED, WAITING_TO_RETRY,
+    SECRET_STORE, SECRET_UNCLOSED, SERVER_NOT_FOUND, SESSION_REJECTED, STILL_STARTING, TIMEOUT,
+    TOOL_NOT_FOUND, TRUST_REQUIRED, WAITING_TO_RETRY,
 };
 use super::types::{UnavailableServer, list_unavailable_servers};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum McpError {
     InvalidServerName {
         name: String,
@@ -84,8 +86,11 @@ pub enum McpError {
         name: String,
         seconds: u64,
     },
+    StillStarting {
+        name: String,
+    },
     Interrupted,
-    Database(DatabaseError),
+    Database(Arc<DatabaseError>),
     InvalidJson {
         detail: String,
     },
@@ -136,7 +141,7 @@ pub enum McpError {
 
 impl From<DatabaseError> for McpError {
     fn from(source: DatabaseError) -> Self {
-        Self::Database(source)
+        Self::Database(Arc::new(source))
     }
 }
 
@@ -258,6 +263,7 @@ impl McpError {
             Self::Timeout { name, seconds } => {
                 t!(TIMEOUT, name = name.as_str(), seconds = seconds.to_string()).to_string()
             }
+            Self::StillStarting { name } => t!(STILL_STARTING, name = name.as_str()).to_string(),
             Self::Interrupted => t!(INTERRUPTED).to_string(),
             _ => return None,
         };
@@ -336,7 +342,7 @@ impl std::fmt::Display for McpError {
 impl std::error::Error for McpError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Database(source) => Some(source),
+            Self::Database(source) => Some(source.as_ref()),
             _ => None,
         }
     }

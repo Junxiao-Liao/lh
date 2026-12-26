@@ -23,6 +23,7 @@
 "mcp.call_outcome_unknown" = "lost the connection to MCP server %{server} before it answered. %{server}.%{tool} may already have taken effect, so it was not sent again; check the result before you repeat the call. The reason: %{reason}"
 "mcp.waiting_to_retry" = "next attempt in %{seconds}s; %{reason}"
 "mcp.timeout" = "MCP request timed out for server %{name} after %{seconds}s"
+"mcp.still_starting" = "MCP server %{name} is still starting; ask for it by its name to wait for it"
 "mcp.interrupted" = "MCP operation interrupted"
 "mcp.store_read" = "read MCP server configuration"
 "mcp.store_write" = "write MCP server configuration"

@@ -13,7 +13,6 @@ const INITIALIZE: &str = "initialize";
 const METHOD_NOT_FOUND: i64 = -32601;
 pub(super) const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_TOOL_LIST_PAGES: usize = 20;
-pub(super) const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[async_trait::async_trait]
 pub(super) trait McpTransport: Send + Sync {
@@ -34,6 +33,7 @@ pub(super) trait McpTransport: Send + Sync {
 
 pub(super) async fn initialize_session(
     transport: &dyn McpTransport,
+    timeout: Option<Duration>,
     cancel: &CancellationToken,
 ) -> Result<(), McpError> {
     let params = json!({
@@ -45,7 +45,7 @@ pub(super) async fn initialize_session(
         }
     });
     let _ = transport
-        .request(INITIALIZE, params, Some(DEFAULT_REQUEST_TIMEOUT), cancel)
+        .request(INITIALIZE, params, timeout, cancel)
         .await?;
     let _ = transport
         .notify("notifications/initialized", json!({}))
@@ -56,6 +56,7 @@ pub(super) async fn initialize_session(
 pub(super) async fn list_all_tools(
     server_name: &str,
     transport: &dyn McpTransport,
+    timeout: Option<Duration>,
     cancel: &CancellationToken,
 ) -> Result<Vec<McpToolDescriptor>, McpError> {
     let mut tools = Vec::new();
@@ -66,7 +67,7 @@ pub(super) async fn list_all_tools(
             None => json!({}),
         };
         let result = transport
-            .request("tools/list", params, Some(DEFAULT_REQUEST_TIMEOUT), cancel)
+            .request("tools/list", params, timeout, cancel)
             .await?;
         let raw_tools = result
             .get("tools")

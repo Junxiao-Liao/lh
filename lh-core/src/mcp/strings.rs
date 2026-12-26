@@ -23,6 +23,7 @@ pub(super) const SESSION_REJECTED: &str = "mcp.session_rejected";
 pub(super) const CALL_OUTCOME_UNKNOWN: &str = "mcp.call_outcome_unknown";
 pub(super) const WAITING_TO_RETRY: &str = "mcp.waiting_to_retry";
 pub(super) const TIMEOUT: &str = "mcp.timeout";
+pub(super) const STILL_STARTING: &str = "mcp.still_starting";
 pub(super) const INTERRUPTED: &str = "mcp.interrupted";
 pub(super) const STORE_READ: &str = "mcp.store_read";
 pub(super) const STORE_WRITE: &str = "mcp.store_write";

@@ -100,18 +100,27 @@ impl McpClientManager {
         .await;
         match &outcome {
             Ok(_) => {
-                self.failed_connections.forget(server_name).await;
-                self.connections.mark_used(server_name).await;
+                self.connector.failed_connections.forget(server_name).await;
+                self.connector.connections.mark_used(server_name).await;
             }
             Err(error @ McpError::ConnectionLost { .. }) => {
-                if self.connections.discard(server_name, connected).await {
-                    self.failed_connections
+                if self
+                    .connector
+                    .connections
+                    .discard(server_name, connected)
+                    .await
+                {
+                    self.connector
+                        .failed_connections
                         .record(server_name, call.server.config_hash(), error.to_string())
                         .await;
                 }
             }
             Err(McpError::SessionRejected { .. }) => {
-                self.connections.discard(server_name, connected).await;
+                self.connector
+                    .connections
+                    .discard(server_name, connected)
+                    .await;
             }
             Err(_) => {}
         }

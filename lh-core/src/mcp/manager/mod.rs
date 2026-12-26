@@ -3,6 +3,7 @@ mod connection;
 mod connection_pool;
 mod failed_connections;
 mod search;
+mod server_starts;
 
 use std::{
     path::{Path, PathBuf},
@@ -29,7 +30,7 @@ use crate::{
     tools::{Action, Approver, Decision},
 };
 
-use self::{connection_pool::ConnectionPool, failed_connections::FailedConnections};
+use self::server_starts::{ServerConnector, ServerStarts};
 
 pub struct McpCallContext<'a> {
     pub approver: Approver<'a>,
@@ -60,13 +61,10 @@ pub(super) struct McpToolSearch<'a> {
 }
 
 pub struct McpClientManager {
-    pub(super) workspace_root: PathBuf,
-    pub(super) servers: super::store::McpServerStore,
-    pub(super) catalog_cache: McpCatalogCache,
-    pub(super) credentials: CredentialStore,
-    pub(super) trust_store: TrustStore,
-    connections: Arc<ConnectionPool>,
-    failed_connections: FailedConnections,
+    servers: super::store::McpServerStore,
+    trust_store: TrustStore,
+    connector: ServerConnector,
+    starts: Arc<ServerStarts>,
 }
 
 impl McpClientManager {
@@ -78,13 +76,16 @@ impl McpClientManager {
         trust_store: TrustStore,
     ) -> Self {
         Self {
-            workspace_root,
             servers,
-            catalog_cache: McpCatalogCache::for_home(home.as_ref()),
-            credentials,
             trust_store,
-            connections: Arc::new(ConnectionPool::default()),
-            failed_connections: FailedConnections::default(),
+            connector: ServerConnector {
+                workspace_root,
+                credentials,
+                catalog_cache: McpCatalogCache::for_home(home.as_ref()),
+                connections: Arc::default(),
+                failed_connections: Arc::default(),
+            },
+            starts: Arc::default(),
         }
     }
 
@@ -132,9 +133,10 @@ impl McpClientManager {
 
     async fn known_tools(&self, server: &McpServerConfig) -> Option<Vec<McpToolDescriptor>> {
         let hash = server.config_hash();
-        match self.connections.tools(&server.name, &hash).await {
+        match self.connector.connections.tools(&server.name, &hash).await {
             Some(tools) => Some(tools),
             None => self
+                .connector
                 .catalog_cache
                 .load(&server.name, &hash)
                 .map(|cached| cached.tools),

@@ -4,6 +4,7 @@ use lh_e2e::{
     acp_client::AcpClient,
     fixtures::{MockMcpHttpServer, ShellMcpLog, ShellMcpServer, TestFixture},
     mock_llm::{MockLlmServer, MockTurnReply, tool_output},
+    process::pid_exists,
 };
 use serde_json::{Value, json};
 
@@ -229,4 +230,51 @@ fn a_server_that_ends_is_shown_with_what_it_printed_last() {
         !output.contains("key-of-the-person") && !output.contains("...."),
         "{output}"
     );
+}
+
+#[test]
+fn a_search_goes_on_without_a_server_that_takes_long_to_start() {
+    let fixture = TestFixture::new("mcp-slow-start");
+    let search = tool_call("search", "mcp_search", json!({ "query": "work" }));
+    let server = MockLlmServer::start(vec![search, work("work"), done()], "ALLOW");
+    fixture.configured_mcp(&server);
+    let slow = ShellMcpServer {
+        on_start: "sleep 12",
+        ..ShellMcpServer::default()
+    };
+    let log = fixture.add_shell_mcp_server("shell", &[], &slow);
+    let quick = ShellMcpServer {
+        on_list: "tools=quick_work",
+        ..ShellMcpServer::default()
+    };
+    fixture.add_shell_mcp_server("quick", &[], &quick);
+    fixture.run_exec(&["--json", "--allow-mutations", "use the server"]);
+
+    let found = tool_output(&server, "search");
+    assert!(
+        found.contains("shell: MCP server shell is still starting") && found.contains("quick_work"),
+        "{found}"
+    );
+    let output = tool_output(&server, "work");
+    assert!(output.contains("done"), "{output}");
+    assert_eq!(log.count("started"), 1, "the start was not kept");
+}
+
+#[tokio::test]
+async fn a_server_that_is_starting_ends_with_the_turn_that_waits_for_it() {
+    let fixture = TestFixture::new("mcp-cancel-start");
+    let server = MockLlmServer::start(vec![work("work")], "ALLOW");
+    fixture.configured_mcp(&server);
+    let slow = ShellMcpServer {
+        on_start: "echo $$ >> \"$log\"; sleep 60",
+        ..ShellMcpServer::default()
+    };
+    let log = fixture.add_shell_mcp_server("shell", &[], &slow);
+    let process = || log.lines().get(1).and_then(|pid| pid.parse().ok());
+    cancel_a_call(
+        &fixture,
+        || process().is_some(),
+        || process().is_some_and(|pid| !pid_exists(pid)),
+    )
+    .await;
 }

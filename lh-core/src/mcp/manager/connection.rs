@@ -1,15 +1,12 @@
-use std::{sync::Arc, time::Instant};
+use std::time::{Duration, Instant};
 
 use rust_i18n::t;
-use tokio_util::sync::CancellationToken;
 
 use crate::{
     configuration::WriteScope,
     mcp::{
         error::McpError,
-        http::HttpMcpTransport,
-        protocol::{McpTransport, initialize_session, list_all_tools},
-        stdio::StdioMcpTransport,
+        protocol::list_all_tools,
         strings::{TRUST_DIRECTORY, TRUST_ENVIRONMENT, TRUST_SUMMARY},
         types::{McpServerConfig, McpToolDescriptor, McpTransportKind},
     },
@@ -18,13 +15,14 @@ use crate::{
 
 use super::{
     McpCallContext, McpClientManager, connection_pool::ConnectedServer,
-    failed_connections::RetryPause,
+    failed_connections::RetryPause, server_starts::ServerStart,
 };
 
 impl McpClientManager {
     pub async fn close_all(&self) {
-        self.connections.close_all().await;
-        self.failed_connections.forget_all().await;
+        self.starts.stop_all().await;
+        self.connector.connections.close_all().await;
+        self.connector.failed_connections.forget_all().await;
     }
 
     pub(super) async fn ensure_connection(
@@ -37,7 +35,7 @@ impl McpClientManager {
         }
         self.wait_until_next_attempt(server, context).await?;
         self.approve_connection(server, context).await?;
-        self.open_connection(server, context).await
+        self.open_connection(server, None, context).await
     }
 
     pub(super) async fn reconnect(
@@ -49,7 +47,7 @@ impl McpClientManager {
             return Ok(connected);
         }
         self.wait_until_next_attempt(server, context).await?;
-        self.open_connection(server, context).await
+        self.open_connection(server, None, context).await
     }
 
     pub(super) async fn wait_until_next_attempt(
@@ -68,7 +66,8 @@ impl McpClientManager {
     }
 
     pub(super) async fn retry_pause(&self, server: &McpServerConfig) -> Option<RetryPause> {
-        self.failed_connections
+        self.connector
+            .failed_connections
             .pause(&server.name, &server.config_hash())
             .await
     }
@@ -81,6 +80,7 @@ impl McpClientManager {
         server.validate()?;
         let idle_timeout = server.idle_timeout(context.default_idle_timeout);
         Ok(self
+            .connector
             .connections
             .reuse(&server.name, &server.config_hash(), idle_timeout)
             .await)
@@ -138,88 +138,61 @@ impl McpClientManager {
     pub(super) async fn open_connection(
         &self,
         server: &McpServerConfig,
+        patience: Option<Duration>,
         context: &McpCallContext<'_>,
     ) -> Result<ConnectedServer, McpError> {
-        let opened = self.start_and_list_tools(server, context).await;
-        if let Err(error) = &opened
-            && error.is_server_failure()
-        {
-            self.failed_connections
-                .record(&server.name, server.config_hash(), error.to_string())
-                .await;
+        let start = self.starts.begin_or_join(
+            &self.connector,
+            ServerStart {
+                server: server.clone(),
+                idle_timeout: server.idle_timeout(context.default_idle_timeout),
+                now: context.now,
+            },
+        );
+        tokio::select! {
+            biased;
+            () = context.cancel.cancelled() => {
+                self.starts.stop(&server.name);
+                Err(McpError::Interrupted)
+            }
+            connected = start.wait(&server.name, patience) => connected,
         }
-        opened
     }
 
     pub(super) async fn list_tools_again(
         &self,
         server: &McpServerConfig,
         connected: ConnectedServer,
+        patience: Option<Duration>,
         context: &McpCallContext<'_>,
     ) -> Result<Vec<McpToolDescriptor>, McpError> {
-        let listed =
-            list_all_tools(&server.name, connected.transport.as_ref(), context.cancel).await;
-        match listed {
+        let transport = connected.transport.as_ref();
+        let timeout = patience.or_else(|| server.first_contact_limit());
+        match list_all_tools(&server.name, transport, timeout, context.cancel).await {
             Ok(tools) => {
-                self.catalog_cache
-                    .save(&server.name, &server.config_hash(), &tools, context.now);
-                self.connections
+                self.connector.catalog_cache.save(
+                    &server.name,
+                    &server.config_hash(),
+                    &tools,
+                    context.now,
+                );
+                self.connector
+                    .connections
                     .replace_tools(&server.name, &connected, &tools)
                     .await;
                 Ok(tools)
             }
             Err(McpError::ConnectionLost { .. } | McpError::SessionRejected { .. }) => {
-                self.connections.discard(&server.name, &connected).await;
+                self.connector
+                    .connections
+                    .discard(&server.name, &connected)
+                    .await;
                 drop(connected);
-                Ok(self.open_connection(server, context).await?.tools)
+                Ok(self.open_connection(server, patience, context).await?.tools)
             }
             Err(error) => Err(error),
         }
     }
-
-    async fn start_and_list_tools(
-        &self,
-        server: &McpServerConfig,
-        context: &McpCallContext<'_>,
-    ) -> Result<ConnectedServer, McpError> {
-        let transport: Arc<dyn McpTransport> = match server.transport {
-            McpTransportKind::Stdio => {
-                Arc::new(StdioMcpTransport::connect(server, &self.workspace_root)?)
-            }
-            McpTransportKind::Http => {
-                Arc::new(HttpMcpTransport::connect(server, &self.credentials).await?)
-            }
-        };
-        let tools = match load_tools(server, transport.as_ref(), context.cancel).await {
-            Ok(tools) => tools,
-            Err(error) => {
-                transport.close().await;
-                return Err(error);
-            }
-        };
-        let config_hash = server.config_hash();
-        self.catalog_cache
-            .save(&server.name, &config_hash, &tools, context.now);
-        let connected = ConnectedServer { transport, tools };
-        self.connections
-            .insert(
-                &server.name,
-                config_hash,
-                connected.clone(),
-                server.idle_timeout(context.default_idle_timeout),
-            )
-            .await;
-        Ok(connected)
-    }
-}
-
-async fn load_tools(
-    server: &McpServerConfig,
-    transport: &dyn McpTransport,
-    cancel: &CancellationToken,
-) -> Result<Vec<McpToolDescriptor>, McpError> {
-    initialize_session(transport, cancel).await?;
-    list_all_tools(&server.name, transport, cancel).await
 }
 
 async fn require_egress_approval(

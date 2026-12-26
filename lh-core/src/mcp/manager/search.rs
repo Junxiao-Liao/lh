@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use futures_util::future::join_all;
 
 use crate::mcp::{
@@ -7,6 +9,8 @@ use crate::mcp::{
 };
 
 use super::{McpCallContext, McpClientManager, McpToolSearch, connection_pool::ConnectedServer};
+
+const PATIENCE_WITH_ONE_OF_ALL_SERVERS: Duration = Duration::from_secs(10);
 
 enum CatalogSource {
     Known(Vec<McpToolDescriptor>),
@@ -26,6 +30,10 @@ impl McpClientManager {
         context: &McpCallContext<'_>,
     ) -> Result<McpSearchResults, McpError> {
         let servers = self.searched_servers(search).await?;
+        let patience = search
+            .server_filter
+            .is_none()
+            .then_some(PATIENCE_WITH_ONE_OF_ALL_SERVERS);
         let mut sources = Vec::with_capacity(servers.len());
         for server in &servers {
             let source = self.catalog_source(server, search, context).await;
@@ -34,7 +42,7 @@ impl McpClientManager {
         let catalogs = join_all(
             sources
                 .into_iter()
-                .map(|(server, source)| self.load_catalog(server, source, context)),
+                .map(|(server, source)| self.load_catalog(server, source, patience, context)),
         )
         .await;
         let mut tools = Vec::new();
@@ -82,6 +90,7 @@ impl McpClientManager {
     ) -> Result<CatalogSource, McpError> {
         if !search.refresh
             && let Some(cached) = self
+                .connector
                 .catalog_cache
                 .load(&server.name, &server.config_hash())
                 .filter(|cached| cached.is_recent(context.now))
@@ -111,15 +120,17 @@ impl McpClientManager {
         &self,
         server: &McpServerConfig,
         source: Result<CatalogSource, McpError>,
+        patience: Option<Duration>,
         context: &McpCallContext<'_>,
     ) -> Result<Vec<McpToolDescriptor>, McpError> {
         match source? {
             CatalogSource::Known(tools) => Ok(tools),
             CatalogSource::OpenConnection(connected) => {
-                self.list_tools_again(server, connected, context).await
+                self.list_tools_again(server, connected, patience, context)
+                    .await
             }
             CatalogSource::ApprovedConnection => {
-                Ok(self.open_connection(server, context).await?.tools)
+                Ok(self.open_connection(server, patience, context).await?.tools)
             }
         }
     }

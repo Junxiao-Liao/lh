@@ -11,6 +11,7 @@ use super::error::McpError;
 
 pub const INHERITED_IDLE_TIMEOUT_SECS: u64 = 0;
 pub(super) const DEFAULT_MAX_SUB_CALLS: usize = 1000;
+const HTTP_FIRST_CONTACT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -99,6 +100,10 @@ impl McpServerConfig {
                 |url| truncate_chars(url, 80),
             ),
         }
+    }
+
+    pub(super) fn first_contact_limit(&self) -> Option<Duration> {
+        (self.transport == McpTransportKind::Http).then_some(HTTP_FIRST_CONTACT)
     }
 
     pub fn idle_timeout(&self, extension_default: Option<Duration>) -> Option<Duration> {
