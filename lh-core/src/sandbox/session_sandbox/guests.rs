@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use futures_util::FutureExt as _;
 use microsandbox::Sandbox;
@@ -11,6 +11,9 @@ use crate::{
     },
     store::LockFile,
 };
+
+const DROP_REMEMBERED_FILES: &str = "echo 2 > /proc/sys/vm/drop_caches";
+const LONGEST_TIME_TO_DROP_THEM: Duration = Duration::from_secs(10);
 
 pub(in crate::sandbox) struct Guest {
     pub sandbox: Sandbox,
@@ -41,6 +44,24 @@ impl RunningGuest {
             hosts_of_limited_network: (!self.full.open_network).then(|| self.full.egress.clone()),
             notice,
             commands: Arc::clone(&self.commands),
+        }
+    }
+
+    pub(super) async fn look_at_files_anew(&self) -> Result<(), String> {
+        let output = self
+            .sandbox
+            .exec_with("bash", |exec| {
+                exec.args(["-c", DROP_REMEMBERED_FILES])
+                    .user("root")
+                    .timeout(LONGEST_TIME_TO_DROP_THEM)
+            })
+            .boxed()
+            .await
+            .map_err(|error| error.to_string())?;
+        if output.status().success {
+            Ok(())
+        } else {
+            Err(output.stderr().unwrap_or_default())
         }
     }
 

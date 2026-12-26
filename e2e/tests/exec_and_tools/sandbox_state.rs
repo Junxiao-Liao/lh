@@ -165,7 +165,7 @@ async fn a_new_host_leaves_running_commands_in_the_previous_guest() {
             },
             bash(
                 "new-host",
-                "echo https://example.com; before=$(wc -l < ticks.txt); sleep 3; \
+                "echo https://example.com; before=$(wc -l < ticks.txt); sleep 6; \
                  [ $(wc -l < ticks.txt) -gt $before ] && echo still-ticking",
             ),
             bash("failure", "false"),
@@ -186,6 +186,48 @@ async fn a_new_host_leaves_running_commands_in_the_previous_guest() {
     let failure = tool_output(&server, "failure");
     assert!(!failure.contains("[New sandbox:"), "{failure}");
     assert!(failure.contains("only reaches example.com"), "{failure}");
+}
+
+#[tokio::test]
+async fn a_command_sees_a_file_that_was_written_a_moment_ago() {
+    let fixture = home_directory_workspace("e");
+    fixture.suppress_official_extensions();
+    fs::write(fixture.root.join("note.txt"), "the old text\n").unwrap();
+    let look = |call_id: &str| bash(call_id, "cat note.txt; ls new.txt");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "read".to_owned(),
+                name: "read".to_owned(),
+                args: json!({"path": "note.txt"}),
+            },
+            look("before"),
+            MockTurnReply::ToolCall {
+                call_id: "write".to_owned(),
+                name: "write".to_owned(),
+                args: json!({"path": "note.txt", "content": "a new and longer text\n"}),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "create".to_owned(),
+                name: "write".to_owned(),
+                args: json!({"path": "new.txt", "content": "new\n"}),
+            },
+            look("after"),
+            done(),
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+    use_small_image(&fixture).await;
+
+    fixture.run_exec(&["--json", "--allow-mutations", "change the note"]);
+
+    let before = tool_output(&server, "before");
+    assert!(before.contains("the old text"), "{before}");
+    let after = tool_output(&server, "after");
+    assert!(after.contains("a new and longer text"), "{after}");
+    assert!(after.contains(": exit 0"), "{after}");
 }
 
 #[tokio::test]

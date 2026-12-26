@@ -135,6 +135,14 @@ impl SessionSandbox {
             && current.base == base
             && current.full == full
         {
+            let looked = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(SandboxError::Interrupted),
+                looked = current.look_at_files_anew() => looked,
+            };
+            if let Err(message) = looked {
+                self.record_error("sandbox_files", &current.full.image, message);
+            }
             return Ok(current.for_a_command(None));
         }
         let base_changed = guests
@@ -171,14 +179,7 @@ impl SessionSandbox {
             Err(error) => {
                 let detail = error.to_string();
                 self.record_lifecycle("boot_failed", Some(&config), Some(detail.clone()));
-                self.debug_log.record(
-                    current_timestamp(),
-                    DebugEventKind::Error {
-                        operation: "sandbox_boot".to_owned(),
-                        context: Some(config.image.clone()),
-                        message: detail,
-                    },
-                );
+                self.record_error("sandbox_boot", &config.image, detail);
                 return Err(error);
             }
         };
@@ -191,6 +192,17 @@ impl SessionSandbox {
             commands: Arc::default(),
             _lock: instance_lock,
         }))
+    }
+
+    fn record_error(&self, operation: &str, image: &str, message: String) {
+        self.debug_log.record(
+            current_timestamp(),
+            DebugEventKind::Error {
+                operation: operation.to_owned(),
+                context: Some(image.to_owned()),
+                message,
+            },
+        );
     }
 
     fn directories<'a>(&'a self, granted_paths: &'a [PathBuf]) -> GuestDirectories<'a> {
