@@ -3,7 +3,7 @@ use rust_i18n::t;
 use crate::{
     app::{
         effect::Effect,
-        slash_command::{finish_skill_command, split_first_token},
+        slash_command::{fail_command, finish_skill_command, refuse_command, split_first_token},
         state::{AppState, EngineMessage, Overlay, ToastKind},
     },
     approval::ApprovalView,
@@ -86,10 +86,9 @@ fn agents_loaded(
         match agent {
             None => flow.list.search_for(name),
             Some(agent) if !agent.enabled => {
-                state.set_toast(
-                    t!("subtask.disabled", agent = agent.name.as_str()),
-                    ToastKind::Warning,
-                );
+                let session = state.active_id.clone();
+                let reason = t!("subtask.disabled", agent = agent.name.as_str());
+                refuse_command(state, &session, "subtask", &reason);
                 return Vec::new();
             }
             Some(agent) if task.is_empty() => flow.choose(&agent.name),
@@ -169,9 +168,9 @@ fn subtask_finished(
             state.set_toast(t!("app.subtask_detached"), ToastKind::Info);
         }
         Ok(lh_core::api::session::SubtaskOutcome::Refused(reason)) => {
-            state.set_toast(reason, ToastKind::Warning);
+            refuse_command(state, session, "subtask", &reason);
         }
-        Err(error) => state.set_toast(error, ToastKind::Error),
+        Err(error) => fail_command(state, session, "subtask", &error),
     }
     vec![Effect::RunWaitingSubtask {
         session: session.to_owned(),
@@ -200,6 +199,7 @@ fn dynamic_workflow_finished(
             }
             Err(error) => {
                 session_state.transcript.push_error(error);
+                session_state.give_back_command("dynamic-workflow");
                 state.toast = None;
             }
         }

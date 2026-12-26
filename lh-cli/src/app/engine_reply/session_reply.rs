@@ -7,6 +7,7 @@ use crate::{
         effect::Effect,
         event::{BtwReply, MeasuredContext, ReadOnlySession},
         session_open::show_branch,
+        slash_command::fail_command,
         state::{AppState, EngineMessage, Overlay, SessionState, ToastKind, TurnOutcome},
     },
     composer::{Menu, MenuKind, detect_trigger},
@@ -275,10 +276,10 @@ fn compaction_requested(
             state.set_toast(t!("app.compaction_stopped"), ToastKind::Info);
         }
         Ok(lh_core::api::session::CompactionOutcome::Failed { reason }) => {
-            state.set_toast(reason, ToastKind::Error);
+            fail_command(state, session, "compact", &reason);
         }
         Ok(lh_core::api::session::CompactionOutcome::Compacted { .. }) => {}
-        Err(error) => state.set_toast(error, ToastKind::Error),
+        Err(error) => fail_command(state, session, "compact", &error),
     }
     Vec::new()
 }

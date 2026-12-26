@@ -37,6 +37,8 @@ mod tree_rows;
 mod unfinished_turns;
 #[path = "tui_conversation/unreadable_sessions.rs"]
 mod unreadable_sessions;
+#[path = "tui_conversation/unsent_text.rs"]
+mod unsent_text;
 
 use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::TestFixture;

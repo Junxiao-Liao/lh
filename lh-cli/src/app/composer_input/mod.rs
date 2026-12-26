@@ -350,23 +350,15 @@ pub fn submit_composer(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
     session.menu = None;
-    let raw = session.composer.text();
-    if raw.trim().is_empty() {
+    let text = session.composer.expanded_text();
+    if text.trim().is_empty() {
         return Vec::new();
     }
-    if let Some(invocation) = commands::parse(&raw) {
-        let typed = raw.trim().to_owned();
-        let mut args = invocation.args.clone();
-        if commands::find(&invocation.name).is_none() {
-            let expanded_raw = session.composer.expanded_text();
-            if let Some(expanded) = commands::parse(&expanded_raw)
-                && expanded.name == invocation.name
-            {
-                args = expanded.args;
-            }
-        }
-        session.composer.clear();
-        return execute_command_with_typed(state, &invocation.name, &args, Some(&typed));
+    if let Some(invocation) = commands::parse(&text) {
+        session.composer.submit();
+        let typed = text.trim();
+        session.sent_command = Some(typed.to_owned());
+        return execute_command_with_typed(state, &invocation.name, &invocation.args, Some(typed));
     }
     if session.read_only {
         state.set_toast(t!("app.read_only_send"), ToastKind::Warning);

@@ -3,6 +3,7 @@ use std::time::Duration;
 use lh_core::api::{models::RequestPause, storage::TimestampMs};
 
 use crate::{
+    commands::Invocation,
     composer::{Editor, Menu},
     transcript::{Transcript, delivered_input_block},
 };
@@ -19,6 +20,7 @@ pub struct SessionState {
     pub title: String,
     pub transcript: Transcript,
     pub composer: Editor,
+    pub sent_command: Option<String>,
     pub menu: Option<Menu>,
     pub opening: bool,
     pub running_turn: bool,
@@ -40,6 +42,11 @@ pub struct SessionState {
     pub sandbox_summary: Option<String>,
 }
 
+fn is_command(text: &str, name: &str) -> bool {
+    crate::commands::parse(text)
+        .is_some_and(|invocation| crate::commands::full_name(&invocation.name) == name)
+}
+
 impl SessionState {
     pub fn new(id: &str, model: &str) -> Self {
         Self {
@@ -47,6 +54,7 @@ impl SessionState {
             title: String::new(),
             transcript: Transcript::new(),
             composer: Editor::new(),
+            sent_command: None,
             menu: None,
             opening: false,
             running_turn: false,
@@ -131,6 +139,28 @@ impl SessionState {
         let draft = Some(self.composer.text()).filter(|draft| !draft.trim().is_empty());
         let restored: Vec<String> = texts.iter().cloned().chain(draft).collect();
         self.composer.set_text(&restored.join("\n\n"));
+    }
+
+    pub fn give_back_command(&mut self, name: &str) {
+        self.return_command_if(name, |invocation| {
+            !invocation.args.trim().is_empty() || crate::commands::find(&invocation.name).is_none()
+        });
+    }
+
+    pub fn keep_command_in_field(&mut self, name: &str) {
+        self.return_command_if(name, |_| true);
+    }
+
+    fn return_command_if(&mut self, name: &str, is_returned: impl Fn(&Invocation) -> bool) {
+        let command = self
+            .sent_command
+            .take_if(|command| is_command(command, name));
+        if let Some(command) = command
+            && self.composer.is_empty()
+            && crate::commands::parse(&command).is_some_and(|invocation| is_returned(&invocation))
+        {
+            self.composer.set_text(&command);
+        }
     }
 
     pub fn is_working(&self) -> bool {

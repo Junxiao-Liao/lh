@@ -1,5 +1,6 @@
+use super::submit_composer;
 use crate::{
-    app::{effect::Effect, slash_command::execute_command, state::AppState},
+    app::{effect::Effect, state::AppState},
     commands,
     composer::{Menu, MenuKind, detect_trigger},
     keymap::Action,
@@ -59,16 +60,17 @@ pub(crate) fn accept_menu_item(state: &mut AppState, execute_if_command: bool) -
             let command_name = selected.command_name();
             let needs_text = commands::find(command_name)
                 .is_some_and(|command| command.args == commands::ArgShape::Text);
-            if execute_if_command && !needs_text {
-                session.composer.clear();
-                return execute_command(state, command_name, "");
-            }
             session.composer.replace_line_range(
                 menu.line_index,
                 menu.start_char,
                 menu.end_char,
                 &format!("/{command_name} "),
             );
+            let has_text = commands::parse(&session.composer.text())
+                .is_some_and(|invocation| !invocation.args.is_empty());
+            if execute_if_command && (has_text || !needs_text) {
+                return submit_composer(state);
+            }
             Vec::new()
         }
         MenuKind::Files => {

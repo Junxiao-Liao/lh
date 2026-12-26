@@ -112,16 +112,26 @@ pub(super) fn execute_command_with_typed(
     }
 }
 
+pub(super) fn refuse_command(state: &mut AppState, session: &str, name: &str, reason: &str) {
+    if let Some(session) = state.sessions.get_mut(session) {
+        session.give_back_command(name);
+    }
+    state.set_toast(reason, ToastKind::Warning);
+}
+
+pub(super) fn fail_command(state: &mut AppState, session: &str, name: &str, reason: &str) {
+    refuse_command(state, session, name, reason);
+    state.set_toast(reason, ToastKind::Error);
+}
+
 fn refuse_read_only(state: &mut AppState, session: &str, command: &str) -> bool {
     let is_read_only = state
         .sessions
         .get(session)
         .is_some_and(|session| session.read_only);
     if is_read_only {
-        state.set_toast(
-            t!("app.read_only_command", command = command),
-            ToastKind::Warning,
-        );
+        let reason = t!("app.read_only_command", command = command);
+        refuse_command(state, session, command, &reason);
     }
     is_read_only
 }
@@ -201,10 +211,9 @@ fn command_effort(state: &mut AppState, args: &str) -> Vec<Effect> {
             scope: WriteScope::Project,
         }]
     } else {
-        state.set_toast(
-            t!("models.effort_invalid", value = trimmed),
-            ToastKind::Warning,
-        );
+        let session = state.active_id.clone();
+        let reason = t!("models.effort_invalid", value = trimmed);
+        refuse_command(state, &session, "effort", &reason);
         Vec::new()
     }
 }
@@ -230,8 +239,16 @@ fn command_copy(state: &mut AppState) -> Vec<Effect> {
     }
 }
 
-fn unknown_skill_command(state: &mut AppState, name: &str) -> Vec<Effect> {
-    state.set_toast(commands::unknown_command(name), ToastKind::Warning);
+fn unknown_skill_command(
+    state: &mut AppState,
+    session: &str,
+    name: &str,
+    typed: Option<&str>,
+) -> Vec<Effect> {
+    if let Some(text) = typed.filter(|_| name.contains('.')) {
+        return queue_user_prompt_for_session(state, session, text.to_owned(), text);
+    }
+    refuse_command(state, session, name, &commands::unknown_command(name));
     Vec::new()
 }
 
@@ -241,10 +258,10 @@ fn execute_skill_command(
     args: &str,
     typed: Option<&str>,
 ) -> Vec<Effect> {
-    if !crate::skills::slash_available(name) {
-        return unknown_skill_command(state, name);
-    }
     let session = state.active_id.clone();
+    if !crate::skills::slash_available(name) {
+        return unknown_skill_command(state, &session, name, typed);
+    }
     if refuse_read_only(state, &session, name) {
         return Vec::new();
     }
@@ -265,13 +282,11 @@ pub(super) fn finish_skill_command(
     skill: Option<lh_core::api::skills::SkillDocument>,
 ) -> Vec<Effect> {
     let Some(skill) = skill else {
-        return unknown_skill_command(state, name);
+        return unknown_skill_command(state, session, name, typed);
     };
     if skill.body.trim().is_empty() {
-        state.set_toast(
-            t!(crate::skills::strings::EMPTY_BODY, name = name),
-            ToastKind::Warning,
-        );
+        let reason = t!(crate::skills::strings::EMPTY_BODY, name = name);
+        refuse_command(state, session, name, &reason);
         return Vec::new();
     }
     if refuse_read_only(state, session, name) {
@@ -291,9 +306,6 @@ pub(super) fn finish_skill_command(
             },
             str::to_owned,
         );
-    if let Some(session_state) = state.sessions.get_mut(session) {
-        session_state.composer.record_history(&compact);
-    }
     let expanded = crate::skills::expand_skill(&skill, args);
     queue_user_prompt_for_session(state, session, expanded, &compact)
 }

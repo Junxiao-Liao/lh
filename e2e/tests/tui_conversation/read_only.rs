@@ -26,6 +26,13 @@ fn a_session_open_in_another_process_can_be_read_and_copied_but_not_continued() 
         reader.write(&format!("/{command}{arguments}\r")).unwrap();
         let refused = wait_for(&mut reader, &format!("/{command} is not available"));
         assert!(refused.contains("FIRST_DONE"), "{refused}");
+        let returned = !arguments.is_empty();
+        assert_eq!(
+            refused.contains(&format!("▶ /{command}{arguments}")),
+            returned,
+            "{refused}"
+        );
+        reader.write(&"\x7f".repeat(40)).unwrap();
     }
     reader.write("a long new question\r").unwrap();
     wait_for(&mut reader, "cannot send messages");
