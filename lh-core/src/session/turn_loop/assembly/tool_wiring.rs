@@ -263,6 +263,7 @@ pub(in crate::session::turn_loop) fn register_delegation_tools(
             factory.providers().clone(),
             database.clone(),
             Arc::clone(events),
+            workspace_root.to_path_buf(),
         ),
     ));
 }

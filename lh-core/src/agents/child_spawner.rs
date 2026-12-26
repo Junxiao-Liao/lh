@@ -42,6 +42,7 @@ pub struct ChildRunResult {
     pub summary: ChildSummary,
     pub status: TaskState,
     pub report: String,
+    pub full_report: String,
     pub usage: Option<Usage>,
     pub output_file: Option<OutputFileReference>,
 }

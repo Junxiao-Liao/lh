@@ -176,6 +176,7 @@ impl ChildRegistry {
                 summary,
                 status: TaskState::Interrupted,
                 report: String::new(),
+                full_report: String::new(),
                 usage: None,
                 output_file: None,
             }));

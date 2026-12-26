@@ -129,3 +129,11 @@ fn line_segments(window: &[u8]) -> Vec<std::ops::Range<usize>> {
     }
     segments
 }
+
+pub(crate) fn json_text(value: &serde_json::Value) -> String {
+    let line = value.to_string();
+    if line.len() as u64 <= DEFAULT_OUTPUT_LIMITS.max_bytes {
+        return line;
+    }
+    serde_json::to_string_pretty(value).unwrap_or(line)
+}

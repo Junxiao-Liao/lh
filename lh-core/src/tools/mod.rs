@@ -57,7 +57,7 @@ pub use results::{
     Termination, ToolResult,
 };
 pub(crate) use results::{
-    DEFAULT_OUTPUT_LIMITS, ExternalOutput, OutputFiles, bound_head, tool_call_payload,
+    DEFAULT_OUTPUT_LIMITS, ExternalOutput, OutputFiles, bound_head, json_text, tool_call_payload,
     tool_result_payload,
 };
 pub(crate) use skill::SkillTool;

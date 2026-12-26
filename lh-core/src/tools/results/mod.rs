@@ -21,7 +21,9 @@ pub use child_report::ChildReport;
 pub(crate) use external_output::ExternalOutput;
 pub(crate) use file_results::{FileWrite, ImageRecord, ServedFile, StoredImage};
 pub(crate) use output_bounds::OutputLimits;
-pub(crate) use output_bounds::{BoundedOutput, DEFAULT_OUTPUT_LIMITS, bound_head, bound_output};
+pub(crate) use output_bounds::{
+    BoundedOutput, DEFAULT_OUTPUT_LIMITS, bound_head, bound_output, json_text,
+};
 pub(crate) use output_files::OutputFiles;
 pub(crate) use output_files::{ByteCount, OutputFile, OutputFileId, OutputRecorder};
 pub(crate) use output_spool::OutputSpool;

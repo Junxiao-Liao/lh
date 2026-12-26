@@ -17,7 +17,7 @@ use crate::{
         SessionEvent,
     },
     store::{SessionDatabase, TimestampMs},
-    tools::Approver,
+    tools::{Approver, json_text},
 };
 
 use super::{
@@ -238,6 +238,6 @@ async fn execute(
     })?;
     Ok(match json {
         Json::String(text) => text,
-        other => other.to_string(),
+        other => json_text(&other),
     })
 }

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use rust_i18n::t;
 use serde_json::{Value as Json, json};
@@ -10,9 +10,8 @@ use crate::{
     session_events::DynamicWorkflowRunState,
     store::SessionDatabase,
     tools::{
-        Action, DEFAULT_OUTPUT_LIMITS, Decision, DynamicWorkflowScriptAction, EffectOutcome,
-        ExecutionLocation, ExecutionOutcome, Termination, Tool, ToolCallContext, ToolResult,
-        bound_head,
+        Action, Decision, DynamicWorkflowScriptAction, EffectOutcome, ExecutionLocation,
+        ExecutionOutcome, ExternalOutput, Termination, Tool, ToolCallContext, ToolResult,
     },
 };
 
@@ -32,6 +31,7 @@ pub(crate) struct DynamicWorkflowTool {
     providers: ProviderSet,
     database: SessionDatabase,
     events: Arc<dyn crate::session_events::EventSink>,
+    workspace_root: PathBuf,
 }
 
 impl DynamicWorkflowTool {
@@ -41,6 +41,7 @@ impl DynamicWorkflowTool {
         providers: ProviderSet,
         database: SessionDatabase,
         events: Arc<dyn crate::session_events::EventSink>,
+        workspace_root: PathBuf,
     ) -> Self {
         Self {
             spawner,
@@ -48,6 +49,7 @@ impl DynamicWorkflowTool {
             providers,
             database,
             events,
+            workspace_root,
         }
     }
 }
@@ -251,8 +253,6 @@ impl Tool for DynamicWorkflowTool {
         .await;
         match outcome {
             Ok(outcome) => {
-                let text = outcome.result.unwrap_or_default();
-                let bounded = bound_head(&text, &DEFAULT_OUTPUT_LIMITS);
                 let mut result = self.base(
                     call,
                     match outcome.state {
@@ -260,18 +260,25 @@ impl Tool for DynamicWorkflowTool {
                         DynamicWorkflowRunState::Interrupted => ExecutionOutcome::Failed,
                         _ => ExecutionOutcome::Failed,
                     },
-                    format!(
-                        "Dynamic workflow {} {}.\n{}",
-                        outcome.run_id.as_str(),
-                        outcome.state.as_str(),
-                        bounded.text.unwrap_or_default()
-                    ),
+                    String::new(),
                 );
                 result.effect_outcome = EffectOutcome::Possible;
                 if outcome.state == DynamicWorkflowRunState::Interrupted {
                     result.termination = Some(Termination::Interrupted);
                 }
-                result
+                ExternalOutput {
+                    text: format!(
+                        "Dynamic workflow {} {}.\n{}",
+                        outcome.run_id.as_str(),
+                        outcome.state.as_str(),
+                        outcome.result.unwrap_or_default()
+                    ),
+                    file_prefix: "workflow",
+                    workspace_root: &self.workspace_root,
+                    session_id: self.database.id().as_str(),
+                }
+                .attach_to(result, context)
+                .await
             }
             Err(error) => {
                 let mut result = self.base(call, ExecutionOutcome::Failed, error.to_string());

@@ -14,9 +14,7 @@ use crate::{
     },
     provider::{CredentialStore, ToolCall},
     session_events::{EventSink, ToolRole},
-    tools::{
-        DEFAULT_OUTPUT_LIMITS, ExternalOutput, PathWriteLocks, Tool, ToolCallContext, ToolResult,
-    },
+    tools::{ExternalOutput, PathWriteLocks, Tool, ToolCallContext, ToolResult, json_text},
 };
 
 const PAGE_TEXT_FIELDS: [&str; 2] = ["text", "content"];
@@ -190,12 +188,4 @@ fn take_page_text(fields: &mut Map<String, Json>) -> Option<String> {
         Some(Json::String(text)) => Some(text),
         _ => None,
     }
-}
-
-fn json_text(value: &Json) -> String {
-    let line = value.to_string();
-    if line.len() as u64 <= DEFAULT_OUTPUT_LIMITS.max_bytes {
-        return line;
-    }
-    serde_json::to_string_pretty(value).unwrap_or(line)
 }

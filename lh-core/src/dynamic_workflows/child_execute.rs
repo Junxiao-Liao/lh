@@ -9,7 +9,6 @@ use crate::{
     prompts::{prompt_text, render_template},
     session_events::{DynamicWorkflowRunState, SessionEvent, TaskState},
     store::TimestampMs,
-    tools::{DEFAULT_OUTPUT_LIMITS, bound_head},
 };
 
 use super::{
@@ -105,9 +104,9 @@ async fn validate_and_repair_schema(
         Ok(compiled) => compiled,
         Err(error) => {
             result.status = TaskState::Failed;
-            result.report = t!(
+            result.full_report = t!(
                 super::strings::SCHEMA_COMPILE_SUFFIX,
-                output = result.report.as_str(),
+                output = result.full_report.as_str(),
                 error = error
             )
             .to_string();
@@ -116,21 +115,21 @@ async fn validate_and_repair_schema(
     };
     let mut attempts = 0;
     while result.status == TaskState::Completed {
-        let parsed = schema::parse_object(&result.report)
+        let parsed = schema::parse_object(&result.full_report)
             .and_then(|value| compiled.validate(&value).map(|()| value));
         match parsed {
             Ok(value) => {
-                result.report = serde_json::to_string(&value)
-                    .unwrap_or_else(|_| std::mem::take(&mut result.report));
+                result.full_report = serde_json::to_string(&value)
+                    .unwrap_or_else(|_| std::mem::take(&mut result.full_report));
                 break;
             }
             Err(error) => {
                 attempts += 1;
                 if attempts > SCHEMA_RETRIES {
                     result.status = TaskState::Failed;
-                    result.report = t!(
+                    result.full_report = t!(
                         super::strings::SCHEMA_VALIDATION_FAILED,
-                        output = result.report.as_str(),
+                        output = result.full_report.as_str(),
                         retries = SCHEMA_RETRIES.to_string(),
                         error = error
                     )
@@ -168,7 +167,7 @@ async fn validate_and_repair_schema(
                     Ok(ChildSpawnOutcome::Completed(next)) => *result = next,
                     Err(error) => {
                         result.status = TaskState::Failed;
-                        result.report = error.to_string();
+                        result.full_report = error.to_string();
                         break;
                     }
                 }
@@ -205,8 +204,7 @@ async fn finish_child(
     prepared: &SpawnPrepared,
     result: ChildRunResult,
 ) -> Result<ChildOutcome, DynamicWorkflowsError> {
-    let bounded = bound_head(&result.report, &DEFAULT_OUTPUT_LIMITS);
-    let report = bounded.text.unwrap_or_default();
+    let report = result.full_report;
     if result.status == TaskState::Completed {
         state
             .store

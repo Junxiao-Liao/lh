@@ -94,6 +94,7 @@ pub(super) async fn finish(
         summary,
         status: state,
         report,
+        full_report: output.report,
         usage: output.usage,
         output_file,
     };
