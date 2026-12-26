@@ -152,13 +152,9 @@ impl ProjectMemory {
         self.load_entry(path)
     }
 
-    pub(crate) async fn search(
-        &self,
-        query: &str,
-        limit: usize,
-    ) -> Result<Vec<SearchMatch>, ProjectMemoryError> {
+    pub(crate) async fn search(&self, query: &str) -> Result<Vec<SearchMatch>, ProjectMemoryError> {
         let (entries, _) = self.scan()?;
-        Ok(search::search(&entries, query, limit))
+        Ok(search::search(&entries, query))
     }
 
     pub(crate) fn entries_directory(&self) -> PathBuf {

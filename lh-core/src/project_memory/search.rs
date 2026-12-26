@@ -9,19 +9,21 @@ pub(crate) struct SearchMatch {
     pub hook: String,
 }
 
-pub(super) fn search(entries: &[MemoryEntry], query: &str, limit: usize) -> Vec<SearchMatch> {
+pub(super) fn search(entries: &[MemoryEntry], query: &str) -> Vec<SearchMatch> {
     let needle = query.to_lowercase();
-    let mut ordered: Vec<&MemoryEntry> = entries.iter().collect();
-    ordered.sort_by(|a, b| a.path.cmp(&b.path));
-    ordered
+    let mut matches: Vec<(usize, &MemoryEntry)> = entries
         .iter()
-        .filter(|entry| {
+        .filter_map(|entry| {
             [&entry.title, &entry.hook, &entry.source, &entry.body]
                 .iter()
-                .any(|text| text.to_lowercase().contains(&needle))
+                .position(|text| text.to_lowercase().contains(&needle))
+                .map(|field| (field, entry))
         })
-        .take(limit)
-        .map(|entry| SearchMatch {
+        .collect();
+    matches.sort_by_key(|(field, entry)| (*field, &entry.path));
+    matches
+        .into_iter()
+        .map(|(_, entry)| SearchMatch {
             path: entry.path.clone(),
             title: entry.title.clone(),
             entry_type: entry.entry_type,

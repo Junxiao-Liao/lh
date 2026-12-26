@@ -90,6 +90,7 @@
 "tools.memory.saved" = "Memory saved: %{title}"
 "tools.memory.updated" = "Memory updated: %{title}"
 "tools.memory.forgotten" = "Memory forgotten: %{path}"
+"tools.memory.more_matches" = "[%{count} more match]"
 "tools.memory.no_matches" = "no memory entries match %{query}"
 "tools.served_range" = "Served lines %{first}-%{last} of %{total}."
 "tools.continue_offset" = "Use offset %{offset} to continue."

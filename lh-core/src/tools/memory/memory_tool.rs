@@ -14,8 +14,8 @@ use crate::{
         files::{LineRange, revision, serve_lines},
         read::strings::READ_OFFSET_BEYOND_EOF,
         results::{
-            DEFAULT_OUTPUT_LIMITS, OutputFileId, OutputFileReference, ServedFile, ToolResult,
-            save_spool,
+            DEFAULT_OUTPUT_LIMITS, ExternalOutput, OutputFileId, OutputFileReference, ServedFile,
+            ToolResult, save_spool,
         },
     },
 };
@@ -24,8 +24,6 @@ use super::{
     memory_arguments::{self, MemoryAction},
     memory_result,
 };
-
-const SEARCH_LIMIT: usize = 20;
 
 pub(crate) struct MemoryTool {
     memory: ProjectMemory,
@@ -140,14 +138,21 @@ impl Tool for MemoryTool {
                 Box::pin(self.update(call, context, &path, changes)).await
             }
             MemoryAction::Forget { path } => self.forget(call, context, &path).await,
-            MemoryAction::Search { query } => {
-                match self.memory.search(&query, SEARCH_LIMIT).await {
-                    Ok(matches) => memory_result::search_results(call, &query, &matches),
-                    Err(error) => {
-                        memory_result::failed(call, format!("search {query}"), error.to_string())
+            MemoryAction::Search { query, limit } => match self.memory.search(&query).await {
+                Ok(matches) => {
+                    ExternalOutput {
+                        text: memory_result::match_list(&query, &matches, limit),
+                        file_prefix: "memory-search",
+                        workspace_root: &self.workspace_root,
+                        session_id: &self.session_id,
                     }
+                    .attach_to(memory_result::search_result(call, &query), context)
+                    .await
                 }
-            }
+                Err(error) => {
+                    memory_result::failed(call, format!("search {query}"), error.to_string())
+                }
+            },
             MemoryAction::Read {
                 path,
                 offset,

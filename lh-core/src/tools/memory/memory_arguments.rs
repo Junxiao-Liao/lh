@@ -20,6 +20,7 @@ pub(super) enum MemoryAction {
     },
     Search {
         query: String,
+        limit: Option<u64>,
     },
     Read {
         path: String,
@@ -98,6 +99,7 @@ pub(super) fn parse_arguments(arguments: &str) -> Result<MemoryAction, ArgumentE
         }),
         "search" => Ok(MemoryAction::Search {
             query: required_string(&object, "query")?,
+            limit: positive_number(&object, "limit")?,
         }),
         "read" => Ok(MemoryAction::Read {
             path: required_string(&object, "path")?,

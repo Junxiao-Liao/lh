@@ -3,10 +3,11 @@ use std::fs;
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{
     MockLlmServer, MockTurnReply, captured_json_requests, request_system_text, request_tool_names,
+    tool_output,
 };
 use serde_json::json;
 
-use super::{assert_parent_system_contract, subagent_agent_enum};
+use super::{assert_parent_system_contract, run_tool_calls, subagent_agent_enum};
 
 fn build_memory_workflow_server() -> MockLlmServer {
     MockLlmServer::start(
@@ -121,4 +122,47 @@ async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
         ]
     );
     let _ = client.child.kill().await;
+}
+
+#[test]
+fn a_memory_search_lists_every_match_with_the_best_first() {
+    let fixture = TestFixture::new("memory-search");
+    let entries = fixture.memory_dir().join("entries");
+    fs::create_dir_all(&entries).unwrap();
+    for number in 1..=30 {
+        let title = if number == 30 {
+            "Parser rules"
+        } else {
+            "Other"
+        };
+        fs::write(
+            entries.join(format!("note-{number:02}.md")),
+            format!(
+                "---\ntitle: {title} {number}\ntype: fact\nhook: note {number}\ncreated: 2026-01-01\nupdated: 2026-01-01\nsource: user\n---\n\nabout the parser\n"
+            ),
+        )
+        .unwrap();
+    }
+    let run = run_tool_calls(
+        &fixture,
+        vec![
+            (
+                "all",
+                "memory",
+                json!({ "action": "search", "query": "parser" }),
+            ),
+            (
+                "some",
+                "memory",
+                json!({ "action": "search", "query": "parser", "limit": 5 }),
+            ),
+        ],
+    );
+    let all = tool_output(&run.server, "all");
+    assert_eq!(all.matches("\n- [").count(), 30, "{all}");
+    assert!(all.contains("\n\n- [Parser rules 30]"), "{all}");
+    assert!(!all.contains("more match"), "{all}");
+    let some = tool_output(&run.server, "some");
+    assert_eq!(some.matches("\n- [").count(), 5, "{some}");
+    assert!(some.contains("[25 more match]"), "{some}");
 }

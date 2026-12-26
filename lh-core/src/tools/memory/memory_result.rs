@@ -5,11 +5,12 @@ use crate::{
     provider::ToolCall,
     tools::results::{
         EffectOutcome, ExecutionOutcome, Omission, OutputFileReference, ServedFile, ToolResult,
-        bound_head,
     },
 };
 
-use super::strings::{MEMORY_FORGOTTEN, MEMORY_NO_MATCHES, MEMORY_SAVED, MEMORY_UPDATED};
+use super::strings::{
+    MEMORY_FORGOTTEN, MEMORY_MORE_MATCHES, MEMORY_NO_MATCHES, MEMORY_SAVED, MEMORY_UPDATED,
+};
 
 pub(super) fn saved(call: &ToolCall, entry: &MemoryEntry) -> ToolResult {
     committed(
@@ -87,30 +88,35 @@ fn base(
     }
 }
 
-pub(super) fn search_results(call: &ToolCall, query: &str, matches: &[SearchMatch]) -> ToolResult {
-    let text = if matches.is_empty() {
-        t!(MEMORY_NO_MATCHES, query = query).to_string()
-    } else {
-        matches
-            .iter()
-            .map(|hit| {
-                format!(
-                    "- [{}]({}) - {} - {} - {}",
-                    hit.title,
-                    hit.path,
-                    hit.entry_type.as_str(),
-                    hit.updated,
-                    hit.hook
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    let bounded = bound_head(&text, &crate::tools::results::DEFAULT_OUTPUT_LIMITS);
+pub(super) fn match_list(query: &str, matches: &[SearchMatch], limit: Option<u64>) -> String {
+    if matches.is_empty() {
+        return t!(MEMORY_NO_MATCHES, query = query).to_string();
+    }
+    let shown = limit
+        .and_then(|limit| usize::try_from(limit).ok())
+        .map_or(matches.len(), |limit| limit.min(matches.len()));
+    let more = matches.len() - shown;
+    matches
+        .iter()
+        .take(shown)
+        .map(|hit| {
+            format!(
+                "- [{}]({}) - {} - {} - {}",
+                hit.title,
+                hit.path,
+                hit.entry_type.as_str(),
+                hit.updated,
+                hit.hook
+            )
+        })
+        .chain((more > 0).then(|| t!(MEMORY_MORE_MATCHES, count = more).to_string()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub(super) fn search_result(call: &ToolCall, query: &str) -> ToolResult {
     ToolResult {
         operation: format!("search {query}"),
-        bounded_output: bounded.text,
-        omission: bounded.omission,
         ..ToolResult::new(call, ExecutionOutcome::Completed, EffectOutcome::None)
     }
 }

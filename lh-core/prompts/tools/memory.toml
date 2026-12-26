@@ -16,7 +16,7 @@ source = "Durable evidence: user statement, file path and line, dated observatio
 path = "Exact memory entry path for update, forget, or read."
 query = "Text to search in memory entries."
 offset = "Line offset for continuing a long entry body."
-limit = "Maximum body lines to read."
+limit = "Maximum body lines to read, or entries to list."
 
 [modes.read_only]
 description = """
@@ -29,4 +29,4 @@ action = "search returns index lines, read loads one body."
 path = "Exact memory entry path for read."
 query = "Text to search in memory entries."
 offset = "Line offset for continuing a long entry body."
-limit = "Maximum body lines to read."
+limit = "Maximum body lines to read, or entries to list."

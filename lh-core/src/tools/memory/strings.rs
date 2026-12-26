@@ -11,4 +11,5 @@ pub(super) const READ_ONLY: &str = "tools.memory.read_only";
 pub(super) const MEMORY_SAVED: &str = "tools.memory.saved";
 pub(super) const MEMORY_UPDATED: &str = "tools.memory.updated";
 pub(super) const MEMORY_FORGOTTEN: &str = "tools.memory.forgotten";
+pub(super) const MEMORY_MORE_MATCHES: &str = "tools.memory.more_matches";
 pub(super) const MEMORY_NO_MATCHES: &str = "tools.memory.no_matches";
