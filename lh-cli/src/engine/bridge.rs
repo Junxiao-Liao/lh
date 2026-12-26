@@ -7,7 +7,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use lh_core::api::models::ProviderErrorKind;
+use lh_core::api::models::{ProviderErrorKind, RequestPause};
 use lh_core::api::session::{
     Interrupt, SessionCapabilities, SessionRunner, SubmitHandle, TurnLoopError,
 };
@@ -27,6 +27,15 @@ pub fn now_ms() -> TimestampMs {
 
 pub fn unix_ms() -> u64 {
     now_ms().0.unsigned_abs()
+}
+
+pub fn request_pause_text(pause: &RequestPause) -> String {
+    rust_i18n::t!(
+        crate::strings::REQUEST_PAUSED,
+        reason = pause.reason.as_str(),
+        time = crate::cli_ui::format_elapsed(pause.delay)
+    )
+    .to_string()
 }
 
 pub struct SessionBridge {

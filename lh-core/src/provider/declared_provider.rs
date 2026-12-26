@@ -10,16 +10,22 @@ use crate::{
     provider::{
         AuthEntry, ModelCapabilities, ModelEntry, ModelMessage, ModelProtocolStore, ModelRequest,
         ModelResponse, ModelStreamEvent, ProtocolKey, Provider, ProviderDeclaration, ProviderError,
-        ProviderErrorKind, WireProtocol,
+        ProviderErrorKind, RetryPatience, WireProtocol,
         catalog::CatalogFetcher,
-        credentials::{Credential, CredentialStore, resolve_credential},
+        credentials::{Credential, CredentialStore, LoginTokens, resolve_credential},
         formats::{self, WireFormat},
-        http::{self, HttpClient, RetryPolicy},
+        http::{self, HttpClient, Retries},
         login::{LoginFlow, LoginRegistry},
         resolve_effective_format_name,
     },
     store::TimestampMs,
 };
+
+struct RequestControl<'a> {
+    patience: RetryPatience,
+    events: &'a UnboundedSender<ModelStreamEvent>,
+    cancel: &'a CancellationToken,
+}
 
 pub struct DeclaredProvider {
     declaration: ProviderDeclaration,
@@ -112,20 +118,60 @@ impl DeclaredProvider {
     async fn ensure_fresh(
         &self,
         credential: Credential,
-        now: TimestampMs,
+        control: &RequestControl<'_>,
     ) -> Result<Credential, ProviderError> {
+        let now = wall_clock_ms();
         match credential {
             Credential::Login(tokens) if tokens.expires_at_ms.0 <= now.0 + 60_000 => {
-                let flow = self.login_flow.as_ref().ok_or_else(|| {
-                    ProviderError::refresh_failed(
-                        &self.declaration.id,
-                        t!(crate::provider::strings::NO_LOGIN_FLOW).as_ref(),
-                    )
-                })?;
-                let refreshed = flow.refresh(&self.declaration.id, &tokens, now).await?;
-                Ok(Credential::Login(refreshed))
+                let still_valid = tokens.expires_at_ms.0 > now.0;
+                match self
+                    .login_flow()?
+                    .refresh(&self.declaration.id, &tokens, now)
+                    .await
+                {
+                    Ok(refreshed) => Ok(Credential::Login(refreshed)),
+                    Err(error) if error.is_retryable() && still_valid => {
+                        Ok(Credential::Login(tokens))
+                    }
+                    Err(error) => self.refresh_after(error, &tokens, control).await,
+                }
             }
             other => Ok(other),
+        }
+    }
+
+    fn login_flow(&self) -> Result<&Arc<dyn LoginFlow>, ProviderError> {
+        self.login_flow.as_ref().ok_or_else(|| {
+            ProviderError::refresh_failed(
+                &self.declaration.id,
+                t!(crate::provider::strings::NO_LOGIN_FLOW).as_ref(),
+            )
+        })
+    }
+
+    async fn refresh_after(
+        &self,
+        first_failure: ProviderError,
+        tokens: &LoginTokens,
+        control: &RequestControl<'_>,
+    ) -> Result<Credential, ProviderError> {
+        let flow = self.login_flow()?;
+        let on_pause = |pause| {
+            let _ = control.events.send(ModelStreamEvent::RequestPaused(pause));
+        };
+        let mut retries = Retries::new(control.patience);
+        let mut failure = first_failure;
+        loop {
+            retries
+                .pause_after(failure.into(), false, &on_pause, control.cancel)
+                .await?;
+            match flow
+                .refresh(&self.declaration.id, tokens, wall_clock_ms())
+                .await
+            {
+                Ok(refreshed) => return Ok(Credential::Login(refreshed)),
+                Err(error) => failure = error,
+            }
         }
     }
 
@@ -190,8 +236,7 @@ impl DeclaredProvider {
         request: &ModelRequest,
         credential: &Credential,
         now: TimestampMs,
-        cancel: &CancellationToken,
-        events: &UnboundedSender<ModelStreamEvent>,
+        control: &RequestControl<'_>,
     ) -> Result<ModelResponse, ProviderError> {
         let catalog_headers = auth_headers(&self.declaration, credential);
         let (wire_model, capabilities, format_override) = self
@@ -229,14 +274,14 @@ impl DeclaredProvider {
             format: &*format,
             provider: &self.declaration.id,
             request: &http_request,
-            policy: RetryPolicy::default(),
+            patience: control.patience,
         };
         let mut response = http::execute_stream(
             &spec,
             &|event| {
-                let _ = events.send(event);
+                let _ = control.events.send(event);
             },
-            cancel,
+            control.cancel,
         )
         .await
         .map_err(|error| error.with_request_metadata(format_name, thinking_level.clone()))?;
@@ -279,27 +324,30 @@ impl Provider for DeclaredProvider {
         if cancel.is_cancelled() {
             return Err(ProviderError::cancelled(&self.declaration.id));
         }
-        let now = wall_clock_ms();
+        let control = RequestControl {
+            patience: request.patience,
+            events: &events,
+            cancel: &cancel,
+        };
         let credential = self.resolve_credential().await?;
-        let credential = self.ensure_fresh(credential, now).await?;
-        match self.run(request, &credential, now, &cancel, &events).await {
+        let credential = self.ensure_fresh(credential, &control).await?;
+        let now = wall_clock_ms();
+        match self.run(request, &credential, now, &control).await {
             Err(error)
-                if error.kind == ProviderErrorKind::Authentication
-                    && matches!(credential, Credential::Login(_)) =>
+                if error.kind == ProviderErrorKind::Authentication && self.login_flow.is_some() =>
             {
                 let Credential::Login(tokens) = &credential else {
                     return Err(error);
                 };
-                let flow = self.login_flow.as_ref().ok_or(error)?;
-                let refreshed = flow.refresh(&self.declaration.id, tokens, now).await?;
-                self.run(
-                    request,
-                    &Credential::Login(refreshed),
-                    now,
-                    &cancel,
-                    &events,
-                )
-                .await
+                let refreshed = match self
+                    .login_flow()?
+                    .refresh(&self.declaration.id, tokens, now)
+                    .await
+                {
+                    Ok(refreshed) => Credential::Login(refreshed),
+                    Err(error) => self.refresh_after(error, tokens, &control).await?,
+                };
+                self.run(request, &refreshed, now, &control).await
             }
             result => result,
         }

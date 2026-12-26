@@ -12,7 +12,9 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     configuration::{Configuration, SharedConfiguration},
     entry_tree::EntryOrdinal,
+    provider::RetryPatience,
     session_debug_log::{DebugEventKind, SessionDebugLog},
+    session_events::{EventSink, NullEventSink, SessionEvent},
     store::{SessionDatabase, TimestampMs},
 };
 
@@ -52,6 +54,7 @@ pub(crate) struct ApprovalGate {
     reviewer: Arc<dyn Reviewer>,
     pub(super) answerer: Arc<dyn Answerer>,
     configuration: SharedConfiguration,
+    events: Arc<dyn EventSink>,
     pub(super) policy: ToolPolicy,
     pub(super) notices: Mutex<Vec<String>>,
     pub(super) debug_log: Arc<SessionDebugLog>,
@@ -77,6 +80,7 @@ impl ApprovalGate {
             reviewer: Arc::new(FailClosedReviewer),
             answerer: Arc::new(UnavailableAnswerer),
             configuration: SharedConfiguration::new(Configuration::default()),
+            events: Arc::new(NullEventSink),
             policy: ToolPolicy::Normal,
             notices: Mutex::new(Vec::new()),
             debug_log: SessionDebugLog::noop(),
@@ -109,6 +113,11 @@ impl ApprovalGate {
 
     pub(crate) fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
         self.debug_log = debug_log;
+        self
+    }
+
+    pub(crate) fn with_events(mut self, events: Arc<dyn EventSink>) -> Self {
+        self.events = events;
         self
     }
 
@@ -349,6 +358,11 @@ impl ApprovalGate {
             grants,
             recent_paths: &[],
             recent_hosts: &[],
+            patience: match self.policy {
+                ToolPolicy::Headless { .. } => RetryPatience::Outage,
+                _ => RetryPatience::Brief,
+            },
+            on_pause: &|pause| self.events.emit(SessionEvent::RequestPaused(pause)),
             cancel,
         };
         tokio::select! {

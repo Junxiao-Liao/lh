@@ -1,7 +1,7 @@
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    provider::{ModelMessage, ModelRequest, Provider, Usage, complete_answer},
+    provider::{ModelMessage, ModelRequest, Provider, RetryPatience, Usage, complete_answer},
     store::TimestampMs,
 };
 
@@ -36,10 +36,11 @@ pub(crate) async fn summarize(
         }],
         tools: Vec::new(),
         thinking: params.thinking,
+        patience: RetryPatience::Brief,
         ..Default::default()
     };
     let start = now();
-    let response = complete_answer(params.provider, &request, params.cancel).await?;
+    let response = complete_answer(params.provider, &request, &|_| {}, params.cancel).await?;
     let duration_ms = now().0.saturating_sub(start.0).max(0) as u64;
     Ok(SummaryCall {
         text: response.text.unwrap_or_default(),

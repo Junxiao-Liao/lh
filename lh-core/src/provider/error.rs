@@ -4,8 +4,8 @@ use rust_i18n::t;
 
 use super::strings::{
     PROVIDER_AUTHENTICATION, PROVIDER_CANCELLED, PROVIDER_CATALOG,
-    PROVIDER_CONTEXT_LENGTH_EXCEEDED, PROVIDER_FAILED, PROVIDER_INVALID_REQUEST, PROVIDER_LOGIN,
-    PROVIDER_NETWORK, PROVIDER_OUTAGE, PROVIDER_QUOTA, PROVIDER_REFRESH_FAILED,
+    PROVIDER_CONTEXT_LENGTH_EXCEEDED, PROVIDER_CREDIT, PROVIDER_FAILED, PROVIDER_INVALID_REQUEST,
+    PROVIDER_LOGIN, PROVIDER_NETWORK, PROVIDER_OUTAGE, PROVIDER_QUOTA, PROVIDER_REFRESH_FAILED,
     PROVIDER_RESOLUTION,
 };
 
@@ -13,6 +13,7 @@ use super::strings::{
 pub enum ProviderErrorKind {
     Authentication,
     Quota,
+    Credit,
     Outage,
     Network,
     InvalidRequest,
@@ -66,6 +67,10 @@ impl ProviderError {
 
     pub fn quota(provider: impl Into<String>, detail: impl Into<String>) -> Self {
         Self::classified(ProviderErrorKind::Quota, provider, detail)
+    }
+
+    pub fn credit(provider: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self::classified(ProviderErrorKind::Credit, provider, detail)
     }
 
     pub fn outage(provider: impl Into<String>, detail: impl Into<String>) -> Self {
@@ -145,6 +150,7 @@ impl fmt::Display for ProviderError {
                 )
             }
             ProviderErrorKind::Quota => t!(PROVIDER_QUOTA, provider = provider, detail = detail),
+            ProviderErrorKind::Credit => t!(PROVIDER_CREDIT, provider = provider, detail = detail),
             ProviderErrorKind::Outage => t!(PROVIDER_OUTAGE, provider = provider, detail = detail),
             ProviderErrorKind::Network => {
                 t!(PROVIDER_NETWORK, provider = provider, detail = detail)

@@ -3,9 +3,11 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use lh_core::api::models::Usage;
+use lh_core::api::models::{RequestPause, Usage};
 use lh_core::api::session::{EventSink, SessionEvent};
 use lh_core::api::tools::ExecutionLocation;
+
+use crate::engine::request_pause_text;
 
 use super::{
     args::ExecOutputMode,
@@ -71,6 +73,18 @@ impl HeadlessEventSink {
         });
     }
 
+    fn emit_turn(&self, phase: &'static str, ordinal: Option<i64>) {
+        self.emit_jsonl(&ExecJsonlEvent::Turn { phase, ordinal });
+    }
+
+    fn emit_request_pause(&self, pause: RequestPause) {
+        self.emit_diagnostic(&request_pause_text(&pause));
+        self.emit_jsonl(&ExecJsonlEvent::RequestPaused {
+            delay_ms: pause.delay.as_millis() as u64,
+            reason: pause.reason,
+        });
+    }
+
     fn emit_child_event(&self, child: lh_core::api::session::ChildSummary) {
         self.emit_jsonl(&ExecJsonlEvent::Child {
             child_id: child.child_id.as_str().to_owned(),
@@ -85,17 +99,9 @@ impl HeadlessEventSink {
 impl EventSink for HeadlessEventSink {
     fn emit(&self, event: SessionEvent) {
         match event {
-            SessionEvent::TurnStarted => {
-                self.emit_jsonl(&ExecJsonlEvent::Turn {
-                    phase: "started",
-                    ordinal: None,
-                });
-            }
+            SessionEvent::TurnStarted => self.emit_turn("started", None),
             SessionEvent::TurnBoundary { ordinal } => {
-                self.emit_jsonl(&ExecJsonlEvent::Turn {
-                    phase: "completed",
-                    ordinal: Some(ordinal.0),
-                });
+                self.emit_turn("completed", Some(ordinal.0));
             }
             SessionEvent::RequestCompleted {
                 kind,
@@ -108,6 +114,7 @@ impl EventSink for HeadlessEventSink {
                     usage: usage.map(UsageOutput::from),
                 });
             }
+            SessionEvent::RequestPaused(pause) => self.emit_request_pause(pause),
             SessionEvent::ToolCallStarted {
                 call_id,
                 tool_name,

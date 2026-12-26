@@ -65,11 +65,17 @@ impl Reviewer for ModelReviewer {
             messages: vec![ModelMessage::User { text: prompt }],
             tools: Vec::new(),
             thinking: self.thinking,
+            patience: request.patience,
             ..Default::default()
         };
-        let response = complete_answer(provider.as_ref(), &model_request, request.cancel.clone())
-            .await
-            .map_err(|error| ReviewError::new(error.to_string()))?;
+        let response = complete_answer(
+            provider.as_ref(),
+            &model_request,
+            request.on_pause,
+            request.cancel.clone(),
+        )
+        .await
+        .map_err(|error| ReviewError::new(error.to_string()))?;
         let text = response.text.ok_or_else(|| {
             ReviewError::new(t!(crate::tools::approval::strings::REVIEWER_NO_TEXT).as_ref())
         })?;

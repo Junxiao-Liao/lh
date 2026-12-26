@@ -10,5 +10,9 @@ mod graceful_stop;
 mod orphan_cleanup;
 #[path = "resilience/partial_stream.rs"]
 mod partial_stream;
+#[path = "resilience/provider_outage.rs"]
+mod provider_outage;
 #[path = "resilience/session_locks.rs"]
 mod session_locks;
+#[path = "resilience/sign_in_renewal.rs"]
+mod sign_in_renewal;

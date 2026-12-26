@@ -46,6 +46,6 @@ pub(crate) use swappable::SwappableProvider;
 pub use thinking::{ThinkingStyle, ThinkingValue, select_level};
 pub use types::{
     FinishReason, ImagePart, ModelCapabilities, ModelEntry, ModelMessage, ModelReference,
-    ModelRequest, ModelResponse, ModelStreamEvent, ReasoningBlock, ResponseFormat, ToolCall,
-    ToolDefinition, ToolUse, Usage,
+    ModelRequest, ModelResponse, ModelStreamEvent, ReasoningBlock, RequestPause, ResponseFormat,
+    RetryPatience, ToolCall, ToolDefinition, ToolUse, Usage,
 };

@@ -6,6 +6,7 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
+use crate::provider::{RequestPause, RetryPatience};
 use crate::tools::approval::{action::Action, grant_key::GrantRecord, verdict::Verdict};
 
 #[derive(Debug)]
@@ -35,6 +36,8 @@ pub struct ReviewRequest<'a> {
     pub grants: &'a [GrantRecord],
     pub recent_paths: &'a [PathBuf],
     pub recent_hosts: &'a [String],
+    pub patience: RetryPatience,
+    pub on_pause: &'a (dyn Fn(RequestPause) + Send + Sync),
     pub cancel: &'a CancellationToken,
 }
 

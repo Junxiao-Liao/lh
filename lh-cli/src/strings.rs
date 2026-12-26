@@ -57,6 +57,7 @@ pub const EXEC_SESSION_NOT_FOUND: &str = "cli.exec.session_not_found";
 pub const EXEC_CHILD_SESSION_REJECTED: &str = "cli.exec.child_session_rejected";
 pub const EXEC_WORKSPACE_NOT_DIRECTORY: &str = "cli.exec.workspace_not_directory";
 pub const EXEC_MISSING_CREDENTIAL_WITH_ENV: &str = "cli.exec.missing_credential_with_env";
+pub const REQUEST_PAUSED: &str = "cli.request_paused";
 pub const EXEC_TOOL_STARTED: &str = "cli.exec.tool_started";
 pub const EXEC_TOOL_FINISHED: &str = "cli.exec.tool_finished";
 pub const EXEC_APPROVAL_REQUIRED: &str = "cli.exec.approval_required";

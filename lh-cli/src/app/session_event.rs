@@ -20,8 +20,7 @@ pub(super) fn apply_session_event(
     };
     match event {
         SessionEvent::TurnStarted => {
-            session_state.running_turn = true;
-            session_state.turn_started_ms = Some(crate::engine::now_ms().0);
+            session_state.turn_started(crate::engine::now_ms());
         }
         SessionEvent::InputsDelivered { texts } => {
             for text in texts {
@@ -47,6 +46,9 @@ pub(super) fn apply_session_event(
             session_state
                 .transcript
                 .push_error(t!("app.compaction_failed", message = message.as_str()).to_string());
+        }
+        SessionEvent::RequestPaused(pause) => {
+            session_state.request_paused(pause, crate::engine::now_ms());
         }
         SessionEvent::AssistantAnswerRestarted => session_state.transcript.clear_streaming(),
         SessionEvent::AssistantTextDelta { delta } => {

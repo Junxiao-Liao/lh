@@ -336,6 +336,7 @@ fn assemble_runtime_parts(
         .with_answerer(Arc::clone(&request.capabilities.answerer))
         .with_configuration(request.capabilities.configuration.clone())
         .with_debug_log(Arc::clone(&debug_log))
+        .with_events(Arc::clone(&request.capabilities.events))
         .with_policy(policy),
     );
     let children = assemble_children(request, child, &backend.sandbox, &debug_log);

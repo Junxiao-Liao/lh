@@ -19,6 +19,13 @@ pub enum ToolUse {
     Forbidden,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RetryPatience {
+    #[default]
+    Outage,
+    Brief,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelRequest {
     pub model: String,
@@ -29,4 +36,5 @@ pub struct ModelRequest {
     pub thinking: f64,
     pub max_output_tokens: Option<u64>,
     pub response_format: Option<ResponseFormat>,
+    pub patience: RetryPatience,
 }

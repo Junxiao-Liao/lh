@@ -1,4 +1,4 @@
-use super::usage::Usage;
+use super::{request_pause::RequestPause, usage::Usage};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ModelStreamEvent {
@@ -12,6 +12,7 @@ pub enum ModelStreamEvent {
     },
     Usage(Usage),
     AnswerRestarted,
+    RequestPaused(RequestPause),
 }
 
 impl ModelStreamEvent {

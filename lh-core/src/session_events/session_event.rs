@@ -1,4 +1,9 @@
-use crate::{entry_tree::EntryOrdinal, provider::Usage, session_plan::PlanEntry, store::SessionId};
+use crate::{
+    entry_tree::EntryOrdinal,
+    provider::{RequestPause, Usage},
+    session_plan::PlanEntry,
+    store::SessionId,
+};
 
 use super::{
     child::ChildSummary, dynamic_workflow::DynamicWorkflowSummary, request_kind::RequestKind,
@@ -23,6 +28,7 @@ pub enum SessionEvent {
         message: String,
     },
     AssistantAnswerRestarted,
+    RequestPaused(RequestPause),
     AssistantTextDelta {
         delta: String,
     },

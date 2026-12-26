@@ -15,7 +15,8 @@ use crate::{
     provider::{
         ProviderError,
         credentials::{Credential, CredentialStore, LoginTokens, Secret},
-        http::{HttpClient, HttpRequest},
+        formats::classify_status,
+        http::{HttpClient, HttpError, HttpRequest},
     },
     store::TimestampMs,
 };
@@ -200,10 +201,14 @@ impl OpenAiLogin {
             &self.endpoints.resource,
         );
         let (status, body) = self
-            .post_form(&self.endpoints.token, &form)
+            .send_form(&self.endpoints.token, &form)
             .await
-            .map_err(|error| ProviderError::refresh_failed(provider_id, error.to_string()))?;
+            .map_err(|error| ProviderError::network(provider_id, error.to_string()))?;
         if status >= 400 {
+            let failure = classify_status(provider_id, status, &body);
+            if failure.is_retryable() {
+                return Err(failure);
+            }
             let code = oauth_error(&body);
             if is_permanent_refresh_error(&code) {
                 return Err(ProviderError::refresh_failed(
@@ -288,13 +293,17 @@ impl OpenAiLogin {
     }
 
     async fn post_form(&self, url: &str, form: &str) -> Result<(u16, String), ProviderError> {
+        self.send_form(url, form).await.map_err(login)
+    }
+
+    async fn send_form(&self, url: &str, form: &str) -> Result<(u16, String), HttpError> {
         let request = HttpRequest::post(
             url.to_owned(),
             "application/x-www-form-urlencoded",
             form.to_owned(),
         )
         .within_lookup_time();
-        let response = self.http.send(&request).await.map_err(login)?;
+        let response = self.http.send(&request).await?;
         Ok((response.status, response.body))
     }
 }

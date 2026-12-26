@@ -171,6 +171,10 @@ pub(super) enum ExecJsonlEvent {
         state: String,
         model: String,
     },
+    RequestPaused {
+        reason: String,
+        delay_ms: u64,
+    },
     Usage {
         kind: &'static str,
         duration_ms: u64,

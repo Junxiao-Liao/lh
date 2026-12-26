@@ -147,6 +147,9 @@ fn spawn_stream_relay(
                         draft.restart();
                         sink.emit(SessionEvent::AssistantAnswerRestarted);
                     }
+                    Some(ModelStreamEvent::RequestPaused(pause)) => {
+                        sink.emit(SessionEvent::RequestPaused(pause));
+                    }
                     Some(ModelStreamEvent::Usage(_)) => {}
                     None => break,
                 },

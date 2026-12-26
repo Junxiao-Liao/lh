@@ -14,6 +14,7 @@ pub mod run;
 mod running_work;
 mod session_event;
 mod session_open;
+mod session_state;
 mod slash_command;
 pub mod state;
 pub mod update;

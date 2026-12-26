@@ -1,5 +1,7 @@
+use std::time::Duration;
+
 use lh_core::api::config::WriteScope;
-use lh_e2e::fixtures::TestFixture;
+use lh_e2e::fixtures::{MockWebBackendServer, TestFixture, WebReply};
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use serde_json::{Value, json};
 
@@ -101,5 +103,42 @@ async fn a_subtask_that_failed_is_not_called_completed() {
         refused["error"]["message"], refused["error"]["data"],
         "{refused}"
     );
+    let _ = client.child.kill().await;
+}
+
+#[tokio::test]
+async fn a_pause_of_the_provider_is_told_and_ends_with_a_cancel() {
+    let server = MockWebBackendServer::start(|_| {
+        WebReply::json(429, &json!({ "error": { "message": "slow down" } }))
+            .with_header("retry-after", "300")
+    });
+    let fixture = TestFixture::new("acp-provider-pause");
+    fixture.suppress_official_extensions();
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+    let mut client = fixture.spawn_acp().await;
+    client.initialize_v2().await;
+    let session = client.new_session(&fixture.root).await;
+    client
+        .call(
+            "session/prompt",
+            json!({ "sessionId": session, "prompt": [{ "type": "text", "text": "question" }] }),
+            |_, _| json!({}),
+        )
+        .await;
+    client
+        .collect_notifications(Duration::from_millis(1500))
+        .await;
+    let shown = json!(client.notifications).to_string();
+    assert!(shown.contains("slow down; next try in 5m 00s"), "{shown}");
+    client
+        .notify("session/cancel", json!({ "sessionId": session }))
+        .await;
+    client
+        .wait_for_update(
+            |update| update["params"]["update"]["stopReason"] == "cancelled",
+            |_, _| json!({}),
+        )
+        .await;
     let _ = client.child.kill().await;
 }

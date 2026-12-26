@@ -69,19 +69,19 @@ impl HttpRequest {
 pub struct HttpResponse {
     pub status: u16,
     pub body: String,
-    pub retry_after_ms: Option<u64>,
 }
 
 #[derive(Debug)]
 pub enum HttpError {
     Transport(String),
+    InvalidRequest(String),
     Cancelled,
 }
 
 impl std::fmt::Display for HttpError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Transport(detail) => write!(
+            Self::Transport(detail) | Self::InvalidRequest(detail) => write!(
                 formatter,
                 "{}",
                 t!(
@@ -102,6 +102,9 @@ impl std::error::Error for HttpError {}
 
 impl From<reqwest::Error> for HttpError {
     fn from(error: reqwest::Error) -> Self {
+        if error.is_builder() {
+            return Self::InvalidRequest(network_failure_reason(error));
+        }
         Self::Transport(network_failure_reason(error))
     }
 }
@@ -132,13 +135,8 @@ impl HttpClient {
     pub async fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
         let response = self.execute(request).await?;
         let status = response.status().as_u16();
-        let retry_after_ms = retry_after_ms(&response);
         let body = response.text().await?;
-        Ok(HttpResponse {
-            status,
-            body,
-            retry_after_ms,
-        })
+        Ok(HttpResponse { status, body })
     }
 
     pub async fn stream(
@@ -157,11 +155,11 @@ impl HttpClient {
             .get("content-type")
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let retry_after_ms = retry_after_ms(&response);
+        let retry_after = retry_after(&response);
         Ok(SseStream {
             status,
             content_type,
-            retry_after_ms,
+            retry_after,
             response,
             parser: SseParser::default(),
             queue: VecDeque::new(),
@@ -193,7 +191,7 @@ impl HttpClient {
 pub struct SseStream {
     status: u16,
     content_type: Option<String>,
-    retry_after_ms: Option<u64>,
+    retry_after: Option<Duration>,
     response: reqwest::Response,
     parser: SseParser,
     queue: VecDeque<SseEvent>,
@@ -211,8 +209,8 @@ impl SseStream {
             .is_some_and(|ct| ct.to_ascii_lowercase().contains("json"))
     }
 
-    pub fn retry_after_ms(&self) -> Option<u64> {
-        self.retry_after_ms
+    pub fn retry_after(&self) -> Option<Duration> {
+        self.retry_after
     }
 
     pub async fn read_body(self, cancel: &CancellationToken) -> Result<String, HttpError> {
@@ -259,22 +257,22 @@ impl SseStream {
     }
 }
 
-fn retry_after_ms(response: &reqwest::Response) -> Option<u64> {
+fn retry_after(response: &reqwest::Response) -> Option<Duration> {
     response
         .headers()
         .get("retry-after")
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| parse_retry_after_ms(value, SystemTime::now()))
+        .and_then(|value| parse_retry_after(value, SystemTime::now()))
 }
 
-fn parse_retry_after_ms(header: &str, now: SystemTime) -> Option<u64> {
+fn parse_retry_after(header: &str, now: SystemTime) -> Option<Duration> {
     let trimmed = header.trim();
     if let Ok(seconds) = trimmed.parse::<u64>() {
-        return Some(seconds.saturating_mul(1000));
+        return Some(Duration::from_secs(seconds));
     }
     let target_secs = parse_imf_fixdate_secs(trimmed)?;
     let now_secs = now.duration_since(UNIX_EPOCH).ok()?.as_secs();
-    Some(target_secs.saturating_sub(now_secs).saturating_mul(1000))
+    Some(Duration::from_secs(target_secs.saturating_sub(now_secs)))
 }
 
 fn parse_imf_fixdate_secs(text: &str) -> Option<u64> {

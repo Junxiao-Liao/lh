@@ -420,6 +420,7 @@ fn draw_status_bar(
         elapsed_ms: session
             .turn_started_ms
             .map(|start| crate::engine::now_ms().0.saturating_sub(start).max(0) as u64),
+        next_try_in_seconds: session.seconds_until_next_try(crate::engine::now_ms()),
         waiting_for_user: !state.user_requests.is_empty(),
         sandbox: sandbox_status_label(session),
         brief_mode: state.brief_mode,

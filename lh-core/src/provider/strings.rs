@@ -1,6 +1,7 @@
 pub(super) const PROVIDER_FAILED: &str = "provider.failed";
 pub(super) const PROVIDER_AUTHENTICATION: &str = "provider.authentication";
 pub(super) const PROVIDER_QUOTA: &str = "provider.quota";
+pub(super) const PROVIDER_CREDIT: &str = "provider.credit";
 pub(super) const PROVIDER_OUTAGE: &str = "provider.outage";
 pub(super) const PROVIDER_NETWORK: &str = "provider.network";
 pub(super) const PROVIDER_INVALID_REQUEST: &str = "provider.invalid_request";
@@ -37,6 +38,7 @@ pub(crate) const NO_LOGIN_FLOW: &str = "provider.no_login_flow";
 pub(crate) const EXPECTED_PROVIDER_MODEL: &str = "provider.expected_provider_model";
 pub(crate) const UNKNOWN_PROVIDER: &str = "provider.unknown_provider";
 pub(crate) const HTTP_TRANSPORT_FAILED: &str = "provider.http_transport_failed";
+pub(crate) const TRY_AGAIN_IN: &str = "provider.try_again_in";
 pub(crate) const ANSWER_CUT_OFF: &str = "provider.answer_cut_off";
 pub(crate) const HTTP_REQUEST_CANCELLED: &str = "provider.http_request_cancelled";
 pub(crate) const LOGIN_CALLBACK_TIMEOUT: &str = "provider.login_callback_timeout";

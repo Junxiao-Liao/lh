@@ -310,6 +310,7 @@ impl EditTool {
         let answer = complete_answer(
             self.apply_provider.as_ref(),
             &request,
+            &|_| {},
             context.cancel.clone(),
         )
         .await;

@@ -34,6 +34,7 @@
 "transcript.status_interrupted" = "interrupted"
 "transcript.status_unknown" = "unknown"
 "status.running" = "running"
+"status.next_try" = "next try in %{time}"
 "status.esc_stop" = "esc stop"
 "status.brief" = "brief"
 "status.brief_key" = "ctrl+o"

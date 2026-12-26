@@ -1,0 +1,202 @@
+use std::time::Duration;
+
+use lh_core::api::{models::RequestPause, storage::TimestampMs};
+
+use crate::{
+    composer::{Editor, Menu},
+    transcript::{Transcript, delivered_input_block},
+};
+
+const SHORTEST_NOTICED_PAUSE: Duration = Duration::from_secs(2);
+
+pub struct UndeliveredPrompt {
+    pub text: String,
+    pub is_in_transcript: bool,
+}
+
+pub struct SessionState {
+    pub id: String,
+    pub title: String,
+    pub transcript: Transcript,
+    pub composer: Editor,
+    pub menu: Option<Menu>,
+    pub opening: bool,
+    pub running_turn: bool,
+    pub active_slash_runs: usize,
+    pub undelivered_prompts: Vec<UndeliveredPrompt>,
+    pub turn_started_ms: Option<i64>,
+    pub next_try_ms: Option<i64>,
+    pub last_pause_reason: Option<String>,
+    pub model: String,
+    pub read_only: bool,
+    pub generation: GenerationStats,
+    pub ctx_used: Option<u64>,
+    pub ctx_window: Option<u64>,
+    pub effort_levels: Vec<String>,
+    pub last_cache_hit: Option<f64>,
+    pub has_request: bool,
+    pub tasks: Vec<lh_core::api::session::TaskSummary>,
+    pub children: Vec<lh_core::api::session::ChildSummary>,
+    pub sandbox_summary: Option<String>,
+}
+
+impl SessionState {
+    pub fn new(id: &str, model: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            title: String::new(),
+            transcript: Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT),
+            composer: Editor::new(),
+            menu: None,
+            opening: false,
+            running_turn: false,
+            active_slash_runs: 0,
+            undelivered_prompts: Vec::new(),
+            turn_started_ms: None,
+            next_try_ms: None,
+            last_pause_reason: None,
+            model: model.to_owned(),
+            read_only: false,
+            generation: GenerationStats::default(),
+            ctx_used: None,
+            ctx_window: None,
+            effort_levels: Vec::new(),
+            last_cache_hit: None,
+            has_request: false,
+            tasks: Vec::new(),
+            children: Vec::new(),
+            sandbox_summary: None,
+        }
+    }
+
+    pub fn request_paused(&mut self, pause: RequestPause, now: TimestampMs) {
+        let is_noticeable = pause.delay >= SHORTEST_NOTICED_PAUSE;
+        self.next_try_ms = Some(now.0.saturating_add(pause.delay.as_millis() as i64));
+        if is_noticeable && self.last_pause_reason.as_ref() != Some(&pause.reason) {
+            self.transcript.push_message(pause.reason.clone());
+            self.last_pause_reason = Some(pause.reason);
+        }
+    }
+
+    pub fn seconds_until_next_try(&self, now: TimestampMs) -> Option<u64> {
+        let remaining = self.next_try_ms?.saturating_sub(now.0);
+        (remaining > 0).then(|| remaining.unsigned_abs().div_ceil(1000))
+    }
+
+    pub fn turn_started(&mut self, now: TimestampMs) {
+        self.running_turn = true;
+        self.turn_started_ms = Some(now.0);
+        self.next_try_ms = None;
+        self.last_pause_reason = None;
+    }
+
+    pub fn send_prompt(&mut self, text: String) {
+        let is_in_transcript =
+            !self.opening && !self.running_turn && self.undelivered_prompts.is_empty();
+        if is_in_transcript {
+            self.transcript.push_user(text.clone());
+        }
+        self.transcript.scroll_to_bottom();
+        self.undelivered_prompts.push(UndeliveredPrompt {
+            text,
+            is_in_transcript,
+        });
+    }
+
+    pub fn prompt_delivered(&mut self, text: String) {
+        let is_in_transcript = self
+            .take_undelivered(&text)
+            .is_some_and(|prompt| prompt.is_in_transcript);
+        if !is_in_transcript {
+            self.transcript.push(delivered_input_block(text));
+        }
+    }
+
+    pub fn take_back_prompts(&mut self, texts: &[String]) {
+        for text in texts.iter().rev() {
+            if self
+                .take_undelivered(text)
+                .is_some_and(|prompt| prompt.is_in_transcript)
+            {
+                self.transcript.pop_last_user_if(text);
+            }
+        }
+        if self.transcript.is_empty() {
+            self.title.clear();
+        }
+        let draft = Some(self.composer.text()).filter(|draft| !draft.trim().is_empty());
+        let restored: Vec<String> = texts.iter().cloned().chain(draft).collect();
+        self.composer.set_text(&restored.join("\n\n"));
+    }
+
+    pub fn is_working(&self) -> bool {
+        self.running_turn || self.active_slash_runs > 0 || !self.undelivered_prompts.is_empty()
+    }
+
+    pub fn waiting_prompts(&self) -> impl Iterator<Item = &str> {
+        self.undelivered_prompts
+            .iter()
+            .filter(|prompt| !prompt.is_in_transcript)
+            .map(|prompt| prompt.text.as_str())
+    }
+
+    fn take_undelivered(&mut self, text: &str) -> Option<UndeliveredPrompt> {
+        let index = self
+            .undelivered_prompts
+            .iter()
+            .position(|prompt| prompt.text == text)?;
+        Some(self.undelivered_prompts.remove(index))
+    }
+
+    pub fn record_request_usage(
+        &mut self,
+        usage: Option<lh_core::api::models::Usage>,
+        duration_ms: u64,
+    ) {
+        self.has_request = true;
+        if let Some(usage) = usage {
+            self.generation.record(usage.output, duration_ms);
+            let total_input = usage.total_input();
+            self.ctx_used = Some(total_input.saturating_add(usage.output));
+            self.last_cache_hit = if total_input > 0 {
+                Some(usage.cache_read as f64 / total_input as f64)
+            } else {
+                None
+            };
+        } else {
+            self.last_cache_hit = None;
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GenerationStats {
+    pub total_output: u64,
+    pub total_duration_ms: u64,
+}
+
+impl GenerationStats {
+    pub fn rate(&self) -> Option<f64> {
+        if self.total_duration_ms == 0 || self.total_output == 0 {
+            None
+        } else {
+            Some(self.total_output as f64 / (self.total_duration_ms as f64 / 1000.0))
+        }
+    }
+
+    pub fn record(&mut self, output: u64, duration_ms: u64) {
+        self.total_output += output;
+        self.total_duration_ms += duration_ms;
+    }
+
+    pub fn from_totals(totals: lh_core::api::session::UsageTotals) -> Self {
+        Self {
+            total_output: totals.total_output(),
+            total_duration_ms: totals.turn.generation_ms
+                + totals.side.generation_ms
+                + totals.summary.generation_ms
+                + totals.child.generation_ms
+                + totals.deep_research.generation_ms,
+        }
+    }
+}

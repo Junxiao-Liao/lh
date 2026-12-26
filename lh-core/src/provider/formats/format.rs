@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rust_i18n::t;
 use serde_json::Value;
@@ -90,27 +92,59 @@ pub(crate) fn classify_status(provider: &str, status: u16, body: &str) -> Provid
     if status == 400 && rejects_replayed_reasoning(body) {
         return ProviderError::rejected_reasoning(provider, detail);
     }
+    if status == 402 || names_missing_credit(body) {
+        return ProviderError::credit(provider, detail);
+    }
     match status {
         401 | 403 => ProviderError::authentication(provider, detail),
         429 => ProviderError::quota(provider, detail),
-        400 | 404 | 422 => ProviderError::invalid_request(provider, detail),
-        500 | 502 | 503 | 529 => ProviderError::outage(provider, detail),
-        _ => ProviderError::outage(provider, detail),
+        408 | 409 | 425 | 500.. => ProviderError::outage(provider, detail),
+        _ => ProviderError::invalid_request(provider, detail),
     }
 }
 
+fn names_missing_credit(body: &str) -> bool {
+    error_code(body).is_some_and(|code| {
+        code == "insufficient_quota" || code.starts_with("billing") || code == "usage_not_included"
+    })
+}
+
+fn error_code(body: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    value
+        .pointer("/error/code")
+        .and_then(Value::as_str)
+        .or_else(|| value.pointer("/error/type").and_then(Value::as_str))
+        .or_else(|| value.get("code").and_then(Value::as_str))
+        .map(str::to_ascii_lowercase)
+}
+
+pub(crate) fn retry_after_in_body(body: &str) -> Option<Duration> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    let until_reset = value
+        .pointer("/error/resets_in_seconds")
+        .and_then(Value::as_f64);
+    let retry_delay = || {
+        value
+            .pointer("/error/details")?
+            .as_array()?
+            .iter()
+            .find_map(|detail| detail.get("retryDelay")?.as_str()?.strip_suffix('s'))?
+            .parse()
+            .ok()
+    };
+    until_reset
+        .or_else(retry_delay)
+        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+}
+
 pub(crate) fn is_context_length_exceeded(body: &str, detail: &str) -> bool {
-    if let Ok(value) = serde_json::from_str::<Value>(body)
-        && let Some(code) = value
-            .pointer("/error/code")
-            .and_then(Value::as_str)
-            .or_else(|| value.pointer("/error/type").and_then(Value::as_str))
-            .or_else(|| value.get("code").and_then(Value::as_str))
-        && matches!(
-            code.to_ascii_lowercase().as_str(),
+    if error_code(body).is_some_and(|code| {
+        matches!(
+            code.as_str(),
             "context_length_exceeded" | "max_tokens_exceeded" | "string_above_max_length"
         )
-    {
+    }) {
         return true;
     }
     let lowered = detail.to_ascii_lowercase();

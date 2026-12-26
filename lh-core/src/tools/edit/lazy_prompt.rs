@@ -1,5 +1,5 @@
 use crate::prompts::{prompt_text, render_template};
-use crate::provider::{ModelMessage, ModelRequest};
+use crate::provider::{ModelMessage, ModelRequest, RetryPatience};
 
 const APPLY_SYSTEM: &str = include_str!("../../../prompts/edit/lazy_apply_system.md");
 const APPLY_USER: &str = include_str!("../../../prompts/edit/lazy_apply_user.md");
@@ -26,6 +26,7 @@ pub(super) fn request(
         }],
         tools: Vec::new(),
         thinking,
+        patience: RetryPatience::Brief,
         ..Default::default()
     }
 }

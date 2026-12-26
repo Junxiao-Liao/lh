@@ -181,6 +181,7 @@ Options:
 "cli.error_no_parent" = "cannot determine parent directory for %{path}"
 "cli.exec.workspace_not_directory" = "not a directory: %{path}"
 "cli.exec.missing_credential_with_env" = "%{base} (run /login or set %{var})"
+"cli.request_paused" = "%{reason}; next try in %{time}"
 "cli.exec.tool_started" = "tool started: %{tool} (%{call})"
 "cli.exec.tool_finished" = "tool finished: %{tool} (%{call}) -> %{outcome}"
 "cli.exec.approval_required" = "approval_required: %{detail}"

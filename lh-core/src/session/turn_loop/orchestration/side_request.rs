@@ -6,7 +6,9 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     entry_tree::EntryOrdinal,
     prompts::{prompt_text, render_template},
-    provider::{ModelMessage, ModelStreamEvent, Provider, ProviderErrorKind, ToolUse, Usage},
+    provider::{
+        ModelMessage, ModelStreamEvent, Provider, ProviderErrorKind, RetryPatience, ToolUse, Usage,
+    },
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::RequestKind,
     store::TimestampMs,
@@ -85,6 +87,7 @@ async fn prepare_side_request(
         None => assemble_request_from_entries(engine, &[]).await?,
     };
     request.tool_use = ToolUse::Forbidden;
+    request.patience = RetryPatience::Brief;
     request.messages.push(ModelMessage::User {
         text: render_template(prompt_text(SIDE_QUESTION), &[("question", question)]),
     });

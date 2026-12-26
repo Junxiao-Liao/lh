@@ -48,6 +48,7 @@ pub struct StatusInfo {
     pub backgroundable_running: bool,
     pub stoppable: bool,
     pub elapsed_ms: Option<u64>,
+    pub next_try_in_seconds: Option<u64>,
     pub waiting_for_user: bool,
     pub sandbox: Option<String>,
     pub brief_mode: bool,
@@ -179,14 +180,24 @@ fn build_left_segments(
         ));
     } else if info.running {
         let frame = spinner(info.tick);
-        let elapsed = info
-            .elapsed_ms
-            .map_or_default(|elapsed| format!(" {}", format_elapsed(elapsed)));
+        let (activity, color) = match info.next_try_in_seconds {
+            Some(seconds) => (
+                t!("status.next_try", time = format_elapsed(seconds * 1000)),
+                theme.warning,
+            ),
+            None => {
+                let elapsed = info
+                    .elapsed_ms
+                    .map_or_default(|elapsed| format!(" {}", format_elapsed(elapsed)));
+                (
+                    format!("{}{elapsed}", t!("status.running")).into(),
+                    theme.accent,
+                )
+            }
+        };
         segments.push(Segment::single(
-            format!("{frame} {}{elapsed}", t!("status.running")),
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
+            format!("{frame} {activity}"),
+            Style::default().fg(color).add_modifier(Modifier::BOLD),
         ));
         if info.backgroundable_running && shown.contains(&Detail::BackgroundKey) {
             segments.push(Segment::targeted(

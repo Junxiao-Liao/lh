@@ -21,7 +21,9 @@ pub(crate) async fn drive_stream(
         }
         let event = next.map_err(|error| match error {
             HttpError::Cancelled => ProviderError::cancelled(provider),
-            HttpError::Transport(detail) => ProviderError::network(provider, detail),
+            HttpError::Transport(detail) | HttpError::InvalidRequest(detail) => {
+                ProviderError::network(provider, detail)
+            }
         })?;
         if decoder.on_event(&event, events)? {
             return decoder.finish();
