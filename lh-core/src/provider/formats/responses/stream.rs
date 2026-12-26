@@ -1,11 +1,10 @@
 use std::collections::{BTreeMap, HashMap};
 
-use rust_i18n::t;
 use serde_json::Value;
 
 use crate::provider::{
     FinishReason, ModelResponse, ModelStreamEvent, ProviderError, ReasoningBlock, ToolCall, Usage,
-    formats::format::StreamDecoder, http::SseEvent,
+    formats::format::StreamDecoder, http::SseEvent, resilience::read_frame,
 };
 
 use super::{
@@ -351,27 +350,6 @@ impl ResponsesStreamDecoder {
             arguments_delta: delta.to_owned(),
         });
     }
-
-    fn stream_error(&self, kind: &str, data: &Value) -> ProviderError {
-        let detail = if kind == "response.failed" {
-            data.pointer("/response/error/message")
-                .and_then(Value::as_str)
-                .map_or_else(
-                    || t!(crate::provider::strings::RESPONSE_FAILED).to_string(),
-                    str::to_owned,
-                )
-        } else {
-            data.pointer("/error/message")
-                .and_then(Value::as_str)
-                .or_else(|| data.get("message").and_then(Value::as_str))
-                .or_else(|| data.get("error").and_then(Value::as_str))
-                .map_or_else(
-                    || t!(crate::provider::strings::STREAM_ERROR).to_string(),
-                    str::to_owned,
-                )
-        };
-        ProviderError::outage(&self.provider, detail)
-    }
 }
 
 impl StreamDecoder for ResponsesStreamDecoder {
@@ -383,8 +361,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
         if event.data.trim() == "[DONE]" {
             return Ok(true);
         }
-        let data: Value = serde_json::from_str(&event.data)
-            .map_err(|error| ProviderError::invalid_request(&self.provider, error.to_string()))?;
+        let data = read_frame(&self.provider, &event.data)?;
         let kind = event
             .event
             .as_deref()
@@ -440,9 +417,6 @@ impl StreamDecoder for ResponsesStreamDecoder {
             Some("response.incomplete") => {
                 self.finalize_response(&data, true, events);
                 return Ok(true);
-            }
-            Some(kind @ ("response.failed" | "error")) => {
-                return Err(self.stream_error(kind, &data));
             }
             _ => {}
         }

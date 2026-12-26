@@ -15,7 +15,7 @@ pub(crate) use gemini::Gemini;
 pub(crate) use messages::{Messages, lower_output_limit};
 pub(crate) use responses::Responses;
 
-pub(crate) use format::{classify_status, retry_after_in_body, selected_level};
+pub(crate) use format::selected_level;
 pub(crate) use stream_driver::drive_stream;
 
 pub(crate) fn resolve(name: &str) -> Option<Box<dyn WireFormat>> {

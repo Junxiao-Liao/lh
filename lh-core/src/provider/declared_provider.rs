@@ -19,8 +19,9 @@ use crate::{
         catalog::CatalogFetcher,
         credentials::{Credential, CredentialStore, LoginTokens, resolve_credential},
         formats::{self, WireFormat, lower_output_limit},
-        http::{self, HttpClient, Retries},
+        http::{self, HttpClient},
         login::{LoginFlow, LoginRegistry},
+        resilience::Retries,
         resolve_effective_format_name,
         strings::MODEL_LIST_MISSING,
     },
@@ -173,12 +174,10 @@ impl DeclaredProvider {
         let on_pause = |pause| {
             let _ = control.events.send(ModelStreamEvent::RequestPaused(pause));
         };
-        let mut retries = Retries::new(control.patience);
+        let mut retries = Retries::new(control.patience, &on_pause, control.cancel);
         let mut failure = first_failure;
         loop {
-            retries
-                .pause_after(failure.into(), false, &on_pause, control.cancel)
-                .await?;
+            retries.pause_after(&failure, false).await?;
             match flow
                 .refresh(&self.declaration.id, tokens, wall_clock_ms())
                 .await
@@ -355,6 +354,7 @@ impl DeclaredProvider {
             http: &self.http,
             format: call.format,
             provider: &self.declaration.id,
+            model: &call.request.model,
             request: &request,
             patience: control.patience,
         };
@@ -418,7 +418,8 @@ impl Provider for DeclaredProvider {
                     Ok(refreshed) => Credential::Login(refreshed),
                     Err(error) => self.refresh_after(error, tokens, &control).await?,
                 };
-                self.run(request, &refreshed, now, &control).await
+                self.run(request, &refreshed, wall_clock_ms(), &control)
+                    .await
             }
             result => result,
         }

@@ -130,7 +130,7 @@ async fn a_pause_of_the_provider_is_told_and_ends_with_a_cancel() {
         .collect_notifications(Duration::from_millis(1500))
         .await;
     let shown = json!(client.notifications).to_string();
-    assert!(shown.contains("slow down; next try in 5m 00s"), "{shown}");
+    assert!(shown.contains("slow down; next try in 5m "), "{shown}");
     client
         .notify("session/cancel", json!({ "sessionId": session }))
         .await;

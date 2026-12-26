@@ -1,7 +1,7 @@
 use rust_i18n::t;
 use serde_json::{Value, json};
 
-use crate::provider::{ProviderError, formats::classify_status, http::HttpRequest};
+use crate::provider::{ProviderError, http::HttpRequest};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecisionChoice {
@@ -113,8 +113,4 @@ pub(crate) fn parse_response(
             t!(crate::provider::strings::DECISION_NOT_CHOICE).as_ref(),
         )),
     }
-}
-
-pub(crate) fn classify_error(provider: &str, status: u16, body: &str) -> ProviderError {
-    classify_status(provider, status, body)
 }

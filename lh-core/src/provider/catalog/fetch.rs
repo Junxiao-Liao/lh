@@ -1,9 +1,8 @@
 use crate::{
     provider::{
-        ModelEntry, ProviderDeclaration, ProviderError,
+        ModelEntry, ProviderDeclaration, ProviderError, ProviderErrorKind,
         catalog::{CORE_READER_NAME, reader::ReaderRegistry, store::CatalogStore},
-        formats::classify_status,
-        http::{HttpClient, HttpRequest},
+        http::{HttpClient, HttpRequest, LookupRequest, look_up},
     },
     store::TimestampMs,
 };
@@ -71,10 +70,16 @@ impl CatalogFetcher {
         for (name, value) in auth_headers {
             request = request.with_header(&name, &value);
         }
-        let outcome = self.http.send(&request).await;
+        let outcome = look_up(&LookupRequest {
+            http: &self.http,
+            provider: &provider,
+            model: None,
+            request: &request,
+        })
+        .await;
 
         match outcome {
-            Ok(response) if response.status < 400 => {
+            Ok(response) => {
                 let read = reader
                     .read(&response.body)
                     .await
@@ -85,11 +90,15 @@ impl CatalogFetcher {
                     .map_err(|error| ProviderError::catalog(&provider, error.to_string()))?;
                 Ok(read.entries)
             }
-            Ok(response) => Err(classify_status(&provider, response.status, &response.body)),
-            Err(error) => {
-                self.cached_or_unreachable(&provider, &error.to_string())
-                    .await
+            Err(error)
+                if matches!(
+                    error.kind,
+                    ProviderErrorKind::Network | ProviderErrorKind::Untrusted
+                ) =>
+            {
+                self.cached_or_unreachable(&provider, &error.message).await
             }
+            Err(error) => Err(error),
         }
     }
 

@@ -1,9 +1,8 @@
-use rust_i18n::t;
 use serde_json::Value;
 
 use crate::provider::{
     FinishReason, ModelResponse, ModelStreamEvent, ProviderError, ReasoningBlock, ToolCall, Usage,
-    formats::format::StreamDecoder, http::SseEvent,
+    formats::format::StreamDecoder, http::SseEvent, resilience::read_frame,
 };
 
 pub(super) struct MessagesStreamDecoder {
@@ -110,8 +109,7 @@ impl StreamDecoder for MessagesStreamDecoder {
         event: &SseEvent,
         events: &dyn Fn(ModelStreamEvent),
     ) -> Result<bool, ProviderError> {
-        let data: Value = serde_json::from_str(&event.data)
-            .map_err(|error| ProviderError::invalid_request(&self.provider, error.to_string()))?;
+        let data = read_frame(&self.provider, &event.data)?;
         let kind = event
             .event
             .as_deref()
@@ -147,16 +145,6 @@ impl StreamDecoder for MessagesStreamDecoder {
                 }
             }
             Some("message_stop") => return Ok(true),
-            Some("error") => {
-                let detail = data
-                    .pointer("/error/message")
-                    .and_then(Value::as_str)
-                    .map_or_else(
-                        || t!(crate::provider::strings::STREAM_ERROR).to_string(),
-                        str::to_owned,
-                    );
-                return Err(ProviderError::outage(&self.provider, detail));
-            }
             _ => {}
         }
         Ok(false)

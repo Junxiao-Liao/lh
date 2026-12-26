@@ -1,17 +1,18 @@
 use rust_i18n::t;
-use std::{
-    collections::VecDeque,
-    ops::Deref,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{collections::VecDeque, ops::Deref, time::Duration};
 
+use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    failure_reason::network_failure_reason,
+    failure_reason::{is_certificate_failure, network_failure_reason},
     sse::{SseEvent, SseParser},
 };
-use crate::provider::{ProviderError, strings::ANSWER_TOO_LARGE};
+use crate::provider::{
+    ProviderError, ProviderErrorKind,
+    resilience::{ProviderHealth, ResponseMeta},
+    strings::ANSWER_TOO_LARGE,
+};
 
 const CONNECT_TIME: Duration = Duration::from_secs(30);
 const LONGEST_SILENCE: Duration = Duration::from_secs(600);
@@ -72,11 +73,13 @@ impl HttpRequest {
 pub struct HttpResponse {
     pub status: u16,
     pub body: String,
+    pub(in crate::provider) meta: ResponseMeta,
 }
 
 #[derive(Debug)]
 pub enum HttpError {
     Transport(String),
+    Untrusted(String),
     InvalidRequest(String),
     Cancelled,
 }
@@ -86,6 +89,9 @@ impl HttpError {
         match self {
             Self::Cancelled => ProviderError::cancelled(provider),
             Self::Transport(detail) => ProviderError::network(provider, detail),
+            Self::Untrusted(detail) => {
+                ProviderError::of_kind(ProviderErrorKind::Untrusted, provider, detail)
+            }
             Self::InvalidRequest(detail) => ProviderError::invalid_request(provider, detail),
         }
     }
@@ -94,14 +100,16 @@ impl HttpError {
 impl std::fmt::Display for HttpError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Transport(detail) | Self::InvalidRequest(detail) => write!(
-                formatter,
-                "{}",
-                t!(
-                    crate::provider::strings::HTTP_TRANSPORT_FAILED,
-                    detail = detail.as_str()
+            Self::Transport(detail) | Self::Untrusted(detail) | Self::InvalidRequest(detail) => {
+                write!(
+                    formatter,
+                    "{}",
+                    t!(
+                        crate::provider::strings::HTTP_TRANSPORT_FAILED,
+                        detail = detail.as_str()
+                    )
                 )
-            ),
+            }
             Self::Cancelled => write!(
                 formatter,
                 "{}",
@@ -118,13 +126,20 @@ impl From<reqwest::Error> for HttpError {
         if error.is_builder() {
             return Self::InvalidRequest(network_failure_reason(error));
         }
-        Self::Transport(network_failure_reason(error))
+        let refused_certificate = is_certificate_failure(&error);
+        let reason = network_failure_reason(error);
+        if refused_certificate {
+            Self::Untrusted(reason)
+        } else {
+            Self::Transport(reason)
+        }
     }
 }
 
 #[derive(Clone)]
 pub struct HttpClient {
     client: reqwest::Client,
+    health: ProviderHealth,
 }
 
 impl Default for HttpClient {
@@ -142,14 +157,25 @@ impl HttpClient {
             .tcp_keepalive(Some(Duration::from_secs(30)))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
-        Self { client }
+        Self {
+            client,
+            health: ProviderHealth::default(),
+        }
+    }
+
+    pub(in crate::provider) fn health(&self) -> &ProviderHealth {
+        &self.health
     }
 
     pub async fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
         let response = self.execute(request).await?;
-        let status = response.status().as_u16();
+        let meta = response_meta(&response);
         let body = Answer::new(response).read_whole().await?;
-        Ok(HttpResponse { status, body })
+        Ok(HttpResponse {
+            status: meta.status,
+            body,
+            meta,
+        })
     }
 
     pub async fn stream(
@@ -162,17 +188,15 @@ impl HttpClient {
             _ = cancel.cancelled() => return Err(HttpError::Cancelled),
             response = self.execute(request) => response?,
         };
-        let status = response.status().as_u16();
+        let meta = response_meta(&response);
         let content_type = response
             .headers()
             .get("content-type")
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let retry_after = retry_after(&response);
         Ok(SseStream {
-            status,
+            meta,
             content_type,
-            retry_after,
             answer: Answer::new(response),
             parser: SseParser::default(),
             queue: VecDeque::new(),
@@ -233,9 +257,8 @@ impl Answer {
 }
 
 pub struct SseStream {
-    status: u16,
+    meta: ResponseMeta,
     content_type: Option<String>,
-    retry_after: Option<Duration>,
     answer: Answer,
     parser: SseParser,
     queue: VecDeque<SseEvent>,
@@ -243,18 +266,14 @@ pub struct SseStream {
 }
 
 impl SseStream {
-    pub fn status(&self) -> u16 {
-        self.status
+    pub(in crate::provider) fn meta(&self) -> &ResponseMeta {
+        &self.meta
     }
 
     pub fn is_json(&self) -> bool {
         self.content_type
             .as_deref()
             .is_some_and(|ct| ct.to_ascii_lowercase().contains("json"))
-    }
-
-    pub fn retry_after(&self) -> Option<Duration> {
-        self.retry_after
     }
 
     pub async fn read_body(self, cancel: &CancellationToken) -> Result<String, HttpError> {
@@ -299,77 +318,6 @@ impl SseStream {
     }
 }
 
-fn retry_after(response: &reqwest::Response) -> Option<Duration> {
-    response
-        .headers()
-        .get("retry-after")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| parse_retry_after(value, SystemTime::now()))
-}
-
-fn parse_retry_after(header: &str, now: SystemTime) -> Option<Duration> {
-    let trimmed = header.trim();
-    if let Ok(seconds) = trimmed.parse::<u64>() {
-        return Some(Duration::from_secs(seconds));
-    }
-    let target_secs = parse_imf_fixdate_secs(trimmed)?;
-    let now_secs = now.duration_since(UNIX_EPOCH).ok()?.as_secs();
-    Some(Duration::from_secs(target_secs.saturating_sub(now_secs)))
-}
-
-fn parse_imf_fixdate_secs(text: &str) -> Option<u64> {
-    let (_, rest) = text.split_once(',')?;
-    let parts: Vec<&str> = rest.split_whitespace().collect();
-    let [day, month, year, time, "GMT"] = parts.as_slice() else {
-        return None;
-    };
-    let day: u32 = day.parse().ok()?;
-    let month: u32 = match *month {
-        "Jan" => 1,
-        "Feb" => 2,
-        "Mar" => 3,
-        "Apr" => 4,
-        "May" => 5,
-        "Jun" => 6,
-        "Jul" => 7,
-        "Aug" => 8,
-        "Sep" => 9,
-        "Oct" => 10,
-        "Nov" => 11,
-        "Dec" => 12,
-        _ => return None,
-    };
-    let year: i64 = year.parse().ok()?;
-    let mut time_parts = time.split(':');
-    let hour: u64 = time_parts.next()?.parse().ok()?;
-    let minute: u64 = time_parts.next()?.parse().ok()?;
-    let second: u64 = time_parts.next()?.parse().ok()?;
-    if time_parts.next().is_some()
-        || day == 0
-        || day > 31
-        || hour >= 24
-        || minute >= 60
-        || second >= 60
-    {
-        return None;
-    }
-    let days = days_from_civil(year, month, day)?;
-    if days < 0 {
-        return None;
-    }
-    Some((days as u64) * 86_400 + hour * 3600 + minute * 60 + second)
-}
-
-fn days_from_civil(year: i64, month: u32, day: u32) -> Option<i64> {
-    let adjusted_year = if month <= 2 { year - 1 } else { year };
-    let era = if adjusted_year >= 0 {
-        adjusted_year
-    } else {
-        adjusted_year - 399
-    } / 400;
-    let yoe = adjusted_year - era * 400;
-    let adjusted_month = if month > 2 { month - 3 } else { month + 9 } as i64;
-    let doy = (153 * adjusted_month + 2) / 5 + day as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some(era * 146_097 + doe - 719_468)
+fn response_meta(response: &reqwest::Response) -> ResponseMeta {
+    ResponseMeta::read(response.status().as_u16(), response.headers(), Utc::now())
 }

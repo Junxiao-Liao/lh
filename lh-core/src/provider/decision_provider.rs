@@ -3,7 +3,7 @@ use crate::provider::{
     auth_headers::auth_headers,
     credentials::{CredentialStore, resolve_credential},
     decision,
-    http::HttpClient,
+    http::{HttpClient, LookupRequest, look_up},
 };
 use rust_i18n::t;
 
@@ -56,18 +56,13 @@ impl DecisionModel for DecisionProvider {
         for (name, value) in auth_headers(&self.declaration, &credential) {
             http_request = http_request.with_header(&name, &value);
         }
-        let response = self
-            .http
-            .send(&http_request)
-            .await
-            .map_err(|error| ProviderError::network(provider, error.to_string()))?;
-        if response.status >= 400 {
-            return Err(decision::classify_error(
-                provider,
-                response.status,
-                &response.body,
-            ));
-        }
+        let response = look_up(&LookupRequest {
+            http: &self.http,
+            provider,
+            model: Some(&request.model),
+            request: &http_request,
+        })
+        .await?;
         decision::parse_response(provider, &response.body)
     }
 }

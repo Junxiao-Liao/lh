@@ -9,6 +9,7 @@ use crate::provider::{
     FinishReason, ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent,
     ProviderError, ReasoningBlock, ResponseFormat, ThinkingStyle, ToolCall, ToolUse, Usage,
     http::{HttpRequest, SseEvent},
+    resilience::read_frame,
 };
 
 pub(crate) struct Gemini;
@@ -37,10 +38,12 @@ impl WireFormat for Gemini {
         Ok(HttpRequest::post(url, "application/json", body.to_string()))
     }
 
-    fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError> {
-        let value: Value = serde_json::from_str(body)
-            .map_err(|error| ProviderError::invalid_request(provider, error.to_string()))?;
-        let candidate = value.pointer("/candidates/0").ok_or_else(|| {
+    fn parse_response(
+        &self,
+        provider: &str,
+        answer: &Value,
+    ) -> Result<ModelResponse, ProviderError> {
+        let candidate = answer.pointer("/candidates/0").ok_or_else(|| {
             ProviderError::invalid_request(
                 provider,
                 t!(crate::provider::strings::RESPONSE_NO_CANDIDATE).as_ref(),
@@ -61,7 +64,7 @@ impl WireFormat for Gemini {
                 &|_| {},
             );
         }
-        let usage = value.get("usageMetadata").map(parse_usage);
+        let usage = answer.get("usageMetadata").map(parse_usage);
         let finish_reason = candidate
             .get("finishReason")
             .and_then(Value::as_str)
@@ -111,8 +114,7 @@ impl StreamDecoder for GeminiStreamDecoder {
         if event.data.trim().is_empty() || event.data == "[DONE]" {
             return Ok(false);
         }
-        let data: Value = serde_json::from_str(&event.data)
-            .map_err(|error| ProviderError::invalid_request(&self.provider, error.to_string()))?;
+        let data = read_frame(&self.provider, &event.data)?;
         if let Some(meta) = data.get("usageMetadata") {
             let parsed = parse_usage(meta);
             events(ModelStreamEvent::Usage(parsed));

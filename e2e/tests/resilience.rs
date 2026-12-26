@@ -2,6 +2,8 @@
 
 #[path = "resilience/database_opening.rs"]
 mod database_opening;
+#[path = "resilience/failure_kinds.rs"]
+mod failure_kinds;
 #[cfg(unix)]
 #[path = "resilience/graceful_stop.rs"]
 mod graceful_stop;
@@ -14,5 +16,7 @@ mod partial_stream;
 mod provider_outage;
 #[path = "resilience/session_locks.rs"]
 mod session_locks;
+#[path = "resilience/shared_cooldown.rs"]
+mod shared_cooldown;
 #[path = "resilience/sign_in_renewal.rs"]
 mod sign_in_renewal;

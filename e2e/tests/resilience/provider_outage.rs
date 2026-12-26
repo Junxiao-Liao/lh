@@ -59,7 +59,8 @@ fn a_run_goes_on_after_an_outage_and_says_that_it_waited() {
         pause["reason"].as_str().unwrap().contains("overloaded"),
         "{pause}"
     );
-    assert_eq!(pause["delay_ms"], 500);
+    let delay = pause["delay_ms"].as_u64().unwrap();
+    assert!((375..=625).contains(&delay), "{pause}");
     assert_eq!(events.last().unwrap()["final_text"], "BACK_AGAIN");
 }
 

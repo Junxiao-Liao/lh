@@ -15,6 +15,7 @@ pub(crate) mod http;
 pub(crate) mod keys;
 pub(crate) mod login;
 pub(crate) mod protocol;
+mod resilience;
 mod resolution;
 mod strings;
 mod swappable;

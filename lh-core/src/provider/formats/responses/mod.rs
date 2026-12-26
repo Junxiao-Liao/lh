@@ -112,7 +112,11 @@ impl WireFormat for Responses {
         ))
     }
 
-    fn parse_response(&self, provider: &str, _body: &str) -> Result<ModelResponse, ProviderError> {
+    fn parse_response(
+        &self,
+        provider: &str,
+        _answer: &Value,
+    ) -> Result<ModelResponse, ProviderError> {
         Err(ProviderError::invalid_request(
             provider,
             t!(

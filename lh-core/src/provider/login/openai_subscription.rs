@@ -15,8 +15,9 @@ use crate::{
         ProviderError,
         credentials::{Credential, CredentialStore, LoginTokens, Secret},
         declared_provider::wall_clock_ms,
-        formats::{classify_status, error_text},
+        formats::error_text,
         http::{HttpClient, HttpError, HttpRequest},
+        resilience::classify_status,
     },
     store::TimestampMs,
 };

@@ -9,6 +9,7 @@ use crate::provider::{
     FinishReason, ModelCapabilities, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
     ResponseFormat, ThinkingStyle, ToolCall, ToolUse, Usage,
     http::{HttpRequest, SseEvent},
+    resilience::read_frame,
 };
 
 pub(crate) struct ChatCompletions;
@@ -41,10 +42,12 @@ impl WireFormat for ChatCompletions {
         ))
     }
 
-    fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError> {
-        let value: Value = serde_json::from_str(body)
-            .map_err(|error| ProviderError::invalid_request(provider, error.to_string()))?;
-        let choice = value.pointer("/choices/0").ok_or_else(|| {
+    fn parse_response(
+        &self,
+        provider: &str,
+        answer: &Value,
+    ) -> Result<ModelResponse, ProviderError> {
+        let choice = answer.pointer("/choices/0").ok_or_else(|| {
             ProviderError::invalid_request(
                 provider,
                 t!(crate::provider::strings::RESPONSE_NO_CHOICE).as_ref(),
@@ -72,7 +75,7 @@ impl WireFormat for ChatCompletions {
             .get("finish_reason")
             .and_then(Value::as_str)
             .map(parse_finish_reason);
-        let usage = value.get("usage").map(parse_usage);
+        let usage = answer.get("usage").map(parse_usage);
         Ok(ModelResponse {
             text,
             tool_calls,
@@ -114,8 +117,7 @@ impl StreamDecoder for ChatCompletionsStreamDecoder {
         if event.data == "[DONE]" {
             return Ok(true);
         }
-        let data: Value = serde_json::from_str(&event.data)
-            .map_err(|error| ProviderError::invalid_request(&self.provider, error.to_string()))?;
+        let data = read_frame(&self.provider, &event.data)?;
         if let Some(value) = data.get("usage").filter(|value| !value.is_null()) {
             let parsed = parse_usage(value);
             events(ModelStreamEvent::Usage(parsed));
