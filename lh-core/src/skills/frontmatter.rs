@@ -1,20 +1,12 @@
-use rust_i18n::t;
-
 pub(super) struct ParsedSkill {
     pub(super) name: String,
     pub(super) description: String,
     pub(super) body: String,
 }
 
-pub(super) fn parse_skill_markdown(
-    fallback_name: &str,
-    markdown: &str,
-) -> Result<ParsedSkill, String> {
+pub(super) fn parse_skill_markdown(fallback_name: &str, markdown: &str) -> ParsedSkill {
     let (frontmatter, body) = split_frontmatter(markdown);
-    let fields = match frontmatter {
-        Some(raw) => parse_frontmatter(raw)?,
-        None => FrontmatterFields::default(),
-    };
+    let fields = frontmatter.map_or_default(parse_frontmatter);
     let name = fields
         .name
         .map(|value| value.trim().to_owned())
@@ -25,11 +17,11 @@ pub(super) fn parse_skill_markdown(
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| fallback_name.to_owned());
-    Ok(ParsedSkill {
+    ParsedSkill {
         name,
         description,
         body: body.trim().to_owned(),
-    })
+    }
 }
 
 #[derive(Default)]
@@ -59,7 +51,7 @@ fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
     (None, trimmed)
 }
 
-fn parse_frontmatter(raw: &str) -> Result<FrontmatterFields, String> {
+fn parse_frontmatter(raw: &str) -> FrontmatterFields {
     let mut fields = FrontmatterFields::default();
     let lines: Vec<&str> = raw.lines().collect();
     let mut index = 0usize;
@@ -70,11 +62,8 @@ fn parse_frontmatter(raw: &str) -> Result<FrontmatterFields, String> {
             continue;
         }
         let Some((key, value)) = trimmed.split_once(':') else {
-            return Err(t!(
-                super::strings::INVALID_FRONTMATTER,
-                line = (index + 1).to_string()
-            )
-            .to_string());
+            index += 1;
+            continue;
         };
         let key = key.trim();
         let value = value.trim();
@@ -114,7 +103,7 @@ fn parse_frontmatter(raw: &str) -> Result<FrontmatterFields, String> {
             _ => {}
         }
     }
-    Ok(fields)
+    fields
 }
 
 fn indentation(line: &str) -> usize {

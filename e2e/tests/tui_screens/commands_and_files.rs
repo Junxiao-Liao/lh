@@ -92,7 +92,7 @@ fn skills_can_be_searched_and_say_why_one_cannot_be_used() {
     write_skill(
         &fixture,
         "notes",
-        "name: release-notes\ndescription: Write the notes of a release",
+        "allowed-tools:\n- read\n- write\nname: release-notes\ndescription: Write the notes of a release",
     );
     write_skill(
         &fixture,

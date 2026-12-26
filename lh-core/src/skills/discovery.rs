@@ -87,7 +87,7 @@ pub(crate) fn load_skill(
         SkillSource::Project | SkillSource::User => {
             let path = summary.path.as_ref()?;
             let text = fs::read_to_string(path).ok()?;
-            let parsed = parse_skill_markdown(&summary.name, &text).ok()?;
+            let parsed = parse_skill_markdown(&summary.name, &text);
             Some(SkillDocument {
                 summary,
                 body: parsed.body,
@@ -203,16 +203,7 @@ fn scan_directory(
                 continue;
             }
         };
-        let parsed = match parse_skill_markdown(&dir_name, &text) {
-            Ok(parsed) => parsed,
-            Err(detail) => {
-                diagnostics.push(SkillDiagnostic {
-                    path: skill_file,
-                    detail,
-                });
-                continue;
-            }
-        };
+        let parsed = parse_skill_markdown(&dir_name, &text);
         if seen.insert(parsed.name.clone()) {
             summaries.push(SkillSummary {
                 name: parsed.name,

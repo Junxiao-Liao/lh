@@ -227,5 +227,4 @@
 "tools.files.kind_block_device" = "block device"
 "tools.files.kind_special_file" = "special file"
 "tasks.notification_payload" = "task notification payload: %{source}"
-"skills.invalid_frontmatter" = "invalid skill frontmatter at line %{line}: expected key: value"
 "ask.no_question_surface" = "no question surface is available"
