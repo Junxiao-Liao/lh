@@ -47,9 +47,6 @@ pub(super) fn list_extension_files(directory: &Path) -> Vec<String> {
 }
 
 fn collect_extension_files(root: &Path, directory: &Path, files: &mut Vec<String>) {
-    if files.len() >= 200 {
-        return;
-    }
     let Ok(entries) = std::fs::read_dir(directory) else {
         return;
     };

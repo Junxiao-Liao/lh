@@ -136,7 +136,7 @@ pub enum CliCommand {
     },
     ExtInspect {
         name: String,
-        scope: InstallScope,
+        scope: Option<InstallScope>,
     },
 }
 

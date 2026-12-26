@@ -195,11 +195,14 @@ Examples:
 lh ext inspect - show the files and extension.toml of an extension
 
 Usage:
-  lh ext inspect <name> [-l|--local]
+  lh ext inspect <name> [--project|-l|--local]
 
 Options:
-  -l, --local  Show the one of this project instead of the one for all projects
-  -h, --help   Show this help
+  -l, --local, --project  Only look in this project
+  --global                Only look at the extensions for all projects
+  -h, --help              Show this help
+
+Without an option, the one of this project comes first.
 
 Also shows its directory, whether it is an editable copy, trusted or not used, and the source and commit it was installed from.
 

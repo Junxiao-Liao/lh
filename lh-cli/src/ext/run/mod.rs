@@ -4,7 +4,7 @@ mod resolve;
 
 use std::{io::IsTerminal, path::Path};
 
-use lh_core::bootstrap;
+use lh_core::{api::extensions::InstallScope, bootstrap};
 use rust_i18n::t;
 
 pub(crate) use self::resolve::write_to_install_scope;
@@ -146,24 +146,38 @@ pub async fn run_cli_command(
                 resolve_verify_target(&workspace_root, home, &target, scope)?;
             let report = bootstrap::verify_extension_directory(
                 &directory,
-                resolved_scope == lh_core::api::extensions::InstallScope::Project,
+                resolved_scope == InstallScope::Project,
             )
             .await
             .map_err(|error| error.to_string())?;
             Ok(format_verified(&report))
         }
         CliCommand::ExtInspect { name, scope } => {
-            let workspace_root = workspace_for_scope(cwd, scope)?;
+            let workspace_root = workspace_for_scope(cwd, scope.unwrap_or(InstallScope::User))?;
             let user = bootstrap::open_user_database(home);
             let project = bootstrap::open_project_database(&workspace_root);
             let listed = bootstrap::list_extensions(&workspace_root, home, &user, &project)
                 .await
                 .map_err(|error| error.to_string())?;
-            let entry = listed
+            let searched = scope.map_or_else(
+                || vec![InstallScope::Project, InstallScope::User],
+                |scope| vec![scope],
+            );
+            let entry = searched
                 .iter()
-                .find(|entry| entry.name == name && entry.scope == scope)
+                .find_map(|scope| {
+                    listed
+                        .iter()
+                        .find(|entry| entry.name == name && entry.scope == *scope)
+                })
                 .ok_or_else(|| {
-                    t!(NOT_INSTALLED, name = name.as_str(), scope = scope.as_str()).to_string()
+                    let scopes = searched.iter().map(|scope| scope.as_str());
+                    t!(
+                        NOT_INSTALLED,
+                        name = name.as_str(),
+                        scope = scopes.collect::<Vec<_>>().join(", ")
+                    )
+                    .to_string()
                 })?;
             Ok(format_inspected(
                 entry,
@@ -179,7 +193,7 @@ async fn run_install(
     cwd: &Path,
     home: &Path,
     source: &str,
-    scope: lh_core::api::extensions::InstallScope,
+    scope: InstallScope,
 ) -> Result<String, CommandFailure> {
     let workspace_root = workspace_for_scope(cwd, scope)?;
     let user = bootstrap::open_user_database(home);
@@ -207,7 +221,7 @@ async fn run_remove(
     cwd: &Path,
     home: &Path,
     target: &str,
-    scope: lh_core::api::extensions::InstallScope,
+    scope: InstallScope,
 ) -> Result<String, CommandFailure> {
     let workspace_root = workspace_for_scope(cwd, scope)?;
     let user = bootstrap::open_user_database(home);
@@ -225,7 +239,7 @@ async fn run_sync(
     cwd: &Path,
     home: &Path,
     name: Option<&str>,
-    scope: lh_core::api::extensions::InstallScope,
+    scope: InstallScope,
 ) -> Result<String, CommandFailure> {
     let workspace_root = workspace_for_scope(cwd, scope)?;
     let user = bootstrap::open_user_database(home);

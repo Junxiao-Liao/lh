@@ -50,7 +50,7 @@ enum ExtSubcommand {
     Diff(ScopedTargetArgs),
     Revert(ScopedTargetArgs),
     Verify(ScopedTargetArgs),
-    Inspect(ScopedTargetArgs),
+    Inspect(ExtInspectArgs),
 }
 
 #[derive(Debug, Args)]
@@ -67,6 +67,14 @@ struct ExtScopeFlags {
 }
 
 impl ExtScopeFlags {
+    fn chosen_scope(&self) -> Option<InstallScope> {
+        if self.project {
+            Some(InstallScope::Project)
+        } else {
+            self.global.then_some(InstallScope::User)
+        }
+    }
+
     fn write_scope(&self) -> WriteScope {
         if self.project {
             WriteScope::Project
@@ -74,6 +82,13 @@ impl ExtScopeFlags {
             WriteScope::Global
         }
     }
+}
+
+#[derive(Debug, Args)]
+struct ExtInspectArgs {
+    #[command(flatten)]
+    scope: ExtScopeFlags,
+    name: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -262,8 +277,11 @@ impl ExtArgs {
                 Ok(CliCommand::ExtVerify { target, scope })
             }
             ExtSubcommand::Inspect(args) => {
-                let (name, scope) = args.into_parts(t!("cli.argument_name").as_ref())?;
-                Ok(CliCommand::ExtInspect { name, scope })
+                let name = require_name(args.name, t!("cli.argument_name").as_ref())?;
+                Ok(CliCommand::ExtInspect {
+                    name,
+                    scope: args.scope.chosen_scope(),
+                })
             }
         }
     }
