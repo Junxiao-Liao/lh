@@ -107,13 +107,14 @@ async fn sync_installed_extension(
         new_commit: staged.git_commit.clone(),
     };
     let err_target = swap_spec.target_directory.clone();
-    let (changed, has_override) = tokio::task::spawn_blocking(move || apply_staged_sync(swap_spec))
-        .await
-        .map_err(|error| InstallError::Io {
-            operation: t!(crate::extensions::strings::INSTALL_OP_SWAP_SYNCED_DIRECTORY),
-            path: err_target,
-            detail: error.to_string(),
-        })??;
+    let (changed, has_override) =
+        tokio::task::spawn_blocking(move || apply_staged_sync(&swap_spec))
+            .await
+            .map_err(|error| InstallError::Io {
+                operation: t!(crate::extensions::strings::INSTALL_OP_SWAP_SYNCED_DIRECTORY),
+                path: err_target,
+                detail: error.to_string(),
+            })??;
     drop(_staging);
 
     let updated = InstallRecord {
@@ -152,7 +153,7 @@ struct SyncSwapSpec {
     new_commit: Option<String>,
 }
 
-fn apply_staged_sync(spec: SyncSwapSpec) -> Result<(bool, bool), InstallError> {
+fn apply_staged_sync(spec: &SyncSwapSpec) -> Result<(bool, bool), InstallError> {
     let manifest = validate_staged_extension(&spec.staging, &spec.left_out_links, spec.scope)?;
     let name = validate_extension_name(&manifest.name)?;
 
