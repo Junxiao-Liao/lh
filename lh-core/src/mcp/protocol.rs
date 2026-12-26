@@ -9,6 +9,7 @@ use super::{
 };
 
 pub(super) const PROTOCOL_VERSION: &str = "2025-03-26";
+const METHOD_NOT_FOUND: i64 = -32601;
 pub(super) const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_TOOL_LIST_PAGES: usize = 20;
 pub(super) const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -191,6 +192,20 @@ pub(super) fn answered_request(message: &Json) -> Option<u64> {
     is_answer
         .then(|| message.get("id").and_then(Json::as_u64))
         .flatten()
+}
+
+pub(super) fn answer_for_server(message: &Json) -> Option<Json> {
+    let id = message.get("id").filter(|id| !id.is_null())?;
+    let method = message.get("method").and_then(Json::as_str)?;
+    Some(if method == "ping" {
+        json!({ "jsonrpc": "2.0", "id": id, "result": {} })
+    } else {
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": { "code": METHOD_NOT_FOUND, "message": "Method not found" }
+        })
+    })
 }
 
 pub(super) fn extract_jsonrpc_result(server_name: &str, message: &Json) -> Result<Json, McpError> {

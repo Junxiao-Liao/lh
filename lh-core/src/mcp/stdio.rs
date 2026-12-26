@@ -20,7 +20,10 @@ use crate::tools::ProcessTree;
 
 use super::{
     error::McpError,
-    protocol::{MAX_MESSAGE_BYTES, McpTransport, answered_request, extract_jsonrpc_result},
+    protocol::{
+        MAX_MESSAGE_BYTES, McpTransport, answer_for_server, answered_request,
+        extract_jsonrpc_result,
+    },
     strings::{SERVER_PROCESS_ENDED, STDIN_UNAVAILABLE, STDOUT_UNAVAILABLE},
     types::McpServerConfig,
 };
@@ -100,6 +103,7 @@ impl StdioMcpTransport {
         spawn_reader(
             config.name.clone(),
             stdout,
+            writer_tx.downgrade(),
             Arc::clone(&pending),
             Arc::clone(&alive),
         );
@@ -248,6 +252,7 @@ fn spawn_writer(
 fn spawn_reader(
     server_name: String,
     stdout: impl Read + Send + 'static,
+    writer: mpsc::WeakUnboundedSender<String>,
     pending: PendingMap,
     alive: Arc<AtomicBool>,
 ) {
@@ -278,6 +283,11 @@ fn spawn_reader(
             let Ok(message) = serde_json::from_str::<Json>(trimmed) else {
                 continue;
             };
+            if let Some(answer) = answer_for_server(&message)
+                && let Some(writer) = writer.upgrade()
+            {
+                let _ = writer.send(answer.to_string());
+            }
             let Some(id) = answered_request(&message) else {
                 continue;
             };

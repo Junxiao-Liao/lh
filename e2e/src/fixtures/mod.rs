@@ -3,6 +3,7 @@ mod config;
 mod db;
 mod history;
 mod mcp_mock;
+mod shell_mcp;
 mod web_mock;
 mod workspace;
 
@@ -16,6 +17,7 @@ pub use self::db::{
 };
 pub use self::history::{days_ago_ms, hours_ago_ms};
 pub use self::mcp_mock::{ConnectionLoss, MockMcpHttpServer, write_mock_mcp_stdio_script};
+pub use self::shell_mcp::{ShellMcpLog, ShellMcpServer};
 pub use self::web_mock::{MockWebBackendServer, WebReply, WebRequest};
 pub use self::workspace::{
     DEFAULT_ENABLED_OFFICIAL, OFFICIAL_EXTENSION_NAMES, OPT_IN_OFFICIAL, TestFixture,

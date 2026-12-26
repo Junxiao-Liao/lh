@@ -25,6 +25,9 @@ mod mcp_lua_codemode;
 mod mcp_search_failures;
 #[path = "extensions/mcp_secrets.rs"]
 mod mcp_secrets;
+#[cfg(unix)]
+#[path = "extensions/mcp_server_behaviour.rs"]
+mod mcp_server_behaviour;
 #[path = "extensions/rest_backends.rs"]
 mod rest_backends;
 #[path = "extensions/searxncrawl_backend.rs"]

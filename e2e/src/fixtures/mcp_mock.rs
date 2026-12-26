@@ -14,8 +14,9 @@ use axum::{
     response::Response,
     routing::post,
 };
-use futures_util::stream;
+use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 use crate::mock_llm::{MockLlmServer, ServerHandle};
 
@@ -35,6 +36,7 @@ struct McpMockState {
     token_checked_on_every_request: Mutex<Option<String>>,
     tools: Mutex<Vec<Value>>,
     answers_as_event_stream: AtomicBool,
+    client_answers: watch::Sender<Vec<Value>>,
 }
 
 impl McpMockState {
@@ -47,7 +49,7 @@ impl McpMockState {
 
     fn answer(&self, payload: &Value, session_id: Option<String>) -> Response {
         if self.answers_as_event_stream.load(Ordering::SeqCst) {
-            answer_in_single_bytes(payload)
+            answer_after_the_client_answers(payload, self.client_answers.subscribe())
         } else {
             mcp_json_response(payload, session_id)
         }
@@ -91,6 +93,7 @@ impl MockMcpHttpServer {
             token_checked_on_every_request: Mutex::new(None),
             tools: Mutex::new(tools),
             answers_as_event_stream: AtomicBool::new(false),
+            client_answers: watch::Sender::new(Vec::new()),
         });
         let app = axum::Router::new()
             .route("/mcp", post(mcp_http_handler))
@@ -250,9 +253,14 @@ async fn mcp_http_handler(
             .unwrap_or_else(|error| panic!("failed to build MCP 404 response: {error}"));
     }
 
+    if request.get("method").is_none() {
+        state
+            .client_answers
+            .send_modify(|answers| answers.push(request.clone()));
+    }
     let method = request["method"].as_str().unwrap_or("");
     let id = request.get("id").cloned();
-    if id.is_none() || method.starts_with("notifications/") {
+    if id.is_none() || method.is_empty() || method.starts_with("notifications/") {
         return Response::builder()
             .status(StatusCode::ACCEPTED)
             .body(Body::empty())
@@ -320,17 +328,31 @@ fn lose_connection(loss: ConnectionLoss) -> Response {
     }
 }
 
-fn answer_in_single_bytes(payload: &Value) -> Response {
-    let server_request = json!({ "jsonrpc": "2.0", "id": payload["id"], "method": "ping" });
-    let events = format!(": connected\n\ndata: {server_request}\n\ndata: {payload}\n\n");
-    let bytes = events
-        .into_bytes()
-        .into_iter()
+fn answer_after_the_client_answers(
+    payload: &Value,
+    mut client_answers: watch::Receiver<Vec<Value>>,
+) -> Response {
+    let ping_id = format!("ping-{}", payload["id"]);
+    let questions = format!(
+        ": connected\n\ndata: {}\n\ndata: {}\n\n",
+        json!({ "jsonrpc": "2.0", "id": ping_id, "method": "ping" }),
+        json!({ "jsonrpc": "2.0", "id": payload["id"], "method": "roots/list" }),
+    );
+    let answer = format!("data: {payload}\n\n");
+    let after_the_ping = async move {
+        let _ = client_answers
+            .wait_for(|answers| answers.iter().any(|answer| answer["id"] == ping_id))
+            .await;
+        answer
+    };
+    let bytes = stream::iter([questions])
+        .chain(stream::once(after_the_ping))
+        .flat_map(|text| stream::iter(text.into_bytes()))
         .map(|byte| Ok::<_, std::io::Error>(Bytes::from(vec![byte])));
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "text/event-stream")
-        .body(Body::from_stream(stream::iter(bytes)))
+        .body(Body::from_stream(bytes))
         .unwrap_or_else(|error| panic!("failed to build MCP event stream: {error}"))
 }
 

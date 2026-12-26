@@ -17,11 +17,16 @@ use crate::provider::{CredentialStore, SseEvent, SseParser, network_failure_reas
 
 use super::{
     error::McpError,
-    protocol::{MAX_MESSAGE_BYTES, McpTransport, answered_request, extract_jsonrpc_result},
+    protocol::{
+        MAX_MESSAGE_BYTES, McpTransport, answer_for_server, answered_request,
+        extract_jsonrpc_result,
+    },
     secrets::McpServerSecrets,
     strings::{ANSWER_ENDED_EARLY, HTTP_REDIRECT_BLOCKED, HTTP_STATUS},
     types::McpServerConfig,
 };
+
+const SHORT_REQUEST_TIME: Duration = Duration::from_secs(10);
 
 static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
@@ -139,13 +144,12 @@ impl HttpMcpTransport {
         }
     }
 
-    async fn send_post(
+    async fn post(
         &self,
         body: &Json,
-        expected_id: Option<u64>,
         timeout: Duration,
         cancel: &CancellationToken,
-    ) -> Result<Option<Json>, McpError> {
+    ) -> Result<reqwest::Response, McpError> {
         let mut req = shared_http_client()
             .post(&self.url)
             .timeout(timeout)
@@ -192,36 +196,42 @@ impl HttpMcpTransport {
         {
             *self.session_id.lock().await = Some(sid.to_owned());
         }
-        let Some(target_id) = expected_id else {
-            return Ok(None);
-        };
-        if status == StatusCode::ACCEPTED || status == StatusCode::NO_CONTENT {
+        Ok(response)
+    }
+
+    async fn read_answer(
+        &self,
+        response: reqwest::Response,
+        request_id: u64,
+        timeout: Duration,
+        cancel: &CancellationToken,
+    ) -> Result<Json, McpError> {
+        if matches!(
+            response.status(),
+            StatusCode::ACCEPTED | StatusCode::NO_CONTENT
+        ) {
             return Err(McpError::MissingResult {
                 name: self.server_name.clone(),
             });
         }
-        let content_type = response
+        let is_event_stream = response
             .headers()
             .get("content-type")
             .and_then(|value| value.to_str().ok())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if content_type.contains("text/event-stream") {
-            let message = self
-                .read_sse_response(response, target_id, timeout, cancel)
-                .await?;
-            Ok(Some(extract_jsonrpc_result(&self.server_name, &message)?))
+            .is_some_and(|kind| kind.to_ascii_lowercase().contains("text/event-stream"));
+        let message = if is_event_stream {
+            self.read_sse_response(response, request_id, timeout, cancel)
+                .await?
         } else {
             let bytes = self
                 .read_bounded_body(response, MAX_MESSAGE_BYTES, timeout, cancel)
                 .await?;
-            let message: Json =
-                serde_json::from_slice(&bytes).map_err(|error| McpError::JsonParse {
-                    name: self.server_name.clone(),
-                    detail: self.redact(&error.to_string()),
-                })?;
-            Ok(Some(extract_jsonrpc_result(&self.server_name, &message)?))
-        }
+            serde_json::from_slice(&bytes).map_err(|error| McpError::JsonParse {
+                name: self.server_name.clone(),
+                detail: self.redact(&error.to_string()),
+            })?
+        };
+        extract_jsonrpc_result(&self.server_name, &message)
     }
 
     async fn next_chunk(
@@ -280,16 +290,38 @@ impl HttpMcpTransport {
                 });
             }
             parser.push_bytes(chunk, &mut events);
-            if let Some(answer) = find_answer(&mut events, target_id) {
+            if let Some(answer) = self.take_answer(&mut events, target_id, cancel).await {
                 return Ok(answer);
             }
         }
         parser.finish_eof(&mut events);
-        find_answer(&mut events, target_id).ok_or_else(|| McpError::ConnectionLost {
-            name: self.server_name.clone(),
-            reason: t!(ANSWER_ENDED_EARLY).to_string(),
-            request_sent: true,
-        })
+        self.take_answer(&mut events, target_id, cancel)
+            .await
+            .ok_or_else(|| McpError::ConnectionLost {
+                name: self.server_name.clone(),
+                reason: t!(ANSWER_ENDED_EARLY).to_string(),
+                request_sent: true,
+            })
+    }
+
+    async fn take_answer(
+        &self,
+        events: &mut VecDeque<SseEvent>,
+        target_id: u64,
+        cancel: &CancellationToken,
+    ) -> Option<Json> {
+        let messages = events
+            .drain(..)
+            .filter_map(|event| serde_json::from_str::<Json>(&event.data).ok());
+        for message in messages {
+            if answered_request(&message) == Some(target_id) {
+                return Some(message);
+            }
+            if let Some(answer) = answer_for_server(&message) {
+                let _ = self.post(&answer, SHORT_REQUEST_TIME, cancel).await;
+            }
+        }
+        None
     }
 }
 
@@ -309,12 +341,8 @@ impl McpTransport for HttpMcpTransport {
             "method": method,
             "params": params,
         });
-        match self.send_post(&payload, Some(id), timeout, cancel).await? {
-            Some(result) => Ok(result),
-            None => Err(McpError::MissingResult {
-                name: self.server_name.clone(),
-            }),
-        }
+        let response = self.post(&payload, timeout, cancel).await?;
+        self.read_answer(response, id, timeout, cancel).await
     }
 
     async fn notify(&self, method: &str, params: Json) -> Result<(), McpError> {
@@ -323,11 +351,9 @@ impl McpTransport for HttpMcpTransport {
             "method": method,
             "params": params,
         });
-        let cancel = CancellationToken::new();
-        let _ = self
-            .send_post(&payload, None, Duration::from_secs(10), &cancel)
-            .await?;
-        Ok(())
+        self.post(&payload, SHORT_REQUEST_TIME, &CancellationToken::new())
+            .await
+            .map(drop)
     }
 
     fn is_alive(&self) -> bool {
@@ -348,11 +374,4 @@ impl McpTransport for HttpMcpTransport {
             let _ = req.send().await;
         }
     }
-}
-
-fn find_answer(events: &mut VecDeque<SseEvent>, target_id: u64) -> Option<Json> {
-    events
-        .drain(..)
-        .filter_map(|event| serde_json::from_str::<Json>(&event.data).ok())
-        .find(|message| answered_request(message) == Some(target_id))
 }
