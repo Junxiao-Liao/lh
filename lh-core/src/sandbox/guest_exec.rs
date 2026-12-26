@@ -23,6 +23,7 @@ use super::{
 };
 
 const POLL: Duration = Duration::from_millis(25);
+const LONGEST_WAIT_AFTER_A_KILL: Duration = Duration::from_secs(5);
 
 pub(crate) struct GuestBashExecutor {
     sandbox: Arc<SessionSandbox>,
@@ -196,7 +197,7 @@ async fn wait_guest(
     let mut exit_code: Option<i32> = None;
     let mut killed: Option<KillReason> = None;
     let mut started = false;
-    let mut vm_died = false;
+    let mut kill_deadline: Option<Instant> = None;
     let deadline = request.timeout.map(|timeout| Instant::now() + timeout);
 
     loop {
@@ -205,14 +206,22 @@ async fn wait_guest(
                 || request.cancel.is_cancelled()
                 || terminate.load(Ordering::Relaxed)
             {
-                let _ = control.kill().await;
                 killed = Some(KillReason::Interrupt);
             } else if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-                let _ = control.kill().await;
                 killed = Some(KillReason::Timeout {
                     seconds: request.timeout.map_or(0, |timeout| timeout.as_secs()),
                 });
             }
+            if killed.is_some() {
+                let wait = match control.kill().await {
+                    Ok(()) => LONGEST_WAIT_AFTER_A_KILL,
+                    Err(_) => Duration::ZERO,
+                };
+                kill_deadline = Some(Instant::now() + wait);
+            }
+        }
+        if kill_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            break;
         }
         match tokio::time::timeout(POLL, handle.recv()).await {
             Ok(Some(ExecEvent::Started { .. })) => started = true,
@@ -244,14 +253,11 @@ async fn wait_guest(
                 };
             }
             Ok(Some(ExecEvent::StdinError(_))) => {}
-            Ok(None) => {
-                vm_died = true;
-                break;
-            }
+            Ok(None) => break,
             Err(_) => {}
         }
     }
-    if vm_died {
+    if exit_code.is_none() {
         Box::pin(sandbox.invalidate(guest)).await;
     }
     if exit_code.is_some_and(|code| code != 0)
@@ -263,7 +269,7 @@ async fn wait_guest(
     let (tail, spool, spool_failed) = finish_capture(&capture, request.limits);
     RawRun {
         tail,
-        exit: exec_mapping::outcome(exit_code, killed, vm_died, started),
+        exit: exec_mapping::outcome(exit_code, killed, started),
         spool,
         spool_failed,
     }

@@ -1,5 +1,6 @@
 use std::{fs, process::Stdio, time::Duration};
 
+use lh_core::api::config::WriteScope;
 use lh_e2e::{
     fixtures::{TestFixture, execute_statements},
     mock_llm::{MockLlmServer, MockTurnReply, tool_output},
@@ -185,4 +186,61 @@ async fn a_new_host_leaves_running_commands_in_the_previous_guest() {
     let failure = tool_output(&server, "failure");
     assert!(!failure.contains("[New sandbox:"), "{failure}");
     assert!(failure.contains("only reaches example.com"), "{failure}");
+}
+
+#[tokio::test]
+async fn a_cancelled_turn_keeps_the_guest() {
+    let fixture = home_directory_workspace("d");
+    fixture.suppress_official_extensions();
+    let server = MockLlmServer::start(
+        vec![
+            bash(
+                "cancelled",
+                "echo kept > /tmp/kept; touch started; sleep 60",
+            ),
+            bash(
+                "later",
+                "cat /tmp/kept; grep -l sleep /proc/[0-9]*/comm || echo nothing-sleeps",
+            ),
+            done(),
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+    fixture
+        .configure_scoped_async("approval.mode", "yolo", WriteScope::Project)
+        .await;
+    use_small_image(&fixture).await;
+
+    let mut client = fixture.spawn_acp().await;
+    client.initialize_v1().await;
+    let session_id = client.new_session(&fixture.root).await;
+    let prompt = |text: &str| json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": text }] });
+    let first = client.begin_call("session/prompt", prompt("start")).await;
+    let started = fixture.root.join("started");
+    for _ in 0..1200 {
+        if started.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(started.exists(), "the command never ran in the guest");
+    client
+        .notify("session/cancel", json!({ "sessionId": session_id }))
+        .await;
+    let cancelled = client
+        .wait_response(first, Duration::from_secs(10), |_, _| json!({}))
+        .await;
+    assert_eq!(cancelled["result"]["stopReason"], "cancelled");
+
+    let second = client.begin_call("session/prompt", prompt("go on")).await;
+    client
+        .wait_response(second, Duration::from_secs(60), |_, _| json!({}))
+        .await;
+    let seen = tool_output(&server, "later");
+    assert!(seen.contains("kept\nnothing-sleeps"), "{seen}");
+    assert!(!seen.contains("[New sandbox:"), "{seen}");
+    client.close_session(&session_id).await;
+    let _ = client.child.kill().await;
 }

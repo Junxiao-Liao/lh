@@ -158,15 +158,6 @@ impl ChildRegistry {
         }
     }
 
-    pub(crate) fn has_live_children(&self) -> bool {
-        !self
-            .inner
-            .live
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .is_empty()
-    }
-
     pub(crate) async fn visible_children(&self) -> Vec<ChildSummary> {
         let Ok(records) = self.inner.runs.all().await else {
             return Vec::new();
