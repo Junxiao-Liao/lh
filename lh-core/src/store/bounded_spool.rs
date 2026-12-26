@@ -9,11 +9,8 @@ use rust_i18n::t;
 
 use super::strings::SPOOL_BYTES_LEFT_OUT;
 
-pub const MAX_BASH_SPOOL_BYTES: u64 = 256 * 1024 * 1024;
-const BASH_ROLLING_TAIL_BYTES: usize = 1024 * 1024;
-pub(crate) const DEFAULT_EXTERNAL_SPOOL_BYTES: u64 = 8 * 1024 * 1024;
-pub(crate) const MAX_EXTERNAL_SPOOL_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_TOOL_REPORT_SPOOL_BYTES: u64 = 4 * 1024 * 1024;
+pub const MAX_SAVED_OUTPUT_BYTES: u64 = 256 * 1024 * 1024;
+const COMMAND_TAIL_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpoolCap {
@@ -24,28 +21,21 @@ pub struct SpoolCap {
 impl SpoolCap {
     pub const fn bash() -> Self {
         Self {
-            file_bytes: MAX_BASH_SPOOL_BYTES,
-            retain_tail_bytes: BASH_ROLLING_TAIL_BYTES,
+            file_bytes: MAX_SAVED_OUTPUT_BYTES,
+            retain_tail_bytes: COMMAND_TAIL_BYTES,
         }
     }
 
     pub fn external(limit_bytes: u64) -> Self {
         Self {
-            file_bytes: limit_bytes.clamp(1, MAX_EXTERNAL_SPOOL_BYTES),
-            retain_tail_bytes: 0,
-        }
-    }
-
-    pub const fn external_default() -> Self {
-        Self {
-            file_bytes: DEFAULT_EXTERNAL_SPOOL_BYTES,
+            file_bytes: limit_bytes.clamp(1, MAX_SAVED_OUTPUT_BYTES),
             retain_tail_bytes: 0,
         }
     }
 
     pub const fn tool_report() -> Self {
         Self {
-            file_bytes: MAX_TOOL_REPORT_SPOOL_BYTES,
+            file_bytes: MAX_SAVED_OUTPUT_BYTES,
             retain_tail_bytes: 0,
         }
     }

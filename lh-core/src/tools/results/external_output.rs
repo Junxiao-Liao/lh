@@ -59,7 +59,7 @@ impl ExternalOutput<'_> {
         save_spool_with_cap(SaveSpoolSpec {
             spool_path: &session_output_file(self.workspace_root, self.session_id, &file_name),
             bytes: self.text.as_bytes(),
-            cap: SpoolCap::external_default(),
+            cap: SpoolCap::tool_report(),
             recorder,
             output_file_id: &output_file_id,
             recorded_path: &session_output_recorded_path(self.session_id, &file_name),

@@ -11,10 +11,8 @@ mod strings;
 mod types;
 mod validation;
 
-pub use bounded_spool::{BoundedSpool, BoundedWriteSummary, MAX_BASH_SPOOL_BYTES, SpoolCap};
-pub(crate) use bounded_spool::{
-    DEFAULT_EXTERNAL_SPOOL_BYTES, MAX_EXTERNAL_SPOOL_BYTES, write_bounded_file,
-};
+pub(crate) use bounded_spool::write_bounded_file;
+pub use bounded_spool::{BoundedSpool, BoundedWriteSummary, MAX_SAVED_OUTPUT_BYTES, SpoolCap};
 
 pub(crate) use connect::{
     SQLITE_INCREMENTAL_VACUUM_PAGES, begin_write_tx, checkpoint_wal_truncate, connect,

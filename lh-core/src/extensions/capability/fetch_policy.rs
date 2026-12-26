@@ -1,10 +1,10 @@
 use rust_i18n::t;
 use serde_json::Value as Json;
 
+use crate::store::MAX_SAVED_OUTPUT_BYTES;
+
 pub(super) const DEFAULT_MAX_BYTES: usize = 512 * 1024;
 pub(super) const MAX_IN_MEMORY_BYTES: usize = 1024 * 1024;
-pub(super) const DEFAULT_MAX_SPOOL_BYTES: u64 = crate::store::DEFAULT_EXTERNAL_SPOOL_BYTES;
-pub(super) const MAX_SPOOL_BYTES_CAP: u64 = crate::store::MAX_EXTERNAL_SPOOL_BYTES;
 pub(super) const DEFAULT_TIMEOUT_SECONDS: u64 = 30;
 pub(super) const MAX_TIMEOUT_SECONDS: u64 = 120;
 pub(super) const DEFAULT_MAX_REDIRECTS: usize = 5;
@@ -27,7 +27,7 @@ pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String
     let mut optional_headers = Vec::new();
     let mut body = None;
     let mut max_bytes = DEFAULT_MAX_BYTES;
-    let mut max_spool_bytes = DEFAULT_MAX_SPOOL_BYTES;
+    let mut max_spool_bytes = MAX_SAVED_OUTPUT_BYTES;
     let mut timeout_seconds = DEFAULT_TIMEOUT_SECONDS;
     let mut max_redirects = DEFAULT_MAX_REDIRECTS;
 
@@ -69,7 +69,7 @@ pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String
             max_bytes = (limit as usize).clamp(1, MAX_IN_MEMORY_BYTES);
         }
         if let Some(limit) = map.get("max_spool_bytes").and_then(Json::as_u64) {
-            max_spool_bytes = limit.clamp(1, MAX_SPOOL_BYTES_CAP);
+            max_spool_bytes = limit.clamp(1, MAX_SAVED_OUTPUT_BYTES);
         }
         if let Some(timeout) = map.get("timeout_seconds").and_then(Json::as_u64) {
             timeout_seconds = timeout.clamp(1, MAX_TIMEOUT_SECONDS);

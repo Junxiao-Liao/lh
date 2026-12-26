@@ -174,6 +174,29 @@ fn masked_output_and_background_notifications_name_readable_files() {
 }
 
 #[test]
+fn a_diff_of_several_mebibytes_is_saved_to_its_end() {
+    let fixture = TestFixture::new("full-output-diff");
+    fixture.configure_key("edit.mode", "patch");
+    let content = format!("{}\n", "x".repeat(1000)).repeat(5000) + LAST_LINE + "\n";
+    fs::write(fixture.root.join("old.log"), content).unwrap();
+    let server = start_mock(
+        &fixture,
+        vec![
+            tool_reply(
+                "delete",
+                "edit",
+                json!({ "diff": "--- a/old.log\n+++ /dev/null\n" }),
+            ),
+            text_reply("deleted"),
+        ],
+        "ALLOW",
+    );
+    fixture.run_exec(&["--json", "--allow-mutations", "delete the old log"]);
+    let output = tool_output(&server, "delete");
+    assert_readable_full_output(&advertised_path(&output, "Full output: "));
+}
+
+#[test]
 fn long_subagent_report_names_a_readable_file() {
     let fixture = TestFixture::new("full-report-path");
     let report = (1..=6000)
