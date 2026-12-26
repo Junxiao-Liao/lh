@@ -40,7 +40,6 @@ pub const CUSTOM_API_KEY_FORM_PLACEHOLDER: &str = "login.custom_api_key_form_pla
 pub const STEP_CUSTOM_FORM: &str = "login.step_custom_form";
 pub const ERROR_BASE_URL: &str = "login.error_base_url";
 pub const ERROR_PROVIDER_ID_EMPTY: &str = "login.error_provider_id_empty";
-pub const ERROR_PROVIDER_ID_INVALID: &str = "login.error_provider_id_invalid";
 pub const ERROR_EMPTY_KEY: &str = "login.error_empty_key";
 pub const CLI_ERROR: &str = "cli.login.error";
 pub const CLI_NO_PROVIDERS: &str = "cli.login.no_providers";

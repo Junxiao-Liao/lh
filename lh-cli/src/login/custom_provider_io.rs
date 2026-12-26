@@ -2,7 +2,21 @@ use std::{fs, path::PathBuf};
 
 use super::custom_provider::CustomProviderPlan;
 
+fn belongs_to_another_extension(plan: &CustomProviderPlan) -> bool {
+    plan.directory.exists()
+        && fs::read_to_string(plan.directory.join("main.lua"))
+            .map_or(true, |entry| entry != plan.entry_lua)
+}
+
 pub fn write_custom_provider(plan: &CustomProviderPlan) -> Result<PathBuf, String> {
+    if belongs_to_another_extension(plan) {
+        return Err(rust_i18n::t!(
+            "login.error_provider_exists",
+            id = plan.id.as_str(),
+            path = plan.directory.display().to_string()
+        )
+        .to_string());
+    }
     fs::create_dir_all(&plan.directory).map_err(|error| {
         rust_i18n::t!(
             "login.error_create_ext_dir",

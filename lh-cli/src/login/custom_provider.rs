@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    net::IpAddr,
+    path::{Path, PathBuf},
+};
 
 pub(super) const WIRE_FORMATS: &[(&str, &str)] = &[
     ("responses", super::strings::WIRE_FORMAT_RESPONSES),
@@ -118,16 +121,9 @@ impl CustomProviderForm {
     }
 
     pub fn spec_from_values(values: &crate::ui::FormValues) -> CustomProviderSpec {
-        let id = values
-            .text("id")
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase();
+        let id = provider_id_of(values.text("id").unwrap_or_default());
         let format = values.choice("format").unwrap_or("responses").to_owned();
-        let base_url = values
-            .text("base_url")
-            .unwrap_or_default()
-            .trim()
+        let base_url = with_scheme(values.text("base_url").unwrap_or_default())
             .trim_end_matches('/')
             .to_owned();
         let auth_kind = values.choice("auth").unwrap_or("api-key").to_owned();
@@ -176,18 +172,14 @@ fn validate_custom_provider_values(
     values: &crate::ui::FormValues,
 ) -> Vec<crate::ui::FormFieldError> {
     let mut errors = Vec::new();
-    let id = values
-        .text("id")
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
+    let id = provider_id_of(values.text("id").unwrap_or_default());
     if let Err(message) = validate_provider_id(&id) {
         errors.push(crate::ui::FormFieldError {
             field_id: "id".to_owned(),
             message,
         });
     }
-    let base_url = values.text("base_url").unwrap_or_default().trim();
+    let base_url = with_scheme(values.text("base_url").unwrap_or_default());
     if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
         errors.push(crate::ui::FormFieldError {
             field_id: "base_url".to_owned(),
@@ -197,15 +189,45 @@ fn validate_custom_provider_values(
     errors
 }
 
+pub(super) fn provider_id_of(typed: &str) -> String {
+    typed
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|character| match character {
+            'a'..='z' | '0'..='9' | '-' | '_' => character,
+            _ => '-',
+        })
+        .collect::<String>()
+        .trim_matches(['-', '_'])
+        .to_owned()
+}
+
+fn with_scheme(typed: &str) -> String {
+    let address = typed.trim();
+    if address.is_empty() || address.contains("://") {
+        return address.to_owned();
+    }
+    let scheme = if is_nearby(address) { "http" } else { "https" };
+    format!("{scheme}://{address}")
+}
+
+fn is_nearby(address: &str) -> bool {
+    let authority = address.split('/').next().unwrap_or_default();
+    let host = authority
+        .rsplit_once(':')
+        .filter(|(_, port)| port.bytes().all(|byte| byte.is_ascii_digit()))
+        .map_or(authority, |(host, _)| host);
+    match host.trim_matches(['[', ']']).parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_unspecified(),
+        Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unique_local(),
+        Err(_) => !host.contains('.') || host.ends_with(".local"),
+    }
+}
+
 pub(super) fn validate_provider_id(id: &str) -> Result<(), String> {
     if id.is_empty() {
         return Err(rust_i18n::t!(super::strings::ERROR_PROVIDER_ID_EMPTY).to_string());
-    }
-    let valid = id
-        .bytes()
-        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'));
-    if !valid || !id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric) {
-        return Err(rust_i18n::t!(super::strings::ERROR_PROVIDER_ID_INVALID).to_string());
     }
     Ok(())
 }

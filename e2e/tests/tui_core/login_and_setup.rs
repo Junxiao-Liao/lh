@@ -138,20 +138,45 @@ fn the_custom_provider_form_shows_every_choice_and_whole_errors() {
     );
     assert!(form.contains("enter next"), "{form}");
 
-    pty.write("-wrong").unwrap();
+    pty.write("- -").unwrap();
     pty.write(&"\x1b[B".repeat(7)).unwrap();
     let buttons = wait_for(&mut pty, "enter select");
     assert!(buttons.contains("[ Add ]"), "{buttons}");
     pty.write("\r").unwrap();
     let refused = wait_for_screen(
         &mut pty,
-        |text| text.contains("must start with a"),
+        |text| text.contains("cannot be empty"),
         "the error of the first wrong field",
     );
-    assert!(refused.contains("0-9, '-'"), "{refused}");
-    assert!(refused.contains("'_'"), "{refused}");
     assert!(refused.contains("Base URL is required"), "{refused}");
     assert!(refused.contains("▶ Provider ID"), "{refused}");
+}
+
+#[test]
+fn the_custom_provider_form_completes_what_was_typed() {
+    let fixture = fixture_with_keyed_provider("custom-provider-typed");
+    let extensions = fixture.roots().global_dir().join("extensions");
+    let other = extensions.join("taken");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("main.lua"), "register_everything()\n").unwrap();
+    let mut pty = fixture.spawn_tui(100, 40);
+    wait_for(&mut pty, "Start chatting");
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "+ Add custom provider");
+    pty.write("\x1b[A\r").unwrap();
+    wait_for(&mut pty, "Provider ID *");
+    pty.write("Taken").unwrap();
+    pty.write("\x1b[B\x1b[B").unwrap();
+    pty.write("localhost:11434/v1/").unwrap();
+    pty.write("\x1b[B\x1b[Bsome-model").unwrap();
+    pty.write(&"\x1b[B".repeat(3)).unwrap();
+    wait_for(&mut pty, "enter select");
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "is another extension");
+    assert_eq!(
+        std::fs::read_to_string(other.join("main.lua")).unwrap(),
+        "register_everything()\n"
+    );
 }
 
 fn selects_provider(pty: &Pty) -> bool {
