@@ -116,5 +116,6 @@
 "composer.pasted_chars" = "[Pasted #%{id} · %{count} chars]"
 "app.no_model_configured" = "choose a model first with /model"
 "app.invalid_model" = "unknown model %{model}"
+"app.ignored_settings" = "Ignored settings: %{settings}"
 "app.official_extensions_skipped" = "you edited these official extensions, so they were not updated: %{names} (`lh ext copy` keeps edits apart)"
 "app.diagnostic" = "[%{source}] %{message}"

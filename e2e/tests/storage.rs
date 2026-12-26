@@ -5,6 +5,8 @@
     clippy::indexing_slicing
 )]
 
+#[path = "storage/ignored_settings.rs"]
+mod ignored_settings;
 #[path = "storage/migration.rs"]
 mod migration;
 #[path = "storage/migration_v1_fixture.rs"]

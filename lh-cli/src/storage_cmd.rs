@@ -2,7 +2,6 @@ use std::{io::IsTerminal, path::Path};
 
 use lh_core::{
     api::{
-        config::ConfigurationError,
         project_state::resolve_workspace_root,
         storage::{
             ProjectLimits, ProjectStorageStatus, PruneOptions, PruneReport, ResearchDirectoryUsage,
@@ -390,9 +389,9 @@ async fn read_project_limits(
     for project in projects {
         match read_storage_policy(home, &project).await {
             Ok(policy) => readable.push(ProjectLimits { project, policy }),
-            Err(error) => skipped.push(SkippedProject {
+            Err(reason) => skipped.push(SkippedProject {
                 workspace_key: project.workspace_key,
-                reason: error.to_string(),
+                reason,
             }),
         }
     }
@@ -402,12 +401,13 @@ async fn read_project_limits(
 async fn read_storage_policy(
     home: &Path,
     project: &StoredProject,
-) -> Result<StoragePolicy, ConfigurationError> {
+) -> Result<StoragePolicy, String> {
     let writer = bootstrap::open_configuration_writer(
         bootstrap::open_stored_project_database(project),
         bootstrap::open_user_database(home),
         frontend_config_keys(),
     )
-    .await?;
-    Ok(resolve_storage_policy(writer.configuration()))
+    .await
+    .map_err(|error| error.to_string())?;
+    resolve_storage_policy(writer.configuration()).map_err(|setting| setting.to_string())
 }

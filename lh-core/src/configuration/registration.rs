@@ -14,6 +14,7 @@ pub struct KeyEntry {
     pub(crate) validates: fn(&str) -> bool,
     pub(crate) default_text: Option<Cow<'static, str>>,
     pub(crate) invalid_message: fn(&str) -> String,
+    pub(crate) strictest_text: Option<&'static str>,
 }
 
 impl KeyEntry {
@@ -23,6 +24,14 @@ impl KeyEntry {
             validates: |text| K::parse(text).is_some(),
             default_text: K::default_text().map(Cow::Borrowed),
             invalid_message: K::invalid_message,
+            strictest_text: None,
+        }
+    }
+
+    pub(crate) fn when_unreadable(self, strictest: &'static str) -> Self {
+        Self {
+            strictest_text: Some(strictest),
+            ..self
         }
     }
 
@@ -37,6 +46,7 @@ impl KeyEntry {
             validates,
             default_text: default_text.map(Cow::Owned),
             invalid_message,
+            strictest_text: None,
         }
     }
 

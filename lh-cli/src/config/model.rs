@@ -14,6 +14,7 @@ pub struct KeyRow {
     pub value: String,
     pub source: Option<WriteScope>,
     pub options: Option<Vec<String>>,
+    pub is_unknown: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

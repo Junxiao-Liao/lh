@@ -1,8 +1,9 @@
 mod error;
+mod ignored_setting;
 mod orm;
+mod quiet_keys;
 mod registration;
 mod resolution;
-mod retired_keys;
 mod shared_configuration;
 mod snapshot;
 mod storage_keys;
@@ -12,6 +13,7 @@ mod types;
 mod writer;
 
 pub use error::ConfigurationError;
+pub use ignored_setting::{IgnoredReason, IgnoredSetting};
 
 pub(crate) fn config_keys() -> Vec<KeyEntry> {
     storage_keys::config_keys()

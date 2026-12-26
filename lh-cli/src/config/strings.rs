@@ -44,6 +44,7 @@ pub(super) const STATE_ON_AFTER_REQUIRED: &str = "config.state_on_after_required
 pub(super) const STATE_SAVED: &str = "config.state_saved";
 pub(super) const NOTE_SANDBOX: &str = "config.note_sandbox";
 pub(super) const NOTE_STORAGE_LIMIT: &str = "config.note_storage_limit";
+pub(super) const NOTE_UNKNOWN_SETTING: &str = "config.note_unknown_setting";
 pub(super) const NOTE_UNUSED_SETTING: &str = "config.note_unused_setting";
 pub(super) const FORMAT_INSTALLED: &str = "config.format_installed";
 pub(super) const FORMAT_DAYS: &str = "config.format_days";

@@ -21,7 +21,8 @@ use lh_core::bootstrap;
 use rust_i18n::t;
 
 use crate::{
-    engine::now_ms, ext::ensure_auto_installed, paths, storage_cleanup::spawn_storage_cleanup,
+    engine::now_ms, ext::ensure_auto_installed, paths,
+    startup::ignored_settings::ignored_settings_notice, storage_cleanup::spawn_storage_cleanup,
     strings,
 };
 
@@ -110,6 +111,9 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
             .with_secrets((*secrets).clone())
     })?;
     spawn_storage_cleanup(&workspace_root, &home, &configuration);
+    if let Some(notice) = ignored_settings_notice(&configuration) {
+        events.emit_diagnostic(&notice);
+    }
 
     Ok(PreparedExec {
         prompt,

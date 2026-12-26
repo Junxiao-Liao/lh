@@ -15,7 +15,7 @@ pub enum ApprovalMode {
 }
 
 impl ApprovalMode {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Manual => "manual",
             Self::AllowEdits => "allow_edits",
@@ -71,5 +71,5 @@ impl ApprovalModeKey {
 }
 
 pub(crate) fn config_keys() -> Vec<KeyEntry> {
-    vec![KeyEntry::of::<ApprovalModeKey>()]
+    vec![KeyEntry::of::<ApprovalModeKey>().when_unreadable(ApprovalMode::Manual.as_str())]
 }

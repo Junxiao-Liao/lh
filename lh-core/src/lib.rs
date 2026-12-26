@@ -46,7 +46,7 @@ pub mod api {
     pub mod config {
         pub use crate::configuration::{
             Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, FamilyField,
-            KeyEntry, KeyFamily, SharedConfiguration, WriteScope,
+            IgnoredReason, IgnoredSetting, KeyEntry, KeyFamily, SharedConfiguration, WriteScope,
         };
     }
 

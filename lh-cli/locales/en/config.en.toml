@@ -65,6 +65,7 @@
 "config.meaning_theme_auto" = "follows the terminal"
 "config.note_sandbox" = "sandbox: {details}"
 "config.note_storage_limit" = "Once a day lh deletes what is over a limit, the oldest first."
+"config.note_unknown_setting" = "This version of lh does not have this setting."
 "config.note_unused_setting" = "No installed extension has this setting."
 "config.format_installed" = "{count} installed"
 "config.format_days" = "{count} days"

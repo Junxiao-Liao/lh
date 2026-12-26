@@ -36,7 +36,9 @@ async fn settings_of_deep_research_are_ignored_and_stay_stored() {
         execute_statements(database, &statements).await;
     }
 
-    fixture.run_exec(&["--json", "use the old settings"]);
+    let run = fixture.run_exec(&["--json", "use the old settings"]);
+    let told = String::from_utf8_lossy(&run.stderr);
+    assert!(!told.contains("deep_research"), "{told}");
     fixture
         .configure_scoped_async("edit.mode", "patch", WriteScope::Project)
         .await;
@@ -51,20 +53,4 @@ async fn settings_of_deep_research_are_ignored_and_stay_stored() {
         .await;
         assert_eq!(stored, RETIRED.map(|(key, value)| format!("{key}={value}")));
     }
-
-    execute_statements(
-        &fixture.project_config_db(),
-        &["INSERT INTO configuration (key, value, updated_at_ms) VALUES ('storage.max_research', '1', 7)"],
-    )
-    .await;
-    let refused = fixture.run_exec_raw(&["--json", "use an unknown setting"], None, &[]);
-    let error = format!(
-        "{}{}",
-        String::from_utf8_lossy(&refused.stdout),
-        String::from_utf8_lossy(&refused.stderr)
-    );
-    assert!(
-        !refused.status.success() && error.contains("storage.max_research"),
-        "{error}"
-    );
 }

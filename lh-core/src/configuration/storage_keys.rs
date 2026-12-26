@@ -1,9 +1,13 @@
 use rust_i18n::t;
 
 use crate::{
-    configuration::{Configuration, ConfigurationKey, KeyEntry, strings::INVALID_STORAGE_SETTING},
+    configuration::{
+        Configuration, ConfigurationKey, IgnoredSetting, KeyEntry, strings::INVALID_STORAGE_SETTING,
+    },
     store::StoragePolicy,
 };
+
+const STORAGE_PREFIX: &str = "storage.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StorageMaxSessionsPerProjectKey;
@@ -64,8 +68,17 @@ pub(super) fn config_keys() -> Vec<KeyEntry> {
     ]
 }
 
-pub fn resolve_storage_policy(configuration: &Configuration) -> StoragePolicy {
-    StoragePolicy {
+pub fn resolve_storage_policy(
+    configuration: &Configuration,
+) -> Result<StoragePolicy, IgnoredSetting> {
+    let ignored_limit = configuration
+        .ignored()
+        .iter()
+        .find(|setting| setting.key.starts_with(STORAGE_PREFIX));
+    if let Some(setting) = ignored_limit {
+        return Err(setting.clone());
+    }
+    Ok(StoragePolicy {
         max_sessions_per_project: configuration
             .resolved_text(StorageMaxSessionsPerProjectKey::NAME)
             .and_then(StorageMaxSessionsPerProjectKey::parse),
@@ -75,5 +88,5 @@ pub fn resolve_storage_policy(configuration: &Configuration) -> StoragePolicy {
         max_project_bytes: configuration
             .resolved_text(StorageMaxProjectBytesKey::NAME)
             .and_then(StorageMaxProjectBytesKey::parse),
-    }
+    })
 }

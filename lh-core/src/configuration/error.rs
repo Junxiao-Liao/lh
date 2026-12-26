@@ -2,18 +2,13 @@ use std::{error::Error, fmt};
 
 use rust_i18n::t;
 
-use super::{
-    strings::{INVALID_STORED_VALUE, UNKNOWN_KEY, UNKNOWN_STORED_KEY},
-    types::WriteScope,
-};
+use super::strings::UNKNOWN_KEY;
 use crate::store::DatabaseError;
 
 #[derive(Debug)]
 pub enum ConfigurationError {
     UnknownKey { key: String },
     InvalidValue { key: String, message: String },
-    UnknownStoredKey { scope: WriteScope, key: String },
-    InvalidStoredValue { scope: WriteScope, key: String },
     Database(DatabaseError),
 }
 
@@ -22,24 +17,6 @@ impl fmt::Display for ConfigurationError {
         match self {
             Self::UnknownKey { key } => write!(f, "{}", t!(UNKNOWN_KEY, key = key.as_str())),
             Self::InvalidValue { message, .. } => write!(f, "{message}"),
-            Self::UnknownStoredKey { scope, key } => write!(
-                f,
-                "{}",
-                t!(
-                    UNKNOWN_STORED_KEY,
-                    scope = scope.as_str(),
-                    key = key.as_str()
-                )
-            ),
-            Self::InvalidStoredValue { scope, key } => write!(
-                f,
-                "{}",
-                t!(
-                    INVALID_STORED_VALUE,
-                    scope = scope.as_str(),
-                    key = key.as_str()
-                )
-            ),
             Self::Database(source) => write!(f, "{source}"),
         }
     }

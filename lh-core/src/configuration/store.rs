@@ -4,22 +4,16 @@ use super::{
     error::ConfigurationError,
     orm::ConfigurationRow,
     strings::{OPERATION_READ, OPERATION_RESET, OPERATION_WRITE},
-    types::WriteScope,
 };
 use crate::store::{LazyDatabase, TimestampMs, failure};
 
 pub(crate) struct ConfigurationStore {
-    scope: WriteScope,
     database: LazyDatabase,
 }
 
 impl ConfigurationStore {
-    pub(crate) fn new(scope: WriteScope, database: LazyDatabase) -> Self {
-        Self { scope, database }
-    }
-
-    pub(crate) fn scope(&self) -> WriteScope {
-        self.scope
+    pub(crate) fn new(database: LazyDatabase) -> Self {
+        Self { database }
     }
 
     pub(crate) async fn rows(&self) -> Result<Vec<(String, String)>, ConfigurationError> {

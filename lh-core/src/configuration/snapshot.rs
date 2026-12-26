@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 
-use super::types::WriteScope;
+use super::{ignored_setting::IgnoredSetting, types::WriteScope};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Configuration {
     resolved: BTreeMap<String, Resolved>,
+    ignored: Vec<IgnoredSetting>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,8 +15,12 @@ pub(crate) struct Resolved {
 }
 
 impl Configuration {
-    pub(crate) fn new(resolved: BTreeMap<String, Resolved>) -> Self {
-        Self { resolved }
+    pub(crate) fn new(resolved: BTreeMap<String, Resolved>, ignored: Vec<IgnoredSetting>) -> Self {
+        Self { resolved, ignored }
+    }
+
+    pub fn ignored(&self) -> &[IgnoredSetting] {
+        &self.ignored
     }
 
     pub fn resolved_text(&self, name: &str) -> Option<&str> {

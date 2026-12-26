@@ -31,14 +31,22 @@ pub(super) fn build_storage_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let unused: Vec<ConfigItem> = snapshot
         .keys
         .iter()
-        .filter(|row| row.name.starts_with("ext.") && !is_declared(snapshot, &row.name))
-        .map(|row| {
-            text_item(
-                snapshot,
-                &row.name,
-                &row.name,
-                &tr(strings::NOTE_UNUSED_SETTING),
-            )
+        .filter_map(|row| {
+            if row.is_unknown {
+                Some(
+                    setting_item(snapshot, &row.name, &row.name, ConfigItemAction::SelectOnly)
+                        .with_note(tr(strings::NOTE_UNKNOWN_SETTING)),
+                )
+            } else if row.name.starts_with("ext.") && !is_declared(snapshot, &row.name) {
+                Some(text_item(
+                    snapshot,
+                    &row.name,
+                    &row.name,
+                    &tr(strings::NOTE_UNUSED_SETTING),
+                ))
+            } else {
+                None
+            }
         })
         .collect();
     let unused_heading =

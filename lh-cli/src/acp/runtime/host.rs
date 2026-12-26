@@ -17,7 +17,8 @@ use lh_core::bootstrap;
 use tokio::sync::{Mutex, Notify, RwLock, mpsc};
 
 use crate::{
-    engine::now_ms, ext::ensure_auto_installed, paths, storage_cleanup::spawn_storage_cleanup,
+    engine::now_ms, ext::ensure_auto_installed, paths,
+    startup::ignored_settings::ignored_settings_notice, storage_cleanup::spawn_storage_cleanup,
 };
 
 use super::{
@@ -27,7 +28,7 @@ use super::{
     session_settings::{SessionSettings, SettingChanges},
 };
 use crate::acp::{
-    domain::DomainUpdate,
+    domain::{DomainUpdate, NoticeSeverityIr},
     elicitation::{AcpAsker, OwnedQuestionRequest},
     permissions::{AcpAnswerer, OwnedPermissionRequest},
     projection::DomainEventSink,
@@ -48,17 +49,25 @@ pub(crate) struct WorkspaceContext {
     pub root: PathBuf,
     pub home: PathBuf,
     pub runtime: RwLock<bootstrap::WorkspaceRuntime>,
-    storage_cleanup_started: AtomicBool,
+    session_opened: AtomicBool,
 }
 
 impl WorkspaceContext {
-    fn start_storage_cleanup(&self, runtime: &bootstrap::WorkspaceRuntime) {
-        if !self.storage_cleanup_started.swap(true, Ordering::Relaxed) {
-            spawn_storage_cleanup(
-                &self.root,
-                &self.home,
-                runtime.configuration().configuration(),
-            );
+    fn after_first_session(
+        &self,
+        runtime: &bootstrap::WorkspaceRuntime,
+        updates: &mpsc::UnboundedSender<DomainUpdate>,
+    ) {
+        if self.session_opened.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let configuration = runtime.configuration().configuration();
+        spawn_storage_cleanup(&self.root, &self.home, configuration);
+        if let Some(message) = ignored_settings_notice(configuration) {
+            let _ = updates.send(DomainUpdate::Notice {
+                severity: NoticeSeverityIr::Warning,
+                message,
+            });
         }
     }
 }
@@ -249,7 +258,7 @@ impl AcpHost {
             quest_tx,
             Arc::clone(&closed),
         ));
-        let event_sink: Arc<dyn EventSink> = Arc::new(DomainEventSink::new(updates_tx));
+        let event_sink: Arc<dyn EventSink> = Arc::new(DomainEventSink::new(updates_tx.clone()));
 
         let (runner, reviewer, reviewer_follows_main) = {
             let runtime = request.workspace.runtime.read().await;
@@ -269,7 +278,7 @@ impl AcpHost {
                         runner.with_extra_system_sections(settings.system_sections.clone())
                     })
                     .map_err(|error| map_open_runner_error(error, request.session_id.as_str()))?;
-            request.workspace.start_storage_cleanup(&runtime);
+            request.workspace.after_first_session(&runtime, &updates_tx);
             (runner, parts.reviewer, parts.reviewer_follows_main)
         };
 
@@ -424,6 +433,6 @@ async fn open_workspace_context(root: PathBuf) -> Result<WorkspaceContext> {
         root,
         home,
         runtime: RwLock::new(runtime),
-        storage_cleanup_started: AtomicBool::new(false),
+        session_opened: AtomicBool::new(false),
     })
 }

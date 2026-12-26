@@ -2,7 +2,6 @@ use super::{
     error::ConfigurationError,
     registration::{InvalidMessage, KeyEntry, KeyFamily, Validation, opaque_extension_entry},
     resolution,
-    retired_keys::is_retired,
     snapshot::Configuration,
     store::ConfigurationStore,
     types::WriteScope,
@@ -24,8 +23,8 @@ impl ConfigurationWriter {
         keys: Vec<KeyEntry>,
         families: Vec<KeyFamily>,
     ) -> Result<Self, ConfigurationError> {
-        let project = ConfigurationStore::new(WriteScope::Project, project);
-        let global = ConfigurationStore::new(WriteScope::Global, user);
+        let project = ConfigurationStore::new(project);
+        let global = ConfigurationStore::new(user);
         let configuration = load(&project, &global, &keys, &families).await?;
         Ok(Self {
             project,
@@ -63,7 +62,6 @@ impl ConfigurationWriter {
     }
 
     pub async fn reset(&mut self, key: &str, scope: WriteScope) -> Result<(), ConfigurationError> {
-        self.entry(key)?;
         self.store(scope).reset(key).await?;
         self.reload().await
     }
@@ -104,52 +102,10 @@ async fn load(
     keys: &[KeyEntry],
     families: &[KeyFamily],
 ) -> Result<Configuration, ConfigurationError> {
-    let project_rows = project.rows().await?;
-    validate(&project_rows, project.scope(), keys, families)?;
-    let global_rows = global.rows().await?;
-    validate(&global_rows, global.scope(), keys, families)?;
     Ok(resolution::resolve(
-        &project_rows,
-        &global_rows,
+        &project.rows().await?,
+        &global.rows().await?,
         keys,
         families,
     ))
-}
-
-fn validate(
-    rows: &[(String, String)],
-    scope: WriteScope,
-    keys: &[KeyEntry],
-    families: &[KeyFamily],
-) -> Result<(), ConfigurationError> {
-    for (key, value) in rows.iter().filter(|(key, _)| !is_retired(key)) {
-        let field = keys
-            .iter()
-            .find(|entry| entry.name() == key)
-            .map(|entry| (entry.validates, entry.invalid_message))
-            .or_else(|| {
-                families
-                    .iter()
-                    .find_map(|family| family.match_key(key))
-                    .map(|(_, field)| (field.validates, field.invalid_message))
-            })
-            .or_else(|| opaque_extension_entry(key));
-        match field {
-            None => {
-                return Err(ConfigurationError::UnknownStoredKey {
-                    scope,
-                    key: key.clone(),
-                });
-            }
-            Some((validates, _)) => {
-                if !validates(value) {
-                    return Err(ConfigurationError::InvalidStoredValue {
-                        scope,
-                        key: key.clone(),
-                    });
-                }
-            }
-        }
-    }
-    Ok(())
 }

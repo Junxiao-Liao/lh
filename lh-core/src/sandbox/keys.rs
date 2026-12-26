@@ -130,7 +130,7 @@ impl ConfigurationKey for SandboxGitEmailKey {
 pub(crate) fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<SandboxImageKey>(),
-        KeyEntry::of::<SandboxEgressKey>(),
+        KeyEntry::of::<SandboxEgressKey>().when_unreadable(""),
         KeyEntry::of::<SandboxCpusKey>(),
         KeyEntry::dynamic(
             SandboxMemoryMbKey::NAME.to_owned(),

@@ -14,7 +14,9 @@ pub(crate) fn spawn_storage_cleanup(
 ) {
     let workspace_root = workspace_root.to_path_buf();
     let home = home.to_path_buf();
-    let policy = resolve_storage_policy(configuration);
+    let Ok(policy) = resolve_storage_policy(configuration) else {
+        return;
+    };
     tokio::spawn(async move {
         let _ = maybe_run_throttled_gc(&workspace_root, &home, policy, now_ms()).await;
     });

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use lh_core::api::config::Configuration;
+use lh_core::api::config::{Configuration, IgnoredReason};
 use lh_core::api::models::WireProtocol;
 
 use super::{choice_values::choice_values, model::KeyRow};
@@ -45,6 +45,7 @@ pub fn build_config_keys(
             value: configuration.resolved_text(name).unwrap_or("").to_owned(),
             source: configuration.source(name),
             options: key_options(name, workspace_root),
+            is_unknown: false,
         })
         .collect();
 
@@ -57,6 +58,7 @@ pub fn build_config_keys(
             value: configuration.resolved_text(name).unwrap_or("").to_owned(),
             source: configuration.source(name),
             options: None,
+            is_unknown: false,
         });
     }
     for (name, value, source) in configuration.resolved_under("ext.") {
@@ -68,8 +70,21 @@ pub fn build_config_keys(
             value: value.to_owned(),
             source,
             options: None,
+            is_unknown: false,
         });
     }
+    let unknown = configuration
+        .ignored()
+        .iter()
+        .filter(|setting| setting.reason == IgnoredReason::Unknown)
+        .map(|setting| KeyRow {
+            name: setting.key.clone(),
+            value: setting.stored.clone(),
+            source: Some(setting.scope),
+            options: None,
+            is_unknown: true,
+        });
+    rows.extend(unknown);
     rows
 }
 

@@ -10,6 +10,7 @@ use crate::{
     app::state::{AppState, EngineMessage, SessionState, Toast, ToastKind},
     engine::now_ms,
     keymap::Keymap,
+    startup::ignored_settings::ignored_settings_notice,
     theme::{ThemeKey, active_theme},
 };
 
@@ -46,7 +47,10 @@ pub(super) fn build_initial_state(
         |name| name.to_string_lossy().to_string(),
     );
     let (session_id, sessions) = initial_sessions_map(inputs.default_model);
-    let toast = initial_toast(theme_diagnostic, inputs.official_sync);
+    let toast = initial_toast(
+        ignored_settings_notice(configuration).or(theme_diagnostic),
+        inputs.official_sync,
+    );
     let (width, height) = crossterm::terminal::size().unwrap_or((80, 24));
     AppState {
         active_id: session_id,
@@ -115,7 +119,7 @@ fn initial_sessions_map(default_model: Option<&str>) -> (String, HashMap<String,
 }
 
 fn initial_toast(
-    theme_diagnostic: Option<String>,
+    settings_problem: Option<String>,
     official_sync: Option<crate::ext::OfficialSyncReport>,
 ) -> Option<Toast> {
     let skipped_toast = official_sync
@@ -127,7 +131,7 @@ fn initial_toast(
             )
             .to_string()
         });
-    theme_diagnostic
+    settings_problem
         .or(skipped_toast)
         .map(|message| Toast::temporary(message, ToastKind::Warning, 6000))
 }
