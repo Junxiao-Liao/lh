@@ -26,7 +26,10 @@ while IFS= read -r line; do
       ;;
     *'"method":"tools/call"'*)
       echo call >> "$log"
-      if [ "$(grep -c '^call$' "$log")" -eq 1 ]; then exit 1; fi
+      if [ "$(grep -c '^call$' "$log")" -eq 1 ]; then
+        if [ "$crash_on" = "call-with-helper" ]; then sleep 600 & fi
+        exit 1
+      fi
       printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"note-answered"}],"isError":false}}\n' "$id"
       ;;
   esac
@@ -137,6 +140,27 @@ fn a_write_call_lost_in_a_crash_is_reported_instead_of_repeated() {
         output.contains("notes.save_note may already have taken effect"),
         "the model is not warned: {output}"
     );
+}
+
+#[test]
+fn a_crash_is_noticed_while_a_helper_of_the_server_keeps_its_output_open() {
+    let fixture = TestFixture::new("mcp-crash-helper");
+    let (crashing, server) = run_against_crashing_server(
+        &fixture,
+        "call-with-helper",
+        vec![
+            note_call("write", "save_note"),
+            note_call("next", "read_note"),
+        ],
+    );
+    assert_eq!((crashing.logged("start"), crashing.logged("call")), (2, 2));
+    let lost = tool_output(&server, "write");
+    assert!(
+        lost.contains("notes.save_note may already have taken effect"),
+        "output: {lost}"
+    );
+    let next = tool_output(&server, "next");
+    assert!(next.contains("note-answered"), "output: {next}");
 }
 
 #[test]

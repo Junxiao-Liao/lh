@@ -32,6 +32,8 @@ use super::{
     types::McpServerConfig,
 };
 
+const PROCESS_CHECK_INTERVAL: Duration = Duration::from_secs(1);
+
 type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Json, McpError>>>>>;
 
 pub(super) struct StdioMcpTransport {
@@ -155,17 +157,42 @@ impl StdioMcpTransport {
         process_ended(&self.server_name, &self.end_reason, request_sent)
     }
 
-    fn disconnect(&self) -> Option<ProcessTree> {
+    fn has_running_process(&self) -> bool {
+        self.processes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_mut()
+            .is_some_and(|processes| !processes.leader_has_exited())
+    }
+
+    async fn stop_processes(&self) {
+        let processes = self.take_processes();
+        let _ = tokio::task::spawn_blocking(move || drop(processes)).await;
+    }
+
+    async fn outputs_stayed_open_after_the_process_ended(&self) {
+        while self.has_running_process() {
+            tokio::time::sleep(PROCESS_CHECK_INTERVAL).await;
+        }
+        tokio::time::sleep(PROCESS_CHECK_INTERVAL).await;
+        self.stop_processes().await;
+        tokio::time::sleep(PROCESS_CHECK_INTERVAL).await;
+    }
+
+    fn take_processes(&self) -> Option<ProcessTree> {
+        self.processes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+    }
+
+    fn disconnect(&self) {
         self.alive.store(false, Ordering::Release);
         *self
             .writer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         fail_all_pending(&self.pending, || self.process_ended(true));
-        self.processes
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take()
     }
 }
 
@@ -210,6 +237,10 @@ impl McpTransport for StdioMcpTransport {
             answer = rx => {
                 answer.unwrap_or_else(|_| Err(self.process_ended(true)))
             }
+            () = self.outputs_stayed_open_after_the_process_ended() => {
+                self.disconnect();
+                Err(self.process_ended(true))
+            }
             () = tokio::time::sleep(limit) => {
                 self.forget_request(id);
                 Err(McpError::Timeout {
@@ -233,7 +264,7 @@ impl McpTransport for StdioMcpTransport {
     }
 
     fn is_alive(&self) -> bool {
-        self.alive.load(Ordering::Acquire)
+        self.alive.load(Ordering::Acquire) && self.has_running_process()
     }
 
     fn tools_changed(&self) -> &AtomicBool {
@@ -241,14 +272,15 @@ impl McpTransport for StdioMcpTransport {
     }
 
     async fn close(&self) {
-        let processes = self.disconnect();
-        let _ = tokio::task::spawn_blocking(move || drop(processes)).await;
+        self.disconnect();
+        self.stop_processes().await;
     }
 }
 
 impl Drop for StdioMcpTransport {
     fn drop(&mut self) {
-        drop(self.disconnect());
+        self.disconnect();
+        drop(self.take_processes());
     }
 }
 

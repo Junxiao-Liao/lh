@@ -49,6 +49,10 @@ impl ProcessTree {
         Ok(status)
     }
 
+    pub(crate) fn leader_has_exited(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(Some(_)))
+    }
+
     pub(crate) fn terminate(&mut self) {
         if self.ended {
             return;
