@@ -11,7 +11,10 @@ use crate::{
     store::TimestampMs,
 };
 
-use super::{manager::McpToolSearch, types::McpToolDescriptor};
+use super::{
+    manager::McpToolSearch,
+    types::{McpToolDescriptor, ToolList},
+};
 
 const CATALOG_TTL_MS: i64 = 60 * 60 * 1000;
 const MAX_CACHE_FILES: usize = 64;
@@ -24,7 +27,8 @@ pub struct CachedServerCatalog {
     pub server: String,
     pub fetched_at_ms: i64,
     pub config_hash: String,
-    pub tools: Vec<McpToolDescriptor>,
+    #[serde(flatten)]
+    pub(super) list: ToolList,
 }
 
 impl CachedServerCatalog {
@@ -60,18 +64,12 @@ impl McpCatalogCache {
         Some(cached)
     }
 
-    pub fn save(
-        &self,
-        server: &str,
-        config_hash: &str,
-        tools: &[McpToolDescriptor],
-        now: TimestampMs,
-    ) {
+    pub(super) fn save(&self, server: &str, config_hash: &str, list: &ToolList, now: TimestampMs) {
         let entry = CachedServerCatalog {
             server: server.to_owned(),
             fetched_at_ms: now.0,
             config_hash: config_hash.to_owned(),
-            tools: tools.to_vec(),
+            list: list.clone(),
         };
         let Ok(bytes) = serde_json::to_vec(&entry) else {
             return;

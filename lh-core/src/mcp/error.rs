@@ -8,10 +8,10 @@ use super::strings::{
     APPROVAL_DENIED, CALL_OUTCOME_UNKNOWN, CONNECT_FAILED, CONNECTION_LOST, EGRESS_DENIED,
     INTERRUPTED, INVALID_FIELD, INVALID_JSON, INVALID_SERVER_NAME, INVALID_TRANSPORT, INVALID_URL,
     JSON_PARSE_ERROR, LUA_BUDGET, LUA_CALL_LIMIT, LUA_CANCELLED, LUA_INVALID_ARGS, LUA_MEMORY,
-    LUA_RUNTIME, MISSING_COMMAND, MISSING_RESULT, NO_SERVER_AVAILABLE, PAGINATION_LIMIT,
-    PROTOCOL_ERROR, RESPONSE_TOO_LARGE, SCHEMA_MISMATCH, SECRET_INVALID_ENV, SECRET_NOT_CONFIGURED,
-    SECRET_STORE, SECRET_UNCLOSED, SERVER_NOT_FOUND, SESSION_REJECTED, STILL_STARTING, TIMEOUT,
-    TOOL_NOT_FOUND, TRUST_REQUIRED, WAITING_TO_RETRY,
+    LUA_RUNTIME, MISSING_COMMAND, MISSING_RESULT, NO_SERVER_AVAILABLE, PROTOCOL_ERROR,
+    RESPONSE_TOO_LARGE, SCHEMA_MISMATCH, SECRET_INVALID_ENV, SECRET_NOT_CONFIGURED, SECRET_STORE,
+    SECRET_UNCLOSED, SERVER_NOT_FOUND, SESSION_REJECTED, STILL_STARTING, TIMEOUT, TOOL_NOT_FOUND,
+    TRUST_REQUIRED, WAITING_TO_RETRY,
 };
 use super::types::{UnavailableServer, list_unavailable_servers};
 
@@ -134,9 +134,6 @@ pub enum McpError {
     MissingResult {
         name: String,
     },
-    PaginationLimit {
-        name: String,
-    },
 }
 
 impl From<DatabaseError> for McpError {
@@ -157,7 +154,6 @@ impl McpError {
                 | Self::ResponseTooLarge { .. }
                 | Self::JsonParse { .. }
                 | Self::MissingResult { .. }
-                | Self::PaginationLimit { .. }
         )
     }
 
@@ -321,9 +317,6 @@ impl McpError {
             )
             .to_string(),
             Self::MissingResult { name } => t!(MISSING_RESULT, name = name.as_str()).to_string(),
-            Self::PaginationLimit { name } => {
-                t!(PAGINATION_LIMIT, name = name.as_str()).to_string()
-            }
             _ => String::new(),
         }
     }

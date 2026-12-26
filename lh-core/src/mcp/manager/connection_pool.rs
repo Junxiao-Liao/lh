@@ -1,18 +1,22 @@
 use std::{
     collections::HashMap,
-    sync::{Arc, Weak},
+    sync::{Arc, Weak, atomic::Ordering},
     time::{Duration, Instant},
 };
 
 use tokio::sync::Mutex;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
-use crate::mcp::{error::McpError, protocol::McpTransport, types::McpToolDescriptor};
+use crate::mcp::{
+    error::McpError,
+    protocol::McpTransport,
+    types::{McpToolDescriptor, ToolList},
+};
 
 #[derive(Clone)]
 pub(super) struct ConnectedServer {
     pub(super) transport: Arc<dyn McpTransport>,
-    pub(super) tools: Vec<McpToolDescriptor>,
+    pub(super) list: ToolList,
 }
 
 impl ConnectedServer {
@@ -21,7 +25,8 @@ impl ConnectedServer {
         server_name: &str,
         tool_name: &str,
     ) -> Result<&McpToolDescriptor, McpError> {
-        self.tools
+        self.list
+            .tools
             .iter()
             .find(|descriptor| descriptor.tool == tool_name)
             .ok_or_else(|| McpError::ToolNotFound {
@@ -118,21 +123,36 @@ impl ConnectionPool {
             .await
             .get(server_name)
             .filter(|connection| connection.config_hash == config_hash)
-            .map(|connection| connection.server.tools.clone())
+            .map(|connection| connection.server.list.tools.clone())
+    }
+
+    pub(super) async fn tools_changed(&self, server_name: &str, config_hash: &str) -> bool {
+        self.connections
+            .lock()
+            .await
+            .get(server_name)
+            .is_some_and(|connection| {
+                connection.is_current(config_hash)
+                    && connection
+                        .server
+                        .transport
+                        .tools_changed()
+                        .load(Ordering::Acquire)
+            })
     }
 
     pub(super) async fn replace_tools(
         &self,
         server_name: &str,
         listed_by: &ConnectedServer,
-        tools: &[McpToolDescriptor],
+        list: &ToolList,
     ) {
         let mut connections = self.connections.lock().await;
         if let Some(connection) = connections
             .get_mut(server_name)
             .filter(|connection| connection.is_same_as(listed_by))
         {
-            connection.server.tools = tools.to_vec();
+            connection.server.list = list.clone();
             connection.last_used = Instant::now();
         }
     }

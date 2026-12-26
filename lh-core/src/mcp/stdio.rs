@@ -22,7 +22,7 @@ use super::{
     error::McpError,
     protocol::{
         MAX_MESSAGE_BYTES, McpTransport, answer_for_server, answered_request,
-        cancelled_notification, extract_jsonrpc_result,
+        cancelled_notification, extract_jsonrpc_result, says_that_tools_changed,
     },
     server_stderr::ServerStderr,
     strings::{
@@ -39,6 +39,7 @@ pub(super) struct StdioMcpTransport {
     writer: Mutex<Option<mpsc::UnboundedSender<String>>>,
     pending: PendingMap,
     alive: Arc<AtomicBool>,
+    tools_changed: Arc<AtomicBool>,
     end_reason: Arc<OnceLock<String>>,
     processes: Mutex<Option<ProcessTree>>,
 }
@@ -100,6 +101,7 @@ impl StdioMcpTransport {
         let stderr = ServerStderr::read_from(processes.take_stderr(), config);
         let (writer_tx, writer_rx) = mpsc::unbounded_channel::<String>();
         let alive = Arc::new(AtomicBool::new(true));
+        let tools_changed = Arc::<AtomicBool>::default();
         let end_reason = Arc::new(OnceLock::new());
         let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
         spawn_writer(stdin, writer_rx, Arc::clone(&alive));
@@ -109,6 +111,7 @@ impl StdioMcpTransport {
                 writer: writer_tx.downgrade(),
                 pending: Arc::clone(&pending),
                 alive: Arc::clone(&alive),
+                tools_changed: Arc::clone(&tools_changed),
                 end_reason: Arc::clone(&end_reason),
                 stderr,
             },
@@ -120,6 +123,7 @@ impl StdioMcpTransport {
             writer: Mutex::new(Some(writer_tx)),
             pending,
             alive,
+            tools_changed,
             end_reason,
             processes: Mutex::new(Some(processes)),
         })
@@ -231,6 +235,10 @@ impl McpTransport for StdioMcpTransport {
         self.alive.load(Ordering::Acquire)
     }
 
+    fn tools_changed(&self) -> &AtomicBool {
+        &self.tools_changed
+    }
+
     async fn close(&self) {
         let processes = self.disconnect();
         let _ = tokio::task::spawn_blocking(move || drop(processes)).await;
@@ -266,6 +274,7 @@ struct ServerOutput {
     writer: mpsc::WeakUnboundedSender<String>,
     pending: PendingMap,
     alive: Arc<AtomicBool>,
+    tools_changed: Arc<AtomicBool>,
     end_reason: Arc<OnceLock<String>>,
     stderr: ServerStderr,
 }
@@ -298,6 +307,9 @@ impl ServerOutput {
             && let Some(writer) = self.writer.upgrade()
         {
             let _ = writer.send(answer.to_string());
+        }
+        if says_that_tools_changed(message) {
+            self.tools_changed.store(true, Ordering::Release);
         }
         let Some(id) = answered_request(message) else {
             return;

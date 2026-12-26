@@ -278,3 +278,90 @@ async fn a_server_that_is_starting_ends_with_the_turn_that_waits_for_it() {
     )
     .await;
 }
+
+#[test]
+fn a_tool_list_of_many_pages_is_read_and_one_without_an_end_is_named() {
+    let fixture = TestFixture::new("mcp-tool-pages");
+    let find = tool_call(
+        "find",
+        "mcp_search",
+        json!({ "query": "", "names": ["work_30"] }),
+    );
+    let server = MockLlmServer::start(vec![find, done()], "ALLOW");
+    fixture.configured_mcp(&server);
+    let paged = |after_page_30: &str| {
+        format!(
+            r#"
+            page=$(printf '%s' "$line" | sed -n 's/.*"cursor":"\([0-9]*\)".*/\1/p')
+            page=${{page:-1}}
+            next=$((page + 1))
+            if [ "$page" -eq 30 ]; then next={after_page_30}; fi
+            printf '{{"jsonrpc":"2.0","id":%s,"result":{{"tools":[{{"name":"work_%s"}}],"nextCursor":"%s"}}}}\n' "$id" "$page" "$next"
+            continue"#
+        )
+    };
+    for (name, after_page_30) in [("finite", ""), ("endless", "2")] {
+        let on_list = paged(after_page_30);
+        let options = ShellMcpServer {
+            on_list: &on_list,
+            ..ShellMcpServer::default()
+        };
+        fixture.add_shell_mcp_server(name, &[], &options);
+    }
+    fixture.run_exec(&["--json", "--allow-mutations", "use the server"]);
+
+    let found = tool_output(&server, "find");
+    assert_eq!(found.matches("\"tool\": \"work_30\"").count(), 2, "{found}");
+    assert!(
+        found.contains("- endless: its list of tools does not end; the first 30 were searched")
+            && !found.contains("- finite"),
+        "{found}"
+    );
+}
+
+#[test]
+fn tools_that_a_running_server_adds_are_found_and_can_be_called() {
+    let fixture = TestFixture::new("mcp-added-tools");
+    let search = |call_id: &str| tool_call(call_id, "mcp_search", json!({ "query": "work" }));
+    let call = |call_id: &str, tool: &str| {
+        let args = json!({ "server": "shell", "tool": tool, "arguments": {} });
+        tool_call(call_id, "mcp_call", args)
+    };
+    let server = MockLlmServer::start(
+        vec![
+            search("search-before"),
+            call("switch-on", "work"),
+            search("search-after"),
+            call("unannounced", "unannounced_work"),
+            call("missing", "missing_work"),
+            done(),
+        ],
+        "ALLOW",
+    );
+    fixture.configured_mcp(&server);
+    let shell = ShellMcpServer {
+        on_list: r#"
+            if grep -q '^called$' "$log"; then tools="$tools announced_work"; fi
+            if [ "$(grep -c '^listed$' "$log")" -gt 2 ]; then tools="$tools unannounced_work"; fi"#,
+        on_call: r#"
+            if [ "$(grep -c '^called$' "$log")" -eq 1 ]; then
+              printf '{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n'
+            fi
+            answer done"#,
+        ..ShellMcpServer::default()
+    };
+    let log = fixture.add_shell_mcp_server("shell", &[], &shell);
+    fixture.run_exec(&["--json", "--allow-mutations", "use the server"]);
+
+    assert!(!tool_output(&server, "search-before").contains("announced_work"));
+    let found = tool_output(&server, "search-after");
+    assert!(found.contains("\"announced_work\""), "{found}");
+    let called = tool_output(&server, "unannounced");
+    assert!(called.contains("done"), "{called}");
+    let missing = tool_output(&server, "missing");
+    assert!(
+        missing.contains("shell.missing_work was not found"),
+        "{missing}"
+    );
+    assert_eq!((log.count("started"), log.count("called")), (1, 2));
+}

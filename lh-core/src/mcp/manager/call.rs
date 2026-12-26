@@ -53,6 +53,12 @@ impl McpClientManager {
     ) -> Result<McpToolCallResult, McpError> {
         let server = self.enabled_server(server_name).await?;
         let connected = self.ensure_connection(&server, context).await?;
+        let connected = if connected.tool(&server.name, tool_name).is_ok() {
+            connected
+        } else {
+            self.list_tools_again(&server, connected, None, context)
+                .await?
+        };
         let descriptor = connected.tool(&server.name, tool_name)?;
         validate_tool_arguments(server_name, tool_name, &descriptor.input_schema, &arguments)?;
         require_call_approval(descriptor, &arguments, context).await?;

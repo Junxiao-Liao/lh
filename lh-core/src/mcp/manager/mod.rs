@@ -139,7 +139,7 @@ impl McpClientManager {
                 .connector
                 .catalog_cache
                 .load(&server.name, &hash)
-                .map(|cached| cached.tools),
+                .map(|cached| cached.list.tools),
         }
     }
 

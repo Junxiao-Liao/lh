@@ -19,7 +19,7 @@ use crate::{
         http::HttpMcpTransport,
         protocol::{McpTransport, initialize_session, list_all_tools},
         stdio::StdioMcpTransport,
-        types::{McpServerConfig, McpToolDescriptor, McpTransportKind},
+        types::{McpServerConfig, McpTransportKind, ToolList},
     },
     provider::CredentialStore,
     store::TimestampMs,
@@ -217,10 +217,10 @@ impl ServerConnector {
             }
         };
         match load_tools(server, transport.as_ref(), stop).await {
-            Ok(tools) => {
+            Ok(list) => {
                 self.catalog_cache
-                    .save(&server.name, &server.config_hash(), &tools, start.now);
-                Ok(ConnectedServer { transport, tools })
+                    .save(&server.name, &server.config_hash(), &list, start.now);
+                Ok(ConnectedServer { transport, list })
             }
             Err(error) => {
                 transport.close().await;
@@ -234,7 +234,7 @@ async fn load_tools(
     server: &McpServerConfig,
     transport: &dyn McpTransport,
     stop: &CancellationToken,
-) -> Result<Vec<McpToolDescriptor>, McpError> {
+) -> Result<ToolList, McpError> {
     let timeout = server.first_contact_limit();
     initialize_session(transport, timeout, stop).await?;
     list_all_tools(&server.name, transport, timeout, stop).await

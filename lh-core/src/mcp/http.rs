@@ -19,7 +19,7 @@ use super::{
     error::McpError,
     protocol::{
         MAX_MESSAGE_BYTES, McpTransport, answer_for_server, answered_request,
-        cancelled_notification, extract_jsonrpc_result,
+        cancelled_notification, extract_jsonrpc_result, says_that_tools_changed,
     },
     secrets::McpServerSecrets,
     strings::{ANSWER_ENDED_EARLY, HTTP_REDIRECT_BLOCKED, HTTP_STATUS},
@@ -52,6 +52,7 @@ pub(super) struct HttpMcpTransport {
     next_id: AtomicU64,
     has_been_accepted: AtomicBool,
     alive: AtomicBool,
+    tools_changed: AtomicBool,
 }
 
 impl HttpMcpTransport {
@@ -79,6 +80,7 @@ impl HttpMcpTransport {
             next_id: AtomicU64::new(1),
             has_been_accepted: AtomicBool::new(false),
             alive: AtomicBool::new(true),
+            tools_changed: AtomicBool::new(false),
         })
     }
 
@@ -331,6 +333,9 @@ impl HttpMcpTransport {
             if answered_request(&message) == Some(target_id) {
                 return Some(message);
             }
+            if says_that_tools_changed(&message) {
+                self.tools_changed.store(true, Ordering::Release);
+            }
             if let Some(answer) = answer_for_server(&message) {
                 let _ = self.post(&answer, Some(SHORT_REQUEST_TIME), cancel).await;
             }
@@ -387,6 +392,10 @@ impl McpTransport for HttpMcpTransport {
 
     fn is_alive(&self) -> bool {
         self.alive.load(Ordering::Acquire)
+    }
+
+    fn tools_changed(&self) -> &AtomicBool {
+        &self.tools_changed
     }
 
     async fn close(&self) {

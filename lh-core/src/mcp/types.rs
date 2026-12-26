@@ -203,6 +203,13 @@ impl McpToolDescriptor {
     }
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub(super) struct ToolList {
+    pub(super) tools: Vec<McpToolDescriptor>,
+    #[serde(default)]
+    pub(super) has_no_end: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServerSummary {
     pub name: String,

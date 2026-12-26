@@ -1,18 +1,18 @@
-use std::time::Duration;
+use std::{sync::atomic::AtomicBool, time::Duration};
 
 use serde_json::{Value as Json, json};
 use tokio_util::sync::CancellationToken;
 
 use super::{
     error::McpError,
-    types::{McpToolCallResult, McpToolDescriptor},
+    types::{McpToolCallResult, McpToolDescriptor, ToolList},
 };
 
 pub(super) const PROTOCOL_VERSION: &str = "2025-03-26";
 const INITIALIZE: &str = "initialize";
 const METHOD_NOT_FOUND: i64 = -32601;
 pub(super) const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
-const MAX_TOOL_LIST_PAGES: usize = 20;
+const MOST_CURSORS_FOLLOWED: usize = 1000;
 
 #[async_trait::async_trait]
 pub(super) trait McpTransport: Send + Sync {
@@ -27,6 +27,8 @@ pub(super) trait McpTransport: Send + Sync {
     async fn notify(&self, method: &str, params: Json) -> Result<(), McpError>;
 
     fn is_alive(&self) -> bool;
+
+    fn tools_changed(&self) -> &AtomicBool;
 
     async fn close(&self);
 }
@@ -58,60 +60,61 @@ pub(super) async fn list_all_tools(
     transport: &dyn McpTransport,
     timeout: Option<Duration>,
     cancel: &CancellationToken,
-) -> Result<Vec<McpToolDescriptor>, McpError> {
-    let mut tools = Vec::new();
-    let mut cursor: Option<String> = None;
-    for _ in 0..MAX_TOOL_LIST_PAGES {
-        let params = match &cursor {
-            Some(token) => json!({ "cursor": token }),
+) -> Result<ToolList, McpError> {
+    let mut list = ToolList::default();
+    let mut cursors: Vec<String> = Vec::new();
+    loop {
+        let params = match cursors.last() {
+            Some(cursor) => json!({ "cursor": cursor }),
             None => json!({}),
         };
-        let result = transport
+        let page = transport
             .request("tools/list", params, timeout, cancel)
             .await?;
-        let raw_tools = result
-            .get("tools")
-            .and_then(Json::as_array)
-            .map_or(&[][..], Vec::as_slice);
-        for item in raw_tools {
-            let Some(name) = item.get("name").and_then(Json::as_str) else {
-                continue;
-            };
-            let description = item
-                .get("description")
-                .and_then(Json::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let input_schema = item
-                .get("inputSchema")
-                .cloned()
-                .unwrap_or_else(|| json!({ "type": "object" }));
-            let read_only_hint = item
-                .get("annotations")
-                .and_then(|annotations| annotations.get("readOnlyHint"))
-                .and_then(Json::as_bool)
-                .unwrap_or(false);
-            tools.push(McpToolDescriptor::from_raw(
-                server_name,
-                name.to_owned(),
-                description,
-                input_schema,
-                read_only_hint,
-            ));
-        }
-        cursor = result
+        list.tools.extend(tools_of_page(server_name, &page));
+        let next = page
             .get("nextCursor")
             .and_then(Json::as_str)
-            .filter(|text| !text.is_empty())
+            .filter(|cursor| !cursor.is_empty())
             .map(str::to_owned);
-        if cursor.is_none() {
-            tools.sort_by(|left, right| left.tool.cmp(&right.tool));
-            return Ok(tools);
+        let Some(next) = next else { break };
+        if cursors.contains(&next) || cursors.len() == MOST_CURSORS_FOLLOWED {
+            list.has_no_end = true;
+            break;
         }
+        cursors.push(next);
     }
-    Err(McpError::PaginationLimit {
-        name: server_name.to_owned(),
+    list.tools.sort_by(|left, right| left.tool.cmp(&right.tool));
+    list.tools.dedup_by(|later, first| later.tool == first.tool);
+    Ok(list)
+}
+
+fn tools_of_page<'a>(
+    server_name: &'a str,
+    page: &'a Json,
+) -> impl Iterator<Item = McpToolDescriptor> + 'a {
+    let items = page.get("tools").and_then(Json::as_array);
+    items.into_iter().flatten().filter_map(move |item| {
+        let name = item.get("name").and_then(Json::as_str)?;
+        let description = item.get("description").and_then(Json::as_str);
+        let read_only_hint = item
+            .get("annotations")
+            .and_then(|annotations| annotations.get("readOnlyHint"))
+            .and_then(Json::as_bool);
+        Some(McpToolDescriptor::from_raw(
+            server_name,
+            name.to_owned(),
+            description.unwrap_or_default().to_owned(),
+            item.get("inputSchema")
+                .cloned()
+                .unwrap_or_else(|| json!({ "type": "object" })),
+            read_only_hint.unwrap_or(false),
+        ))
     })
+}
+
+pub(super) fn says_that_tools_changed(message: &Json) -> bool {
+    message.get("method").and_then(Json::as_str) == Some("notifications/tools/list_changed")
 }
 
 pub(super) async fn call_remote_tool(

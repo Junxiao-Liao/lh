@@ -1,4 +1,7 @@
-use std::time::{Duration, Instant};
+use std::{
+    sync::{Arc, atomic::Ordering},
+    time::{Duration, Instant},
+};
 
 use rust_i18n::t;
 
@@ -8,7 +11,7 @@ use crate::{
         error::McpError,
         protocol::list_all_tools,
         strings::{TRUST_DIRECTORY, TRUST_ENVIRONMENT, TRUST_SUMMARY},
-        types::{McpServerConfig, McpToolDescriptor, McpTransportKind},
+        types::{McpServerConfig, McpTransportKind},
     },
     tools::{Action, Decision, EgressAction, ExecutionLocation, program_command_line},
 };
@@ -165,32 +168,37 @@ impl McpClientManager {
         connected: ConnectedServer,
         patience: Option<Duration>,
         context: &McpCallContext<'_>,
-    ) -> Result<Vec<McpToolDescriptor>, McpError> {
-        let transport = connected.transport.as_ref();
+    ) -> Result<ConnectedServer, McpError> {
+        let transport = Arc::clone(&connected.transport);
         let timeout = patience.or_else(|| server.first_contact_limit());
-        match list_all_tools(&server.name, transport, timeout, context.cancel).await {
-            Ok(tools) => {
-                self.connector.catalog_cache.save(
+        transport.tools_changed().store(false, Ordering::Release);
+        let connector = &self.connector;
+        match list_all_tools(&server.name, transport.as_ref(), timeout, context.cancel).await {
+            Ok(list) => {
+                connector.catalog_cache.save(
                     &server.name,
                     &server.config_hash(),
-                    &tools,
+                    &list,
                     context.now,
                 );
-                self.connector
+                connector
                     .connections
-                    .replace_tools(&server.name, &connected, &tools)
+                    .replace_tools(&server.name, &connected, &list)
                     .await;
-                Ok(tools)
+                Ok(ConnectedServer { transport, list })
             }
             Err(McpError::ConnectionLost { .. } | McpError::SessionRejected { .. }) => {
-                self.connector
+                connector
                     .connections
                     .discard(&server.name, &connected)
                     .await;
-                drop(connected);
-                Ok(self.open_connection(server, patience, context).await?.tools)
+                drop((transport, connected));
+                self.open_connection(server, patience, context).await
             }
-            Err(error) => Err(error),
+            Err(error) => {
+                transport.tools_changed().store(true, Ordering::Release);
+                Err(error)
+            }
         }
     }
 }

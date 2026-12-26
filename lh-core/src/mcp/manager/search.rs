@@ -1,11 +1,13 @@
 use std::time::Duration;
 
 use futures_util::future::join_all;
+use rust_i18n::t;
 
 use crate::mcp::{
     catalog::search_catalog,
     error::McpError,
-    types::{McpSearchResults, McpServerConfig, McpToolDescriptor, UnavailableServer},
+    strings::TOOL_LIST_WITHOUT_END,
+    types::{McpSearchResults, McpServerConfig, ToolList, UnavailableServer},
 };
 
 use super::{McpCallContext, McpClientManager, McpToolSearch, connection_pool::ConnectedServer};
@@ -13,7 +15,7 @@ use super::{McpCallContext, McpClientManager, McpToolSearch, connection_pool::Co
 const PATIENCE_WITH_ONE_OF_ALL_SERVERS: Duration = Duration::from_secs(10);
 
 enum CatalogSource {
-    Known(Vec<McpToolDescriptor>),
+    Known(ToolList),
     OpenConnection(ConnectedServer),
     ApprovedConnection,
 }
@@ -47,9 +49,16 @@ impl McpClientManager {
         .await;
         let mut tools = Vec::new();
         let mut failures = Vec::new();
+        let mut endless = Vec::new();
         for (server, catalog) in servers.iter().zip(catalogs) {
             match uninterrupted(catalog)? {
-                Ok(found) => tools.extend(found),
+                Ok(list) => {
+                    endless.extend(list.has_no_end.then(|| UnavailableServer {
+                        server: server.name.clone(),
+                        reason: t!(TOOL_LIST_WITHOUT_END, count = list.tools.len()).to_string(),
+                    }));
+                    tools.extend(list.tools);
+                }
                 Err(error) => failures.push(SearchFailure {
                     server: server.name.clone(),
                     error,
@@ -63,7 +72,11 @@ impl McpClientManager {
         Ok(McpSearchResults {
             tools: matches.tools,
             more_matches: matches.more,
-            unavailable: failures.into_iter().map(unavailable_server).collect(),
+            unavailable: failures
+                .into_iter()
+                .map(unavailable_server)
+                .chain(endless)
+                .collect(),
         })
     }
 
@@ -88,20 +101,26 @@ impl McpClientManager {
         search: &McpToolSearch<'_>,
         context: &McpCallContext<'_>,
     ) -> Result<CatalogSource, McpError> {
-        if !search.refresh
+        let refresh = search.refresh
+            || self
+                .connector
+                .connections
+                .tools_changed(&server.name, &server.config_hash())
+                .await;
+        if !refresh
             && let Some(cached) = self
                 .connector
                 .catalog_cache
                 .load(&server.name, &server.config_hash())
                 .filter(|cached| cached.is_recent(context.now))
         {
-            return Ok(CatalogSource::Known(cached.tools));
+            return Ok(CatalogSource::Known(cached.list));
         }
         if let Some(connected) = self.reuse_connection(server, context).await? {
-            return Ok(if search.refresh {
+            return Ok(if refresh {
                 CatalogSource::OpenConnection(connected)
             } else {
-                CatalogSource::Known(connected.tools)
+                CatalogSource::Known(connected.list)
             });
         }
         if search.server_filter.is_some() {
@@ -122,15 +141,15 @@ impl McpClientManager {
         source: Result<CatalogSource, McpError>,
         patience: Option<Duration>,
         context: &McpCallContext<'_>,
-    ) -> Result<Vec<McpToolDescriptor>, McpError> {
+    ) -> Result<ToolList, McpError> {
         match source? {
-            CatalogSource::Known(tools) => Ok(tools),
-            CatalogSource::OpenConnection(connected) => {
-                self.list_tools_again(server, connected, patience, context)
-                    .await
-            }
+            CatalogSource::Known(list) => Ok(list),
+            CatalogSource::OpenConnection(connected) => Ok(self
+                .list_tools_again(server, connected, patience, context)
+                .await?
+                .list),
             CatalogSource::ApprovedConnection => {
-                Ok(self.open_connection(server, patience, context).await?.tools)
+                Ok(self.open_connection(server, patience, context).await?.list)
             }
         }
     }
