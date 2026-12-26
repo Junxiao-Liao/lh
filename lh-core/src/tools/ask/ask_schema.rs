@@ -1,7 +1,5 @@
 use serde_json::json;
 
-pub(super) const MAX_QUESTIONS: usize = 4;
-
 pub(super) fn description() -> &'static str {
     crate::prompts::ask_tool_definition().description()
 }
@@ -14,7 +12,6 @@ pub(super) fn input_schema() -> serde_json::Value {
             "questions": {
                 "type": "array",
                 "minItems": 1,
-                "maxItems": MAX_QUESTIONS,
                 "description": definition.param("questions"),
                 "items": {
                     "type": "object",

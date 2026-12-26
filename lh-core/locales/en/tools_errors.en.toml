@@ -207,7 +207,7 @@
 "tools.ask.unknown_key" = "unknown argument key %{key}"
 "tools.ask.question_string" = "question must be a non-empty string"
 "tools.ask.header_string" = "header must be a non-empty string"
-"tools.ask.questions_array" = "questions must be a non-empty array of 1 to 4 question objects"
+"tools.ask.questions_array" = "questions must be a non-empty array of question objects"
 "tools.ask.duplicate_question" = "question texts must be unique"
 "tools.ask.duplicate_option" = "option labels must be unique within a question"
 "tools.ask.options_array" = "options must be a non-empty array when provided"

@@ -5,7 +5,7 @@ recommended choice first marked '(Recommended)'.
 """
 
 [params]
-questions = "One to four independent questions."
+questions = "Independent questions, asked together; few are best."
 "questions.question" = "One standalone question the user can answer without reading the other items."
 "questions.header" = "Optional short label for the question tab."
 "questions.options" = "Optional choices; omit for free text."

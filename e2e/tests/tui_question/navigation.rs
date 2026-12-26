@@ -292,3 +292,57 @@ fn tui_ask_text_question_can_be_left_with_tab_and_keeps_the_text() {
     assert!(tools[0].1.contains("Q: Which color?\nA: Blue"));
     assert!(tools[0].1.contains("Q: Which name?\nA: sky"));
 }
+
+#[test]
+fn many_questions_at_once_can_all_be_reached_and_answered() {
+    let fixture = TestFixture::new("question-many");
+    let topics = [
+        "Language",
+        "Database",
+        "Framework",
+        "Hosting",
+        "License",
+        "Name",
+    ];
+    let questions = topics
+        .iter()
+        .map(|topic| {
+            json!({
+                "header": topic,
+                "question": format!("Which {topic}?"),
+                "options": [{ "label": format!("{topic} A") }, { "label": format!("{topic} B") }],
+                "allow_freeform": false
+            })
+        })
+        .collect::<Vec<_>>();
+    let server = MockLlmServer::start_texts(vec![
+        MockTurnReply::ToolCall {
+            call_id: "ask_many".to_owned(),
+            name: "ask".to_owned(),
+            args: json!({ "questions": questions }),
+        },
+        MockTurnReply::Text {
+            text: "Everything is clear.".to_owned(),
+            delay_ms: 0,
+        },
+    ]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = spawn_with_prompt(&fixture, "Set it up", 60, 20);
+    for topic in topics {
+        let screen = wait_for(&mut pty, &format!("Which {topic}?"));
+        assert!(screen.contains(&format!("□ {topic}")), "{screen}");
+        wait_for(&mut pty, "enter confirm");
+        pty.write("\r").unwrap();
+    }
+    wait_for(&mut pty, "▶ [1] Submit");
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "Everything is clear.");
+    let requests = server.recorded_json_requests();
+    let answers = &tool_messages(&requests[1])[0].1;
+    for topic in topics {
+        assert!(
+            answers.contains(&format!("Q: Which {topic}?\nA: {topic} A")),
+            "{answers}"
+        );
+    }
+}

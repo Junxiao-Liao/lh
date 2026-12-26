@@ -7,7 +7,6 @@ use super::super::strings::{
     ASK_DUPLICATE_QUESTION, ASK_EMPTY_SELECTION, ASK_HEADER_STRING, ASK_MULTIPLE_REQUIRES_OPTIONS,
     ASK_OPTION_ITEM, ASK_OPTIONS_ARRAY, ASK_QUESTION_STRING, ASK_QUESTIONS_ARRAY, ASK_UNKNOWN_KEY,
 };
-use super::ask_schema::MAX_QUESTIONS;
 use super::asker::{QuestionItem, QuestionOption};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,7 +44,7 @@ pub(super) fn parse_arguments(raw: &str) -> Result<AskArguments, AskArgumentErro
     let items = object
         .get("questions")
         .and_then(serde_json::Value::as_array)
-        .filter(|items| !items.is_empty() && items.len() <= MAX_QUESTIONS)
+        .filter(|items| !items.is_empty())
         .ok_or_else(|| AskArgumentError {
             message: t!(ASK_QUESTIONS_ARRAY).to_string(),
         })?;
