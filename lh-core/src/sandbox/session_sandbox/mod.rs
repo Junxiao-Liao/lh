@@ -1,12 +1,12 @@
 mod boot;
 mod directory_masks;
+mod guests;
 
 use std::{
     path::PathBuf,
     sync::{Arc, RwLock},
 };
 
-use microsandbox::Sandbox;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
@@ -20,21 +20,17 @@ use crate::{
         settings::{AccessRange, GuestConfig, GuestDirectories, SandboxSettings, guest_config},
     },
     session_debug_log::{DebugEventKind, SessionDebugLog},
-    store::LockFile,
     tools::tasks::current_timestamp,
 };
 
-use self::boot::start_guest;
 pub(in crate::sandbox) use self::boot::{
     create_with_cancellation, is_pid_tagged_sandbox_name, lock_sandbox, remove_sandbox_lock_file,
 };
-
-struct GuestState {
-    sandbox: Sandbox,
-    base: GuestConfig,
-    full: GuestConfig,
-    _lock: LockFile,
-}
+pub(in crate::sandbox) use self::guests::Guest;
+use self::{
+    boot::{sandbox_name, start_guest},
+    guests::{Guests, RunningGuest},
+};
 
 pub(crate) struct SessionSandbox {
     workspace_root: PathBuf,
@@ -44,7 +40,7 @@ pub(crate) struct SessionSandbox {
     identity: GuestIdentity,
     configuration: SharedConfiguration,
     grants: Arc<dyn AccessGrants>,
-    state: Mutex<Option<GuestState>>,
+    guests: Mutex<Guests>,
     once_hosts: Mutex<Vec<String>>,
     last_range: RwLock<Option<AccessRange>>,
     turn_settings: Mutex<Option<SandboxSettings>>,
@@ -75,7 +71,7 @@ impl SessionSandbox {
             identity,
             configuration,
             grants,
-            state: Mutex::new(None),
+            guests: Mutex::new(Guests::default()),
             once_hosts: Mutex::new(Vec::new()),
             last_range: RwLock::new(None),
             turn_settings: Mutex::new(None),
@@ -114,11 +110,11 @@ impl SessionSandbox {
         &self.identity.user
     }
 
-    pub(crate) async fn guest(
+    pub(in crate::sandbox) async fn guest(
         &self,
         cancel: &CancellationToken,
         on_progress: &(dyn Fn(&str) + Send + Sync),
-    ) -> Result<Sandbox, SandboxError> {
+    ) -> Result<Guest, SandboxError> {
         if cancel.is_cancelled() {
             return Err(SandboxError::Interrupted);
         }
@@ -127,38 +123,39 @@ impl SessionSandbox {
                 workspace: self.workspace_root.clone(),
             });
         }
-        let mut state = tokio::select! {
+        let mut guests = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err(SandboxError::Interrupted),
-            guard = self.state.lock() => guard,
+            guard = self.guests.lock() => guard,
         };
         let mut once_hosts = self.once_hosts.lock().await;
         let (settings, base, full) = self.build_configs(&once_hosts).await;
 
-        let recreate = state
-            .as_ref()
-            .is_none_or(|current| current.base != base || current.full != full);
-        if !recreate && let Some(current) = state.as_ref() {
-            return Ok(current.sandbox.clone());
+        if let Some(current) = guests.current.as_ref()
+            && current.base == base
+            && current.full == full
+        {
+            return Ok(current.for_a_command(None));
         }
-        let base_changed = state.as_ref().is_some_and(|current| current.base != base);
+        let base_changed = guests
+            .current
+            .as_ref()
+            .is_some_and(|current| current.base != base);
         let config = if base_changed {
             once_hosts.clear();
             base.clone()
         } else {
             full.clone()
         };
-        let recreating = state.is_some();
-        if let Some(old) = state.take() {
-            self.record_lifecycle("recreating", Some(&config), Some(config.image.clone()));
-            let _ = Box::pin(old.sandbox.destroy()).await;
-        }
-        if !recreating {
-            self.record_lifecycle("starting", Some(&config), Some(config.image.clone()));
-        }
+        let phase = match guests.current {
+            Some(_) => "recreating",
+            None => "starting",
+        };
+        self.record_lifecycle(phase, Some(&config), Some(config.image.clone()));
+        Box::pin(self.destroy(guests.replace_current(&base), "stopped")).await;
         let (sandbox, instance_lock) = match Box::pin(start_guest(
             &self.cache_dir,
-            &self.session_id,
+            &sandbox_name(&self.session_id, guests.number_of_the_next()),
             &config,
             &settings,
             cancel,
@@ -185,20 +182,15 @@ impl SessionSandbox {
                 return Err(error);
             }
         };
-        let applied_full = if base_changed {
-            base.clone()
-        } else {
-            full.clone()
-        };
-        *state = Some(GuestState {
-            sandbox: sandbox.clone(),
-            base,
-            full: applied_full,
-            _lock: instance_lock,
-        });
         self.set_range(&config);
         self.record_lifecycle("started", Some(&config), Some(config.image.clone()));
-        Ok(sandbox)
+        Ok(guests.start_with(RunningGuest {
+            sandbox,
+            base,
+            full: config,
+            commands: Arc::default(),
+            _lock: instance_lock,
+        }))
     }
 
     fn directories<'a>(&'a self, granted_paths: &'a [PathBuf]) -> GuestDirectories<'a> {
@@ -256,21 +248,28 @@ impl SessionSandbox {
         }
     }
 
-    pub(crate) async fn invalidate(&self) {
-        let mut state = self.state.lock().await;
-        if let Some(current) = state.take() {
-            let _ = Box::pin(current.sandbox.destroy()).await;
-            self.record_lifecycle("invalidated", None, None);
-        }
+    pub(in crate::sandbox) async fn end_command(&self, guest: Guest) {
+        drop(guest);
+        let mut guests = self.guests.lock().await;
+        Box::pin(self.destroy(guests.remove_unused(), "stopped")).await;
+    }
+
+    pub(in crate::sandbox) async fn invalidate(&self, guest: &Guest) {
+        let mut guests = self.guests.lock().await;
+        Box::pin(self.destroy(guests.remove(guest), "invalidated")).await;
     }
 
     pub(crate) async fn stop(&self) {
-        let mut state = self.state.lock().await;
-        if let Some(current) = state.take() {
-            let _ = Box::pin(current.sandbox.destroy()).await;
-            self.record_lifecycle("stopped", None, None);
-        }
+        let mut guests = self.guests.lock().await;
+        Box::pin(self.destroy(guests.remove_all(), "stopped")).await;
         self.once_hosts.lock().await.clear();
+    }
+
+    async fn destroy(&self, guests: Vec<RunningGuest>, phase: &str) {
+        for guest in guests {
+            Box::pin(guest.destroy()).await;
+            self.record_lifecycle(phase, None, None);
+        }
     }
 
     pub(crate) fn cached_range(&self) -> Option<AccessRange> {
@@ -307,13 +306,12 @@ impl SessionSandbox {
 
 impl Drop for SessionSandbox {
     fn drop(&mut self) {
-        if let Ok(mut state) = self.state.try_lock()
-            && let Some(current) = state.take()
-            && let Ok(handle) = tokio::runtime::Handle::try_current()
-        {
+        let guests = self.guests.get_mut().remove_all();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
-                let _ = Box::pin(current.sandbox.destroy()).await;
-                drop(current._lock);
+                for guest in guests {
+                    Box::pin(guest.destroy()).await;
+                }
             });
         }
     }

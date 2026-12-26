@@ -146,3 +146,39 @@ async fn pruning_caches_keeps_the_runtime_of_a_running_guest() {
     assert!(!report.contains("sandbox kept"), "{report}");
     assert!(report.contains("caches "), "{report}");
 }
+
+#[tokio::test]
+async fn a_new_host_leaves_running_commands_in_the_previous_guest() {
+    let fixture = home_directory_workspace("c");
+    fixture.suppress_official_extensions();
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "ticks".to_owned(),
+                name: "bash".to_owned(),
+                args: json!({
+                    "command": "for tick in $(seq 300); do echo $tick >> ticks.txt; sleep 0.2; done",
+                    "disposition": "background",
+                    "description": "ticks",
+                }),
+            },
+            bash(
+                "new-host",
+                "echo https://example.com; before=$(wc -l < ticks.txt); sleep 3; \
+                 [ $(wc -l < ticks.txt) -gt $before ] && echo still-ticking",
+            ),
+            done(),
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+    use_small_image(&fixture).await;
+
+    fixture.run_exec(&["--json", "--allow-mutations", "allow one more host"]);
+
+    let seen = tool_output(&server, "new-host");
+    assert!(seen.contains("[New sandbox:"), "{seen}");
+    assert!(seen.contains("go on in the previous one"), "{seen}");
+    assert!(seen.contains("still-ticking"), "{seen}");
+}

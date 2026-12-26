@@ -48,14 +48,13 @@ pub(in crate::sandbox) fn is_pid_tagged_sandbox_name(name: &str) -> bool {
 
 pub(super) async fn start_guest(
     cache_dir: &std::path::Path,
-    session_id: &str,
+    name: &str,
     config: &GuestConfig,
     settings: &SandboxSettings,
     cancel: &CancellationToken,
     on_progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<(Sandbox, LockFile), SandboxError> {
-    let name = sandbox_name(session_id);
-    let instance_lock = lock_sandbox(cache_dir, &name).ok_or_else(|| SandboxError::BootFailed {
+    let instance_lock = lock_sandbox(cache_dir, name).ok_or_else(|| SandboxError::BootFailed {
         detail: format!("sandbox lock busy for {name}"),
     })?;
     Box::pin(runtime::ensure_backend(cache_dir, cancel, &|progress| {
@@ -63,7 +62,7 @@ pub(super) async fn start_guest(
     }))
     .await?;
     directory_masks::create_host_directories(&config.mounts.masks)?;
-    let sandbox = Box::pin(build_sandbox(&name, config, cancel, &|progress| {
+    let sandbox = Box::pin(build_sandbox(name, config, cancel, &|progress| {
         on_progress(&progress.message);
     }))
     .await?;
@@ -79,10 +78,10 @@ pub(super) async fn start_guest(
     Ok((sandbox, instance_lock))
 }
 
-fn sandbox_name(session_id: &str) -> String {
+pub(super) fn sandbox_name(session_id: &str, number: u32) -> String {
     let pid = std::process::id();
     let mut name = format!(
-        "lh-{pid}-{}",
+        "lh-{pid}-{number}-{}",
         session_id.to_ascii_lowercase().replace('_', "-")
     );
     name.retain(|c| c.is_ascii_alphanumeric() || c == '-');

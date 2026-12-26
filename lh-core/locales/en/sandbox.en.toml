@@ -8,6 +8,8 @@
 "sandbox.workspace_inside_state" = "the sandbox cannot start in %{workspace} because that directory belongs to lh's own data, which sandboxed commands must not see; start lh in another directory"
 "sandbox.state_not_hidden" = "the sandbox was not started because lh's own data inside the workspace could not be hidden from sandboxed commands: %{detail}"
 "sandbox.mask_missing" = "the directory is still visible in the guest"
+"sandbox.new_guest" = "[New sandbox: /tmp, installed packages and processes of the previous one are gone]"
+"sandbox.new_guest_beside_old" = "[New sandbox: /tmp, installed packages and running commands of the previous one are not in it; those commands go on in the previous one until they end]"
 "sandbox.progress_retrying_image_pull" = "retrying sandbox image pull (%{attempt}/%{total})..."
 "sandbox.image_pull_failed" = "sandbox image pull failed"
 "sandbox.progress_pulling_image" = "pulling sandbox image %{reference}..."

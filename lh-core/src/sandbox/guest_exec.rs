@@ -1,4 +1,5 @@
 use std::{
+    path::Path,
     sync::{Arc, Mutex, atomic::Ordering},
     time::{Duration, Instant},
 };
@@ -16,7 +17,7 @@ use super::{
     egress_hosts,
     error::SandboxError,
     exec_mapping::{self, KillReason},
-    session_sandbox::SessionSandbox,
+    session_sandbox::{Guest, SessionSandbox},
 };
 
 const POLL: Duration = Duration::from_millis(25);
@@ -129,7 +130,7 @@ impl BashExecutor for GuestBashExecutor {
                     spool_failed: false,
                 });
             }
-            handle = guest.exec_stream_with("bash", move |exec| {
+            handle = guest.sandbox.exec_stream_with("bash", move |exec| {
                 exec.args(["-c", command.as_str()])
                     .cwd(workspace)
                     .user(user)
@@ -139,7 +140,7 @@ impl BashExecutor for GuestBashExecutor {
         let mut handle = match handle {
             Ok(handle) => handle,
             Err(error) => {
-                Box::pin(self.sandbox.invalidate()).await;
+                Box::pin(self.sandbox.invalidate(&guest)).await;
                 return CommandStart::Failed(RawRun {
                     tail: OutputTail::new(limits),
                     exit: RawExit::SpawnFailed {
@@ -150,11 +151,13 @@ impl BashExecutor for GuestBashExecutor {
                 });
             }
         };
-        let control = handle.control();
         let capture = Arc::new(Mutex::new(match request.spool.take() {
             Some(spool) => OutputCapture::with_spool(limits, spool),
             None => OutputCapture::new(limits),
         }));
+        if let Some(notice) = &guest.notice {
+            append_line(&capture, notice, &request.spool_path);
+        }
         let task_control = TaskControl::new(Arc::clone(&capture), request.spool_path.clone());
         let terminate = task_control.terminate_flag();
         let sandbox = Arc::clone(&self.sandbox);
@@ -162,14 +165,15 @@ impl BashExecutor for GuestBashExecutor {
         tokio::spawn(async move {
             let run = Box::pin(wait_guest(
                 &mut handle,
-                control,
                 capture,
                 &request,
                 terminate,
-                sandbox,
+                &sandbox,
+                &guest,
             ))
             .await;
             let _ = tx.send(run);
+            Box::pin(sandbox.end_command(guest)).await;
         });
         CommandStart::Running {
             control: task_control,
@@ -180,12 +184,13 @@ impl BashExecutor for GuestBashExecutor {
 
 async fn wait_guest(
     handle: &mut microsandbox::ExecHandle,
-    control: microsandbox::ExecControl,
     capture: Arc<Mutex<OutputCapture>>,
     request: &OwnedBashRequest,
     terminate: Arc<std::sync::atomic::AtomicBool>,
-    sandbox: Arc<SessionSandbox>,
+    sandbox: &SessionSandbox,
+    guest: &Guest,
 ) -> RawRun {
+    let control = handle.control();
     let mut exit_code: Option<i32> = None;
     let mut killed: Option<KillReason> = None;
     let mut started = false;
@@ -245,7 +250,7 @@ async fn wait_guest(
         }
     }
     if vm_died {
-        Box::pin(sandbox.invalidate()).await;
+        Box::pin(sandbox.invalidate(guest)).await;
     }
     let (tail, spool, spool_failed) = finish_capture(&capture, request.limits);
     RawRun {
@@ -254,6 +259,15 @@ async fn wait_guest(
         spool,
         spool_failed,
     }
+}
+
+fn append_line(capture: &Mutex<OutputCapture>, line: &str, spool_path: &Path) {
+    let mut capture = capture
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let after_a_line = matches!(capture.snapshot().window.last(), None | Some(b'\n'));
+    let line_break = if after_a_line { "" } else { "\n" };
+    capture.append(format!("{line_break}{line}\n").as_bytes(), spool_path);
 }
 
 fn finish_capture(

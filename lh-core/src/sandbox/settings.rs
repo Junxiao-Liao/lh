@@ -71,6 +71,19 @@ pub struct GuestConfig {
     pub open_network: bool,
 }
 
+impl GuestConfig {
+    pub(super) fn allows_everything_of(&self, other: &Self) -> bool {
+        let same_network = self.open_network
+            || (!other.open_network && other.egress.iter().all(|host| self.egress.contains(host)));
+        let same_directories = other
+            .mounts
+            .binds
+            .iter()
+            .all(|bind| self.mounts.binds.contains(bind));
+        same_network && same_directories
+    }
+}
+
 pub(super) struct GuestDirectories<'a> {
     pub workspace_root: &'a Path,
     pub granted_paths: &'a [PathBuf],

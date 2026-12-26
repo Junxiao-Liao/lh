@@ -9,6 +9,8 @@ pub(super) const INTERRUPTED: &str = "sandbox.interrupted";
 pub(super) const WORKSPACE_INSIDE_STATE: &str = "sandbox.workspace_inside_state";
 pub(super) const STATE_NOT_HIDDEN: &str = "sandbox.state_not_hidden";
 pub(super) const MASK_MISSING: &str = "sandbox.mask_missing";
+pub(super) const NEW_GUEST: &str = "sandbox.new_guest";
+pub(super) const NEW_GUEST_BESIDE_OLD: &str = "sandbox.new_guest_beside_old";
 
 pub(crate) const PROGRESS_RETRYING_IMAGE_PULL: &str = "sandbox.progress_retrying_image_pull";
 pub(crate) const IMAGE_PULL_FAILED: &str = "sandbox.image_pull_failed";
