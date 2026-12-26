@@ -260,7 +260,7 @@ fn an_ended_pause_is_not_shown_for_the_work_after_it() {
     pty.write("/subtask explore look around\r").unwrap();
     let working = wait_for_screen(
         &mut pty,
-        |screen| status_line(screen).contains("esc stop"),
+        |screen| screen.contains("running · esc stop"),
         "the work of the subagent",
     );
     work_was_seen.store(true, Ordering::SeqCst);
