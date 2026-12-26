@@ -1,6 +1,7 @@
 mod catalog;
 mod error;
 mod http;
+mod import;
 mod manager;
 mod orm;
 mod protocol;
@@ -16,9 +17,10 @@ mod types;
 pub(crate) use catalog::COMPACT_TOOL_THRESHOLD;
 pub use catalog::{CachedServerCatalog, McpCatalogCache};
 pub use error::McpError;
+pub use import::{McpServerImport, RenamedServer, parse_mcp_json_servers};
 pub use manager::{McpCallContext, McpClientManager};
 pub use secrets::{McpServerSecrets, SecretsOfRemovedServer};
-pub use store::{McpServerStore, parse_mcp_json_servers};
+pub use store::McpServerStore;
 pub(crate) use tools::{
     McpToolSetup, configured_idle_timeout, configured_max_sub_calls, default_trust_decider,
     mcp_tools,

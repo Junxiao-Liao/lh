@@ -76,6 +76,7 @@ impl McpClientManager {
                 .into_iter()
                 .map(unavailable_server)
                 .chain(endless)
+                .chain(self.unreadable_servers(search).await?)
                 .collect(),
         })
     }
@@ -87,12 +88,17 @@ impl McpClientManager {
         let enabled = self.servers.list_enabled().await?;
         Ok(enabled
             .into_iter()
-            .filter(|server| {
-                search
-                    .server_filter
-                    .is_none_or(|filter| server.name.eq_ignore_ascii_case(filter))
-            })
+            .filter(|server| search.is_for(&server.name))
             .collect())
+    }
+
+    async fn unreadable_servers(
+        &self,
+        search: &McpToolSearch<'_>,
+    ) -> Result<Vec<UnavailableServer>, McpError> {
+        let mut unreadable = self.servers.list_unreadable().await?;
+        unreadable.retain(|server| search.is_for(&server.server));
+        Ok(unreadable)
     }
 
     async fn catalog_source(

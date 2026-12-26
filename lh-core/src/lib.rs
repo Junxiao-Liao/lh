@@ -89,10 +89,10 @@ pub mod api {
     pub mod mcp {
         pub use crate::mcp::{
             CachedServerCatalog, INHERITED_IDLE_TIMEOUT_SECS, McpCallContext, McpCatalogCache,
-            McpClientManager, McpError, McpServerConfig, McpServerSecrets, McpServerStore,
-            McpServerSummary, McpToolCallResult, McpToolDescriptor, McpTransportKind,
-            SecretsOfRemovedServer, UnavailableServer, parse_mcp_json_servers,
-            validate_server_name,
+            McpClientManager, McpError, McpServerConfig, McpServerImport, McpServerSecrets,
+            McpServerStore, McpServerSummary, McpToolCallResult, McpToolDescriptor,
+            McpTransportKind, RenamedServer, SecretsOfRemovedServer, UnavailableServer,
+            parse_mcp_json_servers, validate_server_name,
         };
     }
 

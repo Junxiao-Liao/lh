@@ -17,6 +17,8 @@ mod mcp_connections;
 #[cfg(unix)]
 #[path = "extensions/mcp_crash.rs"]
 mod mcp_crash;
+#[path = "extensions/mcp_import.rs"]
+mod mcp_import;
 #[path = "extensions/mcp_lazy.rs"]
 mod mcp_lazy;
 #[path = "extensions/mcp_lua_codemode.rs"]

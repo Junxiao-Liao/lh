@@ -11,6 +11,7 @@ use super::error::McpError;
 
 pub const INHERITED_IDLE_TIMEOUT_SECS: u64 = 0;
 pub(super) const DEFAULT_MAX_SUB_CALLS: usize = 1000;
+pub(super) const LONGEST_SERVER_NAME: usize = 64;
 const HTTP_FIRST_CONTACT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,7 +32,7 @@ impl McpTransportKind {
     pub fn parse(text: &str) -> Option<Self> {
         match text.trim().to_ascii_lowercase().as_str() {
             "stdio" => Some(Self::Stdio),
-            "http" | "sse" | "streamable-http" => Some(Self::Http),
+            "http" | "sse" | "streamable-http" | "streamablehttp" => Some(Self::Http),
             _ => None,
         }
     }
@@ -57,6 +58,10 @@ pub struct McpServerConfig {
 impl McpServerConfig {
     pub fn validate(&self) -> Result<(), McpError> {
         validate_server_name(&self.name)?;
+        self.validate_target()
+    }
+
+    pub(super) fn validate_target(&self) -> Result<(), McpError> {
         match self.transport {
             McpTransportKind::Stdio => {
                 if self
@@ -255,7 +260,7 @@ pub struct McpToolCallResult {
 
 pub fn validate_server_name(name: &str) -> Result<(), McpError> {
     let valid = !name.is_empty()
-        && name.len() <= 64
+        && name.len() <= LONGEST_SERVER_NAME
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))

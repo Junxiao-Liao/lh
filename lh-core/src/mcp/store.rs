@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use rust_i18n::t;
-use serde_json::Value as Json;
 
 use crate::{
     configuration::WriteScope,
@@ -11,11 +10,8 @@ use crate::{
 use super::{
     error::McpError,
     orm::McpServerRow,
-    strings::{
-        FIELD_ITEMS_NOT_TEXT, FIELD_NOT_LIST, FIELD_NOT_TEXT, FIELD_NOT_TEXT_MAP,
-        SERVER_NOT_OBJECT, SERVERS_NOT_OBJECT, STORE_DELETE, STORE_READ, STORE_WRITE,
-    },
-    types::{INHERITED_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, validate_server_name},
+    strings::{STORE_DELETE, STORE_READ, STORE_WRITE},
+    types::{INHERITED_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, UnavailableServer},
 };
 
 #[derive(Clone)]
@@ -46,6 +42,23 @@ impl McpServerStore {
             .await?
             .into_iter()
             .filter(|server| server.enabled)
+            .collect())
+    }
+
+    pub async fn list_unreadable(&self) -> Result<Vec<UnavailableServer>, McpError> {
+        let global = read_rows(&self.user).await?;
+        let project = read_rows(&self.project).await?;
+        Ok(global
+            .into_iter()
+            .chain(project)
+            .filter_map(|row| {
+                let server = row.name.clone();
+                let error = row_to_config(row, WriteScope::Global).err()?;
+                Some(UnavailableServer {
+                    server,
+                    reason: error.to_string(),
+                })
+            })
             .collect())
     }
 
@@ -248,24 +261,25 @@ async fn read_all(
     database: &LazyDatabase,
     scope: WriteScope,
 ) -> Result<Vec<McpServerConfig>, McpError> {
+    let rows = read_rows(database).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| row_to_config(row, scope).ok())
+        .collect())
+}
+
+async fn read_rows(database: &LazyDatabase) -> Result<Vec<McpServerRow>, McpError> {
     let Some(mut db) = database.existing().await? else {
         return Ok(Vec::new());
     };
-    let rows = McpServerRow::all()
+    McpServerRow::all()
         .order_by(McpServerRow::fields().name().asc())
         .exec(&mut *db)
         .await
         .map_err(failure::<McpError>(
             database.path(),
             t!(STORE_READ).to_string(),
-        ))?;
-    let mut configs = Vec::with_capacity(rows.len());
-    for row in rows {
-        if let Ok(config) = row_to_config(row, scope) {
-            configs.push(config);
-        }
-    }
-    Ok(configs)
+        ))
 }
 
 fn row_to_config(row: McpServerRow, scope: WriteScope) -> Result<McpServerConfig, McpError> {
@@ -317,135 +331,4 @@ fn row_to_config(row: McpServerRow, scope: WriteScope) -> Result<McpServerConfig
         scope,
         updated_at_ms: row.updated_at_ms,
     })
-}
-
-pub fn parse_mcp_json_servers(
-    text: &str,
-    scope: WriteScope,
-    now: TimestampMs,
-) -> Result<Vec<McpServerConfig>, McpError> {
-    let root: Json = serde_json::from_str(text).map_err(|error| McpError::InvalidJson {
-        detail: error.to_string(),
-    })?;
-    let servers_obj = root
-        .get("mcpServers")
-        .or_else(|| root.get("servers"))
-        .and_then(Json::as_object)
-        .ok_or_else(|| McpError::InvalidField {
-            field: "mcpServers".to_owned(),
-            detail: t!(SERVERS_NOT_OBJECT).to_string(),
-        })?;
-    let mut configs = Vec::with_capacity(servers_obj.len());
-    for (name, value) in servers_obj {
-        validate_server_name(name)?;
-        let obj = value.as_object().ok_or_else(|| McpError::InvalidField {
-            field: name.clone(),
-            detail: t!(SERVER_NOT_OBJECT).to_string(),
-        })?;
-        let explicit_transport = obj
-            .get("type")
-            .or_else(|| obj.get("transport"))
-            .and_then(Json::as_str);
-        let url = obj
-            .get("url")
-            .and_then(Json::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned);
-        let command = obj
-            .get("command")
-            .and_then(Json::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned);
-        let transport = match explicit_transport {
-            Some(raw) => {
-                McpTransportKind::parse(raw).ok_or_else(|| McpError::InvalidTransport {
-                    transport: raw.to_owned(),
-                })?
-            }
-            None if url.is_some() => McpTransportKind::Http,
-            None => McpTransportKind::Stdio,
-        };
-        let args = read_string_array(obj.get("args"), name)?;
-        let env = read_string_map(obj.get("env"), name)?;
-        let headers = read_string_map(obj.get("headers"), name)?;
-        let cwd = obj
-            .get("cwd")
-            .and_then(Json::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned);
-        let description = obj
-            .get("description")
-            .and_then(Json::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned);
-        let enabled = !obj.get("disabled").and_then(Json::as_bool).unwrap_or(false)
-            && obj.get("enabled").and_then(Json::as_bool).unwrap_or(true);
-        let idle_timeout_secs = obj
-            .get("idle_timeout_secs")
-            .and_then(Json::as_u64)
-            .unwrap_or(INHERITED_IDLE_TIMEOUT_SECS);
-        let config = McpServerConfig {
-            name: name.clone(),
-            transport,
-            command,
-            args,
-            env,
-            cwd,
-            url,
-            headers,
-            enabled,
-            idle_timeout_secs,
-            description,
-            scope,
-            updated_at_ms: now,
-        };
-        config.validate()?;
-        configs.push(config);
-    }
-    Ok(configs)
-}
-
-fn read_string_array(value: Option<&Json>, server: &str) -> Result<Vec<String>, McpError> {
-    let Some(value) = value else {
-        return Ok(Vec::new());
-    };
-    let array = value.as_array().ok_or_else(|| McpError::InvalidField {
-        field: format!("{server}.args"),
-        detail: t!(FIELD_NOT_LIST).to_string(),
-    })?;
-    let mut out = Vec::with_capacity(array.len());
-    for item in array {
-        let text = item.as_str().ok_or_else(|| McpError::InvalidField {
-            field: format!("{server}.args"),
-            detail: t!(FIELD_ITEMS_NOT_TEXT).to_string(),
-        })?;
-        out.push(text.to_owned());
-    }
-    Ok(out)
-}
-
-fn read_string_map(
-    value: Option<&Json>,
-    server: &str,
-) -> Result<BTreeMap<String, String>, McpError> {
-    let Some(value) = value else {
-        return Ok(BTreeMap::new());
-    };
-    let obj = value.as_object().ok_or_else(|| McpError::InvalidField {
-        field: server.to_owned(),
-        detail: t!(FIELD_NOT_TEXT_MAP).to_string(),
-    })?;
-    let mut out = BTreeMap::new();
-    for (key, item) in obj {
-        let text = item.as_str().ok_or_else(|| McpError::InvalidField {
-            field: format!("{server}.{key}"),
-            detail: t!(FIELD_NOT_TEXT).to_string(),
-        })?;
-        out.insert(key.clone(), text.to_owned());
-    }
-    Ok(out)
 }

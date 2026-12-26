@@ -12,8 +12,8 @@ use crate::engine::now_ms;
 
 use super::mcp_secret;
 use super::strings::{
-    MCP_ADDED, MCP_DISABLED, MCP_EMPTY, MCP_ENABLED, MCP_IMPORT_EMPTY, MCP_IMPORTED, MCP_NOT_FOUND,
-    MCP_REMOVED, MCP_SERVER_LINE,
+    MCP_ADDED, MCP_DISABLED, MCP_EMPTY, MCP_ENABLED, MCP_IMPORT_EMPTY, MCP_IMPORT_RENAMED,
+    MCP_IMPORT_SKIPPED, MCP_IMPORTED, MCP_NOT_FOUND, MCP_REMOVED, MCP_SERVER_LINE, MCP_UNREADABLE,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,7 +140,11 @@ async fn run_mcp_list(store: &McpServerStore) -> Result<String, String> {
         .list_merged()
         .await
         .map_err(|error| error.to_string())?;
-    if servers.is_empty() {
+    let unreadable = store
+        .list_unreadable()
+        .await
+        .map_err(|error| error.to_string())?;
+    if servers.is_empty() && unreadable.is_empty() {
         return Ok(t!(MCP_EMPTY).to_string());
     }
     let lines: Vec<String> = servers
@@ -168,6 +172,9 @@ async fn run_mcp_list(store: &McpServerStore) -> Result<String, String> {
             )
             .to_string()
         })
+        .chain(unreadable.into_iter().map(|server| {
+            t!(MCP_UNREADABLE, name = server.server, reason = server.reason).to_string()
+        }))
         .collect();
     Ok(lines.join("\n"))
 }
@@ -243,23 +250,40 @@ async fn run_mcp_import(
     }
     let content = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
     let now = now_ms();
-    let servers =
-        parse_mcp_json_servers(&content, scope, now).map_err(|error| error.to_string())?;
-    if servers.is_empty() {
-        return Ok(t!(MCP_IMPORT_EMPTY).to_string());
+    let import = parse_mcp_json_servers(&content, scope, now).map_err(|error| error.to_string())?;
+    let skipped = (!import.skipped.is_empty()).then(|| {
+        let reasons: Vec<String> = import.skipped.iter().map(ToString::to_string).collect();
+        t!(MCP_IMPORT_SKIPPED, servers = reasons.join("\n")).to_string()
+    });
+    if import.servers.is_empty() {
+        return skipped.map_or_else(|| Ok(t!(MCP_IMPORT_EMPTY).to_string()), Err);
     }
-    let mut names = Vec::with_capacity(servers.len());
-    for server in &servers {
+    let mut names = Vec::with_capacity(import.servers.len());
+    for server in &import.servers {
         store
             .put(scope, server, now)
             .await
             .map_err(|error| error.to_string())?;
         names.push(server.name.as_str());
     }
-    Ok(t!(
+    let imported = t!(
         MCP_IMPORTED,
         scope = scope.as_str(),
         names = names.join(", ").as_str()
     )
-    .to_string())
+    .to_string();
+    let renamed = import.renamed.iter().map(|server| {
+        t!(
+            MCP_IMPORT_RENAMED,
+            name_in_file = server.name_in_file,
+            name = server.name
+        )
+        .to_string()
+    });
+    Ok([imported]
+        .into_iter()
+        .chain(renamed)
+        .chain(skipped)
+        .collect::<Vec<_>>()
+        .join("\n"))
 }

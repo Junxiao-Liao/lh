@@ -129,11 +129,7 @@ pub(super) fn search_catalog(
 ) -> CatalogMatches {
     let mut candidates: Vec<McpToolDescriptor> = tools
         .into_iter()
-        .filter(|entry| {
-            search
-                .server_filter
-                .is_none_or(|server| entry.server.eq_ignore_ascii_case(server))
-        })
+        .filter(|entry| search.is_for(&entry.server))
         .collect();
     candidates.sort_by(|left, right| {
         left.server

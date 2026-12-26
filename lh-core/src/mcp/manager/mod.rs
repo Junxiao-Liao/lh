@@ -60,6 +60,13 @@ pub(super) struct McpToolSearch<'a> {
     pub(super) refresh: bool,
 }
 
+impl McpToolSearch<'_> {
+    pub(super) fn is_for(&self, server_name: &str) -> bool {
+        self.server_filter
+            .is_none_or(|filter| server_name.eq_ignore_ascii_case(filter))
+    }
+}
+
 pub struct McpClientManager {
     servers: super::store::McpServerStore,
     trust_store: TrustStore,
