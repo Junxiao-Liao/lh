@@ -93,6 +93,11 @@ pub(crate) fn bound_head(text: &str, limits: &OutputLimits) -> BoundedOutput {
         }
         if served.len() as u64 + line.len() as u64 > limits.max_bytes {
             reached_limit = ReachedLimit::Bytes;
+            if line.len() as u64 > limits.max_bytes {
+                let room = limits.max_bytes as usize - served.len();
+                served.extend(line.get(..line.floor_char_boundary(room)));
+                served_lines += 1;
+            }
             break;
         }
         served.push_str(line);

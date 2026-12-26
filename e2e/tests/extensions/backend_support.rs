@@ -71,5 +71,10 @@ pub(crate) fn offered_tools(fixture: &TestFixture) -> Vec<String> {
 
 pub(crate) fn parse_output(output: &str) -> Value {
     let body = output.split_once("\n\n").map_or(output, |(_, body)| body);
-    serde_json::from_str(body).expect(output)
+    let mut values = serde_json::Deserializer::from_str(body).into_iter::<Value>();
+    let mut fields = values.next().expect(output).expect(output);
+    if let Some(text) = body[values.byte_offset()..].strip_prefix("\n\n") {
+        fields["text"] = text.into();
+    }
+    fields
 }

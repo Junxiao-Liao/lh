@@ -1,6 +1,6 @@
 use std::{path::PathBuf, sync::Arc};
 
-use serde_json::{Value as Json, json};
+use serde_json::{Map, Value as Json, json};
 
 use crate::{
     configuration::SharedConfiguration,
@@ -14,8 +14,12 @@ use crate::{
     },
     provider::{CredentialStore, ToolCall},
     session_events::{EventSink, ToolRole},
-    tools::{ExternalOutput, PathWriteLocks, Tool, ToolCallContext, ToolResult},
+    tools::{
+        DEFAULT_OUTPUT_LIMITS, ExternalOutput, PathWriteLocks, Tool, ToolCallContext, ToolResult,
+    },
 };
+
+const PAGE_TEXT_FIELDS: [&str; 2] = ["text", "content"];
 
 pub(crate) struct ExtensionTool {
     extension_name: String,
@@ -170,6 +174,28 @@ fn output_text(value: Json) -> String {
     match value {
         Json::String(text) => text,
         Json::Null => String::new(),
-        other => other.to_string(),
+        Json::Object(mut fields) => match take_page_text(&mut fields) {
+            Some(text) => format!("{}\n\n{text}", Json::Object(fields)),
+            None => json_text(&Json::Object(fields)),
+        },
+        other => json_text(&other),
     }
+}
+
+fn take_page_text(fields: &mut Map<String, Json>) -> Option<String> {
+    let key = PAGE_TEXT_FIELDS
+        .into_iter()
+        .find(|key| matches!(fields.get(*key), Some(Json::String(text)) if !text.is_empty()))?;
+    match fields.remove(key) {
+        Some(Json::String(text)) => Some(text),
+        _ => None,
+    }
+}
+
+fn json_text(value: &Json) -> String {
+    let line = value.to_string();
+    if line.len() as u64 <= DEFAULT_OUTPUT_LIMITS.max_bytes {
+        return line;
+    }
+    serde_json::to_string_pretty(value).unwrap_or(line)
 }
