@@ -7,7 +7,7 @@ use crate::{
     project_state::database_access_lock,
     store::{
         DatabaseError, LockFile,
-        connect::{SchemaInitialization, open_database},
+        connect::{SchemaInitialization, create_parent, open_database},
         lease::policy::LeaseMode,
     },
 };
@@ -208,6 +208,7 @@ pub(super) async fn supervisor_loop(weak: Weak<ManagerInner>, wake: Arc<Notify>)
 }
 
 async fn open_generation(inner: Arc<ManagerInner>, id: u64) -> Result<Generation, DatabaseError> {
+    create_parent(&inner.path)?;
     let deadline = Instant::now() + inner.policy.acquire_timeout;
     let lock = if inner.policy.mode == LeaseMode::ExclusiveLease {
         let lock_path = database_access_lock(&inner.path);

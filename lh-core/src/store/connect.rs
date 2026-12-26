@@ -225,10 +225,7 @@ pub(crate) async fn open_database(
         Some(SchemaInitialization {
             kind,
             lock_deadline,
-        }) => {
-            create_parent(path)?;
-            Some((kind, lock_initialization(path, lock_deadline).await?))
-        }
+        }) => Some((kind, lock_initialization(path, lock_deadline).await?)),
         None => None,
     };
     let result: Result<toasty::Db, toasty::Error> = async {
@@ -262,7 +259,7 @@ async fn lock_initialization(path: &Path, deadline: Instant) -> Result<LockFile,
         })
 }
 
-fn create_parent(path: &Path) -> Result<(), DatabaseError> {
+pub(crate) fn create_parent(path: &Path) -> Result<(), DatabaseError> {
     let Some(parent) = path.parent() else {
         return Ok(());
     };
