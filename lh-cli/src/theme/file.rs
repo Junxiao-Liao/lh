@@ -4,11 +4,17 @@ use ratatui::style::Color;
 use rust_i18n::t;
 
 use super::{
-    strings::{EXPECTED_TABLE, INVALID_COLOR, INVALID_FILE, MISSING_TOKEN},
+    builtin::default_theme,
+    strings::{DEFAULT_COLORS_USED, EXPECTED_TABLE, INVALID_FILE},
     tokens::{RowFocus, TOKEN_NAMES, Theme},
 };
 
-pub fn parse_theme(name: &str, text: &str) -> Result<Theme, String> {
+pub struct LoadedTheme {
+    pub theme: Theme,
+    pub problem: Option<String>,
+}
+
+pub fn parse_theme(name: &str, text: &str) -> Result<LoadedTheme, String> {
     let value: toml::Value = toml::from_str(text)
         .map_err(|error| t!(INVALID_FILE, name = name, detail = error.to_string()).to_string())?;
     let table = value.as_table().ok_or_else(|| {
@@ -19,50 +25,58 @@ pub fn parse_theme(name: &str, text: &str) -> Result<Theme, String> {
         )
         .to_string()
     })?;
-    let mut colors = Vec::new();
-    for token in TOKEN_NAMES {
-        let color_text = table
-            .get(*token)
+    let mut wrong_tokens = Vec::new();
+    let mut color_of = |token: &'static str| {
+        let color = table
+            .get(token)
             .and_then(toml::Value::as_str)
-            .ok_or_else(|| t!(MISSING_TOKEN, name = name, token = *token).to_string())?;
-        let color = Color::from_str(color_text).map_err(|_| {
-            t!(
-                INVALID_COLOR,
-                name = name,
-                token = *token,
-                value = color_text
-            )
-            .to_string()
-        })?;
-        colors.push(color);
-    }
+            .and_then(|text| Color::from_str(text).ok());
+        if color.is_none() {
+            wrong_tokens.push(token);
+        }
+        color
+    };
+    let colors = TOKEN_NAMES
+        .iter()
+        .zip(required_colors(&default_theme()))
+        .map(|(token, default)| color_of(token).unwrap_or(default))
+        .collect();
     let mut theme = theme_from_colors(name, colors);
     for (token, apply) in optional_token_applications() {
-        if let Some(color) = optional_color(name, table, token)? {
+        if table.contains_key(token)
+            && let Some(color) = color_of(token)
+        {
             apply(&mut theme, color);
         }
     }
-    Ok(theme)
-}
-
-fn optional_color(
-    name: &str,
-    table: &toml::value::Table,
-    token: &str,
-) -> Result<Option<Color>, String> {
-    let Some(value) = table.get(token) else {
-        return Ok(None);
-    };
-    let text = value.as_str().unwrap_or_default();
-    Color::from_str(text).map(Some).map_err(|_| {
+    let problem = (!wrong_tokens.is_empty()).then(|| {
         t!(
-            INVALID_COLOR,
+            DEFAULT_COLORS_USED,
             name = name,
-            token = token,
-            value = value.to_string()
+            tokens = wrong_tokens.join(", ")
         )
         .to_string()
-    })
+    });
+    Ok(LoadedTheme { theme, problem })
+}
+
+fn required_colors(theme: &Theme) -> [Color; 14] {
+    [
+        theme.text,
+        theme.text_strong,
+        theme.text_muted,
+        theme.text_faint,
+        theme.accent,
+        theme.success,
+        theme.warning,
+        theme.error,
+        theme.diff_add,
+        theme.diff_remove,
+        theme.surface,
+        theme.surface_raised,
+        theme.border,
+        theme.border_focus,
+    ]
 }
 
 type OptionalTokenApplication = (&'static str, fn(&mut Theme, Color));

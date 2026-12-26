@@ -47,10 +47,11 @@ async fn write_entries(
     handles: &mut Handles,
     entries: Vec<(String, String)>,
     scope: WriteScope,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
+    let mut note = None;
     for (key, value) in entries {
         if key == "theme" {
-            theme::load_theme(handles.workspace_root(), &value)?;
+            note = theme::load_theme(handles.workspace_root(), &value)?.problem;
         }
         handles
             .writer_mut()
@@ -58,14 +59,14 @@ async fn write_entries(
             .await
             .map_err(|error| error.to_string())?;
     }
-    Ok(())
+    Ok(note)
 }
 
 async fn reset_keys(
     handles: &mut Handles,
     keys: &[String],
     scope: WriteScope,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     for key in keys {
         handles
             .writer_mut()
@@ -73,7 +74,7 @@ async fn reset_keys(
             .await
             .map_err(|error| error.to_string())?;
     }
-    Ok(())
+    Ok(None)
 }
 
 fn report_write(
@@ -81,7 +82,7 @@ fn report_write(
     handles: &mut Handles,
     keys: &[String],
     scope: WriteScope,
-    result: Result<(), String>,
+    result: Result<Option<String>, String>,
 ) {
     refresh_config_state(state, handles);
     let configuration = handles.writer().configuration();
@@ -89,10 +90,10 @@ fn report_write(
         && keys
             .iter()
             .any(|key| configuration.source(key) == Some(WriteScope::Project));
-    let note = project_decides.then(|| t!("config.project_value_decides").to_string());
-    let _ = handles
-        .engine_tx
-        .send(EngineMessage::ConfigWritten(result.map(|()| note)));
+    let other_value_shown = project_decides.then(|| t!("config.project_value_decides").to_string());
+    let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(
+        result.map(|note| note.or(other_value_shown)),
+    ));
 }
 
 fn set_model_protocol(

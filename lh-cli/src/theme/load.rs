@@ -3,7 +3,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{builtin, file::parse_theme, tokens::Theme};
+use super::{
+    builtin,
+    file::{LoadedTheme, parse_theme},
+    tokens::Theme,
+};
 use crate::terminal::colors_unwanted;
 
 fn theme_directories(workspace_root: &Path) -> [PathBuf; 3] {
@@ -14,9 +18,12 @@ fn theme_directories(workspace_root: &Path) -> [PathBuf; 3] {
     ]
 }
 
-pub fn load_theme(workspace_root: &Path, name: &str) -> Result<Theme, String> {
+pub fn load_theme(workspace_root: &Path, name: &str) -> Result<LoadedTheme, String> {
     if let Some(theme) = builtin::builtin(name) {
-        return Ok(theme);
+        return Ok(LoadedTheme {
+            theme,
+            problem: None,
+        });
     }
     let file_name = format!("{name}.toml");
     let directories = theme_directories(workspace_root);
@@ -55,8 +62,8 @@ pub fn load_theme(workspace_root: &Path, name: &str) -> Result<Theme, String> {
 
 pub fn active_theme(workspace_root: &Path, configured: &str) -> (Theme, Option<String>) {
     match load_theme(workspace_root, configured) {
-        Ok(theme) if colors_unwanted() => (theme.without_backgrounds(), None),
-        Ok(theme) => (theme, None),
+        Ok(loaded) if colors_unwanted() => (loaded.theme.without_backgrounds(), None),
+        Ok(loaded) => (loaded.theme, None),
         Err(error) => (builtin::default_theme(), Some(error)),
     }
 }
@@ -72,7 +79,6 @@ pub fn available_themes(workspace_root: &Path) -> Vec<String> {
                 let path = entry.path();
                 if path.extension().and_then(|extension| extension.to_str()) == Some("toml")
                     && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
-                    && load_theme(workspace_root, stem).is_ok()
                 {
                     names.push(stem.to_owned());
                 }

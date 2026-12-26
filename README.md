@@ -76,6 +76,8 @@ Running background commands and subagents are listed below the composer, and fin
 
 Changing the model or its provider keeps running background commands and subagents.
 
+A theme is a TOML file in a `themes` folder with one color per name: `text`, `text-strong`, `text-muted`, `text-faint`, `accent`, `success`, `warning`, `error`, `diff-add`, `diff-remove`, `surface`, `surface-raised`, `border` and `border-focus`. A color that is missing or wrong is named and shown as in the default theme.
+
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
 In `/config`, extension changes made while work is running are saved at once and take effect when that work finishes, so nothing is interrupted. The `mcp` extension's settings also list the MCP servers, where servers can be added, edited, switched off and removed; changing a global server while the scope is `project` saves a copy for that project. Leaving an extension's settings, also with `Ctrl+C`, saves the valid edits and reports the others; only an extension you are just turning on stays off while a required field is missing or invalid. Project values override global values. A saved setting that this version of `lh` does not know or cannot read stops nothing: it is named at the start and ignored, and an unreadable approval mode, list of allowed hosts or `subagents.general.enabled` counts as the strictest value. `subagents.general.enabled` remains a raw configuration key rather than a setup toggle.
