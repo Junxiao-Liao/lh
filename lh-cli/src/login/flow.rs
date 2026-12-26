@@ -177,6 +177,10 @@ impl LoginFlow {
         }
     }
 
+    pub fn is_signing_in(&self) -> bool {
+        matches!(self.stage, LoginStage::Subscription { .. })
+    }
+
     pub fn show_subscription(&mut self, provider_id: &str, url: &str) {
         self.stage = LoginStage::Subscription {
             provider_id: provider_id.to_owned(),

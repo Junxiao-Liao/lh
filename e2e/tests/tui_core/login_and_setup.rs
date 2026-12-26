@@ -1,8 +1,96 @@
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::pty::{Pty, line_containing, wait_for, wait_for_screen};
-use std::time::Duration;
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpStream,
+    process::Stdio,
+    time::Duration,
+};
 
 const API_KEY_PROVIDER: &str = "name = \"keyed\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"keyed\"\nbase_url = \"http://127.0.0.1:9\"\nformat = \"chat-completions\"\n[provider.auth]\nkind = \"api-key\"\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n";
+
+const SIGNED_IN_PROVIDER: &str = "name = \"signed\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"signed\"\nbase_url = \"http://127.0.0.1:9\"\nformat = \"responses\"\n[provider.auth]\nkind = \"login\"\nflow = \"openai-subscription\"\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n";
+
+fn fixture_with_browser_sign_in(tag: &str) -> TestFixture {
+    let fixture = TestFixture::new(tag);
+    fixture.suppress_official_extensions();
+    let source = fixture.write_extension("signed-ext", SIGNED_IN_PROVIDER, "return {}\n");
+    fixture.install_extension(&source, None);
+    fixture
+}
+
+fn value_after<'a>(url: &'a str, name: &str) -> &'a str {
+    let start = url.find(name).unwrap() + name.len();
+    url[start..].split(['&', '%']).next().unwrap()
+}
+
+fn callback_port(url: &str) -> u16 {
+    value_after(url, "redirect_uri=http%3A%2F%2F127.0.0.1%3A")
+        .parse()
+        .unwrap()
+}
+
+fn visit(port: u16, path: &str) -> String {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    answer
+}
+
+#[test]
+fn only_the_answer_to_this_sign_in_ends_it() {
+    let fixture = fixture_with_browser_sign_in("sign-in-visitors");
+    let mut login = fixture
+        .command(&["login", "signed"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let url = BufReader::new(login.stdout.take().unwrap())
+        .lines()
+        .map(Result::unwrap)
+        .find(|line| line.contains("redirect_uri="))
+        .unwrap();
+    let port = callback_port(&url);
+    let state = value_after(&url, "&state=");
+    let _idle = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    assert!(visit(port, "/favicon.ico").starts_with("HTTP/1.1 404"));
+    let other = visit(port, "/auth/callback?code=x&state=other");
+    assert!(other.contains("another sign-in"), "{other}");
+    let refused = visit(
+        port,
+        &format!("/auth/callback?error=access_denied&state={state}"),
+    );
+    assert!(refused.contains("denied: access_denied"), "{refused}");
+    let ended = login.wait_with_output().unwrap();
+    assert!(!ended.status.success());
+    let errors = String::from_utf8_lossy(&ended.stderr);
+    assert!(errors.contains("denied: access_denied"), "{errors}");
+}
+
+#[test]
+fn leaving_the_sign_in_ends_it_without_an_error() {
+    let fixture = fixture_with_browser_sign_in("sign-in-left");
+    let mut pty = fixture.spawn_tui(1000, 24);
+    super::dismiss_setup(&mut pty);
+    pty.write("/login signed\r").unwrap();
+    wait_for(&mut pty, "lh › login");
+    pty.write("\r").unwrap();
+    let shown = wait_for(&mut pty, "redirect_uri=");
+    let port = callback_port(&shown);
+    assert!(visit(port, "/favicon.ico").starts_with("HTTP/1.1 404"));
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("redirect_uri="),
+        "the page before the sign-in",
+    );
+    let left = pty.read_for(Duration::from_millis(500));
+    assert!(!left.contains("failed"), "{left}");
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+}
 
 fn fixture_with_keyed_provider(tag: &str) -> TestFixture {
     let fixture = TestFixture::new(tag);

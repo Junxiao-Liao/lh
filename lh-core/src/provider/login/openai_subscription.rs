@@ -1,10 +1,9 @@
 use rust_i18n::t;
-use std::time::Duration;
 
 use serde_json::Value;
 
 use super::{
-    callback::{Callback, CallbackServer},
+    callback::CallbackServer,
     host_identity::ensure_host_id,
     id_token::{self, IdClaims},
     jwks,
@@ -15,6 +14,7 @@ use crate::{
     provider::{
         ProviderError,
         credentials::{Credential, CredentialStore, LoginTokens, Secret},
+        declared_provider::wall_clock_ms,
         formats::{classify_status, error_text},
         http::{HttpClient, HttpError, HttpRequest},
     },
@@ -22,7 +22,6 @@ use crate::{
 };
 
 pub(super) const FLOW_NAME: &str = "openai-subscription";
-const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Clone)]
 pub struct OpenAiLogin {
@@ -61,7 +60,7 @@ impl OpenAiLogin {
         let pkce = pkce::generate();
         let state = pkce::random_token(32);
         let nonce = pkce::random_token(32);
-        let server = CallbackServer::bind().map_err(login)?;
+        let server = CallbackServer::bind().await.map_err(login)?;
         let redirect_uri = oauth::redirect_uri(server.port());
         let (client_id, id_token_hint, is_new_registration) = match saved {
             Some(tokens) => (
@@ -104,13 +103,13 @@ impl OpenAiLogin {
         &self,
         attempt: LoginAttempt,
         provider_id: &str,
-        now: TimestampMs,
     ) -> Result<LoginTokens, ProviderError> {
-        let server = attempt.server;
-        let callback: Callback = tokio::task::spawn_blocking(move || server.wait(CALLBACK_TIMEOUT))
+        let callback = attempt
+            .server
+            .wait_for(&attempt.state)
             .await
-            .map_err(login)?
             .map_err(login)?;
+        let now = wall_clock_ms();
         if let Some(error) = callback.error {
             return Err(login(
                 t!(
@@ -118,11 +117,6 @@ impl OpenAiLogin {
                     error = error.as_str()
                 )
                 .to_string(),
-            ));
-        }
-        if callback.state != attempt.state {
-            return Err(login(
-                t!(crate::provider::strings::CALLBACK_STATE_MISMATCH).to_string(),
             ));
         }
         let client_id = if attempt.is_new_registration {

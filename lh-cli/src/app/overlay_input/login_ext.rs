@@ -15,8 +15,13 @@ pub(super) fn handle_login(
     key: Key,
     action: Option<Action>,
 ) -> Vec<Effect> {
+    let was_signing_in = flow.is_signing_in();
     match flow.handle_key(key, action) {
-        LoginOutcome::Close => Vec::new(),
+        LoginOutcome::Close => vec![Effect::EndSubscription],
+        LoginOutcome::Stay if was_signing_in && !flow.is_signing_in() => {
+            state.push_overlay(Overlay::Login(flow));
+            vec![Effect::EndSubscription]
+        }
         outcome => {
             state.push_overlay(Overlay::Login(flow));
             login_effects(outcome)

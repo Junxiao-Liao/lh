@@ -44,10 +44,9 @@ pub async fn complete_subscription(
     login: &OpenAiLogin,
     attempt: LoginAttempt,
     provider_id: &str,
-    now: TimestampMs,
 ) -> Result<(), String> {
     login
-        .complete(attempt, provider_id, now)
+        .complete(attempt, provider_id)
         .await
         .map(|_| ())
         .map_err(|error| error.to_string())

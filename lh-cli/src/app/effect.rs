@@ -45,6 +45,7 @@ pub enum Effect {
         provider: String,
         method: String,
     },
+    EndSubscription,
     CreateCustomProvider(CustomProviderSpec),
     CreateStarterExtension {
         spec: lh_core::api::extensions::StarterExtensionSpec,

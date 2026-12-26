@@ -80,9 +80,10 @@ pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
         }
     };
 
-    let exit_code = match selected.auth.method_name() {
-        "login" => run_subscription_login(&runtime, &selected).await,
-        _ => run_api_key_login(&runtime, &selected).await,
+    let exit_code = if selected.auth.is_login() {
+        run_subscription_login(&runtime, &selected).await
+    } else {
+        run_api_key_login(&runtime, &selected).await
     };
     runtime.close_extensions().await;
     exit_code
@@ -185,7 +186,7 @@ async fn run_subscription_login(
     };
     write_stdout(t!(CLI_OPEN_URL));
     write_stdout(format_args!("  {}", attempt.authorize_url));
-    match complete_subscription(runtime.openai_login(), attempt, &declaration.id, now_ms()).await {
+    match complete_subscription(runtime.openai_login(), attempt, &declaration.id).await {
         Ok(()) => {
             write_stdout(t!(CLI_SIGNED_IN, provider = declaration.id.as_str()));
             0

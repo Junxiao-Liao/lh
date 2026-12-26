@@ -50,7 +50,8 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         Effect::CreateCustomProvider(_)
         | Effect::CreateStarterExtension { .. }
         | Effect::InstallExtension { .. }
-        | Effect::BeginSubscription { .. } => {
+        | Effect::BeginSubscription { .. }
+        | Effect::EndSubscription => {
             auth_ext_effects::execute(effect, handles).await;
         }
         Effect::RunSubtask { .. } | Effect::RunDynamicWorkflow { .. } => {

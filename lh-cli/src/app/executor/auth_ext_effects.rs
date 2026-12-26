@@ -1,3 +1,5 @@
+use lh_core::api::models::{CredentialStore, OpenAiLogin};
+use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -32,6 +34,7 @@ pub(super) async fn execute(effect: Effect, handles: &mut Handles) {
         Effect::BeginSubscription { provider, method } => {
             begin_subscription(provider, method, handles);
         }
+        Effect::EndSubscription => handles.open_sign_in = None,
         _ => {}
     }
 }
@@ -99,29 +102,41 @@ fn install_extension(
     });
 }
 
-fn begin_subscription(provider: String, method: String, handles: &Handles) {
-    let credentials = handles.credentials().clone();
-    let login_handle = handles.login().clone();
-    let engine_tx = handles.engine_tx.clone();
-    tokio::spawn(async move {
-        let saved = login::saved_tokens(&credentials, &provider, &method).await;
-        match login::begin_subscription(&login_handle, saved.as_ref()).await {
-            Ok(attempt) => {
-                let url = attempt.authorize_url.clone();
-                let _ = engine_tx.send(EngineMessage::SubscriptionUrl {
-                    provider: provider.clone(),
-                    url: Ok(url),
-                });
-                let result =
-                    login::complete_subscription(&login_handle, attempt, &provider, now_ms()).await;
-                let _ = engine_tx.send(EngineMessage::SubscriptionDone { provider, result });
-            }
-            Err(error) => {
-                let _ = engine_tx.send(EngineMessage::SubscriptionUrl {
-                    provider,
-                    url: Err(error),
-                });
-            }
+fn begin_subscription(provider: String, method: String, handles: &mut Handles) {
+    let ended = CancellationToken::new();
+    handles.open_sign_in = Some(ended.clone().drop_guard());
+    let sign_in = sign_in_with_browser(
+        provider,
+        method,
+        handles.credentials().clone(),
+        handles.login().clone(),
+        handles.engine_tx.clone(),
+    );
+    tokio::spawn(ended.run_until_cancelled_owned(sign_in));
+}
+
+async fn sign_in_with_browser(
+    provider: String,
+    method: String,
+    credentials: CredentialStore,
+    login: OpenAiLogin,
+    engine_tx: UnboundedSender<EngineMessage>,
+) {
+    let saved = login::saved_tokens(&credentials, &provider, &method).await;
+    match login::begin_subscription(&login, saved.as_ref()).await {
+        Ok(attempt) => {
+            let _ = engine_tx.send(EngineMessage::SubscriptionUrl {
+                provider: provider.clone(),
+                url: Ok(attempt.authorize_url.clone()),
+            });
+            let result = login::complete_subscription(&login, attempt, &provider).await;
+            let _ = engine_tx.send(EngineMessage::SubscriptionDone { provider, result });
         }
-    });
+        Err(error) => {
+            let _ = engine_tx.send(EngineMessage::SubscriptionUrl {
+                provider,
+                url: Err(error),
+            });
+        }
+    }
 }

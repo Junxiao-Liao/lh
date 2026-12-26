@@ -15,7 +15,12 @@ fn answer(text: &str) -> WebReply {
 fn event_stream(events: &[Value]) -> WebReply {
     let body: String = events
         .iter()
-        .map(|event| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap()))
+        .map(|event| {
+            format!(
+                "event: {}\ndata: {event}\n\n",
+                event["type"].as_str().unwrap()
+            )
+        })
         .collect();
     WebReply::raw_json(200, body).with_header("content-type", "text/event-stream")
 }
@@ -98,13 +103,7 @@ fn a_model_list_that_cannot_be_loaded_does_not_stop_the_request() {
             &json!({ "choices": [{ "message": { "tool_calls": [{ "id": "look", "type": "function", "function": { "name": "read", "arguments": "{\"path\":\"AGENTS.md\"}" } }] }, "finish_reason": "tool_calls" }] }),
         ),
     });
-    fixture.install_provider(
-        "mocklist",
-        "mock",
-        &server.base_url(),
-        "",
-        Some("/models"),
-    );
+    fixture.install_provider("mocklist", "mock", &server.base_url(), "", Some("/models"));
     fixture.configure_model_blocking("mock/m1");
     let output = fixture.run_exec(&["--json", "question"]);
     assert_eq!(final_text(&output), "ANSWERED_ANYWAY");
@@ -120,7 +119,11 @@ fn a_model_list_that_cannot_be_loaded_does_not_stop_the_request() {
 
 #[test]
 fn a_failure_shows_the_reason_behind_a_gateway_and_marks_what_it_leaves_out() {
-    let reason = format!("{} REASON_AT_THE_END {}", "x".repeat(2000), "y".repeat(3000));
+    let reason = format!(
+        "{} REASON_AT_THE_END {}",
+        "x".repeat(2000),
+        "y".repeat(3000)
+    );
     let shown = failure_shown_for(
         "long-failure",
         WebReply::json(
