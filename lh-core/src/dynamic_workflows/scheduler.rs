@@ -170,18 +170,19 @@ async fn step_ready_task(
             return Ok(());
         }
     };
-    let (status, yielded) = {
-        let thread = task
-            .thread
-            .as_ref()
-            .ok_or_else(|| DynamicWorkflowsError::Script {
-                detail: t!(super::strings::SCHEDULER_THREAD_MISSING).to_string(),
-            })?;
-        let yielded: Value = thread
-            .resume(mlua::MultiValue::from_vec(args))
-            .map_err(script_error)?;
+    let thread = task
+        .thread
+        .clone()
+        .ok_or_else(|| DynamicWorkflowsError::Script {
+            detail: t!(super::strings::SCHEDULER_THREAD_MISSING).to_string(),
+        })?;
+    let (status, yielded) = tokio::task::spawn_blocking(move || {
+        let yielded = thread.resume::<Value>(mlua::MultiValue::from_vec(args));
         (thread.status(), yielded)
-    };
+    })
+    .await
+    .map_err(script_error)?;
+    let yielded = yielded.map_err(script_error)?;
     match status {
         ThreadStatus::Finished => finish_task(sched, task_id, yielded),
         ThreadStatus::Resumable => {

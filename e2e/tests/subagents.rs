@@ -12,3 +12,5 @@ mod parent_view;
 mod spawn_inspect;
 #[path = "subagents/task_dock.rs"]
 mod task_dock;
+#[path = "subagents/workflow_results.rs"]
+mod workflow_results;
