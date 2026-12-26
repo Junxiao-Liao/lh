@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use futures_util::FutureExt as _;
 use microsandbox::Sandbox;
 use rust_i18n::t;
 
@@ -48,7 +49,7 @@ impl RunningGuest {
     }
 
     pub(super) async fn destroy(self) {
-        let _ = Box::pin(self.sandbox.destroy()).await;
+        let _ = self.sandbox.destroy().boxed().await;
     }
 }
 
