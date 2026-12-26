@@ -9,12 +9,12 @@ use crate::{
     transcript::{
         block::{Block, BlockId},
         markdown::render_markdown,
-        model::{DEFAULT_BLOCK_LIMIT, Transcript},
+        model::Transcript,
         rendered_line::RenderedLine,
     },
 };
 
-const MAX_CACHED_BLOCKS: usize = 2 * DEFAULT_BLOCK_LIMIT;
+const MAX_CACHED_BLOCKS_OF_OTHER_TRANSCRIPTS: usize = 2_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct BlockAppearance {
@@ -60,8 +60,9 @@ impl RenderCache {
     }
 
     pub(super) fn forget_other_transcripts(&mut self, transcript: &Transcript) {
-        if self.blocks.len() > MAX_CACHED_BLOCKS {
-            let shown: HashSet<BlockId> = transcript.block_ids().iter().copied().collect();
+        let shown = transcript.block_ids();
+        if self.blocks.len() > shown.len() + MAX_CACHED_BLOCKS_OF_OTHER_TRANSCRIPTS {
+            let shown: HashSet<BlockId> = shown.iter().copied().collect();
             self.blocks.retain(|block_id, _| shown.contains(block_id));
         }
     }

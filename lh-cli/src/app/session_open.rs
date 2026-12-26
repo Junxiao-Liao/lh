@@ -24,7 +24,8 @@ pub(super) fn show_branch(
     if !branch.title.is_empty() {
         session.title = branch.title;
     }
-    session.transcript = Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
+    session.composer.fill_history(prompts_of(&branch.blocks));
+    session.transcript = Transcript::new();
     if branch.blocks.is_empty() && branch.rewound_to_start {
         session
             .transcript
@@ -40,6 +41,16 @@ pub(super) fn show_branch(
     if let Some(problem) = branch.problem {
         session.transcript.push_error(problem);
     }
+}
+
+fn prompts_of(blocks: &[Block]) -> Vec<String> {
+    blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::User { text } => Some(crate::skills::display_text(text).into_owned()),
+            _ => None,
+        })
+        .collect()
 }
 
 pub(super) async fn apply_startup_resume(

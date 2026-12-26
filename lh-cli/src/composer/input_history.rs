@@ -1,6 +1,16 @@
 use super::Editor;
 
 impl Editor {
+    pub fn fill_history(&mut self, prompts: Vec<String>) {
+        if self.history.is_empty() {
+            self.history = prompts;
+        }
+    }
+
+    pub fn history(&self) -> &[String] {
+        &self.history
+    }
+
     pub fn record_history(&mut self, text: &str) {
         if !text.is_empty() && self.history.last().map(String::as_str) != Some(text) {
             self.history.push(text.to_owned());

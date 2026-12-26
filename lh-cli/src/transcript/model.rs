@@ -7,8 +7,6 @@ use lh_core::api::session::{MaskPlan, PlanEntry, ToolOutcome};
 
 use super::block::{Block, BlockId};
 
-pub const DEFAULT_BLOCK_LIMIT: usize = 2000;
-
 static NEXT_BLOCK_ID: AtomicU64 = AtomicU64::new(1);
 
 fn next_block_id() -> BlockId {
@@ -27,18 +25,22 @@ pub struct Transcript {
     blocks: Vec<Block>,
     ids: Vec<BlockId>,
     versions: Vec<u64>,
-    limit: usize,
     scroll_position: ScrollPosition,
     fold_overrides: HashSet<BlockId>,
 }
 
+impl Default for Transcript {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Transcript {
-    pub fn new(limit: usize) -> Self {
+    pub fn new() -> Self {
         Self {
             blocks: Vec::new(),
             ids: Vec::new(),
             versions: Vec::new(),
-            limit,
             scroll_position: ScrollPosition::FollowBottom,
             fold_overrides: HashSet::new(),
         }
@@ -64,14 +66,6 @@ impl Transcript {
         self.blocks.push(block);
         self.ids.push(next_block_id());
         self.versions.push(0);
-        if self.blocks.len() > self.limit {
-            let excess = self.blocks.len() - self.limit;
-            self.blocks.drain(..excess);
-            for removed_id in self.ids.drain(..excess) {
-                self.fold_overrides.remove(&removed_id);
-            }
-            self.versions.drain(..excess);
-        }
     }
 
     fn remove(&mut self, index: usize) {

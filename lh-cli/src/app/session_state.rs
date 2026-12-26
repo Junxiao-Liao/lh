@@ -45,7 +45,7 @@ impl SessionState {
         Self {
             id: id.to_owned(),
             title: String::new(),
-            transcript: Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT),
+            transcript: Transcript::new(),
             composer: Editor::new(),
             menu: None,
             opening: false,

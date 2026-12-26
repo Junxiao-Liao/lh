@@ -153,15 +153,19 @@ fn new_session(state: &mut AppState, handles: &mut Handles) {
         return;
     }
     close_session(state.root_session_id(), handles);
+    let prompts = state
+        .sessions
+        .get(state.root_session_id())
+        .map_or_default(|session| session.composer.history().to_vec());
     state.collapse_view_chain("");
     let id = format!("s-{}", now_ms().0);
     let model = handles
         .default_model
         .clone()
         .unwrap_or_else(|| t!("app.no_model").to_string());
-    state
-        .sessions
-        .insert(id.clone(), SessionState::new(&id, &model));
+    let mut session = SessionState::new(&id, &model);
+    session.composer.fill_history(prompts);
+    state.sessions.insert(id.clone(), session);
     background::spawn_measure_context(handles, id.clone(), model);
     state.active_id = id;
     state.clear_overlays();

@@ -316,16 +316,16 @@ fn apply_editor_action(session: &mut SessionState, action: Option<Action>) {
         Action::CursorLeft => editor.move_left(),
         Action::CursorRight => editor.move_right(),
         Action::CursorUp => {
-            if editor.is_single_line() {
+            if editor.at_first_line() {
                 editor.history_previous();
-            } else if !editor.at_first_line() {
+            } else {
                 editor.move_up();
             }
         }
         Action::CursorDown => {
-            if editor.is_single_line() {
+            if editor.at_last_line() {
                 editor.history_next();
-            } else if !editor.at_last_line() {
+            } else {
                 editor.move_down();
             }
         }
