@@ -11,6 +11,16 @@ pub struct BtwOverlay {
     pub cancel: CancellationToken,
 }
 
+const LONGEST_QUESTION_ABOVE_ITS_ANSWER: usize = 600;
+
+fn first_position(question: &str) -> TextScroll {
+    if question.len() > LONGEST_QUESTION_ABOVE_ITS_ANSWER || question.lines().count() > 8 {
+        TextScroll::at_end()
+    } else {
+        TextScroll::default()
+    }
+}
+
 impl BtwOverlay {
     pub fn new(question: &str, cancel: CancellationToken) -> Self {
         Self {
@@ -18,7 +28,7 @@ impl BtwOverlay {
             answer: String::new(),
             pending: true,
             error: None,
-            scroll: TextScroll::default(),
+            scroll: first_position(question),
             cancel,
         }
     }
