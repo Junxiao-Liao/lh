@@ -25,6 +25,7 @@ pub struct CaptureSnapshot {
     pub total_lines: u64,
     pub last_write: Instant,
     pub spool_failed: bool,
+    pub unsaved_bytes: u64,
 }
 
 impl OutputCapture {
@@ -108,6 +109,7 @@ impl OutputCapture {
             total_lines: self.tail.total_lines(),
             last_write: self.last_write,
             spool_failed: self.spool_failed,
+            unsaved_bytes: self.spool.as_ref().map_or(0, OutputSpool::unsaved_bytes),
         }
     }
 

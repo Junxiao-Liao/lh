@@ -4,6 +4,8 @@ pub(super) const OPERATION_READ_TASK: &str = "tasks.operation.read";
 pub(super) const OPERATION_LIST_TASKS: &str = "tasks.operation.list";
 pub(super) const OPERATION_RECONCILE_TASKS: &str = "tasks.operation.reconcile";
 pub(super) const UNKNOWN_TASK: &str = "tasks.unknown_task";
+pub(super) const OUTPUT_UNREADABLE: &str = "tasks.output_unreadable";
+pub(super) const BYTES_NOT_SAVED: &str = "tasks.bytes_not_saved";
 pub(super) const INVALID_STATE: &str = "tasks.invalid_state";
 pub(super) const INVALID_DISPOSITION: &str = "tasks.invalid_disposition";
 

@@ -39,8 +39,8 @@ pub(crate) use bash::HostBashExecutor;
 #[cfg(feature = "sandbox")]
 pub(crate) use bash::OutputCapture;
 pub(crate) use bash::{
-    BashExecutor, BashRequest, CommandEnvironment, CommandStart, OwnedBashRequest, RawExit, RawRun,
-    TaskControl,
+    BashExecutor, BashRequest, CaptureSnapshot, CommandEnvironment, CommandStart, OwnedBashRequest,
+    RawExit, RawRun, TaskControl,
 };
 pub use bash::{BashTool, LongCommands, PlatformShellError, verify_platform_shell};
 pub(crate) use bash::{RunCommandSpec, RunProgramSpec, run_command, run_program};

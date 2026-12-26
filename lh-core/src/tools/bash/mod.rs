@@ -6,6 +6,7 @@ mod bash_result;
 mod bash_tool;
 mod platform_shell;
 
+pub(crate) use bash_capture::CaptureSnapshot;
 #[cfg(feature = "sandbox")]
 pub(crate) use bash_capture::OutputCapture;
 pub(crate) use bash_execution::{CommandEnvironment, RawExit, RawRun};

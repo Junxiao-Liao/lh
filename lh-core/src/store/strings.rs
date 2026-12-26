@@ -10,4 +10,4 @@ pub(super) const OPERATION_OPEN: &str = "store.operation.open";
 pub(crate) const LOCK_TIMEOUT: &str = "store.lock_timeout";
 pub(crate) const MISSING_MIGRATION_DDL: &str = "store.missing_migration_ddl";
 pub(crate) const INCOMPLETE_SCHEMA: &str = "store.incomplete_schema";
-pub(super) const SPOOL_TRUNCATED_MARKER: &str = "store.spool_truncated_marker";
+pub(super) const SPOOL_BYTES_LEFT_OUT: &str = "store.spool_bytes_left_out";

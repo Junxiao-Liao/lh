@@ -2,7 +2,7 @@ use std::{error::Error, fmt};
 
 use rust_i18n::t;
 
-use super::strings::{INVALID_DISPOSITION, INVALID_STATE, UNKNOWN_TASK};
+use super::strings::{INVALID_DISPOSITION, INVALID_STATE, OUTPUT_UNREADABLE, UNKNOWN_TASK};
 use crate::{
     input_admission::InputAdmissionError, session_events::TaskId, store::DatabaseError,
     tools::results::OutputFileError,
@@ -17,6 +17,7 @@ pub enum BackgroundTaskError {
     InvalidState { value: String },
     InvalidDisposition { value: String },
     PayloadEncode { source: serde_json::Error },
+    OutputUnreadable { source: std::io::Error },
 }
 
 impl From<DatabaseError> for BackgroundTaskError {
@@ -60,6 +61,9 @@ impl fmt::Display for BackgroundTaskError {
                     source = source.to_string()
                 )
             ),
+            Self::OutputUnreadable { source } => {
+                write!(f, "{}", t!(OUTPUT_UNREADABLE, reason = source.to_string()))
+            }
         }
     }
 }
@@ -71,6 +75,7 @@ impl Error for BackgroundTaskError {
             Self::Admission(source) => Some(source),
             Self::OutputFile(source) => Some(source),
             Self::PayloadEncode { source } => Some(source),
+            Self::OutputUnreadable { source } => Some(source),
             _ => None,
         }
     }

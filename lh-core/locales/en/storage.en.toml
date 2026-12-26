@@ -37,5 +37,5 @@
 "store.lock_timeout" = "another lh process still holds it"
 "store.missing_migration_ddl" = "missing sqlite DDL for migration table %{table}"
 "store.incomplete_schema" = "database %{path} has an incomplete schema: missing table %{table}"
-"store.spool_truncated_marker" = "[output truncated at %{limit} limit; total bytes observed: %{total}]"
+"store.spool_bytes_left_out" = "[%{count} bytes left out here]"
 "store.invalid_storage_setting" = "invalid %{key} %{value}: expected a positive integer"

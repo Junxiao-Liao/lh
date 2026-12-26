@@ -91,7 +91,7 @@ In `/config`, extension changes made while work is running are saved at once and
 
 The directories default to the platform's own locations (XDG on Linux, `~/Library` on macOS, `%LOCALAPPDATA%\lh` on Windows) and the environment variables above override them.
 
-Long tool output and subagent reports are shortened in the conversation and saved in full with the session. Wherever `lh` names such a file, it shows the absolute path, and the model may read these files of the current project, and the pages that an old deep research run kept, without asking for approval; everything else in these directories still needs it.
+Long tool output and subagent reports are shortened in the conversation and saved in full with the session; of a command that prints more than 256 MiB, the file has the start, the last MiB, and between them how much is missing. Wherever `lh` names such a file, it shows the absolute path, and the model may read these files of the current project, and the pages that an old deep research run kept, without asking for approval; everything else in these directories still needs it.
 
 Up to version 0.6 all user data lived directly in `~/.local/share/lh`. The first command after an upgrade moves it to the places above: settings, login, extensions, skills, dynamic workflows, themes and the sandbox cache. Nothing that already exists at the new place is overwritten. Extensions, skills, workflows and themes that exist in both places stay behind in a folder ending in `.replaced` next to the old one. If something cannot be moved, `lh` names it, stops, and tries again on the next run. On macOS and Windows this only happens when `LH_DATA_DIR` keeps its default.
 

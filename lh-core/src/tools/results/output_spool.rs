@@ -35,12 +35,10 @@ impl OutputSpool {
         self.inner.byte_count()
     }
 
-    pub fn total_observed(&self) -> u64 {
-        self.inner.total_observed()
-    }
-
-    pub fn is_truncated(&self) -> bool {
-        self.inner.is_truncated()
+    pub fn unsaved_bytes(&self) -> u64 {
+        self.inner
+            .total_observed()
+            .saturating_sub(self.inner.byte_count())
     }
 
     pub async fn finish(

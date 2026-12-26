@@ -42,6 +42,8 @@
 "tasks.operation.list" = "list background tasks"
 "tasks.operation.reconcile" = "reconcile background tasks"
 "tasks.unknown_task" = "unknown task %{task_id}"
+"tasks.output_unreadable" = "the saved output cannot be read: %{reason}"
+"tasks.bytes_not_saved" = "(%{count} bytes not saved; the end of the output:)"
 "tasks.invalid_state" = "invalid background task state %{value}"
 "tasks.invalid_disposition" = "invalid background task disposition %{value}"
 "tasks.invalid_concurrency" = "invalid bash.background.max_concurrent %{value}: expected a positive whole number"
