@@ -270,16 +270,13 @@ async fn resolve_prompt(arg_prompt: Option<String>) -> Result<String, ExecFailur
         if stdin.is_terminal() {
             return Ok(None);
         }
-        let mut buffer = String::new();
+        let mut bytes = Vec::new();
         stdin
             .lock()
-            .read_to_string(&mut buffer)
+            .read_to_end(&mut bytes)
             .map_err(|error| error.to_string())?;
-        if buffer.trim().is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(buffer))
-        }
+        let text = String::from_utf8_lossy(&bytes);
+        Ok((!text.trim().is_empty()).then(|| text.into_owned()))
     })
     .await
     .map_err(|error| ExecFailure::invalid(error.to_string()))?
