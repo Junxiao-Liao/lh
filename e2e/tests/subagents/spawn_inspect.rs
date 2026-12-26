@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 fn subagent_spawn_inspect_and_cancel_report_durable_state() {
     let fixture = TestFixture::new("subagent-spawn-inspect");
     fixture.suppress_official_extensions();
+    let label = "read the layout of the repository ".repeat(5);
+    let label = label.trim();
     let server = MockLlmServer::start(
         vec![
             MockTurnReply::ToolCall {
@@ -20,7 +22,7 @@ fn subagent_spawn_inspect_and_cancel_report_durable_state() {
                     "action": "spawn",
                     "agent": "explore",
                     "task": "check repo layout",
-                    "description": "inspect layout"
+                    "description": label
                 }),
             },
             MockTurnReply::Text {
@@ -54,7 +56,7 @@ fn subagent_spawn_inspect_and_cancel_report_durable_state() {
     assert!(tool_output(&server, "sub-spawn-1").contains("CHILD_LAYOUT_OK"));
     let list_out = tool_output(&server, "sub-inspect-list");
     assert!(
-        list_out.contains("explore") && list_out.contains("completed"),
+        list_out.contains("explore") && list_out.contains("completed") && list_out.contains(label),
         "inspect list: {list_out}"
     );
 

@@ -44,7 +44,7 @@ pub(super) fn listing_name(listing: &SessionListing) -> String {
     let first_message = first_line(listing);
     match listing.title.as_deref().map(title_line) {
         Some(title) if !title.trim().is_empty() => first_message
-            .filter(|message| message.starts_with(&title))
+            .filter(|message| message.starts_with(title.trim_end_matches('…')))
             .unwrap_or(title),
         _ => rust_i18n::t!(super::strings::UNTITLED).to_string(),
     }

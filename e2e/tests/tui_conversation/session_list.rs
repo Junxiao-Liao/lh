@@ -89,3 +89,31 @@ fn the_header_keeps_the_stored_title_in_every_view_of_a_session() {
     assert!(read_only.contains("read-only"), "{read_only}");
     assert!(is_titled(&read_only, &copy_title), "{read_only}");
 }
+
+#[test]
+fn a_title_made_from_a_long_prompt_ends_at_a_word_and_says_that_it_is_cut() {
+    let server = MockLlmServer::start_texts(vec![text("ANSWERED")]);
+    let fixture = fixture_with("long-title", &server);
+    let first_line = "please find out why the parser drops quoted arguments at the end of a long command line and repair it quickly";
+    let mut pty = open(&fixture, 160, 30);
+    pty.write(&format!("\x1b[200~{first_line}\nsecond line\x1b[201~"))
+        .unwrap();
+    wait_for(&mut pty, "second line");
+    pty.write("\r").unwrap();
+    wait_for_end_of_turn(&mut pty, "ANSWERED");
+    let title = fixture
+        .session_ids()
+        .iter()
+        .find_map(|id| fixture.try_snapshot_session(id).ok()?.metadata.title)
+        .unwrap();
+    assert!(
+        title.ends_with(" of a long command line and repair…"),
+        "{title}"
+    );
+
+    pty.write("/new\r").unwrap();
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/resume\r").unwrap();
+    let list = wait_for(&mut pty, "lh › resume");
+    assert!(list.contains(first_line), "{list}");
+}

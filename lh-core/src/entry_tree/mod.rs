@@ -3,6 +3,7 @@ mod error;
 mod leaf;
 mod orm;
 mod payload;
+mod prompt_title;
 mod store;
 mod strings;
 mod types;
@@ -10,6 +11,7 @@ mod types;
 pub use error::EntryTreeError;
 pub use payload::{PartialAssistantPayload, payload_partial_assistant};
 pub(crate) use payload::{entry_text, partial_assistant_payload, text_payload};
+pub(crate) use prompt_title::title_of_prompt;
 pub(crate) use store::EntryTree;
 pub use types::{EntryKind, EntryOrdinal, MessageEntry};
 

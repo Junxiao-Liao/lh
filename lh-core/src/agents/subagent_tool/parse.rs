@@ -7,6 +7,7 @@ use crate::{
         ARG_MODEL_REFERENCE, ARG_SPAWN_WITH_CHILD_ID, ARG_TASK_REQUIRED, ARG_UNKNOWN_ACTION,
         ARG_UNKNOWN_KEYS, BACKEND_REMOVED,
     },
+    entry_tree::title_of_prompt,
     provider::ModelReference,
     store::SessionId,
 };
@@ -162,8 +163,7 @@ pub(super) fn parse_action(text: &str) -> Result<Action, String> {
             let agent = parse_optional_agent(&value)?;
             let task =
                 parse_optional_task(&value)?.ok_or_else(|| t!(ARG_TASK_REQUIRED).to_string())?;
-            let label =
-                parse_optional_label(&value).unwrap_or_else(|| task.chars().take(100).collect());
+            let label = parse_optional_label(&value).unwrap_or_else(|| title_of_prompt(&task));
             let model = parse_optional_model(&value)?;
             let background = parse_background(&value)?;
             Ok(Action::Spawn {

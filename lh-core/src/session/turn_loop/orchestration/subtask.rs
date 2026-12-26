@@ -5,6 +5,7 @@ use crate::{
         ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, SpawnApprovalRequest, SpawnApprover,
         SubtaskReport, resolve_agent, subtask_report_payload,
     },
+    entry_tree::title_of_prompt,
     entry_tree::{EntryKind, EntryOrdinal, text_payload},
     provider::ModelReference,
     session_events::{ChildSummary, SessionEvent},
@@ -55,7 +56,7 @@ pub(in crate::session::turn_loop) async fn run(
         .label
         .clone()
         .filter(|label| !label.is_empty())
-        .unwrap_or_else(|| request.task.chars().take(100).collect());
+        .unwrap_or_else(|| title_of_prompt(&request.task));
     let requested = match parse_model_reference(request.model.as_deref()) {
         Ok(reference) => reference,
         Err(reason) => return Ok(SubtaskOutcome::Refused(reason)),

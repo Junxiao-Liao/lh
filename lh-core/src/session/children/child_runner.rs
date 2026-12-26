@@ -18,7 +18,7 @@ use crate::{
     extensions::{LoadedExtension, LoadedExtensions},
     provider::{ProviderFactory, ThinkingValue, Usage, keys::ThinkingKey},
     session::{
-        RequestUsages, Session, TITLE_LIMIT,
+        RequestUsages, Session,
         turn_loop::{
             ChildContext, InterruptSignal, NativeDelegation, SessionCapabilities, SessionEngine,
             SessionRunner, TurnLoopError,
@@ -193,10 +193,7 @@ async fn prepare_child_session(
         if let Err(error) = session.set_parent(&assembly.parent_id, now).await {
             return Err(Box::new(failed(error.to_string(), Some(database), true)));
         }
-        let title: String = format!("{}: {}", request.agent, request.label)
-            .chars()
-            .take(TITLE_LIMIT)
-            .collect();
+        let title = format!("{}: {}", request.agent, request.label);
         if let Err(error) = session.set_title(&title, now).await {
             return Err(Box::new(failed(error.to_string(), Some(database), true)));
         }

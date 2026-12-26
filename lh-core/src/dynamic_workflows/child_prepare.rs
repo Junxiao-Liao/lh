@@ -9,6 +9,7 @@ use crate::{
         configured_effort_override, keys::SubagentsDefaultModelKey, resolve_with_default,
     },
     entry_tree::EntryOrdinal,
+    entry_tree::title_of_prompt,
     provider::{ModelReference, ThinkingValue, keys::ModelKey},
     store::{SessionId, TimestampMs},
     tools::{Action, Decision, DynamicWorkflowFanoutAction},
@@ -76,7 +77,7 @@ fn parse_child_options<'a>(
     let label = options["label"]
         .as_str()
         .filter(|label| !label.is_empty())
-        .map_or_else(|| prompt.chars().take(100).collect(), str::to_owned);
+        .map_or_else(|| title_of_prompt(prompt), str::to_owned);
     let requested_model =
         match options.get("model").filter(|value| !value.is_null()) {
             Some(value) => Some(value.as_str().and_then(ModelReference::parse).ok_or_else(

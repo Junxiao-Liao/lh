@@ -26,7 +26,7 @@ pub use ownership::{SessionOwnership, SessionOwnershipError};
 pub use read_only::ReadOnlySession;
 pub(crate) use store::Session;
 pub use store::SessionMetadata;
-pub(crate) use title::{TITLE_LIMIT, ensure_title};
+pub(crate) use title::ensure_title;
 pub(crate) use usage_store::{RequestUsages, UsageRecord};
 pub(crate) use usage_totals::usage_totals;
 pub use usage_totals::{KindTotals, UsageTotals};
