@@ -1,6 +1,6 @@
 use super::{
     extension_view::ConfigSnapshot,
-    model::{ConfigItem, ConfigItemAction},
+    model::{ConfigItem, ConfigItemAction, ValueTone},
     number_settings::NumberSetting,
     pages_core::{setting_item, text_item},
     strings,
@@ -22,12 +22,12 @@ const DEBUG_LOG: [(&str, &str); 2] = [
 ];
 
 pub(super) fn build_storage_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
-    let rows = |settings: &[(&str, &str)], note: &str| -> Vec<ConfigItem> {
-        settings
-            .iter()
-            .map(|(key, label)| number_item(snapshot, key, &tr(label)).with_note(note))
-            .collect()
-    };
+    let limits = LIMITS
+        .iter()
+        .map(|(key, label)| limit_item(snapshot, key, &tr(label)));
+    let debug_log = DEBUG_LOG
+        .iter()
+        .map(|(key, label)| number_item(snapshot, key, &tr(label)));
     let unused: Vec<ConfigItem> = snapshot
         .keys
         .iter()
@@ -45,12 +45,21 @@ pub(super) fn build_storage_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
         (!unused.is_empty()).then(|| ConfigItem::heading(tr(strings::SECTION_UNUSED_SETTINGS)));
     [ConfigItem::heading(tr(strings::SECTION_KEPT_PER_PROJECT))]
         .into_iter()
-        .chain(rows(&LIMITS, &tr(strings::NOTE_STORAGE_LIMIT)))
+        .chain(limits)
         .chain([ConfigItem::heading(tr(strings::SECTION_DEBUG_LOG))])
-        .chain(rows(&DEBUG_LOG, ""))
+        .chain(debug_log)
         .chain(unused_heading)
         .chain(unused)
         .collect()
+}
+
+fn limit_item(snapshot: &ConfigSnapshot, key: &str, label: &str) -> ConfigItem {
+    let item = number_item(snapshot, key, label).with_note(tr(strings::NOTE_STORAGE_LIMIT));
+    if item.reset_key.is_some() {
+        item
+    } else {
+        item.with_value(tr(strings::STATE_KEEP), ValueTone::Muted)
+    }
 }
 
 fn number_item(snapshot: &ConfigSnapshot, key: &str, label: &str) -> ConfigItem {

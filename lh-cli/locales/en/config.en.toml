@@ -43,6 +43,7 @@
 "config.label_debug_file_size" = "File size"
 "config.label_debug_old_files" = "Older files kept"
 "config.state_unset" = "not set"
+"config.state_keep" = "keep"
 "config.state_none" = "none"
 "config.state_inherited" = "inherited"
 "config.state_on" = "on"

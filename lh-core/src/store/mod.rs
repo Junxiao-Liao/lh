@@ -31,9 +31,6 @@ pub use maintenance::{
     StoredResearchRuns, maybe_run_throttled_gc, prune_storage, read_only_research_directories,
     storage_status, stored_projects, stored_research_runs,
 };
-pub(crate) use maintenance::{
-    DEFAULT_MAX_PROJECT_BYTES, DEFAULT_MAX_SESSION_AGE_DAYS, DEFAULT_MAX_SESSIONS_PER_PROJECT,
-};
 pub(crate) use schema_version::{
     DbSchemaKind, SCHEMA_VERSION, ensure_initial_schema_tables, ensure_schema_version,
     read_user_version,

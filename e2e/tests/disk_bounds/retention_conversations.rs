@@ -15,6 +15,12 @@ fn lh_stdout(fixture: &TestFixture, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
+async fn limit_age_to_90_days(fixture: &TestFixture) {
+    fixture
+        .configure_key_async("storage.max_session_age_days", "90")
+        .await;
+}
+
 fn ids(expected: &[&str]) -> BTreeSet<String> {
     expected.iter().map(|id| (*id).to_owned()).collect()
 }
@@ -69,7 +75,7 @@ async fn subagent_sessions_never_push_user_sessions_out_of_the_limit() {
 #[tokio::test]
 async fn recent_subagent_work_keeps_the_whole_old_conversation() {
     let fixture = TestFixture::new("retention-recent-child");
-    fixture.ensure_databases_initialized_async().await;
+    limit_age_to_90_days(&fixture).await;
     fixture.seed_session("s-kept", days_ago_ms(100)).await;
     fixture
         .seed_child_session("s-kept-recent-child", "s-kept", days_ago_ms(2))
@@ -127,6 +133,7 @@ async fn an_old_session_that_was_continued_today_is_kept() {
     );
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model("mock/m1").await;
+    limit_age_to_90_days(&fixture).await;
 
     fixture.run_exec(&["--json", "start a long lived conversation"]);
     let session_id = fixture.only_session_id();
@@ -152,7 +159,7 @@ async fn an_old_session_that_was_continued_today_is_kept() {
 #[tokio::test]
 async fn a_session_whose_last_message_cannot_be_read_is_judged_by_its_file() {
     let fixture = TestFixture::new("retention-damaged");
-    fixture.ensure_databases_initialized_async().await;
+    limit_age_to_90_days(&fixture).await;
     fixture.seed_session("s-damaged", days_ago_ms(100)).await;
     execute_statements(
         &fixture.session_db("s-damaged"),
@@ -166,4 +173,40 @@ async fn a_session_whose_last_message_cannot_be_read_is_judged_by_its_file() {
         ids(&["s-damaged"]),
         "a session written today must not expire by the day it was titled"
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn without_a_limit_every_session_stays_and_only_the_oldest_output_goes() {
+    const GIB: u64 = 1 << 30;
+    let fixture = TestFixture::new("retention-no-limit");
+    fixture.ensure_databases_initialized_async().await;
+    fixture.seed_session("s-years-old", days_ago_ms(900)).await;
+    for number in 0..120 {
+        fixture
+            .seed_session(&format!("s-{number}"), days_ago_ms(100 + number))
+            .await;
+    }
+    let output = fixture.session_output_dir("s-years-old");
+    std::fs::create_dir_all(&output).unwrap();
+    let write_output = |name: &str, bytes: u64, age_days: i64| {
+        let file = std::fs::File::create(output.join(name)).unwrap();
+        file.set_len(bytes).unwrap();
+        let age = std::time::Duration::from_millis(days_ago_ms(age_days) as u64);
+        file.set_modified(std::time::UNIX_EPOCH + age).unwrap();
+    };
+    write_output("newer.log", 9 * GIB, 10);
+    write_output("older.log", GIB / 2, 20);
+    let stored = fixture.session_ids();
+
+    assert_eq!(
+        lh_stdout(&fixture, &["storage", "prune"]).trim(),
+        "nothing to remove"
+    );
+    write_output("oldest.log", GIB, 30);
+    let pruned = lh_stdout(&fixture, &["storage", "prune"]);
+    assert!(pruned.contains(": command output files 1"), "{pruned}");
+    assert!(!output.join("oldest.log").exists());
+    assert!(output.join("older.log").exists() && output.join("newer.log").exists());
+    assert_eq!(fixture.session_ids(), stored);
 }

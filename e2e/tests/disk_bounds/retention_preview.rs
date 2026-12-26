@@ -28,7 +28,9 @@ fn write_file(path: &Path, bytes: usize) {
 
 async fn project_with_something_of_everything_to_remove(tag: &str) -> TestFixture {
     let fixture = TestFixture::new(tag);
-    fixture.ensure_databases_initialized_async().await;
+    fixture
+        .configure_key_async("storage.max_session_age_days", "90")
+        .await;
     fixture.seed_session("s-current", days_ago_ms(1)).await;
     fixture.seed_session("s-expired", days_ago_ms(120)).await;
     fixture

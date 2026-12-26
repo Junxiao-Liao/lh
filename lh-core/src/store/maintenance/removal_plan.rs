@@ -8,7 +8,7 @@ use crate::store::TimestampMs;
 
 use super::{
     items::{ProjectInventory, SpoolFile, StoredSession},
-    keys::StoragePolicy,
+    keys::{MAX_UNUSED_OUTPUT_BYTES, StoragePolicy},
 };
 
 const MS_PER_DAY: i64 = 24 * 60 * 60 * 1000;
@@ -60,8 +60,12 @@ pub(super) fn plan_removal(
     policy: StoragePolicy,
     now: TimestampMs,
 ) -> RemovalPlan {
-    let max_age_ms = i64::from(policy.max_session_age_days).saturating_mul(MS_PER_DAY);
-    let is_expired = |last_used_ms: i64| now.0.saturating_sub(last_used_ms) > max_age_ms;
+    let is_expired = |last_used_ms: i64| {
+        policy.max_session_age_days.is_some_and(|days| {
+            now.0.saturating_sub(last_used_ms) > i64::from(days).saturating_mul(MS_PER_DAY)
+        })
+    };
+    let all_output = output_bytes(&inventory.sessions);
     let (complete, orphaned): (Vec<_>, Vec<_>) = group_conversations(inventory.sessions)
         .into_iter()
         .filter(|conversation| !conversation.in_use())
@@ -72,11 +76,27 @@ pub(super) fn plan_removal(
         .iter()
         .map(Conversation::total_bytes)
         .fold(0, u64::saturating_add);
-    let excess_bytes = inventory
-        .bytes_without_research
-        .saturating_sub(planned_bytes)
-        .saturating_sub(policy.max_project_bytes);
-    let over_budget = plan_over_budget(kept, excess_bytes);
+    let over_budget = match policy.max_project_bytes {
+        Some(limit) => plan_over_budget(
+            kept,
+            inventory
+                .bytes_without_research
+                .saturating_sub(planned_bytes)
+                .saturating_sub(limit),
+        ),
+        None => {
+            let planned_output = conversations
+                .iter()
+                .map(|conversation| output_bytes(conversation.sessions()))
+                .fold(0, u64::saturating_add);
+            plan_output_removal(
+                kept,
+                all_output
+                    .saturating_sub(planned_output)
+                    .saturating_sub(MAX_UNUSED_OUTPUT_BYTES),
+            )
+        }
+    };
     RemovalPlan {
         conversations: conversations
             .into_iter()
@@ -124,21 +144,34 @@ fn top_session_id(id: &str, parents: &HashMap<String, String>) -> String {
 
 fn split_by_limit(
     mut conversations: Vec<Conversation>,
-    limit: u32,
+    limit: Option<u32>,
     is_expired: impl Fn(i64) -> bool,
 ) -> (Vec<Conversation>, Vec<Conversation>) {
     conversations.sort_by_key(|conversation| Reverse(conversation.last_used_ms()));
     let kept = conversations
         .iter()
-        .take(limit as usize)
+        .take(limit.map_or(usize::MAX, |limit| limit as usize))
         .take_while(|conversation| !is_expired(conversation.last_used_ms()))
         .count();
     let removed = conversations.split_off(kept);
     (conversations, removed)
 }
 
-fn plan_over_budget(mut kept_newest_first: Vec<Conversation>, excess_bytes: u64) -> RemovalPlan {
-    let mut spools: Vec<(usize, SpoolFile)> = kept_newest_first
+fn output_bytes<'a>(sessions: impl IntoIterator<Item = &'a StoredSession>) -> u64 {
+    sessions
+        .into_iter()
+        .flat_map(|session| &session.spools)
+        .map(|file| file.bytes)
+        .fold(0, u64::saturating_add)
+}
+
+struct OutputTrim {
+    files_by_position: BTreeMap<usize, Vec<SpoolFile>>,
+    excess_bytes: u64,
+}
+
+fn trim_oldest_output(conversations: &[Conversation], excess_bytes: u64) -> OutputTrim {
+    let mut spools: Vec<(usize, SpoolFile)> = conversations
         .iter()
         .enumerate()
         .flat_map(|(position, conversation)| {
@@ -150,15 +183,50 @@ fn plan_over_budget(mut kept_newest_first: Vec<Conversation>, excess_bytes: u64)
         .collect();
     spools.sort_by_key(|(_, file)| file.modified);
     let (spools, excess_bytes) = take_until_freed(spools, excess_bytes, |(_, file)| file.bytes);
-    let mut trimmed: BTreeMap<usize, Vec<SpoolFile>> = BTreeMap::new();
+    let mut files_by_position: BTreeMap<usize, Vec<SpoolFile>> = BTreeMap::new();
     for (position, file) in spools {
-        trimmed.entry(position).or_default().push(file);
+        files_by_position.entry(position).or_default().push(file);
     }
+    OutputTrim {
+        files_by_position,
+        excess_bytes,
+    }
+}
+
+fn plan_output_removal(conversations: Vec<Conversation>, excess_bytes: u64) -> RemovalPlan {
+    let trim = trim_oldest_output(&conversations, excess_bytes);
+    RemovalPlan {
+        conversations: Vec::new(),
+        spools: spool_trims(conversations, trim.files_by_position),
+    }
+}
+
+fn spool_trims(
+    conversations: Vec<Conversation>,
+    mut files_by_position: BTreeMap<usize, Vec<SpoolFile>>,
+) -> Vec<SpoolTrim> {
+    conversations
+        .into_iter()
+        .enumerate()
+        .filter_map(|(position, conversation)| {
+            Some(SpoolTrim {
+                files: files_by_position.remove(&position)?,
+                conversation,
+            })
+        })
+        .collect()
+}
+
+fn plan_over_budget(mut kept_newest_first: Vec<Conversation>, excess_bytes: u64) -> RemovalPlan {
+    let OutputTrim {
+        files_by_position,
+        excess_bytes,
+    } = trim_oldest_output(&kept_newest_first, excess_bytes);
     let (oldest, _) = take_until_freed(
         kept_newest_first.iter().enumerate().rev(),
         excess_bytes,
         |(position, conversation)| {
-            let already_freed = trimmed
+            let already_freed = files_by_position
                 .get(position)
                 .into_iter()
                 .flatten()
@@ -171,16 +239,7 @@ fn plan_over_budget(mut kept_newest_first: Vec<Conversation>, excess_bytes: u64)
     let conversations = kept_newest_first.split_off(still_kept);
     RemovalPlan {
         conversations,
-        spools: kept_newest_first
-            .into_iter()
-            .enumerate()
-            .filter_map(|(position, conversation)| {
-                Some(SpoolTrim {
-                    files: trimmed.remove(&position)?,
-                    conversation,
-                })
-            })
-            .collect(),
+        spools: spool_trims(kept_newest_first, files_by_position),
     }
 }
 

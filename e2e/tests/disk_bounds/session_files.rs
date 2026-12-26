@@ -17,6 +17,7 @@ fn pruning_a_session_removes_every_file_that_belongs_to_it() {
     );
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model_blocking("mock/m1");
+    fixture.configure_key("storage.max_session_age_days", "90");
     let output = fixture.run_exec(&["--json", "expire me"]);
     let id = serde_json::from_slice::<Value>(&output.stdout).unwrap()["session_id"]
         .as_str()

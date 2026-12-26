@@ -42,6 +42,9 @@ async fn project_with_expired_sessions(
     fixture.suppress_official_extensions();
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model("mock/m1").await;
+    fixture
+        .configure_key_async("storage.max_session_age_days", "90")
+        .await;
     fixture.run_exec(&["--json", "remember the blue door"]);
     let wanted = fixture.only_session_id();
     fixture

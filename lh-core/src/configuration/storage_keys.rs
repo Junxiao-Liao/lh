@@ -2,10 +2,7 @@ use rust_i18n::t;
 
 use crate::{
     configuration::{Configuration, ConfigurationKey, KeyEntry, strings::INVALID_STORAGE_SETTING},
-    store::{
-        DEFAULT_MAX_PROJECT_BYTES, DEFAULT_MAX_SESSION_AGE_DAYS, DEFAULT_MAX_SESSIONS_PER_PROJECT,
-        StoragePolicy,
-    },
+    store::StoragePolicy,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,7 +21,7 @@ impl ConfigurationKey for StorageMaxSessionsPerProjectKey {
         text.trim().parse::<u32>().ok().filter(|value| *value > 0)
     }
     fn default_text() -> Option<&'static str> {
-        Some("100")
+        None
     }
     fn invalid_message(value: &str) -> String {
         t!(INVALID_STORAGE_SETTING, key = Self::NAME, value = value).to_string()
@@ -38,7 +35,7 @@ impl ConfigurationKey for StorageMaxSessionAgeDaysKey {
         text.trim().parse::<u32>().ok().filter(|value| *value > 0)
     }
     fn default_text() -> Option<&'static str> {
-        Some("90")
+        None
     }
     fn invalid_message(value: &str) -> String {
         t!(INVALID_STORAGE_SETTING, key = Self::NAME, value = value).to_string()
@@ -52,7 +49,7 @@ impl ConfigurationKey for StorageMaxProjectBytesKey {
         text.trim().parse::<u64>().ok().filter(|value| *value > 0)
     }
     fn default_text() -> Option<&'static str> {
-        Some("536870912")
+        None
     }
     fn invalid_message(value: &str) -> String {
         t!(INVALID_STORAGE_SETTING, key = Self::NAME, value = value).to_string()
@@ -68,21 +65,15 @@ pub(super) fn config_keys() -> Vec<KeyEntry> {
 }
 
 pub fn resolve_storage_policy(configuration: &Configuration) -> StoragePolicy {
-    let max_sessions_per_project = configuration
-        .resolved_text(StorageMaxSessionsPerProjectKey::NAME)
-        .and_then(StorageMaxSessionsPerProjectKey::parse)
-        .unwrap_or(DEFAULT_MAX_SESSIONS_PER_PROJECT);
-    let max_session_age_days = configuration
-        .resolved_text(StorageMaxSessionAgeDaysKey::NAME)
-        .and_then(StorageMaxSessionAgeDaysKey::parse)
-        .unwrap_or(DEFAULT_MAX_SESSION_AGE_DAYS);
-    let max_project_bytes = configuration
-        .resolved_text(StorageMaxProjectBytesKey::NAME)
-        .and_then(StorageMaxProjectBytesKey::parse)
-        .unwrap_or(DEFAULT_MAX_PROJECT_BYTES);
     StoragePolicy {
-        max_sessions_per_project,
-        max_session_age_days,
-        max_project_bytes,
+        max_sessions_per_project: configuration
+            .resolved_text(StorageMaxSessionsPerProjectKey::NAME)
+            .and_then(StorageMaxSessionsPerProjectKey::parse),
+        max_session_age_days: configuration
+            .resolved_text(StorageMaxSessionAgeDaysKey::NAME)
+            .and_then(StorageMaxSessionAgeDaysKey::parse),
+        max_project_bytes: configuration
+            .resolved_text(StorageMaxProjectBytesKey::NAME)
+            .and_then(StorageMaxProjectBytesKey::parse),
     }
 }

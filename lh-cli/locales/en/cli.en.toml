@@ -295,7 +295,7 @@ lh storage prune - remove what is older or larger than your storage limits
 Usage:
   lh storage prune [--caches] [--deep-research] [--all-projects] [--dry-run]
 
-Removes old sessions, saved command output and leftovers of interrupted downloads. The limits are on the Storage page of /config. lh does the same once a day.
+Removes leftovers of interrupted downloads, the oldest saved output while a project has more than 10 GB of it, and sessions that are over a limit on the Storage page of /config; without a limit every session stays. lh does the same once a day.
 
 Options:
   --caches         Also remove cached lists of MCP tools and, unless a running lh uses it, the sandbox

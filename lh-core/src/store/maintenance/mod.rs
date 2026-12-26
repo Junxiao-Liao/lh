@@ -13,9 +13,6 @@ pub use inspect::{CacheStorageStatus, ProjectStorageStatus, StorageStatus, stora
 #[cfg(feature = "sandbox")]
 pub(crate) use keys::ACTIVE_SANDBOXES_DIRECTORY;
 pub use keys::StoragePolicy;
-pub(crate) use keys::{
-    DEFAULT_MAX_PROJECT_BYTES, DEFAULT_MAX_SESSION_AGE_DAYS, DEFAULT_MAX_SESSIONS_PER_PROJECT,
-};
 pub use prune::{PruneOptions, maybe_run_throttled_gc, prune_storage};
 pub use prune_report::PruneReport;
 pub use research_runs::{

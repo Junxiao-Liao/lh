@@ -19,9 +19,9 @@ fn a_storage_limit_set_in_config_is_used_by_the_cleanup() {
     pty.write("\x1b[Z").unwrap();
     let page = wait_for(&mut pty, "Kept per project");
     for (label, value) in [
-        ("Sessions", "100"),
-        ("Unused for", "90 days"),
-        ("Total size", "512 MB"),
+        ("Sessions", "keep"),
+        ("Unused for", "keep"),
+        ("Total size", "keep"),
         ("File size", "1 MB"),
         ("Older files kept", "4"),
     ] {
@@ -39,7 +39,7 @@ fn a_storage_limit_set_in_config_is_used_by_the_cleanup() {
         "the closed number editor",
     );
     assert!(
-        line_containing(&page, "Sessions").is_some_and(|line| line.contains("100")),
+        line_containing(&page, "Sessions").is_some_and(|line| line.contains("keep")),
         "one Esc closes the editor and stays on the page: {page}"
     );
     pty.write("\r2\r").unwrap();
@@ -63,8 +63,8 @@ fn a_storage_limit_set_in_config_is_used_by_the_cleanup() {
     pty.write("\r\x7f\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |s| line_containing(s, "Sessions").is_some_and(|line| line.contains("100")),
-        "an empty value restores the default",
+        |s| line_containing(s, "Sessions").is_some_and(|line| line.contains("keep")),
+        "an empty value keeps every session again",
     );
 
     pty.write("\x1b[B\x1b[B\r").unwrap();

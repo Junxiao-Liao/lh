@@ -65,7 +65,7 @@ async fn pruning_all_projects_uses_the_limits_that_each_project_is_configured_wi
 }
 
 #[tokio::test]
-async fn a_project_whose_settings_cannot_be_read_is_not_pruned_with_default_limits() {
+async fn a_project_whose_settings_cannot_be_read_is_not_pruned() {
     let fixture = TestFixture::new("retention-unreadable");
     fixture.ensure_databases_initialized_async().await;
     fixture.seed_session("s-old", days_ago_ms(200)).await;
@@ -73,6 +73,11 @@ async fn a_project_whose_settings_cannot_be_read_is_not_pruned_with_default_limi
     execute_statements(
         &fixture.project_config_db(),
         &["INSERT OR REPLACE INTO configuration (key, value, updated_at_ms) VALUES ('storage.max_session_age_days', 'a year', 1)"],
+    )
+    .await;
+    execute_statements(
+        &second.config_db,
+        &["INSERT OR REPLACE INTO configuration (key, value, updated_at_ms) VALUES ('storage.max_session_age_days', '90', 1)"],
     )
     .await;
 

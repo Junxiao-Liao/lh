@@ -34,6 +34,7 @@ pub(super) const LABEL_MAX_PROJECT_SIZE: &str = "config.label_max_project_size";
 pub(super) const LABEL_DEBUG_FILE_SIZE: &str = "config.label_debug_file_size";
 pub(super) const LABEL_DEBUG_OLD_FILES: &str = "config.label_debug_old_files";
 pub(super) const STATE_UNSET: &str = "config.state_unset";
+pub(super) const STATE_KEEP: &str = "config.state_keep";
 pub(super) const STATE_NONE: &str = "config.state_none";
 pub(super) const STATE_INHERITED: &str = "config.state_inherited";
 pub(super) const STATE_ON: &str = "config.state_on";
