@@ -11,7 +11,8 @@ use super::{
 pub(super) const PROTOCOL_VERSION: &str = "2025-03-26";
 const INITIALIZE: &str = "initialize";
 const METHOD_NOT_FOUND: i64 = -32601;
-pub(super) const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+pub(super) const MAX_MESSAGE_BYTES: usize = 256 * 1024 * 1024;
+const LONGEST_ENVELOPE: usize = 256;
 const MOST_CURSORS_FOLLOWED: usize = 1000;
 
 #[async_trait::async_trait]
@@ -188,6 +189,19 @@ pub(super) fn validate_tool_arguments(
         error: errors.join("; "),
         schema: schema_text,
     })
+}
+
+pub(super) fn answered_request_of_a_cut_message(start: &[u8]) -> Option<u64> {
+    let start = String::from_utf8_lossy(start.get(..LONGEST_ENVELOPE)?).into_owned();
+    let envelope = start.split_once("\"result\"")?.0;
+    let id: String = envelope
+        .split_once("\"id\"")?
+        .1
+        .trim_start_matches([' ', ':'])
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    id.parse().ok()
 }
 
 pub(super) fn answered_request(message: &Json) -> Option<u64> {

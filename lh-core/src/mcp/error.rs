@@ -4,6 +4,7 @@ use rust_i18n::t;
 
 use crate::store::DatabaseError;
 
+use super::protocol::MAX_MESSAGE_BYTES;
 use super::strings::{
     APPROVAL_DENIED, CALL_OUTCOME_UNKNOWN, CONNECT_FAILED, CONNECTION_LOST, EGRESS_DENIED,
     INTERRUPTED, INVALID_FIELD, INVALID_JSON, INVALID_SERVER_NAME, INVALID_TRANSPORT, INVALID_URL,
@@ -112,7 +113,6 @@ pub enum McpError {
     },
     ResponseTooLarge {
         name: String,
-        limit: usize,
     },
     LuaCallLimit {
         limit: usize,
@@ -158,7 +158,10 @@ impl McpError {
     }
 
     pub(super) fn may_have_changed_something(&self) -> bool {
-        matches!(self, Self::CallOutcomeUnknown { .. } | Self::Timeout { .. })
+        matches!(
+            self,
+            Self::CallOutcomeUnknown { .. } | Self::Timeout { .. } | Self::ResponseTooLarge { .. }
+        )
     }
 
     fn format_definition_or_permission(&self) -> Option<String> {
@@ -291,10 +294,10 @@ impl McpError {
             Self::SecretInvalidEnv { env } => {
                 t!(SECRET_INVALID_ENV, env = env.as_str()).to_string()
             }
-            Self::ResponseTooLarge { name, limit } => t!(
+            Self::ResponseTooLarge { name } => t!(
                 RESPONSE_TOO_LARGE,
                 name = name.as_str(),
-                limit = limit.to_string()
+                limit = MAX_MESSAGE_BYTES / (1024 * 1024)
             )
             .to_string(),
             Self::LuaCallLimit { limit } => {

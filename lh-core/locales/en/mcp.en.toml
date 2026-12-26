@@ -34,7 +34,7 @@
 "mcp.secret_store" = "access the stored MCP secrets: %{detail}"
 "mcp.secret_unclosed" = "unclosed secret placeholder in MCP header"
 "mcp.secret_invalid_env" = "environment variable %{env} referenced by MCP header is not set"
-"mcp.response_too_large" = "MCP response from %{name} exceeded %{limit} bytes"
+"mcp.response_too_large" = "the answer of MCP server %{name} is larger than %{limit} MiB"
 "mcp.lua_call_limit" = "this mcp_run script has made its %{limit} MCP calls (extension setting max_sub_calls of mcp)"
 "mcp.lua_memory" = "mcp_run ran out of memory"
 "mcp.lua_budget" = "mcp_run stopped a script that seems to compute without an end"

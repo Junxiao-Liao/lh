@@ -148,3 +148,25 @@ fn a_search_names_every_match_it_does_not_show() {
         "{output}"
     );
 }
+
+#[test]
+fn a_long_error_page_of_a_server_is_shown_from_its_start() {
+    let fixture = TestFixture::new("mcp-long-error-page");
+    let broken = MockMcpHttpServer::start(vec![]);
+    broken.refuse_everything(format!(
+        "the database is down\n{}END-OF-THE-PAGE",
+        "<br>".repeat(10_000)
+    ));
+    let search = tool_call("search", "mcp_search", json!({ "query": "issue" }));
+    let server = MockLlmServer::start(vec![search, done()], "ALLOW");
+    fixture.configured_mcp(&server);
+    fixture.add_mcp_server("broken", &["--url", &broken.mcp_url()]);
+    fixture.run_exec(&["--json", "--allow-mutations", "find issue tools"]);
+
+    let output = tool_output(&server, "search");
+    assert!(
+        output.contains("HTTP 500: the database is down") && output.contains('…'),
+        "{output}"
+    );
+    assert!(!output.contains("END-OF-THE-PAGE"), "{output}");
+}

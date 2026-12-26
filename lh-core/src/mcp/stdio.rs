@@ -22,7 +22,8 @@ use super::{
     error::McpError,
     protocol::{
         MAX_MESSAGE_BYTES, McpTransport, answer_for_server, answered_request,
-        cancelled_notification, extract_jsonrpc_result, says_that_tools_changed,
+        answered_request_of_a_cut_message, cancelled_notification, extract_jsonrpc_result,
+        says_that_tools_changed,
     },
     server_stderr::ServerStderr,
     strings::{
@@ -282,23 +283,42 @@ struct ServerOutput {
 impl ServerOutput {
     fn read_messages(&self, stdout: impl Read) {
         let mut reader = BufReader::new(stdout);
-        let mut line = Vec::new();
         loop {
-            line.clear();
-            let read = match read_bounded_line(&mut reader, &mut line, MAX_MESSAGE_BYTES) {
-                Ok(0) | Err(_) => return,
-                Ok(bytes) => bytes,
-            };
-            if read > MAX_MESSAGE_BYTES {
-                fail_all_pending(&self.pending, || McpError::ResponseTooLarge {
-                    name: self.server_name.clone(),
-                    limit: MAX_MESSAGE_BYTES,
-                });
+            let mut line = Vec::new();
+            let read = reader
+                .by_ref()
+                .take(MAX_MESSAGE_BYTES as u64)
+                .read_until(b'\n', &mut line);
+            if !matches!(read, Ok(1..)) {
                 return;
             }
-            if let Ok(message) = serde_json::from_str::<Json>(&String::from_utf8_lossy(&line)) {
+            if line.len() == MAX_MESSAGE_BYTES && line.last() != Some(&b'\n') {
+                self.refuse_large_message(&line);
+                drop(line);
+                if reader.skip_until(b'\n').is_err() {
+                    return;
+                }
+            } else if let Ok(message) = serde_json::from_str(&String::from_utf8_lossy(&line)) {
                 self.handle_message(&message);
             }
+        }
+    }
+
+    fn refuse_large_message(&self, start: &[u8]) {
+        let too_large = || McpError::ResponseTooLarge {
+            name: self.server_name.clone(),
+        };
+        let answered = answered_request_of_a_cut_message(start).and_then(|id| {
+            self.pending
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(&id)
+        });
+        match answered {
+            Some(waiter) => {
+                let _ = waiter.send(Err(too_large()));
+            }
+            None => fail_all_pending(&self.pending, too_large),
         }
     }
 
@@ -343,40 +363,6 @@ fn spawn_reader(output: ServerOutput, stdout: impl Read + Send + 'static) {
         output.read_messages(stdout);
         output.end();
     });
-}
-
-fn read_bounded_line(
-    reader: &mut impl BufRead,
-    out: &mut Vec<u8>,
-    max_bytes: usize,
-) -> std::io::Result<usize> {
-    let mut total = 0usize;
-    loop {
-        let chunk = reader.fill_buf()?;
-        if chunk.is_empty() {
-            return Ok(total);
-        }
-        if let Some(pos) = chunk.iter().position(|&byte| byte == b'\n') {
-            let take = pos + 1;
-            if total.saturating_add(take) > max_bytes {
-                reader.consume(take);
-                return Ok(max_bytes + 1);
-            }
-            if let Some(slice) = chunk.get(..take) {
-                out.extend_from_slice(slice);
-            }
-            reader.consume(take);
-            return Ok(total + take);
-        }
-        let len = chunk.len();
-        if total.saturating_add(len) > max_bytes {
-            reader.consume(len);
-            return Ok(max_bytes + 1);
-        }
-        out.extend_from_slice(chunk);
-        reader.consume(len);
-        total += len;
-    }
 }
 
 fn fail_all_pending(pending: &PendingMap, error: impl Fn() -> McpError) {

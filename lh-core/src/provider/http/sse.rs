@@ -27,6 +27,10 @@ impl SseParser {
         self.push_utf8_slice(&combined, out);
     }
 
+    pub(crate) fn unfinished_bytes(&self) -> usize {
+        self.data.len() + self.pending.len()
+    }
+
     pub(crate) fn finish_eof(&mut self, out: &mut VecDeque<SseEvent>) {
         if !self.utf8_tail.is_empty() {
             let tail = std::mem::take(&mut self.utf8_tail);

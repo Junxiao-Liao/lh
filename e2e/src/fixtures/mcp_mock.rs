@@ -37,6 +37,7 @@ struct McpMockState {
     tools: Mutex<Vec<Value>>,
     answers_as_event_stream: AtomicBool,
     never_answers_calls: AtomicBool,
+    refusal: Mutex<Option<String>>,
     client_answers: watch::Sender<Vec<Value>>,
 }
 
@@ -95,6 +96,7 @@ impl MockMcpHttpServer {
             tools: Mutex::new(tools),
             answers_as_event_stream: AtomicBool::new(false),
             never_answers_calls: AtomicBool::new(false),
+            refusal: Mutex::new(None),
             client_answers: watch::Sender::new(Vec::new()),
         });
         let app = axum::Router::new()
@@ -177,6 +179,14 @@ impl MockMcpHttpServer {
         self.state.never_answers_calls.store(true, Ordering::SeqCst);
     }
 
+    pub fn refuse_everything(&self, reason: String) {
+        *self
+            .state
+            .refusal
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(reason);
+    }
+
     pub fn forget_sessions(&self) {
         self.state.session.fetch_add(1, Ordering::SeqCst);
     }
@@ -241,11 +251,19 @@ async fn mcp_http_handler(
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .push(request.clone());
 
+    let refusal = state
+        .refusal
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    if let Some(reason) = refusal {
+        return refused(StatusCode::INTERNAL_SERVER_ERROR, reason);
+    }
     if !state.accepts_token(&headers) {
-        return Response::builder()
-            .status(StatusCode::UNAUTHORIZED)
-            .body(Body::from("this token is not valid"))
-            .unwrap_or_else(|error| panic!("failed to build MCP 401 response: {error}"));
+        return refused(
+            StatusCode::UNAUTHORIZED,
+            "this token is not valid".to_owned(),
+        );
     }
 
     let session_id = state.session_id();
@@ -253,10 +271,7 @@ async fn mcp_http_handler(
         .get("mcp-session-id")
         .is_some_and(|sent| sent.to_str().ok() != session_id.as_deref());
     if uses_forgotten_session {
-        return Response::builder()
-            .status(StatusCode::NOT_FOUND)
-            .body(Body::from("session not found"))
-            .unwrap_or_else(|error| panic!("failed to build MCP 404 response: {error}"));
+        return refused(StatusCode::NOT_FOUND, "session not found".to_owned());
     }
 
     if request.get("method").is_none() {
@@ -320,6 +335,13 @@ async fn mcp_http_handler(
         }),
         session_id,
     )
+}
+
+fn refused(status: StatusCode, reason: String) -> Response {
+    Response::builder()
+        .status(status)
+        .body(Body::from(reason))
+        .unwrap_or_else(|error| panic!("failed to build MCP {status} response: {error}"))
 }
 
 fn lose_connection(loss: ConnectionLoss) -> Response {

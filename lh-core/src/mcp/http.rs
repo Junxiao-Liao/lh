@@ -27,6 +27,7 @@ use super::{
 };
 
 const SHORT_REQUEST_TIME: Duration = Duration::from_secs(10);
+const SHOWN_REASON_BYTES: usize = 8 * 1024;
 const LONGEST_SILENCE: Duration = Duration::from_secs(30 * 60);
 
 static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
@@ -209,11 +210,7 @@ impl HttpMcpTransport {
             });
         }
         if !status.is_success() {
-            let body_bytes = self
-                .read_bounded_body(response, 8192, timeout, cancel)
-                .await
-                .unwrap_or_default();
-            let body = self.redact(&String::from_utf8_lossy(&body_bytes));
+            let body = self.read_shown_reason(response, cancel).await;
             return Err(self
                 .explain_refusal(status, body, session_id.is_some())
                 .await);
@@ -254,9 +251,7 @@ impl HttpMcpTransport {
             self.read_sse_response(response, request_id, timeout, cancel)
                 .await?
         } else {
-            let bytes = self
-                .read_bounded_body(response, MAX_MESSAGE_BYTES, timeout, cancel)
-                .await?;
+            let bytes = self.read_body(response, timeout, cancel).await?;
             serde_json::from_slice(&bytes).map_err(|error| McpError::JsonParse {
                 name: self.server_name.clone(),
                 detail: self.redact(&error.to_string()),
@@ -265,25 +260,47 @@ impl HttpMcpTransport {
         extract_jsonrpc_result(&self.server_name, &message)
     }
 
-    async fn read_bounded_body(
+    async fn read_shown_reason(
         &self,
         mut response: reqwest::Response,
-        limit: usize,
+        cancel: &CancellationToken,
+    ) -> String {
+        let limit = Some(SHORT_REQUEST_TIME);
+        let mut start = Vec::new();
+        while start.len() < 2 * SHOWN_REASON_BYTES
+            && let Ok(Some(chunk)) = self.wait_for(response.chunk(), limit, cancel).await
+        {
+            start.extend_from_slice(&chunk);
+        }
+        let mut reason = self.redact(&String::from_utf8_lossy(&start));
+        if reason.len() > SHOWN_REASON_BYTES {
+            reason.truncate(reason.floor_char_boundary(SHOWN_REASON_BYTES));
+            reason.push('…');
+        }
+        reason
+    }
+
+    async fn read_body(
+        &self,
+        mut response: reqwest::Response,
         timeout: Option<Duration>,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, McpError> {
         let mut out = Vec::new();
         while let Some(chunk) = self.wait_for(response.chunk(), timeout, cancel).await? {
-            let chunk = chunk.as_ref();
-            if out.len().saturating_add(chunk.len()) > limit {
-                return Err(McpError::ResponseTooLarge {
-                    name: self.server_name.clone(),
-                    limit,
-                });
-            }
-            out.extend_from_slice(chunk);
+            self.check_message_size(out.len() + chunk.len())?;
+            out.extend_from_slice(&chunk);
         }
         Ok(out)
+    }
+
+    fn check_message_size(&self, bytes: usize) -> Result<(), McpError> {
+        if bytes > MAX_MESSAGE_BYTES {
+            return Err(McpError::ResponseTooLarge {
+                name: self.server_name.clone(),
+            });
+        }
+        Ok(())
     }
 
     async fn read_sse_response(
@@ -295,17 +312,9 @@ impl HttpMcpTransport {
     ) -> Result<Json, McpError> {
         let mut parser = SseParser::default();
         let mut events = VecDeque::new();
-        let mut total_bytes = 0usize;
         while let Some(chunk) = self.wait_for(response.chunk(), timeout, cancel).await? {
-            let chunk = chunk.as_ref();
-            total_bytes = total_bytes.saturating_add(chunk.len());
-            if total_bytes > MAX_MESSAGE_BYTES {
-                return Err(McpError::ResponseTooLarge {
-                    name: self.server_name.clone(),
-                    limit: MAX_MESSAGE_BYTES,
-                });
-            }
-            parser.push_bytes(chunk, &mut events);
+            parser.push_bytes(&chunk, &mut events);
+            self.check_message_size(parser.unfinished_bytes())?;
             if let Some(answer) = self.take_answer(&mut events, target_id, cancel).await {
                 return Ok(answer);
             }

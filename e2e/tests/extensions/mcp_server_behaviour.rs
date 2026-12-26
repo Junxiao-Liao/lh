@@ -365,3 +365,33 @@ fn tools_that_a_running_server_adds_are_found_and_can_be_called() {
     );
     assert_eq!((log.count("started"), log.count("called")), (1, 2));
 }
+
+#[test]
+fn a_large_answer_arrives_and_a_huge_one_fails_only_its_own_call() {
+    let fixture = TestFixture::new("mcp-large-answers");
+    let turns = vec![work("large"), work("huge"), work("after"), done()];
+    let server = MockLlmServer::start(turns, "ALLOW");
+    fixture.configured_mcp(&server);
+    let shell = ShellMcpServer {
+        on_call: r#"
+            case "$(grep -c '^called$' "$log")" in
+              1) size=20000000 ;;
+              2) size=270000000 ;;
+              *) size=10 ;;
+            esac
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"answer of %s bytes\\n' "$id" "$size"
+            head -c "$size" /dev/zero | tr '\0' x
+            printf '"}]}}\n'"#,
+        ..ShellMcpServer::default()
+    };
+    let log = fixture.add_shell_mcp_server("shell", &[], &shell);
+    fixture.run_exec(&["--json", "--allow-mutations", "use the server"]);
+
+    let large = tool_output(&server, "large");
+    assert!(large.contains("answer of 20000000 bytes"), "{large}");
+    let huge = tool_output(&server, "huge");
+    assert!(huge.contains("is larger than 256 MiB"), "{huge}");
+    let after = tool_output(&server, "after");
+    assert!(after.contains("answer of 10 bytes\nxxxxxxxxxx"), "{after}");
+    assert_eq!((log.count("started"), log.count("called")), (1, 3));
+}
