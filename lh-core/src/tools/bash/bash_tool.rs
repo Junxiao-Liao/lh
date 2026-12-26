@@ -1,4 +1,8 @@
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use tokio::sync::oneshot::error::TryRecvError;
 
@@ -23,20 +27,45 @@ use super::{
     bash_result,
 };
 
-pub(crate) const DEFAULT_TIMEOUT_SECONDS: u64 = 120;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LongCommands {
+    StayInForeground,
+    MoveToBackgroundAfter(Duration),
+}
+
+impl LongCommands {
+    pub const fn move_to_background() -> Self {
+        Self::MoveToBackgroundAfter(Duration::from_secs(120))
+    }
+}
 
 const DETACH_POLL: Duration = Duration::from_millis(25);
 
 pub struct BashTool {
     workspace_root: PathBuf,
     registry: Arc<TaskRegistry>,
+    long_commands: LongCommands,
 }
 
 impl BashTool {
-    pub fn new(workspace_root: &std::path::Path, registry: Arc<TaskRegistry>) -> Self {
+    pub fn new(
+        workspace_root: &std::path::Path,
+        registry: Arc<TaskRegistry>,
+        long_commands: LongCommands,
+    ) -> Self {
         Self {
             workspace_root: workspace_root.to_path_buf(),
             registry,
+            long_commands,
+        }
+    }
+
+    fn runs_too_long_for_foreground(&self, arguments: &BashArguments, started: Instant) -> bool {
+        match self.long_commands {
+            LongCommands::StayInForeground => false,
+            LongCommands::MoveToBackgroundAfter(patience) => {
+                arguments.timeout_seconds.is_none() && started.elapsed() >= patience
+            }
         }
     }
 
@@ -150,17 +179,11 @@ impl BashTool {
             return self.rejected_result(call, arguments.command.clone(), reason);
         }
         let task_id = self.task_id(context);
-        let timeout = match arguments.disposition {
-            RunDisposition::Monitor => None,
-            _ => Some(Duration::from_secs(
-                arguments.timeout_seconds.unwrap_or(DEFAULT_TIMEOUT_SECONDS),
-            )),
-        };
         let progress = context.progress.clone();
         let request = OwnedBashRequest {
             command: arguments.command.clone(),
             working_directory: self.workspace_root.clone(),
-            timeout,
+            timeout: arguments.timeout_seconds.map(Duration::from_secs),
             interrupt: Arc::clone(&context.interrupt),
             cancel: context.cancel.clone(),
             spool_path: PathBuf::new(),
@@ -220,9 +243,11 @@ impl BashTool {
             }
         };
         let mut completion = Some(handle.completion);
+        let started = Instant::now();
         loop {
             if let Some(control) = &handle.control
-                && control.detach_requested()
+                && (control.detach_requested()
+                    || self.runs_too_long_for_foreground(arguments, started))
                 && let Some(receiver) = completion.take()
             {
                 return self

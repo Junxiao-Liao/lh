@@ -42,10 +42,8 @@ pub(crate) use bash::{
     BashExecutor, BashRequest, CommandEnvironment, CommandStart, OwnedBashRequest, RawExit, RawRun,
     TaskControl,
 };
-pub use bash::{BashTool, PlatformShellError, verify_platform_shell};
-pub(crate) use bash::{
-    DEFAULT_TIMEOUT_SECONDS, RunCommandSpec, RunProgramSpec, run_command, run_program,
-};
+pub use bash::{BashTool, LongCommands, PlatformShellError, verify_platform_shell};
+pub(crate) use bash::{RunCommandSpec, RunProgramSpec, run_command, run_program};
 pub use edit::{ApplyEffortKey, ApplyModelKey, EditMode, EditModeKey};
 pub(crate) use edit::{EditTool, hashline::EditSnapshots};
 pub(crate) use files::{FileAccess, FullReads, HostFileAccess, PathWriteLocks};

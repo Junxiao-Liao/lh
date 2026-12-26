@@ -14,14 +14,15 @@ use crate::{
     project_state::{StagingDirectory, current_user_state_roots, session_output_file},
     session_events::ToolProgress,
     tools::{
-        Action, CommandAction, CommandEnvironment, DEFAULT_OUTPUT_LIMITS, DEFAULT_TIMEOUT_SECONDS,
-        ExecutionLocation, RawExit, RawRun, RunCommandSpec, RunProgramSpec, program_command_line,
-        run_command, run_program,
+        Action, CommandAction, CommandEnvironment, DEFAULT_OUTPUT_LIMITS, ExecutionLocation,
+        RawExit, RawRun, RunCommandSpec, RunProgramSpec, program_command_line, run_command,
+        run_program,
     },
 };
 
 use super::effect::EffectContext;
 
+const DEFAULT_TIMEOUT_SECONDS: u64 = 120;
 const MAX_PROGRAM_TIMEOUT_SECONDS: u64 = 120;
 const MAX_OUTPUT_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_EXTENSION_LENGTH: usize = 16;

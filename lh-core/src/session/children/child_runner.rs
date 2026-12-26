@@ -27,8 +27,8 @@ use crate::{
     session_events::TaskState,
     store::{SessionDatabase, SessionId, TimestampMs},
     tools::{
-        Answerer, DEFAULT_OUTPUT_LIMITS, OutputFiles, ProjectGrantStore, QuestionAsker, Reviewer,
-        ToolRegistry, UnavailableAsker, bound_head,
+        Answerer, DEFAULT_OUTPUT_LIMITS, LongCommands, OutputFiles, ProjectGrantStore,
+        QuestionAsker, Reviewer, ToolRegistry, UnavailableAsker, bound_head,
         results::{payload_tool_call, payload_tool_result},
         tasks::current_timestamp,
     },
@@ -256,6 +256,7 @@ fn assemble_child_runner(
         apply_model: None,
         provider_factory: None,
         native_delegation: NativeDelegation::Enabled,
+        long_commands: LongCommands::move_to_background(),
     };
     let child = build_child_context(assembly, prepared.agent);
     let engine = SessionEngine::assemble_child(

@@ -15,6 +15,5 @@ pub(crate) use bash_executor::HostBashExecutor;
 pub(crate) use bash_executor::{
     BashExecutor, BashRequest, CommandStart, OwnedBashRequest, TaskControl,
 };
-pub use bash_tool::BashTool;
-pub(crate) use bash_tool::DEFAULT_TIMEOUT_SECONDS;
+pub use bash_tool::{BashTool, LongCommands};
 pub use platform_shell::{PlatformShellError, verify_platform_shell};

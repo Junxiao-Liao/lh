@@ -18,9 +18,9 @@ use crate::{
     skills::discover as discover_skills,
     store::SessionDatabase,
     tools::{
-        AskTool, BashTool, EditSnapshots, EditTool, FileAccess, FullReads, MemoryTool,
-        PathWriteLocks, PlanTool, QuestionAsker, ReadTool, SkillTool, ToolRegistry, WriteTool,
-        tasks::TaskRegistry,
+        AskTool, BashTool, EditSnapshots, EditTool, FileAccess, FullReads, LongCommands,
+        MemoryTool, PathWriteLocks, PlanTool, QuestionAsker, ReadTool, SkillTool, ToolRegistry,
+        WriteTool, tasks::TaskRegistry,
     },
 };
 
@@ -91,6 +91,7 @@ pub(in crate::session::turn_loop) struct WorkspaceToolsRequest<'a> {
     pub apply_provider: Option<Arc<dyn Provider>>,
     pub apply_model: Option<String>,
     pub thinking: f64,
+    pub long_commands: LongCommands,
     pub debug_log: &'a Arc<SessionDebugLog>,
 }
 
@@ -111,6 +112,7 @@ pub(in crate::session::turn_loop) fn register_workspace_tools(
         apply_provider,
         apply_model,
         thinking,
+        long_commands,
         debug_log,
     } = request;
     let allowed = |name: &str| match child {
@@ -120,7 +122,11 @@ pub(in crate::session::turn_loop) fn register_workspace_tools(
     let full_reads = FullReads::new();
     let snapshots = EditSnapshots::new();
     if allowed("bash") {
-        tools.register(Arc::new(BashTool::new(workspace_root, Arc::clone(tasks))));
+        tools.register(Arc::new(BashTool::new(
+            workspace_root,
+            Arc::clone(tasks),
+            long_commands,
+        )));
     }
     if allowed("read") {
         tools.register(Arc::new(ReadTool::new(
@@ -306,6 +312,7 @@ pub(in crate::session::turn_loop) struct ToolWiringContext<'a> {
     pub apply_provider: Option<Arc<dyn Provider>>,
     pub apply_model: Option<String>,
     pub thinking: f64,
+    pub long_commands: LongCommands,
     pub debug_log: &'a Arc<SessionDebugLog>,
     pub extensions: &'a LoadedExtensions,
     pub extension_credentials: Option<&'a CredentialStore>,
@@ -355,6 +362,7 @@ pub(in crate::session::turn_loop) fn wire_tools(
             apply_provider: ctx.apply_provider,
             apply_model: ctx.apply_model,
             thinking: ctx.thinking,
+            long_commands: ctx.long_commands,
             debug_log: ctx.debug_log,
         },
     );

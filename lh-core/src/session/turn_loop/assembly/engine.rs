@@ -20,8 +20,8 @@ use crate::{
     session_plan::{PlanWriter, SessionPlan},
     store::SessionDatabase,
     tools::{
-        Answerer, ApprovalGate, OutputFiles, OutputRecorder, PathWriteLocks, ProjectGrantStore,
-        QuestionAsker, Reviewer, ToolPolicy, ToolRegistry, tasks::TaskRegistry,
+        Answerer, ApprovalGate, LongCommands, OutputFiles, OutputRecorder, PathWriteLocks,
+        ProjectGrantStore, QuestionAsker, Reviewer, ToolPolicy, ToolRegistry, tasks::TaskRegistry,
     },
 };
 
@@ -66,6 +66,7 @@ pub struct SessionCapabilities {
     pub apply_model: Option<String>,
     pub provider_factory: Option<ProviderFactory>,
     pub native_delegation: NativeDelegation,
+    pub long_commands: LongCommands,
 }
 
 pub(crate) struct ChildContext {
@@ -438,6 +439,7 @@ fn assemble_tools(request: &mut SessionAssembleRequest, inputs: &ToolAssemblyInp
             apply_provider,
             apply_model,
             thinking: caps.thinking,
+            long_commands: caps.long_commands,
             debug_log: inputs.debug_log,
             extensions: &request.extensions,
             extension_credentials: request.extension_credentials.as_ref(),

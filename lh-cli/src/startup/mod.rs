@@ -291,6 +291,7 @@ impl Handles {
             apply_model: apply.1,
             provider_factory: Some(factory.clone()),
             native_delegation: lh_core::api::session::NativeDelegation::Enabled,
+            long_commands: lh_core::api::tools::LongCommands::move_to_background(),
         })
     }
 }

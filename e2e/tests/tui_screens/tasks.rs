@@ -77,3 +77,30 @@ fn the_output_of_a_running_command_follows_its_end_and_quitting_names_it() {
         "a finished command leaves the list",
     );
 }
+
+#[test]
+fn only_a_timeout_that_the_model_names_ends_a_running_command() {
+    let server = MockLlmServer::start_texts(vec![
+        MockTurnReply::ToolCall {
+            call_id: "watcher".to_owned(),
+            name: "bash".to_owned(),
+            args: json!({ "command": "sleep 30", "disposition": "monitor", "timeout": 1 }),
+        },
+        MockTurnReply::Text {
+            text: "STARTED".to_owned(),
+            delay_ms: 0,
+        },
+        MockTurnReply::Text {
+            text: "ENDED".to_owned(),
+            delay_ms: 0,
+        },
+    ]);
+    let fixture = TestFixture::new("screens-timeout");
+    fixture.configured_mock_server(&server.base_url());
+    fixture.configure_key("approval.mode", "yolo");
+    let mut pty = fixture.spawn_tui(100, 30);
+    wait_for(&mut pty, "Quick Start");
+    press(&mut pty, "watch it\r");
+    let ended = wait_for(&mut pty, "ENDED");
+    assert!(ended.contains("Monitor timed out after 1s"), "{ended}");
+}

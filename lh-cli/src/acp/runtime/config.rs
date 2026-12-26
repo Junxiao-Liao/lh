@@ -13,7 +13,7 @@ use lh_core::api::{
     },
     session::{EventSink, ExtensionRequest, NativeDelegation, SessionCapabilities},
     tools::{
-        ApplyModelKey, ApprovalMode, EditModeKey, ModelReviewer, ReviewerEffortKey,
+        ApplyModelKey, ApprovalMode, EditModeKey, LongCommands, ModelReviewer, ReviewerEffortKey,
         ReviewerModelKey, ToolRegistry,
     },
 };
@@ -341,6 +341,7 @@ pub(super) fn build_session_control_parts(
             apply_model: resolved.apply_model,
             provider_factory: Some(runtime.provider_factory().clone()),
             native_delegation: NativeDelegation::Enabled,
+            long_commands: LongCommands::StayInForeground,
         },
         reviewer,
         reviewer_follows_main,

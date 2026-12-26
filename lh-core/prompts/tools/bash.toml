@@ -11,7 +11,7 @@ and an optional byte cursor; do not poll in a loop.
 
 [params]
 command = "Shell command to run when action is run or omitted; it starts in the workspace root."
-timeout = "Maximum seconds the command may run before it is stopped; monitor tasks have no timeout."
+timeout = "Seconds after which the command is stopped. Left out, nothing stops it; a foreground command may then be moved to the background after 120 seconds, and its result says so."
 disposition = "foreground blocks until exit (default), background returns a task ID and notifies on completion, monitor is a long-lived watcher."
 description = "Short label identifying a background or monitor task."
 action = "Run a command (default) or query an existing task."
