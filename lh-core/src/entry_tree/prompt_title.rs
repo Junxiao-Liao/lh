@@ -1,16 +1,15 @@
 const LONGEST_TITLE_CHARACTERS: usize = 100;
 
 pub(crate) fn title_of_prompt(prompt: &str) -> String {
-    let prompt = prompt.trim();
-    let first_line = prompt.lines().next().unwrap_or_default().trim_end();
-    let title = match first_line.char_indices().nth(LONGEST_TITLE_CHARACTERS) {
-        Some((end, _)) => whole_words(first_line, end),
-        None => first_line,
-    };
-    if title.len() < prompt.len() {
-        format!("{title}…")
-    } else {
-        title.to_owned()
+    let line = prompt
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    match line.char_indices().nth(LONGEST_TITLE_CHARACTERS) {
+        Some((end, _)) => format!("{}…", whole_words(&line, end)),
+        None => line,
     }
 }
 
