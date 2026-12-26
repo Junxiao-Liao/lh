@@ -3,18 +3,14 @@ use std::sync::Arc;
 use crate::session_events::{EventSink, RequestKind, SessionEvent};
 
 pub(super) struct ChildEventSink {
-    parent: Arc<dyn EventSink>,
-}
-
-impl ChildEventSink {
-    pub(super) fn new(parent: Arc<dyn EventSink>) -> Self {
-        Self { parent }
-    }
+    pub(super) parent: Arc<dyn EventSink>,
+    pub(super) parent_waits: bool,
 }
 
 impl EventSink for ChildEventSink {
     fn emit(&self, event: SessionEvent) {
-        if concerns_the_parent(&event) {
+        let is_awaited_pause = self.parent_waits && matches!(event, SessionEvent::RequestPaused(_));
+        if is_awaited_pause || concerns_the_parent(&event) {
             self.parent.emit(event);
         }
     }

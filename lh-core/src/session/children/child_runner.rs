@@ -155,6 +155,7 @@ struct PreparedChildSession {
     provider: Arc<dyn crate::provider::Provider>,
     full_model: String,
     thinking: f64,
+    events: Arc<dyn crate::session_events::EventSink>,
 }
 
 async fn prepare_child_session(
@@ -228,6 +229,10 @@ async fn prepare_child_session(
         provider: resolved.provider,
         full_model,
         thinking,
+        events: Arc::new(ChildEventSink {
+            parent: Arc::clone(&assembly.events),
+            parent_waits: !request.background,
+        }),
     })
 }
 
@@ -245,7 +250,7 @@ fn assemble_child_runner(
         tools: ToolRegistry::new(),
         extensions: None,
         current_dir: None,
-        events: Arc::new(ChildEventSink::new(Arc::clone(&assembly.events))),
+        events: prepared.events,
         model: prepared.full_model,
         thinking: prepared.thinking,
         configuration: assembly.configuration.clone(),

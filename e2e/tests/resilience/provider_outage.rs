@@ -168,3 +168,64 @@ fn a_time_that_no_clock_can_hold_ends_the_run_with_its_reason() {
         "{message}"
     );
 }
+
+fn server_that_refuses_the_subagent_once(refused: WebReply) -> MockWebBackendServer {
+    let served = AtomicUsize::new(0);
+    MockWebBackendServer::start(move |_| match served.fetch_add(1, Ordering::SeqCst) {
+        0 => WebReply::json(
+            200,
+            &json!({ "choices": [{
+                "message": { "tool_calls": [{
+                    "id": "delegate",
+                    "type": "function",
+                    "function": {
+                        "name": "subagent",
+                        "arguments": json!({
+                            "agent": "explore",
+                            "task": "look around",
+                            "description": "look around"
+                        }).to_string()
+                    }
+                }] },
+                "finish_reason": "tool_calls"
+            }] }),
+        ),
+        1 => refused.clone(),
+        _ => answer("BACK_AGAIN"),
+    })
+}
+
+#[test]
+fn a_run_says_that_its_subagent_waits() {
+    let fixture = TestFixture::new("outage-subagent-exec");
+    let server = server_that_refuses_the_subagent_once(refusal(503, "overloaded"));
+    let output = ask(&fixture, &server);
+    assert!(output.status.success(), "{output:?}");
+    let events = events(&output);
+    let pause = events
+        .iter()
+        .find(|event| event["type"] == "request_paused")
+        .expect("a pause in the output");
+    assert!(
+        pause["reason"].as_str().unwrap().contains("overloaded"),
+        "{pause}"
+    );
+}
+
+#[test]
+fn the_pause_of_a_subagent_is_shown_while_the_turn_waits_for_it() {
+    let fixture = TestFixture::new("outage-subagent-pause");
+    let server = server_that_refuses_the_subagent_once(
+        refusal(429, "too many requests this minute").with_header("retry-after", "300"),
+    );
+    fixture.configured_mock_server(&server.base_url());
+    fixture.configure_key("approval.mode", "yolo");
+    let mut pty = fixture.spawn_tui(100, 30);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("question\r").unwrap();
+    let paused = wait_for(&mut pty, "next try in ");
+    assert!(paused.contains("too many requests this minute"), "{paused}");
+    pty.write("\x1b").unwrap();
+    let ended = wait_for(&mut pty, "│ interrupted");
+    assert!(!ended.contains("next try"), "{ended}");
+}
