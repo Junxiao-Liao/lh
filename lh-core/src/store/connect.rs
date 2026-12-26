@@ -23,7 +23,7 @@ use crate::project_state::database_initialization_lock;
 
 use super::{
     DatabaseError, DbSchemaKind, LockFile, ensure_schema_version, error::is_busy,
-    strings::OPERATION_OPEN,
+    lease::BUSY_DATABASE_PATIENCE, strings::OPERATION_OPEN,
 };
 
 pub(crate) const SQLITE_JOURNAL_SIZE_LIMIT_BYTES: i64 = 8 * 1024 * 1024;
@@ -93,8 +93,12 @@ struct PragmaConnection {
 
 impl PragmaConnection {
     async fn apply_pragmas(&mut self) -> toasty_core::Result<()> {
+        let busy_timeout = format!(
+            "PRAGMA busy_timeout = {}",
+            BUSY_DATABASE_PATIENCE.as_millis()
+        );
         for statement in [
-            "PRAGMA busy_timeout = 5000",
+            busy_timeout.as_str(),
             "PRAGMA journal_mode = WAL",
             "PRAGMA synchronous = NORMAL",
         ] {
@@ -177,6 +181,7 @@ async fn connect_with(
 ) -> Result<toasty::Db, DatabaseError> {
     create_parent(path)?;
     let operation = operation.into();
+    let deadline = Instant::now() + BUSY_DATABASE_PATIENCE;
     let mut attempt = 0u32;
     loop {
         let result: Result<toasty::Db, toasty::Error> = async {
@@ -194,7 +199,7 @@ async fn connect_with(
         .await;
         match result {
             Ok(db) => return Ok(db),
-            Err(error) if is_busy(&error) && attempt < 20 => {
+            Err(error) if is_busy(&error) && Instant::now() < deadline => {
                 attempt += 1;
                 tokio::time::sleep(retry_delay(attempt)).await;
             }

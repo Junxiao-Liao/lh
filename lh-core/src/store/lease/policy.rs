@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+pub(crate) const BUSY_DATABASE_PATIENCE: Duration = Duration::from_secs(60);
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum DbKind {
     Config,
@@ -45,7 +47,7 @@ impl LeasePolicy {
                 idle_close: None,
                 max_generation_lifetime: None,
                 post_drain_cooldown: None,
-                acquire_timeout: Duration::from_secs(8),
+                acquire_timeout: BUSY_DATABASE_PATIENCE,
             },
             LeaseMode::ExclusiveLease => {
                 let (idle_close, max_generation_lifetime) = match kind {
@@ -57,7 +59,7 @@ impl LeasePolicy {
                     idle_close: Some(idle_close),
                     max_generation_lifetime: Some(max_generation_lifetime),
                     post_drain_cooldown: Some(Duration::from_millis(20)),
-                    acquire_timeout: Duration::from_secs(8),
+                    acquire_timeout: BUSY_DATABASE_PATIENCE,
                 }
             }
         }

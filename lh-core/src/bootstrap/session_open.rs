@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock, Weak, atomic::AtomicBool},
+    sync::{Arc, Mutex, OnceLock, Weak, atomic::AtomicBool},
 };
 
 use crate::{
@@ -32,22 +32,27 @@ pub async fn open_shared_session_database(
     path: &Path,
     id: &SessionId,
 ) -> Result<SessionDatabase, DatabaseError> {
-    let key = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let mut registry = shared_session_databases().lock().await;
-    if let Some(shared) = registry.get(&key).and_then(Weak::upgrade) {
+    let slot = shared_session_database(path);
+    let mut open_database = slot.lock().await;
+    if let Some(shared) = open_database.upgrade() {
         return Ok(SessionDatabase::new(shared, path.to_path_buf(), id.clone()));
     }
     let db = connect(path, session_models()).await?;
     let shared = Arc::new(SessionDatabaseShared::new(db));
-    registry.insert(key, Arc::downgrade(&shared));
+    *open_database = Arc::downgrade(&shared);
     Ok(SessionDatabase::new(shared, path.to_path_buf(), id.clone()))
 }
 
-fn shared_session_databases()
--> &'static tokio::sync::Mutex<HashMap<PathBuf, Weak<SessionDatabaseShared>>> {
-    static REGISTRY: OnceLock<tokio::sync::Mutex<HashMap<PathBuf, Weak<SessionDatabaseShared>>>> =
-        OnceLock::new();
-    REGISTRY.get_or_init(|| tokio::sync::Mutex::new(HashMap::new()))
+type SharedDatabaseSlot = Arc<tokio::sync::Mutex<Weak<SessionDatabaseShared>>>;
+
+fn shared_session_database(path: &Path) -> SharedDatabaseSlot {
+    static REGISTRY: OnceLock<Mutex<HashMap<PathBuf, SharedDatabaseSlot>>> = OnceLock::new();
+    let key = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut registry = REGISTRY
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    Arc::clone(registry.entry(key).or_default())
 }
 
 pub async fn open_session(
