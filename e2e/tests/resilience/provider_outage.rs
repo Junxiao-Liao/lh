@@ -1,7 +1,6 @@
 use std::{
     process::Output,
     sync::atomic::{AtomicUsize, Ordering},
-    time::{Duration, Instant},
 };
 
 use lh_e2e::{
@@ -86,6 +85,8 @@ fn a_long_pause_is_shown_and_ends_with_esc() {
 #[cfg(unix)]
 #[test]
 fn a_run_ends_with_ctrl_c_during_a_pause() {
+    use std::time::{Duration, Instant};
+
     use lh_e2e::process::ChildGuard;
     use nix::{
         sys::signal::{Signal, kill},
