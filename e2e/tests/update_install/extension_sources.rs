@@ -61,7 +61,7 @@ fn installing_the_same_source_again_updates_it_and_another_source_is_named() {
     assert_eq!(refused.status.code(), Some(1));
     let expected = format!(
         "already installed in global scope from {}",
-        source.display()
+        fs::canonicalize(&source).unwrap().display()
     );
     assert!(
         error_text(&refused).contains(&expected),

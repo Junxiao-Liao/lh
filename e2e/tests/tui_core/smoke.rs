@@ -149,12 +149,16 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     wait_for(&mut pty, "Start chatting");
     dismiss_setup(&mut pty);
     pty.write("/help\r").unwrap();
-    let output = visible(&wait_for_screen(
+    wait_for_screen(
         &mut pty,
-        |s| visible(s).contains("/login(/connect)"),
-        "help login alias",
-    ));
-    assert!(output.contains("/effort(/thinking)") && output.contains("nextapprovalmode"));
+        |screen| {
+            let shown = visible(screen);
+            ["/login(/connect)", "/effort(/thinking)", "nextapprovalmode"]
+                .iter()
+                .all(|text| shown.contains(text))
+        },
+        "the commands with their other names and the keys",
+    );
     pty.write("\x1b[F").unwrap();
     let scrolled = wait_for_visible(&mut pty, "/reload");
     assert!(scrolled.contains("/resume(/session)") && scrolled.contains("/skills"));
