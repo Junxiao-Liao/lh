@@ -118,15 +118,6 @@ async fn main() {
     );
     let _ = writeln!(stdout, "hook_iterations={iterations}");
 
-    for extension in &first.extensions {
-        if let Some(scripted) = &extension.scripted {
-            scripted.runtime.close().await;
-        }
-    }
-    for extension in &second.extensions {
-        if let Some(scripted) = &extension.scripted {
-            scripted.runtime.close().await;
-        }
-    }
+    drop((first, second));
     let _ = fs::remove_dir_all(&base);
 }
