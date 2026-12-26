@@ -249,7 +249,7 @@
 "dynamic_workflow.origin_project" = "project"
 "dynamic_workflow.origin_user" = "global"
 "dynamic_workflow.origin_builtin" = "built-in"
-"dynamic_workflow.empty" = "No workflows yet. A workflow is a .lua script in .agents/dynamic_workflows/ of this project, or in %{global}/ for every project."
+"dynamic_workflow.empty" = "No workflows yet. A workflow is a .lua script in .agents/dynamic_workflows of this project, or in %{global} for every project."
 "tree.crumb" = "tree"
 "tree.empty_entries" = "No messages yet."
 "tree.hint_choose" = "choose"

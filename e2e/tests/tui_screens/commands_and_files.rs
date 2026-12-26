@@ -1,7 +1,7 @@
 use crate::{ESC, configured, press, selected_row};
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
-use lh_e2e::pty::{status_line, wait_for, wait_for_screen};
+use lh_e2e::pty::{status_line, system_path, wait_for, wait_for_screen};
 
 const LONG_FOLDER: &str = "src/deeply/nested/folders/with/long/names/inside/of/each/other";
 
@@ -113,7 +113,8 @@ fn skills_can_be_searched_and_say_why_one_cannot_be_used() {
         selected_row(&taken).contains("a command already has this name"),
         "{taken}"
     );
-    assert!(taken.contains(".agents/skills/taken/SKILL.md"), "{taken}");
+    let skill_file = system_path(".agents/skills/taken/SKILL.md");
+    assert!(taken.contains(&skill_file), "{taken}");
     assert!(!taken.contains("enter use"), "{taken}");
     press(&mut pty, &format!("{}notes", "\x7f".repeat(15)));
     wait_for_screen(
@@ -191,7 +192,8 @@ fn an_empty_list_of_workflows_names_directories_that_can_be_used() {
     wait_for(&mut pty, "Quick Start");
     press(&mut pty, "/dynamic-workflow\r");
     let empty = wait_for(&mut pty, "No workflows yet.");
-    assert!(empty.contains(".agents/dynamic_workflows/"), "{empty}");
-    assert!(empty.contains("global/dynamic_workflows/"), "{empty}");
+    assert!(empty.contains(".agents/dynamic_workflows of"), "{empty}");
+    let shared = system_path("global/dynamic_workflows for");
+    assert!(empty.contains(&shared), "{empty}");
     assert!(!empty.contains("LH_DATA_DIR"), "{empty}");
 }
