@@ -11,7 +11,7 @@ pub(crate) fn is_editable_text(bytes: &[u8]) -> bool {
     image_format(bytes).is_none() && !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok()
 }
 
-pub(super) fn image_format(bytes: &[u8]) -> Option<ImageFormat> {
+pub(crate) fn image_format(bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         return Some(ImageFormat::Png);
     }

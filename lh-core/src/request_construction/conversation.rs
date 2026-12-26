@@ -1,4 +1,4 @@
-use super::{RequestConstructionError, image_parts::with_stored_image};
+use super::{RequestConstructionError, image_parts::with_stored_images};
 use crate::{
     agents::{payload_subtask_report, subtask_report_for_model},
     compaction::{MaskPlan, decode_summary, render_summary_message},
@@ -68,7 +68,7 @@ pub(crate) async fn conversation_messages(
                 let text = mask
                     .masked_text(&result)
                     .unwrap_or_else(|| render_tool_result(&result));
-                let (text, images) = with_stored_image(text, &result, output_files, project).await;
+                let (text, images) = with_stored_images(text, &result, output_files, project).await;
                 ModelMessage::ToolResult {
                     call_id: result.call_id.clone(),
                     text,

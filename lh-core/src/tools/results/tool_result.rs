@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Termination;
 use super::child_report::ChildReport;
-use super::file_results::{FileWrite, ImageRecord, ServedFile};
+use super::file_results::{FileWrite, ImageRecord, ServedFile, StoredImage};
 use super::output_files::OutputFileId;
 use super::task_report::TaskReport;
 use crate::project_state::ProjectStatePaths;
@@ -82,6 +82,8 @@ pub struct ToolResult {
     pub edit_mode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<ImageRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<StoredImage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<TaskReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -125,6 +127,7 @@ impl ToolResult {
             files: None,
             edit_mode: None,
             image: None,
+            images: Vec::new(),
             task: None,
             child: None,
             duration_ms: None,

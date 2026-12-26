@@ -11,7 +11,7 @@ use crate::{
     tools::{EffectOutcome, ExecutionOutcome, Tool, ToolCallContext, ToolResult},
 };
 
-use super::{McpToolSetup, parse_object_with_allowed_keys};
+use super::{McpToolSetup, parse_object_with_allowed_keys, received_images::ReceivedImages};
 
 pub(super) struct McpCallTool(pub(super) McpToolSetup);
 
@@ -81,9 +81,14 @@ impl McpCallTool {
         } else {
             ExecutionOutcome::Completed
         };
-        let result = ToolResult::new(call, execution_outcome, EffectOutcome::Possible);
+        let received = ReceivedImages::store(&outcome.content, &self.0, context).await;
+        let text = [vec![outcome.text], received.problems].concat().join("\n");
+        let result = ToolResult {
+            images: received.stored,
+            ..ToolResult::new(call, execution_outcome, EffectOutcome::Possible)
+        };
         self.0
-            .output(outcome.text, "mcp-call")
+            .output(text, "mcp-call")
             .attach_to(result, context)
             .await
     }

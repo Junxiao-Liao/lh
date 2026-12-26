@@ -8,6 +8,8 @@ use crate::{
     tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
 };
 
+const TOKENS_OF_AN_IMAGE: u64 = 1200;
+
 pub(crate) fn estimate_entries<'a>(entries: impl IntoIterator<Item = &'a MessageEntry>) -> u64 {
     entries.into_iter().map(entry_tokens).sum()
 }
@@ -24,7 +26,7 @@ fn entry_tokens(entry: &MessageEntry) -> u64 {
         }),
         EntryKind::ToolResult => payload_tool_result(&entry.payload).map_or(0, |result| {
             estimate_text_tokens(&render_tool_result(&result))
-                + if result.image.is_some() { 1200 } else { 0 }
+                + (result.image.iter().count() + result.images.len()) as u64 * TOKENS_OF_AN_IMAGE
         }),
         EntryKind::CompactionSummary => decode_summary(&entry.payload)
             .map_or(0, |payload| estimate_text_tokens(&payload.summary)),

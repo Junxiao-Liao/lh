@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use super::output_files::OutputFileId;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServedFile {
@@ -24,4 +26,11 @@ pub struct ImageRecord {
     pub mime: String,
     pub width: u32,
     pub height: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoredImage {
+    pub mime: String,
+    pub output_file_id: OutputFileId,
 }

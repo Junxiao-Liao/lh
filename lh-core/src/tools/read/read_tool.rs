@@ -7,7 +7,6 @@ use rust_i18n::t;
 
 use crate::{
     configuration::SharedConfiguration,
-    project_state::{session_output_file, session_output_recorded_path},
     provider::ToolCall,
     tools::{
         Action, Decision, ExecutionLocation, PathReadAction, Tool, ToolCallContext,
@@ -28,7 +27,7 @@ use crate::{
                 READ_SPECIAL_FILE, READ_UTF16,
             },
         },
-        results::{DEFAULT_OUTPUT_LIMITS, ImageRecord, OutputFileId, ServedFile, ToolResult},
+        results::{DEFAULT_OUTPUT_LIMITS, ImageRecord, ServedFile, ToolResult},
     },
 };
 
@@ -240,13 +239,15 @@ impl ReadTool {
             revision = revision.as_str()
         )
         .to_string();
-        let extension = if prepared.mime == "image/jpeg" {
-            "jpg"
-        } else {
-            "png"
-        };
-        let (output_file, output_unavailable) =
-            self.save_image(context, extension, &prepared.bytes).await;
+        let output_file = image::save(
+            &prepared,
+            &format!("read-{}", context.call_entry.0),
+            &self.workspace_root,
+            &self.session_id,
+            context,
+        )
+        .await;
+        let output_unavailable = output_file.is_none();
         read_result::image(
             call,
             display,
@@ -310,34 +311,6 @@ impl ReadTool {
             },
             file.served.omission,
         )
-    }
-
-    async fn save_image(
-        &self,
-        context: &ToolCallContext<'_>,
-        extension: &str,
-        bytes: &[u8],
-    ) -> (Option<crate::tools::results::OutputFileReference>, bool) {
-        let file_stem = format!("read-{}", context.call_entry.0);
-        let file_name = format!("{file_stem}.{extension}");
-        let spool_path = session_output_file(&self.workspace_root, &self.session_id, &file_name);
-        let recorded = session_output_recorded_path(&self.session_id, &file_name);
-        match OutputFileId::new(&file_stem) {
-            Ok(id) => match crate::tools::results::save_spool(
-                &spool_path,
-                bytes,
-                context.output,
-                &id,
-                &recorded,
-                context.now,
-            )
-            .await
-            {
-                Ok(reference) => (Some(reference), false),
-                Err(_) => (None, true),
-            },
-            Err(_) => (None, true),
-        }
     }
 }
 

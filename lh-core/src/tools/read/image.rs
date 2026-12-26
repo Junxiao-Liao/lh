@@ -1,20 +1,27 @@
-use std::io::Cursor;
+use std::{io::Cursor, path::Path};
 
 use image::{DynamicImage, ImageFormat as WireImageFormat};
 
-use crate::tools::files::ImageFormat;
+use crate::{
+    project_state::{session_output_file, session_output_recorded_path},
+    tools::{
+        ToolCallContext,
+        files::ImageFormat,
+        results::{OutputFileId, OutputFileReference, save_spool},
+    },
+};
 
 const MAX_EDGE: u32 = 2000;
 const MAX_BASE64_BYTES: usize = 4_500_000;
 
-pub(super) struct PreparedImage {
+pub(crate) struct PreparedImage {
     pub bytes: Vec<u8>,
     pub mime: String,
     pub width: u32,
     pub height: u32,
 }
 
-pub(super) fn prepare(bytes: &[u8], format: ImageFormat) -> Result<PreparedImage, String> {
+pub(crate) fn prepare(bytes: &[u8], format: ImageFormat) -> Result<PreparedImage, String> {
     let wire_format = match format {
         ImageFormat::Png => WireImageFormat::Png,
         ImageFormat::Jpeg => WireImageFormat::Jpeg,
@@ -73,4 +80,29 @@ fn output_mime(format: ImageFormat) -> &'static str {
         ImageFormat::Jpeg => "image/jpeg",
         _ => "image/png",
     }
+}
+
+pub(crate) async fn save(
+    image: &PreparedImage,
+    file_stem: &str,
+    workspace_root: &Path,
+    session_id: &str,
+    context: &ToolCallContext<'_>,
+) -> Option<OutputFileReference> {
+    let extension = if image.mime == "image/jpeg" {
+        "jpg"
+    } else {
+        "png"
+    };
+    let file_name = format!("{file_stem}.{extension}");
+    save_spool(
+        &session_output_file(workspace_root, session_id, &file_name),
+        &image.bytes,
+        context.output,
+        &OutputFileId::new(file_stem).ok()?,
+        &session_output_recorded_path(session_id, &file_name),
+        context.now,
+    )
+    .await
+    .ok()
 }

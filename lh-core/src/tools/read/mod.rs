@@ -1,4 +1,4 @@
-mod image;
+pub(crate) mod image;
 mod read_arguments;
 mod read_result;
 mod read_tool;

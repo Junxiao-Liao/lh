@@ -395,3 +395,48 @@ fn a_large_answer_arrives_and_a_huge_one_fails_only_its_own_call() {
     assert!(after.contains("answer of 10 bytes\nxxxxxxxxxx"), "{after}");
     assert_eq!((log.count("started"), log.count("called")), (1, 3));
 }
+
+#[test]
+fn an_image_of_a_server_is_shown_to_the_model_and_other_bytes_are_named() {
+    const SMALL_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let fixture = TestFixture::new("mcp-image");
+    let server = MockLlmServer::start(vec![work("work"), done()], "ALLOW");
+    fixture.configured_mcp(&server);
+    fixture.install_provider(
+        "visionprov",
+        "vision",
+        &server.base_url(),
+        "[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = true\n",
+        None,
+    );
+    fixture.configure_model_blocking("vision/m1");
+    let content = json!([
+        { "type": "text", "text": "the page" },
+        { "type": "image", "mimeType": "image/png", "data": SMALL_PNG },
+        { "type": "image", "mimeType": "image/tiff", "data": "SUkqAAAA" },
+        { "type": "audio", "mimeType": "audio/wav", "data": "UklGRgAAAABXQVZF" },
+        { "type": "resource", "resource": { "uri": "file:///notes.txt", "text": "the notes" } }
+    ]);
+    let on_call =
+        format!(r#"printf '{{"jsonrpc":"2.0","id":%s,"result":{{"content":{content}}}}}\n' "$id""#);
+    let shell = ShellMcpServer {
+        on_call: &on_call,
+        ..ShellMcpServer::default()
+    };
+    fixture.add_shell_mcp_server("shell", &[], &shell);
+    fixture.run_exec(&["--json", "--allow-mutations", "use the server"]);
+
+    let request = server.recorded_json_requests().pop().unwrap().to_string();
+    for expected in [
+        "the page",
+        "[image/png, ",
+        "[image/tiff, 6 bytes]",
+        "[audio/wav, 12 bytes]",
+        "the notes",
+        "image 2 cannot be shown: it is not a PNG",
+    ] {
+        assert!(request.contains(expected), "no {expected:?} in {request}");
+    }
+    assert_eq!(request.matches("data:image/png;base64,").count(), 1);
+    assert!(!request.contains("SUkqAAAA") && !request.contains("UklGRgAAAABXQVZF"));
+}

@@ -1,4 +1,5 @@
 mod call_tool;
+mod received_images;
 mod run_tool;
 mod search_tool;
 

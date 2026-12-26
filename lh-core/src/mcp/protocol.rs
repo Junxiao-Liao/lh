@@ -1,10 +1,12 @@
 use std::{sync::atomic::AtomicBool, time::Duration};
 
+use rust_i18n::t;
 use serde_json::{Value as Json, json};
 use tokio_util::sync::CancellationToken;
 
 use super::{
     error::McpError,
+    strings::BINARY_CONTENT,
     types::{McpToolCallResult, McpToolDescriptor, ToolList},
 };
 
@@ -135,7 +137,7 @@ pub(super) async fn call_remote_tool(
         .get("isError")
         .and_then(Json::as_bool)
         .unwrap_or(false);
-    let text = extract_call_text(&result);
+    let text = text_of_result(&result);
     Ok(McpToolCallResult {
         content: result,
         text,
@@ -143,27 +145,53 @@ pub(super) async fn call_remote_tool(
     })
 }
 
-pub(super) fn extract_call_text(result: &Json) -> String {
-    if let Some(items) = result.get("content").and_then(Json::as_array) {
-        let mut parts = Vec::new();
-        for item in items {
-            let kind = item.get("type").and_then(Json::as_str).unwrap_or("text");
-            if kind == "text"
-                && let Some(text) = item.get("text").and_then(Json::as_str)
-            {
-                parts.push(text.to_owned());
-            } else {
-                parts.push(item.to_string());
-            }
-        }
-        if !parts.is_empty() {
-            return parts.join("\n");
-        }
+fn text_of_result(result: &Json) -> String {
+    let items = result.get("content").and_then(Json::as_array);
+    match (items, result.get("structuredContent")) {
+        (Some(items), _) if !items.is_empty() => items
+            .iter()
+            .map(text_of_content)
+            .collect::<Vec<_>>()
+            .join("\n"),
+        (_, Some(structured)) => structured.to_string(),
+        _ => result.to_string(),
     }
-    if let Some(structured) = result.get("structuredContent") {
-        return structured.to_string();
+}
+
+fn text_of_content(item: &Json) -> String {
+    let kind = item.get("type").and_then(Json::as_str).unwrap_or("text");
+    let resource = item.get("resource").unwrap_or(item);
+    let field = |name: &str| resource.get(name).and_then(Json::as_str);
+    let text = field("text").filter(|_| matches!(kind, "text" | "resource"));
+    if let Some(text) = text {
+        return text.to_owned();
     }
-    result.to_string()
+    match field("data").or_else(|| field("blob")) {
+        Some(base64) => t!(
+            BINARY_CONTENT,
+            kind = field("mimeType").unwrap_or(kind),
+            bytes = base64.len() / 4 * 3
+        )
+        .to_string(),
+        None => item.to_string(),
+    }
+}
+
+pub(super) fn images_of_result(result: &Json) -> Vec<&str> {
+    let items = result.get("content").and_then(Json::as_array);
+    items
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let resource = item.get("resource").unwrap_or(item);
+            let field = |name: &str| resource.get(name).and_then(Json::as_str);
+            let is_image = item.get("type").and_then(Json::as_str) == Some("image")
+                || field("mimeType").is_some_and(|mime| mime.starts_with("image/"));
+            is_image
+                .then(|| field("data").or_else(|| field("blob")))
+                .flatten()
+        })
+        .collect()
 }
 
 pub(super) fn validate_tool_arguments(

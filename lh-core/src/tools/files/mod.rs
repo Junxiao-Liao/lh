@@ -15,7 +15,7 @@ mod write_locks;
 
 pub(crate) use diff::{line_runs, unified_diff};
 pub(crate) use file_access::{FileAccess, FileStat, HostFileAccess};
-pub(crate) use kind::{ImageFormat, is_editable_text};
+pub(crate) use kind::{ImageFormat, image_format, is_editable_text};
 pub(crate) use line_coverage::LineCoverage;
 pub(crate) use read_coverage::ReadCoverage;
 pub(crate) use reading::{MAX_FILE_BYTES, MAX_IMAGE_BYTES, ReadFailure};
