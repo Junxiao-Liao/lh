@@ -7,6 +7,8 @@
 
 #[path = "update_install/cli_progress.rs"]
 mod cli_progress;
+#[path = "update_install/extension_sources.rs"]
+mod extension_sources;
 #[path = "update_install/install_sh.rs"]
 mod install_sh;
 #[cfg(unix)]

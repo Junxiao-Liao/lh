@@ -33,7 +33,7 @@ Windows (PowerShell 7+):
 irm https://github.com/Junxiao-Liao/lh/releases/latest/download/install.ps1 | iex
 ```
 
-Both installer scripts and non-TUI CLI commands (`update`, `uninstall`, `sandbox setup`, `install`, `remove`, `ext sync`) render live progress/status bars on interactive terminals.
+Both installer scripts and non-TUI CLI commands (`update`, `uninstall`, `sandbox setup`, `install`, `remove`, `ext sync`) render live progress/status bars on interactive terminals; `install` and `ext sync` show a plain line there, so that git can ask for a password.
 
 ### Update or uninstall
 
@@ -116,10 +116,10 @@ Deep research is now part of `acpc`. The runs of earlier versions of `lh` stay w
 | `lh storage <status [--all-projects] \| prune [--caches] [--deep-research] [--all-projects] [--dry-run] \| reports [<run id>]>` | Show disk use, remove expired sessions, output and staging files (`--caches` adds the MCP catalog cache and, unless a running `lh` uses it, the sandbox cache; `--deep-research` adds old deep research runs), or read old deep research reports |
 | `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant, refresh unmodified official extensions, and ensure sandbox setup on `bundled` |
 | `lh uninstall [-y\|--yes] [--purge]` | Remove the `lh` binary (asks whether to also remove user-space files; `--purge`, alias `--remove-data`, removes them) |
-| `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |
+| `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope); the same source again updates it |
 | `lh list` | List installed extensions with their state and source (same as `lh ext list`) |
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
-| `lh ext <list\|enable\|disable\|config\|mcp\|new\|copy\|sync\|diff\|revert\|verify\|inspect>` | Manage extension enablement, validated config, MCP servers (`add`/`remove`/`enable`/`disable`/`import`/`list`, and `secret` for tokens that HTTP headers refer to as `{{secret:name}}`), starter scaffolds, overrides, sync (`--official`), diff, revert, verify, or inspect |
+| `lh ext <list\|enable\|disable\|config\|mcp\|new\|copy\|sync\|diff\|revert\|verify\|inspect>` | Manage extension enablement, validated config, MCP servers (`add`/`remove`/`enable`/`disable`/`import`/`list`, and `secret` for tokens that HTTP headers refer to as `{{secret:name}}`), starter scaffolds, overrides, sync (`--official`; an extension that fails is named, the others are still updated), diff, revert, verify, or inspect |
 | `lh help [command]` | Show the full help of a command, the same as `--help`; a wrong option shows only the usage lines |
 
 `Ctrl+C` during `lh update`, `lh uninstall`, `lh install`, `lh ext sync` or `lh sandbox setup` stops at the next safe point, says that it was cancelled and exits with code 130; downloaded and staged files of an update or an extension are removed. Once the new binary or an extension is being put in place, that step is finished first, and an update that has already replaced the binary ends successfully.

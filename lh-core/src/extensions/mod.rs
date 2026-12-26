@@ -17,8 +17,8 @@ pub(crate) use config_keys::{config_keys, remove_tools_disabled_by_config};
 pub use error::ExtensionError;
 pub use install::{
     CopyResult, GitSource, InstallError, InstallRecord, InstallScope, InstallSource,
-    InstallSourceKind, InstallStore, ListedExtension, ScaffoldFile, ScaffoldPlan,
-    StarterExtensionSpec, SyncEntry, VerifyReport,
+    InstallSourceKind, InstallStore, InstalledExtension, ListedExtension, ScaffoldFile,
+    ScaffoldPlan, StarterExtensionSpec, SyncEntry, SyncOutcome, VerifyReport,
 };
 pub use loader::{
     FailClosedTrust, LoadedExtension, LoadedExtensions, ScriptedExtension, TrustDecider,

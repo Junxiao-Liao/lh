@@ -60,7 +60,7 @@ fn parse_git_spec(spec: &str) -> Option<GitSource> {
         let (host, path_and_ref) = after_at.split_once(':')?;
         let (raw_path, git_ref) = split_ref(path_and_ref)?;
         let normalized = normalize_git_path(raw_path)?;
-        if !valid_host(host) || !valid_repo_path(&normalized, true) {
+        if !valid_host(host) || !valid_repo_path(&normalized) {
             return None;
         }
         return Some(GitSource {
@@ -79,7 +79,7 @@ fn parse_git_spec(spec: &str) -> Option<GitSource> {
     }
     let (raw_path, git_ref) = split_ref(path_and_ref)?;
     let normalized = normalize_git_path(raw_path)?;
-    if !valid_repo_path(&normalized, true) {
+    if !valid_repo_path(&normalized) || !normalized.contains('/') {
         return None;
     }
     Some(GitSource {
@@ -120,7 +120,7 @@ fn parse_url_git_spec(spec: &str) -> Option<GitSource> {
         return None;
     }
     let normalized = normalize_git_path(raw_path)?;
-    if !valid_repo_path(&normalized, true) {
+    if !valid_repo_path(&normalized) {
         return None;
     }
     Some(GitSource {
@@ -170,15 +170,8 @@ fn valid_shorthand_host(host: &str) -> bool {
     valid_host(host) && (host.contains('.') || host == "localhost")
 }
 
-fn valid_repo_path(path: &str, require_owner_and_repo: bool) -> bool {
-    if has_unsafe_path_component(path) {
-        return false;
-    }
-    let segments: Vec<&str> = path.split('/').collect();
-    if require_owner_and_repo && segments.len() < 2 {
-        return false;
-    }
-    segments.iter().all(|segment| !segment.is_empty())
+fn valid_repo_path(path: &str) -> bool {
+    !has_unsafe_path_component(path) && path.split('/').all(|segment| !segment.is_empty())
 }
 
 fn has_unsafe_path_component(path: &str) -> bool {

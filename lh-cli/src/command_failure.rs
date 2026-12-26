@@ -8,13 +8,17 @@ const INTERRUPTED_EXIT_CODE: i32 = 130;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandFailure {
     Failed(String),
+    PartlyFailed {
+        done: Option<String>,
+        failed: String,
+    },
     Interrupted(String),
 }
 
 impl CommandFailure {
     pub fn exit_code(&self) -> i32 {
         match self {
-            Self::Failed(_) => FAILED_EXIT_CODE,
+            Self::Failed(_) | Self::PartlyFailed { .. } => FAILED_EXIT_CODE,
             Self::Interrupted(_) => INTERRUPTED_EXIT_CODE,
         }
     }
@@ -23,7 +27,11 @@ impl CommandFailure {
 impl std::fmt::Display for CommandFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Failed(message) | Self::Interrupted(message) => formatter.write_str(message),
+            Self::Failed(message)
+            | Self::Interrupted(message)
+            | Self::PartlyFailed {
+                failed: message, ..
+            } => formatter.write_str(message),
         }
     }
 }

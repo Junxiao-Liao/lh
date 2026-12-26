@@ -83,6 +83,12 @@ pub struct InstallRecord {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledExtension {
+    pub record: InstallRecord,
+    pub left_out_links: Vec<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListedExtension {
     pub name: String,
     pub version: Option<String>,
@@ -103,6 +109,7 @@ pub struct CopyResult {
     pub scope: InstallScope,
     pub directory: PathBuf,
     pub is_override: bool,
+    pub left_out_links: Vec<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,6 +121,13 @@ pub struct SyncEntry {
     pub current_commit: Option<String>,
     pub has_override: bool,
     pub changed: bool,
+    pub left_out_links: Vec<PathBuf>,
+}
+
+#[derive(Debug)]
+pub struct SyncOutcome {
+    pub name: String,
+    pub result: Result<SyncEntry, InstallError>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,6 +188,7 @@ pub enum InstallError {
     AlreadyInstalled {
         name: String,
         scope: InstallScope,
+        source: String,
     },
     OverrideAlreadyExists {
         name: String,
@@ -250,10 +265,15 @@ impl InstallError {
             Self::TargetExists(path) => {
                 t!(INSTALL_TARGET_EXISTS, path = path.display().to_string()).to_string()
             }
-            Self::AlreadyInstalled { name, scope } => t!(
+            Self::AlreadyInstalled {
+                name,
+                scope,
+                source,
+            } => t!(
                 INSTALL_ALREADY_INSTALLED,
                 name = name.as_str(),
-                scope = scope.as_str()
+                scope = scope.as_str(),
+                source = source.as_str()
             )
             .to_string(),
             Self::OverrideAlreadyExists { name, scope } => t!(

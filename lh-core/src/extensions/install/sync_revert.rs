@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     extensions::manifest::TrustStore,
-    project_state::{move_dir_or_copy, project_extensions_directory, user_extensions_directory},
+    project_state::{project_extensions_directory, user_extensions_directory},
     store::TimestampMs,
 };
 
@@ -15,11 +15,11 @@ use super::{
     diff::diff_directories,
     source::{parse_install_source, validate_extension_name},
     staging::{
-        create_extension_staging, next_backup_path, scope_directory, scope_overrides_directory,
-        stage_source, validate_staged_extension,
+        create_extension_staging, next_backup_path, replace_extension_directory, scope_directory,
+        scope_overrides_directory, stage_source, validate_staged_extension,
     },
     store::InstallStore,
-    types::{InstallError, InstallRecord, InstallScope, SyncEntry},
+    types::{InstallError, InstallRecord, InstallScope, SyncEntry, SyncOutcome},
 };
 
 pub(crate) struct SyncExtensionsParams<'a> {
@@ -29,12 +29,13 @@ pub(crate) struct SyncExtensionsParams<'a> {
     pub target_name: Option<&'a str>,
     pub store: &'a InstallStore,
     pub now: TimestampMs,
+    pub git_may_ask: bool,
     pub cancel: &'a CancellationToken,
 }
 
 pub(crate) async fn sync_extensions(
     params: SyncExtensionsParams<'_>,
-) -> Result<Vec<SyncEntry>, InstallError> {
+) -> Result<Vec<SyncOutcome>, InstallError> {
     let records = match params.target_name {
         Some(target) => {
             let Some(record) = params.store.find_by_name_or_source(target).await? else {
@@ -64,11 +65,15 @@ pub(crate) async fn sync_extensions(
         detail: error.to_string(),
     })??;
 
-    let mut results = Vec::with_capacity(records.len());
+    let mut outcomes = Vec::with_capacity(records.len());
     for record in records {
-        results.push(sync_installed_extension(&params, record, &target_root).await?);
+        let name = record.extension_name.clone();
+        match sync_installed_extension(&params, record, &target_root).await {
+            Err(InstallError::Interrupted) => return Err(InstallError::Interrupted),
+            result => outcomes.push(SyncOutcome { name, result }),
+        }
     }
-    Ok(results)
+    Ok(outcomes)
 }
 
 async fn sync_installed_extension(
@@ -85,12 +90,14 @@ async fn sync_installed_extension(
         &record.source_spec,
         params.workspace_root,
         &staging_path,
+        params.git_may_ask,
         params.cancel,
     )
     .await?;
 
     let swap_spec = SyncSwapSpec {
         staging: staging_path.clone(),
+        left_out_links: staged.left_out_links.clone(),
         target_directory: target_root.join(&record.extension_name),
         backup_path: next_backup_path(target_root),
         overrides_root: scope_overrides_directory(params.workspace_root, params.home, scope),
@@ -129,11 +136,13 @@ async fn sync_installed_extension(
         current_commit: staged.git_commit,
         has_override,
         changed,
+        left_out_links: staged.left_out_links,
     })
 }
 
 struct SyncSwapSpec {
     staging: PathBuf,
+    left_out_links: Vec<PathBuf>,
     target_directory: PathBuf,
     backup_path: PathBuf,
     overrides_root: PathBuf,
@@ -144,7 +153,7 @@ struct SyncSwapSpec {
 }
 
 fn apply_staged_sync(spec: SyncSwapSpec) -> Result<(bool, bool), InstallError> {
-    let manifest = validate_staged_extension(&spec.staging, spec.scope)?;
+    let manifest = validate_staged_extension(&spec.staging, &spec.left_out_links, spec.scope)?;
     let name = validate_extension_name(&manifest.name)?;
 
     let changed = match (&spec.old_commit, &spec.new_commit) {
@@ -155,29 +164,7 @@ fn apply_staged_sync(spec: SyncSwapSpec) -> Result<(bool, bool), InstallError> {
         }
     };
 
-    let had_existing = spec.target_directory.exists();
-    if had_existing {
-        fs::rename(&spec.target_directory, &spec.backup_path).map_err(|error| {
-            InstallError::Io {
-                operation: t!(crate::extensions::strings::INSTALL_OP_BACKUP_BEFORE_SYNC),
-                path: spec.target_directory.clone(),
-                detail: error.to_string(),
-            }
-        })?;
-    }
-    if let Err(error) = move_dir_or_copy(&spec.staging, &spec.target_directory) {
-        if had_existing {
-            let _ = fs::rename(&spec.backup_path, &spec.target_directory);
-        }
-        return Err(InstallError::Io {
-            operation: t!(crate::extensions::strings::INSTALL_OP_SWAP_SYNCED_DIRECTORY),
-            path: spec.target_directory,
-            detail: error.to_string(),
-        });
-    }
-    if had_existing {
-        let _ = fs::remove_dir_all(&spec.backup_path);
-    }
+    replace_extension_directory(&spec.staging, &spec.target_directory, &spec.backup_path)?;
 
     let has_override = spec.overrides_root.join(&spec.record_name).is_dir()
         || spec.overrides_root.join(&name).is_dir();

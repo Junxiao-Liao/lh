@@ -29,7 +29,7 @@ pub(crate) async fn verify_extension_directory(
         if !dir_clone.is_dir() {
             return Err(InstallError::NotADirectory(dir_clone));
         }
-        let manifest = validate_staged_extension(&dir_clone, scope)?;
+        let manifest = validate_staged_extension(&dir_clone, &[], scope)?;
         let entry_info = if let Some(entry) = &manifest.entry {
             let entry_path = dir_clone.join(entry);
             let entry_source =

@@ -2,11 +2,11 @@ mod config_summary;
 mod details;
 mod listing;
 
-use std::io::IsTerminal;
+use std::{io::IsTerminal, path::PathBuf};
 
 use lh_core::api::config::WriteScope;
 use lh_core::api::extensions::{
-    CopyResult, InstallRecord, InstallScope, InstallSourceKind, SyncEntry,
+    CopyResult, InstallError, InstallScope, InstallSourceKind, InstalledExtension, SyncEntry,
 };
 use rust_i18n::t;
 
@@ -22,8 +22,8 @@ use crate::{
     ext::strings::{
         BADGE_SOURCE_GLOBAL, BADGE_SOURCE_OFFICIAL, BADGE_SOURCE_PROJECT, BADGE_SOURCE_PROJECT_RO,
         CONFIG_UPDATED, CONFIG_WARNING_ISSUES, COPIED_FORK, COPIED_OVERRIDE, CREATED, DIFF_EMPTY,
-        DISABLED, ENABLED, INSTALLED, REMOVED, REVERTED, SYNC_EMPTY, SYNC_OVERRIDE_KEPT,
-        SYNC_STATUS_CURRENT, SYNC_STATUS_UPDATED, SYNC_SUMMARY,
+        DISABLED, ENABLED, INSTALLED, LINKS_LEFT_OUT, REMOVED, REVERTED, SYNC_EMPTY, SYNC_FAILED,
+        SYNC_OVERRIDE_KEPT, SYNC_STATUS_CURRENT, SYNC_STATUS_UPDATED, SYNC_SUMMARY,
     },
 };
 
@@ -48,7 +48,26 @@ pub(super) fn stdout_styled() -> bool {
     cli_ui::colors_enabled(std::io::stdout().is_terminal())
 }
 
-pub fn format_installed(record: &InstallRecord) -> String {
+pub(crate) fn left_out_links_text(links: &[PathBuf]) -> Option<String> {
+    (!links.is_empty()).then(|| {
+        let names: Vec<_> = links
+            .iter()
+            .map(|link| link.display().to_string())
+            .collect();
+        t!(LINKS_LEFT_OUT, links = names.join(", ")).to_string()
+    })
+}
+
+fn with_left_out_links(text: String, links: &[PathBuf], styled: bool) -> String {
+    left_out_links_text(links)
+        .into_iter()
+        .fold(text, |text, left_out| {
+            format!("{text}\n  {}", cli_ui::format_warn(&left_out, styled))
+        })
+}
+
+pub fn format_installed(installed: &InstalledExtension) -> String {
+    let record = &installed.record;
     let detail = match record.source_kind {
         InstallSourceKind::Git => match &record.git_commit {
             Some(commit) => format!("{} ({})", record.source_spec, short_hash(commit)),
@@ -63,7 +82,12 @@ pub fn format_installed(record: &InstallRecord) -> String {
         source = detail.as_str()
     )
     .to_string();
-    cli_ui::format_ok(&text, stdout_styled())
+    let styled = stdout_styled();
+    with_left_out_links(
+        cli_ui::format_ok(&text, styled),
+        &installed.left_out_links,
+        styled,
+    )
 }
 
 pub(super) fn format_created(
@@ -104,7 +128,12 @@ pub fn format_copied(result: &CopyResult) -> String {
         )
         .to_string()
     };
-    cli_ui::format_ok(&text, stdout_styled())
+    let styled = stdout_styled();
+    with_left_out_links(
+        cli_ui::format_ok(&text, styled),
+        &result.left_out_links,
+        styled,
+    )
 }
 
 pub fn format_synced(entries: &[SyncEntry], scope: InstallScope) -> String {
@@ -155,10 +184,20 @@ fn format_synced_with_style(entries: &[SyncEntry], scope: InstallScope, styled: 
                 line.push_str("\n  ");
                 line.push_str(&warning);
             }
-            line
+            with_left_out_links(line, &entry.left_out_links, styled)
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+pub(super) fn format_sync_failure(name: &str, scope: InstallScope, error: &InstallError) -> String {
+    t!(
+        SYNC_FAILED,
+        name = name,
+        scope = scope.as_str(),
+        error = error.to_string()
+    )
+    .to_string()
 }
 
 pub fn format_diff(diff: &str) -> String {

@@ -73,9 +73,9 @@ pub mod api {
             ConfigKeyDecl, ConfigValidationIssue, CopyResult, ExtensionActivationSource,
             ExtensionError, ExtensionStateError, ExtensionStateRecord, ExtensionStateStore,
             FailClosedTrust, GitSource, InstallError, InstallRecord, InstallScope, InstallSource,
-            InstallSourceKind, InstallStore, ListedExtension, LoadedExtension, LoadedExtensions,
-            ScaffoldFile, ScaffoldPlan, ScriptedExtension, SecretDecl, StarterExtensionSpec,
-            SyncEntry, TrustDecider, VerifyReport,
+            InstallSourceKind, InstallStore, InstalledExtension, ListedExtension, LoadedExtension,
+            LoadedExtensions, ScaffoldFile, ScaffoldPlan, ScriptedExtension, SecretDecl,
+            StarterExtensionSpec, SyncEntry, SyncOutcome, TrustDecider, VerifyReport,
             capability::{
                 CatalogReaderRegistration, CommandRegistration, HookKind, ToolRegistration,
                 default_secret_env_var, extension_secret_provider_id,

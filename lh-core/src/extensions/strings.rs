@@ -65,10 +65,6 @@ pub(super) const INSTALL_OP_CREATE_TARGET_EXTENSIONS_DIRECTORY: &str =
     "extensions.install.operation.create_target_extensions_directory";
 pub(super) const INSTALL_OP_CREATE_COPIED_EXTENSION_DIRECTORY: &str =
     "extensions.install.operation.create_copied_extension_directory";
-pub(super) const INSTALL_OP_READ_DIFF_DIRECTORY: &str =
-    "extensions.install.operation.read_diff_directory";
-pub(super) const INSTALL_OP_INSPECT_DIFF_FILE: &str =
-    "extensions.install.operation.inspect_diff_file";
 pub(super) const INSTALL_OP_READ_DIFF_FILE: &str = "extensions.install.operation.read_diff_file";
 pub(super) const INSTALL_OP_CREATE_EXTENSION_DIRECTORY: &str =
     "extensions.install.operation.create_extension_directory";
@@ -80,16 +76,12 @@ pub(super) const INSTALL_OP_CREATE_STAGING_DIRECTORY: &str =
     "extensions.install.operation.create_staging_directory";
 pub(super) const INSTALL_OP_READ_SOURCE_DIRECTORY: &str =
     "extensions.install.operation.read_source_directory";
-pub(super) const INSTALL_OP_READ_SOURCE_ENTRY: &str =
-    "extensions.install.operation.read_source_entry";
 pub(super) const INSTALL_OP_INSPECT_SOURCE_ENTRY: &str =
     "extensions.install.operation.inspect_source_entry";
 pub(super) const INSTALL_OP_COPY_EXTENSION_FILE: &str =
     "extensions.install.operation.copy_extension_file";
 pub(super) const INSTALL_OP_STAGE_LOCAL_SOURCE: &str =
     "extensions.install.operation.stage_local_source";
-pub(super) const INSTALL_OP_REMOVE_GIT_METADATA: &str =
-    "extensions.install.operation.remove_git_metadata";
 pub(super) const INSTALL_OP_BACKUP_BEFORE_SYNC: &str =
     "extensions.install.operation.backup_before_sync";
 pub(super) const INSTALL_OP_SWAP_SYNCED_DIRECTORY: &str =

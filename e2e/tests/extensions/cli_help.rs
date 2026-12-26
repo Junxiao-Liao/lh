@@ -268,8 +268,8 @@ fn a_wrong_value_is_named_together_with_what_is_expected() {
             "lh: m1 is not a model: write <provider>/<model>\n",
         ),
         (
-            &["install", "https://example.invalid/tool.git"][..],
-            "lh: https://example.invalid/tool.git is neither a directory nor <host>/<owner>/<repository> in git\n",
+            &["install", "git:example.invalid/tool"][..],
+            "lh: git:example.invalid/tool is neither a directory nor a git address such as git:<host>/<owner>/<repository> or https://<host>/<repository>\n",
         ),
         (
             &["remove", "nothing"][..],

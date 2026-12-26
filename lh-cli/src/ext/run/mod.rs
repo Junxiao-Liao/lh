@@ -20,7 +20,7 @@ use crate::{
     ext::{
         output::{
             format_copied, format_created, format_diff, format_inspected, format_installed,
-            format_removed, format_reverted, format_synced, format_verified,
+            format_removed, format_reverted, format_sync_failure, format_synced, format_verified,
         },
         strings::{
             NOT_INSTALLED, PROGRESS_INSTALLING, PROGRESS_OFFICIAL_ITEM, PROGRESS_REMOVING,
@@ -201,8 +201,8 @@ async fn run_install(
     let status = crate::cli_ui::CliStatusBar::stderr();
     let active_label = t!(PROGRESS_INSTALLING, source = source).to_string();
     let cancel = cancel_on_interrupt();
-    status.start_spinner(1, 1, &active_label);
-    let record = bootstrap::install_extension(bootstrap::InstallExtensionRequest {
+    let git_may_ask = show_git_progress(&status, &active_label);
+    let installed = bootstrap::install_extension(bootstrap::InstallExtensionRequest {
         workspace_root: &workspace_root,
         home,
         cwd,
@@ -211,10 +211,21 @@ async fn run_install(
         user: &user,
         project: &project,
         now: now_ms(),
+        git_may_ask,
         cancel: &cancel,
     })
     .await?;
-    Ok(format_installed(&record))
+    Ok(format_installed(&installed))
+}
+
+fn show_git_progress(status: &crate::cli_ui::CliStatusBar, label: &str) -> bool {
+    let git_may_ask = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    if git_may_ask {
+        status.announce_stage(1, 1, label);
+    } else {
+        status.start_spinner(1, 1, label);
+    }
+    git_may_ask
 }
 
 async fn run_remove(
@@ -255,8 +266,8 @@ async fn run_sync(
         None => t!(PROGRESS_SYNCING_ALL, scope = scope.as_str()).to_string(),
     };
     let cancel = cancel_on_interrupt();
-    status.start_spinner(1, 1, &active_label);
-    let entries = bootstrap::sync_extensions(bootstrap::SyncExtensionsRequest {
+    let git_may_ask = show_git_progress(&status, &active_label);
+    let outcomes = bootstrap::sync_extensions(bootstrap::SyncExtensionsRequest {
         workspace_root: &workspace_root,
         home,
         scope,
@@ -264,8 +275,23 @@ async fn run_sync(
         user: &user,
         project: &project,
         now: now_ms(),
+        git_may_ask,
         cancel: &cancel,
     })
     .await?;
-    Ok(format_synced(&entries, scope))
+    drop(status);
+    let (mut synced, mut failures) = (Vec::new(), Vec::new());
+    for outcome in outcomes {
+        match outcome.result {
+            Ok(entry) => synced.push(entry),
+            Err(error) => failures.push(format_sync_failure(&outcome.name, scope, &error)),
+        }
+    }
+    if failures.is_empty() {
+        return Ok(format_synced(&synced, scope));
+    }
+    Err(CommandFailure::PartlyFailed {
+        done: (!synced.is_empty()).then(|| format_synced(&synced, scope)),
+        failed: failures.join("\n"),
+    })
 }

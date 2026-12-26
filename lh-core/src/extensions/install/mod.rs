@@ -5,6 +5,7 @@ mod orm;
 mod scaffold_plan;
 mod scaffold_write;
 mod source;
+mod source_files;
 mod staging;
 mod store;
 mod sync_revert;
@@ -24,8 +25,8 @@ pub(crate) use sync_revert::{
 };
 pub use types::{
     CopyResult, GitSource, InstallError, InstallRecord, InstallScope, InstallSource,
-    InstallSourceKind, ListedExtension, ScaffoldFile, ScaffoldPlan, StarterExtensionSpec,
-    SyncEntry, VerifyReport,
+    InstallSourceKind, InstalledExtension, ListedExtension, ScaffoldFile, ScaffoldPlan,
+    StarterExtensionSpec, SyncEntry, SyncOutcome, VerifyReport,
 };
 pub(crate) use verify::verify_extension_directory;
 

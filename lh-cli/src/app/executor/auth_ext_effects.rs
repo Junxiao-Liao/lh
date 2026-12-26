@@ -1,4 +1,7 @@
-use lh_core::api::models::{CredentialStore, OpenAiLogin};
+use lh_core::api::{
+    extensions::InstalledExtension,
+    models::{CredentialStore, OpenAiLogin},
+};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
@@ -93,13 +96,24 @@ fn install_extension(
                 user: &user,
                 project: &project,
                 now: now_ms(),
+                git_may_ask: false,
                 cancel: &CancellationToken::new(),
             })
             .await
-            .map(|record| format!("{} at {}", record.extension_name, record.source_spec))
+            .map(|installed| installed_summary(&installed))
             .map_err(|error| error.to_string());
         let _ = tx.send(EngineMessage::ExtensionInstalled { name, result });
     });
+}
+
+fn installed_summary(installed: &InstalledExtension) -> String {
+    let place = format!(
+        "{} at {}",
+        installed.record.extension_name, installed.record.source_spec
+    );
+    crate::ext::left_out_links_text(&installed.left_out_links)
+        .into_iter()
+        .fold(place, |text, left_out| format!("{text}\n{left_out}"))
 }
 
 fn begin_subscription(provider: String, method: String, handles: &mut Handles) {

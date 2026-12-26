@@ -23,6 +23,12 @@ fn write_stderr(text: &str) {
 }
 
 fn report_failure(failure: &CommandFailure) -> i32 {
+    if let CommandFailure::PartlyFailed {
+        done: Some(done), ..
+    } = failure
+    {
+        write_stdout(done);
+    }
     write_stderr(&format!("lh: {failure}"));
     failure.exit_code()
 }

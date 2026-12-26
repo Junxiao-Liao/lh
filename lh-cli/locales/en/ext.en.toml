@@ -48,7 +48,7 @@ Options:
   -l, --local  Install for this project only. lh asks once whether you trust it, and it cannot add a model provider
   -h, --help   Show this help
 
-The files are copied, without .git; symbolic links are refused. None of the extension's code runs during the installation. `lh ext sync` updates it from the same source later.
+The files are copied, without .git and without symbolic links that lead out of the extension. None of the extension's code runs during the installation. Installing it again from the same source, or `lh ext sync`, updates it.
 
 Examples:
   lh install official
@@ -215,6 +215,8 @@ Examples:
 "ext.removed" = "removed %{name} (%{scope})"
 "ext.copied_override" = "created an editable copy of %{name} (%{scope}) in %{path}"
 "ext.copied_fork" = "copied %{source} as %{name} (%{scope}) to %{path}"
+"ext.links_left_out" = "not copied, because these links lead out of the extension, in a circle or nowhere: %{links}"
+"ext.sync_failed" = "%{name} (%{scope}) was not updated: %{error}"
 "ext.sync_empty" = "nothing to update: no extension (%{scope}) was installed from git or a directory"
 "ext.diff_empty" = "the copy is the same as the original"
 "ext.reverted" = "removed the copy of %{name} (%{scope}); the original is used again"
@@ -232,12 +234,12 @@ Examples:
 "ext.list_empty_hint" = "`lh install official` installs the providers and web tools that come with lh"
 "ext.source_line" = "source: %{source}"
 "ext.path_line" = "path: %{path}"
+"ext.badge_not_updated" = "[changed by you, not updated]"
 "ext.badge_override" = "[override]"
 "ext.badge_shadowed" = "[shadowed by %{winner}]"
 "ext.badge_trusted" = "[trusted]"
 "ext.badge_untrusted" = "[untrusted]"
 "ext.badge_invalid_manifest" = "(invalid manifest: %{error})"
-"ext.badge_not_updated" = "[changed by you, not updated]"
 "ext.verified_header" = "verified %{name} %{version} (%{path})"
 "ext.verify_label_primitives" = "primitives"
 "ext.verify_label_kinds" = "kinds"

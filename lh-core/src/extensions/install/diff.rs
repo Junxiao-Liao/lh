@@ -1,17 +1,11 @@
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, fs, path::Path};
 
-use super::types::InstallError;
+use super::{source_files::list_source_files, types::InstallError};
 use rust_i18n::t;
 
 pub(super) fn diff_directories(base: &Path, override_dir: &Path) -> Result<String, InstallError> {
-    let mut base_files = BTreeMap::new();
-    collect_files(base, base, &mut base_files)?;
-    let mut override_files = BTreeMap::new();
-    collect_files(override_dir, override_dir, &mut override_files)?;
+    let base_files = read_files(base)?;
+    let override_files = read_files(override_dir)?;
 
     let mut all_paths = BTreeMap::new();
     for path in base_files.keys() {
@@ -42,52 +36,20 @@ pub(super) fn diff_directories(base: &Path, override_dir: &Path) -> Result<Strin
     Ok(sections.join("\n"))
 }
 
-fn collect_files(
-    root: &Path,
-    current: &Path,
-    output: &mut BTreeMap<String, Vec<u8>>,
-) -> Result<(), InstallError> {
-    let entries = fs::read_dir(current).map_err(|error| InstallError::Io {
-        operation: t!(crate::extensions::strings::INSTALL_OP_READ_DIFF_DIRECTORY),
-        path: current.to_path_buf(),
-        detail: error.to_string(),
-    })?;
-    let mut paths: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .collect();
-    paths.sort();
-    for path in paths {
-        let Some(name) = path.file_name() else {
-            continue;
-        };
-        if name == ".git" {
-            continue;
-        }
-        let metadata = fs::symlink_metadata(&path).map_err(|error| InstallError::Io {
-            operation: t!(crate::extensions::strings::INSTALL_OP_INSPECT_DIFF_FILE),
-            path: path.clone(),
-            detail: error.to_string(),
-        })?;
-        if metadata.file_type().is_symlink() {
-            return Err(InstallError::SymlinkForbidden(path));
-        }
-        if metadata.is_dir() {
-            collect_files(root, &path, output)?;
-        } else if metadata.is_file() {
-            let relative = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let bytes = fs::read(&path).map_err(|error| InstallError::Io {
+fn read_files(directory: &Path) -> Result<BTreeMap<String, Vec<u8>>, InstallError> {
+    list_source_files(directory)?
+        .files
+        .into_iter()
+        .map(|file| {
+            let bytes = fs::read(&file.location).map_err(|error| InstallError::Io {
                 operation: t!(crate::extensions::strings::INSTALL_OP_READ_DIFF_FILE),
-                path,
+                path: file.location,
                 detail: error.to_string(),
             })?;
-            output.insert(relative, bytes);
-        }
-    }
-    Ok(())
+            let name = file.relative.to_string_lossy().replace('\\', "/");
+            Ok((name, bytes))
+        })
+        .collect()
 }
 
 fn render_file_diff(relative: &str, left: Option<&[u8]>, right: Option<&[u8]>) -> String {

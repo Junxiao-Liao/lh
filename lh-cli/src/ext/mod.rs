@@ -15,6 +15,7 @@ pub use official::{
     reconcile_official_extensions_with_progress,
 };
 pub use official_catalog::{OFFICIAL_EXTENSIONS, is_official_extension};
+pub(crate) use output::left_out_links_text;
 pub use output::{
     format_copied, format_diff, format_installed, format_removed, format_reverted, format_synced,
 };

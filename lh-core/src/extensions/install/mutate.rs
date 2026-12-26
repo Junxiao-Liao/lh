@@ -17,11 +17,12 @@ use crate::{
 use super::{
     source::{parse_install_source, validate_extension_name},
     staging::{
-        copy_directory_snapshot, create_extension_staging, rewrite_manifest_name, scope_directory,
+        StagedSource, copy_directory_snapshot, create_extension_staging, next_backup_path,
+        replace_extension_directory, rewrite_manifest_name, scope_directory,
         scope_overrides_directory, stage_source, validate_staged_extension,
     },
     store::InstallStore,
-    types::{CopyResult, InstallError, InstallRecord, InstallScope},
+    types::{CopyResult, InstallError, InstallRecord, InstallScope, InstalledExtension},
 };
 
 pub(crate) struct InstallExtensionParams<'a> {
@@ -32,12 +33,13 @@ pub(crate) struct InstallExtensionParams<'a> {
     pub raw_source: &'a str,
     pub store: &'a InstallStore,
     pub now: TimestampMs,
+    pub git_may_ask: bool,
     pub cancel: &'a CancellationToken,
 }
 
 pub(crate) async fn install_extension(
     params: InstallExtensionParams<'_>,
-) -> Result<InstallRecord, InstallError> {
+) -> Result<InstalledExtension, InstallError> {
     let InstallExtensionParams {
         workspace_root,
         home,
@@ -46,6 +48,7 @@ pub(crate) async fn install_extension(
         raw_source,
         store,
         now,
+        git_may_ask,
         cancel,
     } = params;
     let parsed = parse_install_source(raw_source)?;
@@ -67,36 +70,25 @@ pub(crate) async fn install_extension(
 
     let (_staging, staging_path) = create_extension_staging(home)?;
 
-    let staged = stage_source(parsed, raw_source, cwd, &staging_path, cancel).await?;
-
-    let validate_staging = staging_path.clone();
-    let target_root_clone = target_root.clone();
-    let (name, target_directory) = tokio::task::spawn_blocking(move || {
-        let manifest = validate_staged_extension(&validate_staging, scope)?;
-        let name = validate_extension_name(&manifest.name)?;
-        let target_directory = target_root_clone.join(&name);
-        if target_directory.exists() {
-            return Err(InstallError::AlreadyInstalled { name, scope });
-        }
-        move_dir_or_copy(&validate_staging, &target_directory).map_err(|error| {
-            InstallError::Io {
-                operation: t!(crate::extensions::strings::INSTALL_OP_INSTALL_EXTENSION_DIRECTORY),
-                path: target_directory.clone(),
-                detail: error.to_string(),
-            }
-        })?;
-        Ok((name, target_directory))
-    })
-    .await
-    .map_err(|error| InstallError::Io {
-        operation: t!(crate::extensions::strings::INSTALL_OP_INSTALL_EXTENSION_DIRECTORY),
-        path: target_root,
-        detail: error.to_string(),
-    })??;
+    let staged = stage_source(parsed, raw_source, cwd, &staging_path, git_may_ask, cancel).await?;
+    let placement = PlacementSpec {
+        staging: staging_path.clone(),
+        staged: staged.clone(),
+        target_root: target_root.clone(),
+        scope,
+        installed: store.list().await?,
+    };
+    let placed = tokio::task::spawn_blocking(move || place_extension(&placement))
+        .await
+        .map_err(|error| InstallError::Io {
+            operation: t!(crate::extensions::strings::INSTALL_OP_INSTALL_EXTENSION_DIRECTORY),
+            path: target_root,
+            detail: error.to_string(),
+        })??;
     drop(_staging);
 
     let record = InstallRecord {
-        extension_name: name,
+        extension_name: placed.name,
         scope,
         source_kind: staged.source_kind,
         source_spec: staged.source_spec,
@@ -106,10 +98,62 @@ pub(crate) async fn install_extension(
         installed_at_ms: now,
     };
     if let Err(error) = store.record(&record).await {
-        let _ = tokio::task::spawn_blocking(move || fs::remove_dir_all(&target_directory)).await;
+        if placed.is_new {
+            let _ =
+                tokio::task::spawn_blocking(move || fs::remove_dir_all(&placed.directory)).await;
+        }
         return Err(error);
     }
-    Ok(record)
+    Ok(InstalledExtension {
+        record,
+        left_out_links: staged.left_out_links,
+    })
+}
+
+struct PlacementSpec {
+    staging: PathBuf,
+    staged: StagedSource,
+    target_root: PathBuf,
+    scope: InstallScope,
+    installed: Vec<InstallRecord>,
+}
+
+struct PlacedExtension {
+    name: String,
+    directory: PathBuf,
+    is_new: bool,
+}
+
+fn place_extension(spec: &PlacementSpec) -> Result<PlacedExtension, InstallError> {
+    let manifest =
+        validate_staged_extension(&spec.staging, &spec.staged.left_out_links, spec.scope)?;
+    let name = validate_extension_name(&manifest.name)?;
+    let directory = spec.target_root.join(&name);
+    let is_new = !directory.exists();
+    let installed = spec
+        .installed
+        .iter()
+        .find(|record| record.extension_name == name);
+    if !is_new && !installed.is_some_and(|record| spec.staged.is_same_source(record)) {
+        return Err(InstallError::AlreadyInstalled {
+            name,
+            scope: spec.scope,
+            source: installed.map_or_else(
+                || directory.display().to_string(),
+                |record| record.source_spec.clone(),
+            ),
+        });
+    }
+    replace_extension_directory(
+        &spec.staging,
+        &directory,
+        &next_backup_path(&spec.target_root),
+    )?;
+    Ok(PlacedExtension {
+        name,
+        directory,
+        is_new,
+    })
 }
 
 pub(crate) async fn remove_extension(
@@ -197,15 +241,15 @@ pub(crate) fn copy_extension(
     })?;
 
     let (_staging, staging_path) = create_extension_staging(home)?;
-    copy_directory_snapshot(&source_dir, &staging_path)?;
+    let left_out_links = copy_directory_snapshot(&source_dir, &staging_path)?;
 
     let final_name = if let Some(raw_new_name) = as_name {
         let new_name = validate_extension_name(raw_new_name.trim())?;
         rewrite_manifest_name(&staging_path, &new_name)?;
-        let manifest = validate_staged_extension(&staging_path, scope)?;
+        let manifest = validate_staged_extension(&staging_path, &left_out_links, scope)?;
         validate_extension_name(&manifest.name)?
     } else {
-        let manifest = validate_staged_extension(&staging_path, scope)?;
+        let manifest = validate_staged_extension(&staging_path, &left_out_links, scope)?;
         validate_extension_name(&manifest.name)?
     };
 
@@ -220,6 +264,7 @@ pub(crate) fn copy_extension(
             InstallError::AlreadyInstalled {
                 name: final_name,
                 scope,
+                source: target_directory.display().to_string(),
             }
         });
     }
@@ -237,6 +282,7 @@ pub(crate) fn copy_extension(
         scope,
         directory: target_directory,
         is_override,
+        left_out_links,
     })
 }
 

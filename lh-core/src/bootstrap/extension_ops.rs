@@ -38,7 +38,7 @@ impl ExtensionInstaller {
         scope: extensions::InstallScope,
         raw_source: &str,
         now: TimestampMs,
-    ) -> Result<extensions::InstallRecord, extensions::InstallError> {
+    ) -> Result<extensions::InstalledExtension, extensions::InstallError> {
         install_extension(InstallExtensionRequest {
             workspace_root: &self.workspace_root,
             home: &self.home,
@@ -48,6 +48,7 @@ impl ExtensionInstaller {
             user: &self.user,
             project: &self.project,
             now,
+            git_may_ask: false,
             cancel: &CancellationToken::new(),
         })
         .await
@@ -93,7 +94,7 @@ impl ExtensionInstaller {
         scope: extensions::InstallScope,
         target_name: Option<&str>,
         now: TimestampMs,
-    ) -> Result<Vec<extensions::SyncEntry>, extensions::InstallError> {
+    ) -> Result<Vec<extensions::SyncOutcome>, extensions::InstallError> {
         sync_extensions(SyncExtensionsRequest {
             workspace_root: &self.workspace_root,
             home: &self.home,
@@ -102,6 +103,7 @@ impl ExtensionInstaller {
             user: &self.user,
             project: &self.project,
             now,
+            git_may_ask: false,
             cancel: &CancellationToken::new(),
         })
         .await
@@ -146,12 +148,13 @@ pub struct InstallExtensionRequest<'a> {
     pub user: &'a UserDatabase,
     pub project: &'a ProjectDatabase,
     pub now: TimestampMs,
+    pub git_may_ask: bool,
     pub cancel: &'a CancellationToken,
 }
 
 pub async fn install_extension(
     request: InstallExtensionRequest<'_>,
-) -> Result<extensions::InstallRecord, extensions::InstallError> {
+) -> Result<extensions::InstalledExtension, extensions::InstallError> {
     let store = match request.scope {
         extensions::InstallScope::User => open_user_install_store(request.user),
         extensions::InstallScope::Project => open_project_install_store(request.project),
@@ -164,6 +167,7 @@ pub async fn install_extension(
         raw_source: request.raw_source,
         store: &store,
         now: request.now,
+        git_may_ask: request.git_may_ask,
         cancel: request.cancel,
     })
     .await
@@ -223,12 +227,13 @@ pub struct SyncExtensionsRequest<'a> {
     pub user: &'a UserDatabase,
     pub project: &'a ProjectDatabase,
     pub now: TimestampMs,
+    pub git_may_ask: bool,
     pub cancel: &'a CancellationToken,
 }
 
 pub async fn sync_extensions(
     request: SyncExtensionsRequest<'_>,
-) -> Result<Vec<extensions::SyncEntry>, extensions::InstallError> {
+) -> Result<Vec<extensions::SyncOutcome>, extensions::InstallError> {
     let store = match request.scope {
         extensions::InstallScope::User => open_user_install_store(request.user),
         extensions::InstallScope::Project => open_project_install_store(request.project),
@@ -240,6 +245,7 @@ pub async fn sync_extensions(
         target_name: request.target_name,
         store: &store,
         now: request.now,
+        git_may_ask: request.git_may_ask,
         cancel: request.cancel,
     })
     .await
