@@ -1,4 +1,4 @@
-use lh_core::api::session::SubtaskRequest;
+use lh_core::api::session::{SubtaskOutcome, SubtaskRequest};
 use rust_i18n::t;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -94,6 +94,11 @@ fn request_subtask(
     begin_slash_run(state, &session, bridge);
     let runner = std::sync::Arc::clone(bridge.runner());
     let tx = engine_tx.clone();
+    let Some(request) = runner.leave_subtask_to_running_turn(request) else {
+        let result = Ok(Box::new(SubtaskOutcome::Pending));
+        let _ = tx.send(EngineMessage::SubtaskFinished { session, result });
+        return;
+    };
     tokio::spawn(async move {
         let result = runner
             .request_subtask(request, now_ms())

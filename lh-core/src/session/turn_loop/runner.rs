@@ -377,6 +377,13 @@ impl SessionRunner {
         Box::pin(delegation::request_subtask(&self.engine, request, now)).await
     }
 
+    pub fn leave_subtask_to_running_turn(
+        &self,
+        request: super::subtask::SubtaskRequest,
+    ) -> Option<super::subtask::SubtaskRequest> {
+        delegation::leave_to_running_turn(&self.engine, request)
+    }
+
     pub fn next_waiting_subtask(&self) -> Option<super::subtask::SubtaskRequest> {
         super::subtask::next_waiting(&self.engine)
     }

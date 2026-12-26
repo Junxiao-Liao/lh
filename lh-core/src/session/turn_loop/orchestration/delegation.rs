@@ -22,11 +22,21 @@ pub(in crate::session::turn_loop) async fn request_subtask(
     request: SubtaskRequest,
     now: TimestampMs,
 ) -> Result<SubtaskOutcome, TurnLoopError> {
-    if engine.turn_active.load(Ordering::Relaxed) {
-        subtask::wait_for_turn_end(engine, request);
-        return Ok(SubtaskOutcome::Pending);
+    match leave_to_running_turn(engine, request) {
+        None => Ok(SubtaskOutcome::Pending),
+        Some(request) => Box::pin(subtask::run(engine, &request, now)).await,
     }
-    Box::pin(subtask::run(engine, &request, now)).await
+}
+
+pub(in crate::session::turn_loop) fn leave_to_running_turn(
+    engine: &SessionEngine,
+    request: SubtaskRequest,
+) -> Option<SubtaskRequest> {
+    if !engine.turn_active.load(Ordering::Relaxed) {
+        return Some(request);
+    }
+    subtask::wait_for_turn_end(engine, request);
+    None
 }
 
 pub struct DynamicWorkflowRequest {

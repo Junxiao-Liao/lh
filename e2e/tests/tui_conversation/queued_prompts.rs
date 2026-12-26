@@ -146,13 +146,19 @@ fn every_task_given_to_a_subagent_during_a_turn_runs_also_after_an_interrupt() {
         wait_for(&mut pty, "starts when this turn ends");
     }
     pty.write("\x1b").unwrap();
-    let screen = wait_for(&mut pty, "REPORT_TWO");
-    assert!(
-        position(&screen, "REPORT_ONE") < position(&screen, "REPORT_TWO"),
-        "{screen}"
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("REPORT_ONE") && screen.contains("REPORT_TWO"),
+        "the reports of both tasks",
     );
-    let requests = server.recorded_json_requests();
-    assert!(request_role_text(&requests[1], "user").contains("count the files"));
-    assert!(request_role_text(&requests[2], "user").contains("read the notes"));
+    let asked = server
+        .recorded_json_requests()
+        .iter()
+        .map(|request| request_role_text(request, "user"))
+        .collect::<Vec<_>>();
+    for task in ["count the files", "read the notes"] {
+        let requests = asked.iter().filter(|text| text.contains(task)).count();
+        assert_eq!(requests, 1, "{asked:?}");
+    }
     server.release_holds();
 }
