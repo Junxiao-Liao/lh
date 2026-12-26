@@ -152,3 +152,34 @@ fn a_failure_with_a_web_page_shows_its_title() {
     assert!(shown.contains("HTTP 404: Not Found"), "{shown}");
     assert!(!shown.contains("LONG_PAGE"), "{shown}");
 }
+
+#[test]
+fn a_tool_call_cut_before_its_arguments_is_not_run() {
+    let fixture = TestFixture::new("cut-before-arguments");
+    fixture.suppress_official_extensions();
+    let server = MockWebBackendServer::start(|request| {
+        if request.body.contains("tool_result") {
+            return message_with(
+                &json!({ "type": "text", "text": "" }),
+                &json!({ "type": "text_delta", "text": "IN_PARTS" }),
+                "end_turn",
+            );
+        }
+        message_with(
+            &json!({ "type": "tool_use", "id": "start", "name": "subagent", "input": {} }),
+            &json!({ "type": "input_json_delta", "partial_json": "" }),
+            "max_tokens",
+        )
+    });
+    install_auth_provider(
+        &fixture,
+        &server.base_url(),
+        "[provider.auth]\nkind = \"none\"",
+        "messages",
+    );
+    fixture.configure_model_blocking("mock/m1");
+    let output = fixture.run_exec(&["--json", "question"]);
+    assert_eq!(final_text(&output), "IN_PARTS");
+    let answered = server.requests()[1].json()["messages"].to_string();
+    assert!(answered.contains("several smaller calls"), "{answered}");
+}

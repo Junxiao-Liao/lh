@@ -166,7 +166,9 @@ impl StreamDecoder for MessagesStreamDecoder {
         let mut text_parts = Vec::new();
         let mut tool_calls = Vec::new();
         let mut reasoning = Vec::new();
-        for block in self.blocks {
+        let cut_block = (self.finish_reason == Some(FinishReason::Length))
+            .then(|| self.blocks.len().saturating_sub(1));
+        for (index, block) in self.blocks.into_iter().enumerate() {
             match block {
                 Block::Text(text) if !text.is_empty() => text_parts.push(text),
                 Block::Thinking { text, signature }
@@ -198,7 +200,7 @@ impl StreamDecoder for MessagesStreamDecoder {
                 Block::ToolUse { id, name, json, .. } => tool_calls.push(ToolCall {
                     call_id: id,
                     tool_name: name,
-                    arguments: if json.is_empty() {
+                    arguments: if json.is_empty() && cut_block != Some(index) {
                         "{}".to_owned()
                     } else {
                         json
