@@ -1,4 +1,5 @@
 pub(in crate::tools::approval) mod child_policy;
+mod command_paths;
 mod evaluate;
 pub(in crate::tools::approval) mod mode;
 pub(in crate::tools::approval) mod mode_transform;

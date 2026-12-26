@@ -9,7 +9,7 @@ use crate::tools::approval::{
     mode_transform::{self, VerdictEffect},
     path_resolution,
     path_scope::is_within,
-    policy::GateOutcome,
+    policy::{GateOutcome, command_paths::every_named_path},
     shell_kind::ShellKind,
     static_gate,
     verdict::VerdictKind,
@@ -168,13 +168,18 @@ pub(in crate::tools::approval) fn headless_verdict_effect(
                 VerdictEffect::AskUser
             }
         }
-        Action::Command(_) => {
+        Action::Command(command) => {
             let in_workspace = is_within(workspace_root, &prepared.working_directory)
                 && match &prepared.grant_paths {
                     GrantPaths::Resolved(paths) => {
                         paths.iter().all(|path| is_within(workspace_root, path))
                     }
-                    GrantPaths::NotApplicable | GrantPaths::Unresolved => true,
+                    GrantPaths::NotApplicable => true,
+                    GrantPaths::Unresolved => {
+                        every_named_path(&command.command, &prepared.working_directory, |path| {
+                            is_readable_without_approval(workspace_root, path)
+                        })
+                    }
                 };
             if in_workspace {
                 VerdictEffect::Run
