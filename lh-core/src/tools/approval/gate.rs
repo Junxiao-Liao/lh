@@ -292,29 +292,21 @@ impl ApprovalGate {
             return Ok(GrantCheck::Continue(Vec::new()));
         }
         let grants = self.load_grants().await?;
-        let matching = match &prepared.grant_paths {
+        let paths = match &prepared.grant_paths {
             GrantPaths::Unresolved => None,
-            GrantPaths::Resolved(paths) => grants.iter().find(|grant| {
-                grant_matching::matches_for(
-                    self.shell,
-                    &grant.key,
-                    action,
-                    prepared.tokens.as_ref(),
-                    paths,
-                    &prepared.working_directory,
-                )
-            }),
-            GrantPaths::NotApplicable => grants.iter().find(|grant| {
-                grant_matching::matches_for(
-                    self.shell,
-                    &grant.key,
-                    action,
-                    prepared.tokens.as_ref(),
-                    &[],
-                    &prepared.working_directory,
-                )
-            }),
+            GrantPaths::Resolved(paths) => Some(paths.as_slice()),
+            GrantPaths::NotApplicable => Some([].as_slice()),
         };
+        let matching = grants.iter().find(|grant| {
+            grant_matching::matches_for(
+                self.shell,
+                &grant.key,
+                action,
+                prepared.tokens.as_ref(),
+                paths,
+                &prepared.working_directory,
+            )
+        });
         if let PolicyDecision::Allow(basis) =
             policy::evaluate(prepared.gate_outcome, matching, None)
         {

@@ -10,7 +10,7 @@ pub(crate) fn matches_for(
     key: &GrantKey,
     action: &Action,
     tokens: Option<&CommandTokens>,
-    resolved_paths: &[PathBuf],
+    resolved_paths: Option<&[PathBuf]>,
     working_directory: &Path,
 ) -> bool {
     match (key, action) {
@@ -22,7 +22,7 @@ pub(crate) fn matches_for(
             },
             Action::Command(_),
         ) => {
-            let Some(tokens) = tokens else {
+            let (Some(tokens), Some(resolved_paths)) = (tokens, resolved_paths) else {
                 return false;
             };
             let program_matches = match shell {
@@ -39,6 +39,9 @@ pub(crate) fn matches_for(
                     .iter()
                     .all(|path| is_within(path_scope, path))
             }
+        }
+        (GrantKey::CommandText { command, directory }, Action::Command(asked)) => {
+            asked.command == *command && working_directory == directory
         }
         (GrantKey::Path { path }, Action::PathRead(read)) => is_within(path, &read.path),
         (GrantKey::PathWrite { path }, Action::PathWrite(write)) => is_within(path, &write.path),

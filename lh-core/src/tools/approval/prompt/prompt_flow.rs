@@ -199,7 +199,13 @@ fn resolve_grant_key(
     prepared: &PreparedAction,
 ) -> Result<GrantKey, GrantKeyError> {
     match &prepared.grant_paths {
-        GrantPaths::Unresolved => Err(GrantKeyError::UnresolvedPath),
+        GrantPaths::Unresolved => match action {
+            Action::Command(command) => Ok(GrantKey::CommandText {
+                command: command.command.clone(),
+                directory: prepared.working_directory.clone(),
+            }),
+            _ => Err(GrantKeyError::UnresolvedPath),
+        },
         GrantPaths::Resolved(paths) => {
             GrantKey::for_action(action, prepared.tokens.as_ref(), paths)
         }

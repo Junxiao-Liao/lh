@@ -18,6 +18,10 @@ pub enum GrantKey {
         arguments: Vec<String>,
         path_scope: PathBuf,
     },
+    CommandText {
+        command: String,
+        directory: PathBuf,
+    },
     Path {
         path: PathBuf,
     },
@@ -160,6 +164,9 @@ impl GrantKey {
                 encode_arguments(arguments),
                 path_scope.display().to_string(),
             ),
+            Self::CommandText { command, directory } => {
+                GrantColumns::command_text(command.clone(), directory.display().to_string())
+            }
             Self::Path { path } => GrantColumns::path(path.display().to_string()),
             Self::PathWrite { path } => GrantColumns::path_write(path.display().to_string()),
             Self::Egress { host } => GrantColumns::egress(host.clone()),
@@ -191,6 +198,10 @@ impl GrantKey {
 
     fn from_columns(columns: &GrantColumns) -> Result<Self, GrantKeyError> {
         Ok(match columns.kind {
+            GrantKind::Command if columns.program.is_none() => Self::CommandText {
+                command: non_empty(columns.argument_prefix.as_deref())?,
+                directory: absolute_path(columns.path_scope.as_deref())?,
+            },
             GrantKind::Command => Self::Command {
                 program: non_empty(columns.program.as_deref())?,
                 arguments: decode_arguments(

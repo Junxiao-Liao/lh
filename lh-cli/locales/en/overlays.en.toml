@@ -43,6 +43,8 @@
 "approval.deny" = "deny"
 "approval.always" = "always: %{what}"
 "approval.always_command" = "commands that start with `%{command}`, in %{directory}"
+"approval.always_command_text" = "exactly this command, in %{directory}"
+"approval.saved_command_text" = "exactly `%{command}`, in %{directory}"
 "approval.this_project" = "this project"
 "approval.always_read" = "reading %{path}"
 "approval.always_read_directory" = "reading everything in %{path}"

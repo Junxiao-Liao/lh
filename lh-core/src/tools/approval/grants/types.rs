@@ -66,6 +66,20 @@ impl GrantColumns {
         }
     }
 
+    pub fn command_text(text: impl Into<String>, directory: impl Into<String>) -> Self {
+        Self {
+            kind: GrantKind::Command,
+            program: None,
+            argument_prefix: Some(text.into()),
+            path_scope: Some(directory.into()),
+            host: None,
+            agent: None,
+            model: None,
+            revision: None,
+            digest: None,
+        }
+    }
+
     pub fn path(path_scope: impl Into<String>) -> Self {
         Self {
             kind: GrantKind::Path,

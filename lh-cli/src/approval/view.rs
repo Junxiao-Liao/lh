@@ -1,6 +1,6 @@
 use std::{cell::RefCell, path::Path, rc::Rc};
 
-use lh_core::api::tools::{Answer, GrantScope, StoredGrantScope};
+use lh_core::api::tools::{Answer, GrantKey, GrantScope, StoredGrantScope};
 use ratatui::text::Line;
 use rust_i18n::t;
 use tokio::sync::oneshot;
@@ -38,6 +38,10 @@ struct RenderedDetails {
     lines: Rc<Vec<Line<'static>>>,
 }
 
+fn shows_what_is_remembered(key: &GrantKey, details: &ActionDetails) -> bool {
+    !matches!(key, GrantKey::CommandText { .. }) || lines_left_out(details) == 0
+}
+
 impl ApprovalView {
     pub fn for_action(
         request: &ApprovalRequest,
@@ -45,9 +49,14 @@ impl ApprovalView {
         reply: oneshot::Sender<Answer>,
     ) -> Self {
         let content = describe_action(&request.action, workspace_root);
+        let always = request
+            .always
+            .as_ref()
+            .filter(|key| shows_what_is_remembered(key, &content.details));
         let choices = request
             .scopes
             .iter()
+            .filter(|scope| always.is_some() || **scope == GrantScope::Once)
             .map(|scope| match scope {
                 GrantScope::Once => (ALLOW_ONCE, Answer::Once),
                 GrantScope::Session => (ALLOW_SESSION, Answer::Forever(StoredGrantScope::Session)),
@@ -60,10 +69,7 @@ impl ApprovalView {
             question: content.question,
             reason: request.reason.clone(),
             remark: content.remark,
-            always: request
-                .always
-                .as_ref()
-                .map(|key| describe_always(key, workspace_root)),
+            always: always.map(|key| describe_always(key, workspace_root)),
             scroll: 0,
             details: content.details,
             choices,

@@ -9,12 +9,12 @@ use rust_i18n::t;
 use super::{
     hidden_characters::visible_line,
     strings::{
-        ALWAYS_COMMAND, ALWAYS_CONNECT, ALWAYS_READ, ALWAYS_READ_DIRECTORY, ALWAYS_SUBAGENT,
-        ALWAYS_TOOL, ALWAYS_WORKFLOW, ALWAYS_WORKFLOW_AGENTS, ALWAYS_WRITE,
+        ALWAYS_COMMAND, ALWAYS_COMMAND_TEXT, ALWAYS_CONNECT, ALWAYS_READ, ALWAYS_READ_DIRECTORY,
+        ALWAYS_SUBAGENT, ALWAYS_TOOL, ALWAYS_WORKFLOW, ALWAYS_WORKFLOW_AGENTS, ALWAYS_WRITE,
         ALWAYS_WRITING_SUBAGENT, CALL_TOOL, CHANGE_PATH, CONNECT, CREATE_PATH, DELETE_PATH,
         DIRECTORY, EMPTY_FILE, FORGET, IN_SANDBOX, OUTSIDE_SANDBOX, READ_PATH, REMEMBER,
-        RUN_COMMAND, RUN_WORKFLOW, SAME_CONTENT, START_SUBAGENT, START_WRITING_SUBAGENT,
-        THIS_PROJECT, UPDATE_MEMORY, WORKFLOW_AGENTS, WORKFLOW_ARGUMENTS,
+        RUN_COMMAND, RUN_WORKFLOW, SAME_CONTENT, SAVED_COMMAND_TEXT, START_SUBAGENT,
+        START_WRITING_SUBAGENT, THIS_PROJECT, UPDATE_MEMORY, WORKFLOW_AGENTS, WORKFLOW_ARGUMENTS,
     },
 };
 
@@ -150,6 +150,17 @@ fn place(command: &CommandAction, workspace_root: &Path) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
+pub fn describe_saved_permission(key: &GrantKey, workspace_root: &Path) -> String {
+    match key {
+        GrantKey::CommandText { command, directory } => visible_line(&t!(
+            SAVED_COMMAND_TEXT,
+            command = command.as_str(),
+            directory = shown_directory(directory, workspace_root)
+        )),
+        _ => describe_always(key, workspace_root),
+    }
+}
+
 pub fn describe_always(key: &GrantKey, workspace_root: &Path) -> String {
     let shown = |path: &Path| shown_path(path, workspace_root);
     let what = match key {
@@ -160,11 +171,11 @@ pub fn describe_always(key: &GrantKey, workspace_root: &Path) -> String {
         } => t!(
             ALWAYS_COMMAND,
             command = program_command_line(program, arguments),
-            directory = if path_scope == workspace_root {
-                t!(THIS_PROJECT).into_owned()
-            } else {
-                shown(path_scope)
-            }
+            directory = shown_directory(path_scope, workspace_root)
+        ),
+        GrantKey::CommandText { directory, .. } => t!(
+            ALWAYS_COMMAND_TEXT,
+            directory = shown_directory(directory, workspace_root)
         ),
         GrantKey::Path { path } if path.is_dir() => {
             t!(ALWAYS_READ_DIRECTORY, path = shown(path))
@@ -187,6 +198,14 @@ pub fn describe_always(key: &GrantKey, workspace_root: &Path) -> String {
         }
     };
     visible_line(&what)
+}
+
+fn shown_directory(directory: &Path, workspace_root: &Path) -> String {
+    if directory == workspace_root {
+        t!(THIS_PROJECT).into_owned()
+    } else {
+        shown_path(directory, workspace_root)
+    }
 }
 
 fn shown_path(path: &Path, workspace_root: &Path) -> String {

@@ -5,7 +5,7 @@ use rust_i18n::t;
 use lh_core::api::extensions::{TrustRecord, TrustStore};
 use lh_core::api::tools::{GrantId, GrantRow, ProjectGrantStore, SessionGrants, StoredGrantScope};
 
-use crate::approval::describe_always;
+use crate::approval::describe_saved_permission;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GrantTarget {
@@ -100,7 +100,7 @@ pub(super) fn trust_label(record: &TrustRecord) -> String {
 fn grant_entry(row: &GrantRow, scope: StoredGrantScope, workspace_root: &Path) -> GrantEntry {
     let label = row.key().map_or_else(
         || t!(super::strings::GRANT_UNREADABLE).to_string(),
-        |key| describe_always(&key, workspace_root),
+        |key| describe_saved_permission(&key, workspace_root),
     );
     GrantEntry {
         target: GrantTarget::Grant(row.id),

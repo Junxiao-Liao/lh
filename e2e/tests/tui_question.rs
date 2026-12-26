@@ -2,6 +2,8 @@
 
 #[path = "tui_question/approval_content.rs"]
 mod approval_content;
+#[path = "tui_question/approval_exact_command.rs"]
+mod approval_exact_command;
 #[path = "tui_question/approval_reviewer.rs"]
 mod approval_reviewer;
 #[path = "tui_question/approval_typing.rs"]
