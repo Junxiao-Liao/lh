@@ -163,6 +163,9 @@ pub enum EngineMessage {
         answer: oneshot::Sender<bool>,
     },
     SessionOpened(Box<SessionOpened>),
+    StoppedToFork {
+        session: String,
+    },
     SubmitFailed {
         session: String,
         text: String,

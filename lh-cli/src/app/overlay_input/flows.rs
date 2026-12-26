@@ -1,10 +1,10 @@
 use lh_core::api::session::SessionProblem;
 
-use crate::ui::{RowMove, TextScroll};
+use crate::ui::{RowMove, StatusBannerTone, TextScroll};
 use crate::{
     app::{
         effect::Effect,
-        state::{AppState, Overlay, ToastKind},
+        state::{AppState, Overlay, SessionState, ToastKind},
     },
     keymap::Action,
     search_list::edit_text,
@@ -113,13 +113,12 @@ pub(super) fn handle_session_picker(
                 let id = listing.id.as_str().to_owned();
                 match listing.problem {
                     None | Some(SessionProblem::Busy) => {
+                        state.push_overlay(Overlay::SessionPicker(picker));
                         return vec![Effect::OpenSession { id }];
                     }
                     Some(problem) => {
-                        picker.notice = Some(format!(
-                            "{id} {}",
-                            crate::sessions::unreadable_title(problem)
-                        ));
+                        let reason = format!("{id} {}", crate::sessions::unreadable_title(problem));
+                        picker.notice = Some((reason, StatusBannerTone::Error));
                     }
                 }
             }
@@ -157,6 +156,9 @@ pub(super) fn handle_tree(
         Key::Tab => tree.cycle_filter_next(),
         Key::BackTab => tree.cycle_filter_prev(),
         Key::Char('/') if tree.search_editor.is_empty() => {}
+        Key::Enter if state.active_session().is_some_and(SessionState::is_working) => {
+            state.set_toast(rust_i18n::t!("app.wait_for_turn"), ToastKind::Warning);
+        }
         Key::Enter => {
             if let Some(node) = tree.selected_node() {
                 let session = state.active_id.clone();

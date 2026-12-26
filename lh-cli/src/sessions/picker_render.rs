@@ -9,8 +9,8 @@ use super::{
 use crate::{
     theme::Theme,
     ui::{
-        HitMap, HitTarget, PickListSpec, PickRow, ScreenWithInput, StatusBannerTone,
-        draw_empty_screen, draw_pick_list, strings::NO_MATCH, tr,
+        HitMap, HitTarget, PickListSpec, PickRow, ScreenWithInput, draw_empty_screen,
+        draw_pick_list, strings::NO_MATCH, tr,
     },
 };
 
@@ -69,8 +69,8 @@ pub fn draw_session_picker_screen(
             }),
             notice: picker
                 .notice
-                .as_deref()
-                .map(|text| (text, StatusBannerTone::Error)),
+                .as_ref()
+                .map(|(text, tone)| (text.as_str(), *tone)),
             scroll: picker.list.scroll_offset,
             dragging: spec.dragging,
         },

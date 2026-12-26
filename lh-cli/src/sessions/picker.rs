@@ -1,10 +1,11 @@
 use lh_core::api::session::{SessionListing, SessionProblem};
 
 use crate::search_list::SearchList;
+use crate::ui::StatusBannerTone;
 
 pub struct SessionPicker {
     pub listings: Vec<SessionListing>,
-    pub notice: Option<String>,
+    pub notice: Option<(String, StatusBannerTone)>,
     pub list: SearchList,
 }
 

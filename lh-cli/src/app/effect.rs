@@ -73,6 +73,9 @@ pub enum Effect {
     ForkSession {
         session: String,
     },
+    CopyStoppedSession {
+        session: String,
+    },
     Rewind {
         session: String,
         ordinal: Option<lh_core::api::session::EntryOrdinal>,

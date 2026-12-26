@@ -259,9 +259,7 @@ pub(super) async fn open_loaded_session(id: String, state: &mut AppState, handle
     session_state.read_only = false;
     session_state.opening = false;
     show_branch(session_state, branch, plan);
-    state.collapse_view_chain(&id);
-    state.active_id = id;
-    state.clear_overlays();
+    state.show_root_session(id);
 }
 
 pub(super) fn spawn_open_read_only(

@@ -11,8 +11,8 @@ use crate::{
         background,
         effect::Effect,
         event::{BtwReply, RewoundTranscript},
-        running_work::RunningWork,
         session_open::{open_loaded_session, spawn_open_read_only, spawn_session_open},
+        slash_command::fail_command,
         state::{AppState, EngineMessage, PendingSessionAction, SessionState, ToastKind},
     },
     engine::now_ms,
@@ -28,6 +28,9 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
         Effect::OpenSession { id } => Box::pin(open_session(id, state, handles)).await,
         Effect::NewSession => new_session(state, handles),
         Effect::ForkSession { session } => Box::pin(fork_session(session, state, handles)).await,
+        Effect::CopyStoppedSession { session } => {
+            Box::pin(copy_session(session, state, handles)).await;
+        }
         Effect::Rewind {
             session,
             ordinal,
@@ -115,13 +118,28 @@ async fn submit(session: String, text: String, handles: &mut Handles) {
 async fn open_session(id: String, state: &mut AppState, handles: &mut Handles) {
     let is_open = handles.bridges.contains_key(&id);
     if !is_open && let Err(error) = handles.find_session(&id) {
-        state.set_toast(error, ToastKind::Error);
+        let shown = state.active_id.clone();
+        fail_command(state, &shown, "resume", &error);
         return;
     }
+    let leaves_session = state.root_session_id() != id;
+    if leaves_session && !state.may_leave_running_work("resume") {
+        return;
+    }
+    let is_live = state
+        .sessions
+        .get(&id)
+        .is_some_and(|session| is_open && !session.opening && !session.read_only);
+    if is_live && !leaves_session {
+        state.show_root_session(id);
+        return;
+    }
+    Box::pin(show_session(id, state, handles)).await;
+}
+
+async fn show_session(id: String, state: &mut AppState, handles: &mut Handles) {
+    let is_open = handles.bridges.contains_key(&id);
     if state.root_session_id() != id {
-        if refuse_to_leave_running_work(state) {
-            return;
-        }
         close_session(state.root_session_id(), handles);
         state.show_opening_session(&id, handles.default_model.as_deref());
     }
@@ -138,18 +156,8 @@ fn close_session(id: &str, handles: &mut Handles) {
     }
 }
 
-fn refuse_to_leave_running_work(state: &mut AppState) -> bool {
-    let refusal = match state.running_work() {
-        None => return false,
-        Some(RunningWork::Turn) => t!("app.wait_for_turn"),
-        Some(RunningWork::Tasks) => t!("app.wait_for_tasks"),
-    };
-    state.set_toast(refusal, ToastKind::Warning);
-    true
-}
-
 fn new_session(state: &mut AppState, handles: &mut Handles) {
-    if refuse_to_leave_running_work(state) {
+    if !state.may_leave_running_work("new") {
         return;
     }
     close_session(state.root_session_id(), handles);
@@ -172,6 +180,26 @@ fn new_session(state: &mut AppState, handles: &mut Handles) {
 }
 
 async fn fork_session(session: String, state: &mut AppState, handles: &mut Handles) {
+    let has_running_work = state.running_work().is_some();
+    if !state.may_leave_running_work("fork") {
+        return;
+    }
+    let running = has_running_work
+        .then(|| handles.bridges.remove(&session))
+        .flatten();
+    let Some(bridge) = running else {
+        return Box::pin(copy_session(session, state, handles)).await;
+    };
+    state.set_sticky_toast(t!("app.interrupting"), ToastKind::Info);
+    let tx = handles.engine_tx.clone();
+    tokio::spawn(async move {
+        bridge.close().await;
+        bridge.turn_ended().await;
+        let _ = tx.send(EngineMessage::StoppedToFork { session });
+    });
+}
+
+async fn copy_session(session: String, state: &mut AppState, handles: &mut Handles) {
     let workspace_root = handles.workspace_root().to_path_buf();
     let copied = lh_core::api::storage::SessionId::new(session).map_err(|error| error.to_string());
     let result = match copied {
@@ -184,7 +212,7 @@ async fn fork_session(session: String, state: &mut AppState, handles: &mut Handl
         Ok(id) => {
             let id = id.as_str().to_owned();
             state.set_toast(t!("app.session_copied"), ToastKind::Success);
-            Box::pin(open_session(id, state, handles)).await;
+            Box::pin(show_session(id, state, handles)).await;
         }
         Err(error) => state.set_toast(error, ToastKind::Error),
     }

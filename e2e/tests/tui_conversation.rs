@@ -13,6 +13,8 @@ mod compaction;
 mod context_size;
 #[path = "tui_conversation/cut_answers.rs"]
 mod cut_answers;
+#[path = "tui_conversation/leaving_running_work.rs"]
+mod leaving_running_work;
 #[path = "tui_conversation/long_turns.rs"]
 mod long_turns;
 #[path = "tui_conversation/masked_rows.rs"]

@@ -27,6 +27,7 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         | Effect::OpenSession { .. }
         | Effect::NewSession
         | Effect::ForkSession { .. }
+        | Effect::CopyStoppedSession { .. }
         | Effect::Rewind { .. }
         | Effect::WritePlan { .. }
         | Effect::SideRequest { .. }

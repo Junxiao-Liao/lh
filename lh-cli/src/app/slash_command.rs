@@ -7,7 +7,6 @@ use super::{
     composer_input::queue_user_prompt_for_session,
     effect::Effect,
     overlay_input::{open_reviewer_model, open_session_model},
-    running_work::RunningWork,
     state::{AppState, ConfigOpenTarget, Overlay, ToastKind},
 };
 use crate::{
@@ -139,25 +138,8 @@ fn refuse_read_only(state: &mut AppState, session: &str, command: &str) -> bool 
 fn execute_session_command(state: &mut AppState, command: &str, args: &str) -> Vec<Effect> {
     let session = state.active_id.clone();
     match command {
-        "tree" => {
-            if state
-                .active_session()
-                .is_some_and(|session| session.running_turn)
-            {
-                state.set_toast(t!("app.wait_for_turn"), ToastKind::Warning);
-                return Vec::new();
-            }
-            vec![Effect::LoadTree { session }]
-        }
-        "fork" => {
-            let refusal = match state.running_work() {
-                None => return vec![Effect::ForkSession { session }],
-                Some(RunningWork::Turn) => t!("app.wait_for_turn"),
-                Some(RunningWork::Tasks) => t!("app.wait_for_tasks"),
-            };
-            state.set_toast(refusal, ToastKind::Warning);
-            Vec::new()
-        }
+        "tree" => vec![Effect::LoadTree { session }],
+        "fork" => vec![Effect::ForkSession { session }],
         "plan" => vec![Effect::LoadPlan { session }],
         "btw" => {
             if args.trim().is_empty() {

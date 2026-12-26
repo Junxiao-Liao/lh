@@ -247,11 +247,23 @@ fn background_commands_are_stopped_in_the_dock_and_the_model_is_told() {
         |screen| screen.contains("BOTH_STARTED") && !screen.contains("esc stop"),
         "the turn ended",
     );
-    pty.write("/fork\r").unwrap();
-    wait_for(&mut pty, "stop the running tasks or wait for them first");
-    pty.write("/new\r").unwrap();
-    pty.read_for(Duration::from_millis(300));
-    wait_for(&mut pty, "stop the running tasks or wait for them first");
+    for command in ["/fork", "/new"] {
+        pty.write(&format!("{command}\r")).unwrap();
+        wait_for_screen(
+            &mut pty,
+            |screen| {
+                screen.contains(command)
+                    && screen.contains("still running: 1 · enter again stops them")
+            },
+            "the question before leaving",
+        );
+        pty.write(&"\x7f".repeat(8)).unwrap();
+        wait_for_screen(
+            &mut pty,
+            |screen| !screen.contains("enter again stops them"),
+            "the question is gone",
+        );
+    }
     assert_eq!(fixture.session_ids().len(), 1);
 
     pty.write("\x1b[B").unwrap();

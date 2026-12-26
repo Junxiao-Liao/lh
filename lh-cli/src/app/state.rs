@@ -139,6 +139,7 @@ pub struct AppState {
     pub file_completion_request_id: u64,
     pub refreshed_ms: u64,
     pub child_view_generation: u64,
+    pub leaving_asked_for: Option<String>,
 }
 
 impl AppState {
@@ -276,6 +277,12 @@ impl AppState {
         session.opening = true;
         self.sessions.insert(id.to_owned(), session);
         id.clone_into(&mut self.active_id);
+        self.clear_overlays();
+    }
+
+    pub fn show_root_session(&mut self, id: String) {
+        self.collapse_view_chain(&id);
+        self.active_id = id;
         self.clear_overlays();
     }
 

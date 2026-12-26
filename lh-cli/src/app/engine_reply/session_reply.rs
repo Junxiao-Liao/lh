@@ -47,6 +47,9 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             Vec::new()
         }
         EngineMessage::SessionOpened(_) => Vec::new(),
+        EngineMessage::StoppedToFork { session } => {
+            vec![Effect::CopyStoppedSession { session }]
+        }
         EngineMessage::ExportFinished(result) => export_finished(state, result),
         EngineMessage::TreeLoaded(tree) => tree_loaded(state, tree),
         EngineMessage::Rewound {

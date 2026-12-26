@@ -51,7 +51,7 @@ lh uninstall
 | `/model [text]` | Choose the model and its effort for this project or globally (`Ctrl+S`); the text is a provider or what to search for |
 | `/effort`, `/thinking` | Choose the effort: how much the model reasons before it answers |
 | `/config` | Settings by page: models and API format, approvals, editing, extensions, theme, storage limits. `Ctrl+S` chooses whether changes apply to this project or to all of them; the settings of an extension are saved when you leave them |
-| `/new` | Start a new session |
+| `/new` | Start a new session. While something runs, `/new`, `/resume` and `/fork` need a second `Enter`, which stops it |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id; resumes replace the active session in place (single-session TUI, no tabs) |
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit without touching workspace files |
 | `/fork`, `/clone` | Aliases: copy the full conversation tree (preserving the active leaf) into a new independent session, titled `copy: …`, and continue there without touching workspace files |
@@ -74,11 +74,11 @@ Approvals and questions open above the composer. The arrow keys or a digit choos
 
 Running background commands and subagents are listed below the composer, and finished subagents are counted there. Press `Down`, or click `tasks`, to see and select all of them. A title that is cut off, and why a subagent failed, stands in up to two lines below; `Enter` shows a command's output, which follows its end while the command runs, or opens a subagent's conversation read-only, with the whole reason (`Esc` goes back), `x` stops a running command or subagent, and the model is told, and `r` resumes a failed or interrupted one. Quitting stops what is still running, so the first `Ctrl+C` says how many there are.
 
+A message that starts with a path or a file name, such as `/etc/hosts`, is sent like any other. A command that does not exist or cannot run comes back into the input line with its text. `↑` on the first line and `↓` on the last one go through the messages of the session, also after it was reopened.
+
 Changing the model or its provider keeps running background commands and subagents.
 
 A theme is a TOML file in a `themes` folder with one color per name: `text`, `text-strong`, `text-muted`, `text-faint`, `accent`, `success`, `warning`, `error`, `diff-add`, `diff-remove`, `surface`, `surface-raised`, `border` and `border-focus`. A color that is missing or wrong is named and shown as in the default theme.
-
-A message that starts with a path or a file name, such as `/etc/hosts`, is sent like any other. A command that does not exist or cannot run comes back into the input line with its text. `↑` on the first line and `↓` on the last one go through the messages of the session, also after it was reopened.
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 

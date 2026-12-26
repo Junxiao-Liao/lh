@@ -89,6 +89,7 @@ pub(super) fn build_initial_state(
         file_completion_request_id: 0,
         refreshed_ms: 0,
         child_view_generation: 0,
+        leaving_asked_for: None,
     }
 }
 

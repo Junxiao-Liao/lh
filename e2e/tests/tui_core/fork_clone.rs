@@ -161,7 +161,7 @@ fn fork_preserves_compaction_boundaries_and_plan_entries_and_blocks_while_busy()
     );
     let before = busy.session_ids();
     bp.write("/fork\r").unwrap();
-    wait_for(&mut bp, "stop the running turn or wait for it first");
+    wait_for(&mut bp, "enter again stops the running turn");
     assert_eq!(busy.session_ids(), before);
     release.send(()).unwrap();
     wait_for_screen(
