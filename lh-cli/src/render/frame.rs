@@ -98,6 +98,40 @@ fn has_backgroundable_running(session: &SessionState) -> bool {
     })
 }
 
+fn draw_full_screen(
+    frame: &mut Frame<'_>,
+    state: &AppState,
+    active_overlay: &Overlay,
+    metrics: &mut RenderMetrics,
+) {
+    let area = metrics.screen_area;
+    let notice_rows = u16::from(!state.user_requests.is_empty()).min(area.height);
+    let problem = state.toast.as_ref().filter(|toast| toast.kind.is_problem());
+    let problem_rows = problem.map_or(0, |toast| {
+        chrome::toast_rows(&toast.text, area.width).min(area.height / 4)
+    });
+    let screen = Rect {
+        height: area.height - notice_rows - problem_rows,
+        ..area
+    };
+    let result = overlay::draw_screen(frame, state, active_overlay, screen, &mut metrics.hit_map);
+    metrics.overlay_input = result.input;
+    register_overlay_hits(&mut metrics.hit_map, screen, &result);
+    draw_covered_notice(
+        frame,
+        state,
+        Rect::new(area.x, screen.bottom(), area.width, notice_rows),
+    );
+    if let Some(toast) = problem {
+        let row = screen.bottom() + notice_rows;
+        let problem_area = Rect::new(area.x, row, area.width, problem_rows);
+        let covered = chrome::draw_toast(frame, toast, problem_area, &state.theme);
+        metrics
+            .hit_map
+            .push_target(covered, HitTarget::ToastDismiss);
+    }
+}
+
 pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) -> RenderMetrics {
     set_crash_session_directory(state.active_session().map(|session| {
         lh_core::api::project_state::session_directory(&state.workspace_root, &session.id)
@@ -127,20 +161,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) ->
     if let Some(active_overlay) = state.active_overlay()
         && active_overlay.is_full_screen()
     {
-        let notice_rows = u16::from(!state.user_requests.is_empty()).min(area.height);
-        let screen = Rect {
-            height: area.height - notice_rows,
-            ..area
-        };
-        let result =
-            overlay::draw_screen(frame, state, active_overlay, screen, &mut metrics.hit_map);
-        metrics.overlay_input = result.input;
-        register_overlay_hits(&mut metrics.hit_map, screen, &result);
-        draw_covered_notice(
-            frame,
-            state,
-            Rect::new(area.x, screen.bottom(), area.width, notice_rows),
-        );
+        draw_full_screen(frame, state, active_overlay, &mut metrics);
         hover::apply_hover_highlight(
             frame.buffer_mut(),
             &metrics.hit_map,

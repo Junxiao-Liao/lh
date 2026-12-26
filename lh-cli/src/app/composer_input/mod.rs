@@ -53,6 +53,7 @@ pub(crate) fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
             if !matches!(state.keymap.resolve(key), Some(Action::Interrupt)) {
                 state.last_ctrl_c_ms = None;
             }
+            state.clear_read_toast();
             if state.has_overlay() {
                 return overlay_input::handle_overlay(state, key);
             }
@@ -255,7 +256,7 @@ fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
         0 => state.set_toast(t!("app.ctrl_c_quit_hint"), ToastKind::Info),
         count => state.set_toast(
             t!("app.ctrl_c_quit_stops_tasks", count = count),
-            ToastKind::Warning,
+            ToastKind::Info,
         ),
     }
     Vec::new()

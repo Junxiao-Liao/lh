@@ -36,6 +36,12 @@ pub struct Toast {
     pub expires_at_ms: Option<u64>,
 }
 
+impl ToastKind {
+    pub fn is_problem(self) -> bool {
+        matches!(self, Self::Warning | Self::Error)
+    }
+}
+
 impl Toast {
     pub fn readable(text: impl Into<String>, kind: ToastKind) -> Self {
         let text = text.into();
@@ -322,18 +328,18 @@ impl AppState {
         }
     }
 
-    pub fn clear_expired_toast(&mut self) -> bool {
-        let now = crate::engine::now_ms().0.max(0) as u64;
-        if self
-            .toast
-            .as_ref()
-            .and_then(|toast| toast.expires_at_ms)
-            .is_some_and(|exp| now >= exp)
-        {
-            self.toast = None;
-            true
-        } else {
-            false
-        }
+    pub fn clear_expired_toast(&mut self) {
+        self.clear_toast_shown_long_enough(|kind| !kind.is_problem());
+    }
+
+    pub fn clear_read_toast(&mut self) {
+        self.clear_toast_shown_long_enough(ToastKind::is_problem);
+    }
+
+    fn clear_toast_shown_long_enough(&mut self, applies_to: impl Fn(ToastKind) -> bool) {
+        let now = crate::engine::unix_ms();
+        self.toast.take_if(|toast| {
+            applies_to(toast.kind) && toast.expires_at_ms.is_some_and(|expiry| now >= expiry)
+        });
     }
 }
