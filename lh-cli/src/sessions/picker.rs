@@ -1,9 +1,10 @@
-use lh_core::api::session::SessionListing;
+use lh_core::api::session::{SessionListing, SessionProblem};
 
 use crate::search_list::SearchList;
 
 pub struct SessionPicker {
     pub listings: Vec<SessionListing>,
+    pub notice: Option<String>,
     pub list: SearchList,
 }
 
@@ -12,6 +13,7 @@ impl SessionPicker {
         let labels = listings.iter().map(picker_label).collect();
         Self {
             listings,
+            notice: None,
             list: SearchList::new(labels),
         }
     }
@@ -40,7 +42,19 @@ pub(super) fn picker_label(listing: &SessionListing) -> String {
     .join("  ")
 }
 
+pub(crate) fn unreadable_title(problem: SessionProblem) -> String {
+    let reason = rust_i18n::t!(match problem {
+        SessionProblem::MadeByNewerVersion => super::strings::MADE_BY_NEWER_VERSION,
+        SessionProblem::Busy => super::strings::BUSY,
+        SessionProblem::Damaged => super::strings::DAMAGED,
+    });
+    rust_i18n::t!(super::strings::CANNOT_BE_READ, reason = reason).to_string()
+}
+
 pub(super) fn listing_name(listing: &SessionListing) -> String {
+    if let Some(problem) = listing.problem {
+        return unreadable_title(problem);
+    }
     let first_message = first_line(listing);
     match listing.title.as_deref().map(title_line) {
         Some(title) if !title.trim().is_empty() => first_message

@@ -245,7 +245,7 @@ pub(super) fn is_db_locked(db_path: &Path) -> bool {
         || LockFile::is_held(&database_access_lock(db_path))
 }
 
-pub(super) fn db_modified_ms(db_path: &Path) -> i64 {
+pub(crate) fn database_modified_ms(db_path: &Path) -> i64 {
     path_modified_ms(db_path).max(path_modified_ms(&database_write_ahead_log(db_path)))
 }
 

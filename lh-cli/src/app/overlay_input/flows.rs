@@ -1,3 +1,5 @@
+use lh_core::api::session::SessionProblem;
+
 use crate::ui::{RowMove, TextScroll};
 use crate::{
     app::{
@@ -109,10 +111,23 @@ pub(super) fn handle_session_picker(
         Key::Enter => {
             if let Some(listing) = picker.selected() {
                 let id = listing.id.as_str().to_owned();
-                return vec![Effect::OpenSession { id }];
+                match listing.problem {
+                    None | Some(SessionProblem::Busy) => {
+                        return vec![Effect::OpenSession { id }];
+                    }
+                    Some(problem) => {
+                        picker.notice = Some(format!(
+                            "{id} {}",
+                            crate::sessions::unreadable_title(problem)
+                        ));
+                    }
+                }
             }
         }
-        _ => picker.list.handle_key(key, action),
+        _ => {
+            picker.notice = None;
+            picker.list.handle_key(key, action);
+        }
     }
     state.push_overlay(Overlay::SessionPicker(picker));
     Vec::new()

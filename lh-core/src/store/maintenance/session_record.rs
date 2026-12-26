@@ -4,7 +4,7 @@ use toasty::stmt::Value;
 
 use crate::store::connect_existing_raw;
 
-use super::inspect::db_modified_ms;
+use super::inspect::database_modified_ms;
 
 #[derive(Clone, Debug)]
 pub(super) struct SessionRecord {
@@ -16,7 +16,7 @@ pub(super) struct SessionRecord {
 impl SessionRecord {
     pub(super) fn from_file_times(db_path: &Path) -> Self {
         Self {
-            last_used_ms: db_modified_ms(db_path),
+            last_used_ms: database_modified_ms(db_path),
             parent_id: None,
             child_ids: Vec::new(),
         }

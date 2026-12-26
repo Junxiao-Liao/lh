@@ -17,6 +17,7 @@ use crate::{
     },
     session::{
         children::{
+            CHILD_ID_PREFIX,
             child_runner::{self, ChildExecutionSlots},
             completion,
         },
@@ -406,9 +407,11 @@ async fn resolve_child_run_id(
 }
 
 pub(super) fn new_child_id() -> Result<SessionId, ChildSpawnError> {
-    SessionId::new(format!("c-{}", uuid::Uuid::new_v4().simple())).map_err(|error| {
-        ChildSpawnError::Failed {
-            reason: error.to_string(),
-        }
+    SessionId::new(format!(
+        "{CHILD_ID_PREFIX}{}",
+        uuid::Uuid::new_v4().simple()
+    ))
+    .map_err(|error| ChildSpawnError::Failed {
+        reason: error.to_string(),
     })
 }

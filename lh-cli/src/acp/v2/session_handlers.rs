@@ -18,7 +18,8 @@ use crate::acp::{
     projection::{encode_v2_update, plan_to_domain, project_entries},
     runtime::{AcpHost, AcpSession, OpenedSession},
     service::session_ops::{
-        list_sessions_with_cwd, open_existing_session, open_forked_session, open_new_session,
+        list_sessions_with_cwd, listing_title, open_existing_session, open_forked_session,
+        open_new_session,
     },
     strings,
 };
@@ -74,7 +75,7 @@ pub(super) async fn handle_list_sessions(
         .into_iter()
         .map(|item| {
             let mut info = schema::SessionInfo::new(item.id.as_str().to_owned(), cwd.clone());
-            if let Some(title) = item.title {
+            if let Some(title) = listing_title(&item) {
                 info = info.title(title);
             }
             info

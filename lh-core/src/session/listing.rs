@@ -8,4 +8,12 @@ pub struct SessionListing {
     pub updated_at: TimestampMs,
     pub first_message: Option<String>,
     pub message_count: u64,
+    pub problem: Option<SessionProblem>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionProblem {
+    MadeByNewerVersion,
+    Busy,
+    Damaged,
 }

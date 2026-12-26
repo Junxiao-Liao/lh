@@ -147,8 +147,8 @@ pub mod api {
         };
         pub use crate::session::{
             EntryPayload, KindTotals, ReadOnlySession, SessionError, SessionListing,
-            SessionMetadata, SessionOwnership, SessionOwnershipError, UsageTotals, decode_entry,
-            session_notice,
+            SessionMetadata, SessionOwnership, SessionOwnershipError, SessionProblem, UsageTotals,
+            decode_entry, session_notice,
             turn_loop::{
                 CompactionOutcome, CompletedTurn, DynamicWorkflowRequest, ExtensionRequest,
                 Interrupt, NativeDelegation, SessionCapabilities, SessionRunner, SideAnswer,

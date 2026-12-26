@@ -15,7 +15,7 @@ use crate::{
 };
 
 use super::{
-    inspect::{db_modified_ms, directory_usage, is_db_locked},
+    inspect::{database_modified_ms, directory_usage, is_db_locked},
     items::{database_files, stored_item},
     prune_report::PruneReport,
     removal::remove_unused_item,
@@ -80,7 +80,7 @@ pub(super) fn prune_research_runs(project_dir: &Path, dry_run: bool) -> PruneRep
     database_files(&research_directory(project_dir))
         .into_iter()
         .map(|(id, db_path)| {
-            let last_used_ms = db_modified_ms(&db_path);
+            let last_used_ms = database_modified_ms(&db_path);
             let in_use = is_db_locked(&db_path);
             let run = stored_item(id, db_path, last_used_ms, in_use);
             let freed = if dry_run {

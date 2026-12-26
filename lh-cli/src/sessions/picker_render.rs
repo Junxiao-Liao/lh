@@ -9,8 +9,8 @@ use super::{
 use crate::{
     theme::Theme,
     ui::{
-        HitMap, HitTarget, PickListSpec, PickRow, ScreenWithInput, draw_empty_screen,
-        draw_pick_list, strings::NO_MATCH, tr,
+        HitMap, HitTarget, PickListSpec, PickRow, ScreenWithInput, StatusBannerTone,
+        draw_empty_screen, draw_pick_list, strings::NO_MATCH, tr,
     },
 };
 
@@ -67,7 +67,10 @@ pub fn draw_session_picker_screen(
             } else {
                 NO_MATCH
             }),
-            notice: None,
+            notice: picker
+                .notice
+                .as_deref()
+                .map(|text| (text, StatusBannerTone::Error)),
             scroll: picker.list.scroll_offset,
             dragging: spec.dragging,
         },
@@ -85,12 +88,16 @@ fn session_row(listing: &SessionListing, open: bool, position: usize, theme: &Th
     };
     PickRow {
         name: listing_name(listing),
-        detail: t!(
-            strings::ROW_METADATA,
-            age = age,
-            count = listing.message_count
-        )
-        .to_string(),
+        detail: if listing.problem.is_some() {
+            age
+        } else {
+            t!(
+                strings::ROW_METADATA,
+                age = age,
+                count = listing.message_count
+            )
+            .to_string()
+        },
         detail_color: open.then_some(theme.success),
         about: [listing.id.as_str().to_owned()]
             .into_iter()

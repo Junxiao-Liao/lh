@@ -53,7 +53,9 @@ pub(super) async fn apply_startup_resume(
         }
         crate::cli::ResumeTarget::Last => {
             let listings = sessions::load(handles.workspace_root()).await;
-            match listings.first() {
+            let unreadable = listings.first().and_then(|listing| listing.problem);
+            let newest = listings.iter().find(|listing| listing.problem.is_none());
+            match newest {
                 Some(listing) => {
                     Box::pin(execute_one(
                         Effect::OpenSession {
@@ -67,6 +69,15 @@ pub(super) async fn apply_startup_resume(
                 None => {
                     state.set_toast(rust_i18n::t!("app.no_sessions_to_resume"), ToastKind::Info);
                 }
+            }
+            if let Some(problem) = unreadable {
+                state.set_toast(
+                    rust_i18n::t!(
+                        "app.newest_session_unreadable",
+                        problem = sessions::unreadable_title(problem)
+                    ),
+                    ToastKind::Warning,
+                );
             }
         }
         crate::cli::ResumeTarget::Session(id) => {

@@ -9,6 +9,7 @@ mod research_runs;
 mod session_record;
 mod stored_project;
 
+pub(crate) use inspect::database_modified_ms;
 pub use inspect::{CacheStorageStatus, ProjectStorageStatus, StorageStatus, storage_status};
 #[cfg(feature = "sandbox")]
 pub(crate) use keys::ACTIVE_SANDBOXES_DIRECTORY;

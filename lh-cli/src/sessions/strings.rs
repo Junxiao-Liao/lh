@@ -1,3 +1,7 @@
+pub(super) const CANNOT_BE_READ: &str = "sessions.cannot_be_read";
+pub(super) const MADE_BY_NEWER_VERSION: &str = "sessions.made_by_newer_version";
+pub(super) const BUSY: &str = "sessions.busy";
+pub(super) const DAMAGED: &str = "sessions.damaged";
 pub(super) const UNTITLED: &str = "sessions.untitled";
 pub(super) const CRUMB: &str = "sessions.crumb";
 pub(super) const EMPTY_WORKSPACE: &str = "sessions.empty_workspace";

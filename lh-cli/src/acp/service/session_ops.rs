@@ -30,6 +30,13 @@ pub(crate) async fn list_sessions_with_cwd(
     Ok((resolved_cwd, listings))
 }
 
+pub(crate) fn listing_title(listing: &SessionListing) -> Option<String> {
+    listing
+        .problem
+        .map(crate::sessions::unreadable_title)
+        .or_else(|| listing.title.clone())
+}
+
 pub(crate) async fn apply_config_option(
     session: &Arc<AcpSession>,
     config_id: &str,

@@ -23,6 +23,7 @@ pub(crate) use lazy_database::LazyDatabase;
 pub(crate) use lock_file::LockFile;
 #[cfg(feature = "sandbox")]
 pub(crate) use maintenance::ACTIVE_SANDBOXES_DIRECTORY;
+pub(crate) use maintenance::database_modified_ms;
 pub use maintenance::{
     CacheStorageStatus, ProjectLimits, ProjectStorageStatus, PruneOptions, PruneReport,
     ResearchDirectoryUsage, StoragePolicy, StorageStatus, StoredProject, StoredResearchRun,

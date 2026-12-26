@@ -19,7 +19,7 @@ pub(crate) mod turn_loop;
 pub use decoded_entry::{EntryPayload, decode_entry};
 pub use error::SessionError;
 pub(crate) use list::list_sessions;
-pub use listing::SessionListing;
+pub use listing::{SessionListing, SessionProblem};
 pub use notice::session_notice;
 pub(crate) use ownership::wait_released;
 pub use ownership::{SessionOwnership, SessionOwnershipError};

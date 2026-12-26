@@ -5,3 +5,5 @@ mod registry;
 
 pub(crate) use child_runner::{ChildAssembly, ChildDatabaseOpeners};
 pub(crate) use registry::ChildRegistry;
+
+pub(crate) const CHILD_ID_PREFIX: &str = "c-";
