@@ -66,13 +66,14 @@ pub(super) async fn apply_startup_resume(
                     ))
                     .await;
                 }
-                None => {
+                None if unreadable.is_none() => {
                     state.set_toast(rust_i18n::t!("app.no_sessions_to_resume"), ToastKind::Info);
                 }
+                None => {}
             }
             if let Some(problem) = unreadable {
-                state.set_toast(
-                    rust_i18n::t!(
+                state.add_to_toast(
+                    &rust_i18n::t!(
                         "app.newest_session_unreadable",
                         problem = sessions::unreadable_title(problem)
                     ),

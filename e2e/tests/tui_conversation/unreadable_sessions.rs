@@ -55,8 +55,18 @@ async fn sessions_that_cannot_be_read_stay_in_the_list_with_the_reason() {
         "the readable session opens",
     );
 
+    pty.kill();
+    execute_statements(
+        &fixture.project_config_db(),
+        &["INSERT OR REPLACE INTO configuration (key, value, updated_at_ms) VALUES ('edit.mode', 'telepathy', 7)"],
+    )
+    .await;
     let mut newest = fixture.spawn_tui_with_args(&["resume", "--last"], &[], 120, 30);
-    wait_for(&mut newest, "The newest session cannot be read: damaged");
+    let notices = wait_for(&mut newest, "The newest session cannot be read: damaged");
+    assert!(
+        notices.contains("Ignored settings: edit.mode (cannot be read, exact is used)"),
+        "{notices}"
+    );
 }
 
 #[tokio::test]

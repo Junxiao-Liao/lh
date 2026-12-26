@@ -237,12 +237,18 @@ fn toast_text_width(width: u16) -> usize {
 }
 
 pub(super) fn toast_rows(text: &str, width: u16) -> u16 {
-    wrap_line(text, toast_text_width(width)).len() as u16
+    wrapped_toast(text, toast_text_width(width)).len() as u16
+}
+
+fn wrapped_toast(text: &str, width: usize) -> Vec<String> {
+    text.lines()
+        .flat_map(|line| wrap_line(line, width))
+        .collect()
 }
 
 fn toast_lines(text: &str, area: Rect) -> Vec<String> {
     let width = toast_text_width(area.width);
-    let lines = wrap_line(text, width);
+    let lines = wrapped_toast(text, width);
     let Some(rest) = lines.get((area.height as usize).saturating_sub(1)..) else {
         return lines;
     };

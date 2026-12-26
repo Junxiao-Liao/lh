@@ -48,7 +48,7 @@ pub(super) fn build_initial_state(
     );
     let (session_id, sessions) = initial_sessions_map(inputs.default_model);
     let toast = initial_toast(
-        ignored_settings_notice(configuration).or(theme_diagnostic),
+        [ignored_settings_notice(configuration), theme_diagnostic],
         inputs.official_sync,
     );
     let (width, height) = crossterm::terminal::size().unwrap_or((80, 24));
@@ -119,7 +119,7 @@ fn initial_sessions_map(default_model: Option<&str>) -> (String, HashMap<String,
 }
 
 fn initial_toast(
-    settings_problem: Option<String>,
+    settings_problems: [Option<String>; 2],
     official_sync: Option<crate::ext::OfficialSyncReport>,
 ) -> Option<Toast> {
     let skipped_toast = official_sync
@@ -131,9 +131,12 @@ fn initial_toast(
             )
             .to_string()
         });
-    settings_problem
-        .or(skipped_toast)
-        .map(|message| Toast::temporary(message, ToastKind::Warning, 6000))
+    let notices = settings_problems
+        .into_iter()
+        .chain([skipped_toast])
+        .flatten()
+        .collect::<Vec<_>>();
+    (!notices.is_empty()).then(|| Toast::readable(notices.join("\n"), ToastKind::Warning))
 }
 
 #[cfg(feature = "bundled")]

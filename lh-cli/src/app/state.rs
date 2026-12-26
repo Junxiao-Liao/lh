@@ -37,6 +37,13 @@ pub struct Toast {
 }
 
 impl Toast {
+    pub fn readable(text: impl Into<String>, kind: ToastKind) -> Self {
+        let text = text.into();
+        let reading_time_ms =
+            TOAST_MIN_MS.max(text.chars().count() as u64 * TOAST_MS_PER_CHARACTER);
+        Self::temporary(text, kind, reading_time_ms)
+    }
+
     pub fn temporary(text: impl Into<String>, kind: ToastKind, duration_ms: u64) -> Self {
         let now = crate::engine::now_ms().0.max(0) as u64;
         Self {
@@ -290,10 +297,14 @@ impl AppState {
     }
 
     pub fn set_toast(&mut self, text: impl Into<String>, kind: ToastKind) {
-        let text = text.into();
-        let reading_time_ms =
-            TOAST_MIN_MS.max(text.chars().count() as u64 * TOAST_MS_PER_CHARACTER);
-        self.toast = Some(Toast::temporary(text, kind, reading_time_ms));
+        self.toast = Some(Toast::readable(text, kind));
+    }
+
+    pub fn add_to_toast(&mut self, text: &str, kind: ToastKind) {
+        self.toast = Some(match self.toast.take() {
+            Some(shown) => Toast::readable(format!("{}\n{text}", shown.text), shown.kind),
+            None => Toast::readable(text, kind),
+        });
     }
 
     pub fn set_sticky_toast(&mut self, text: impl Into<String>, kind: ToastKind) {
