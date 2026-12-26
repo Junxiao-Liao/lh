@@ -138,7 +138,6 @@ pub(super) async fn prepare_child(
                 agent,
                 task: prompt,
                 providers: &state.providers,
-                catalog: &state.catalog,
             },
             resolved,
         )

@@ -8,7 +8,7 @@ use crate::{
     configuration::SharedConfiguration,
     dynamic_workflows::store::{DynamicWorkflowChildRecord, DynamicWorkflowStore},
     lua::{LuaError, to_lua},
-    provider::{CatalogStore, ProviderSet},
+    provider::ProviderSet,
     session_events::{
         DynamicWorkflowRunId, DynamicWorkflowRunState, DynamicWorkflowSummary, EventSink,
     },
@@ -38,7 +38,6 @@ pub(super) struct RunState {
     pub store: DynamicWorkflowStore,
     pub spawner: Arc<dyn ChildSpawner>,
     pub configuration: SharedConfiguration,
-    pub catalog: CatalogStore,
     pub providers: ProviderSet,
     pub events: Arc<dyn EventSink>,
     pub interrupt: Arc<AtomicBool>,

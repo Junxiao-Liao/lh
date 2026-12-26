@@ -6,7 +6,7 @@ use serde_json::{Value as Json, json};
 use crate::{
     agents::ChildSpawner,
     configuration::SharedConfiguration,
-    provider::{CatalogStore, ProviderSet, ToolCall},
+    provider::{ProviderSet, ToolCall},
     session_events::DynamicWorkflowRunState,
     store::SessionDatabase,
     tools::{
@@ -29,7 +29,6 @@ use super::{
 pub(crate) struct DynamicWorkflowTool {
     spawner: Arc<dyn ChildSpawner>,
     configuration: SharedConfiguration,
-    catalog: CatalogStore,
     providers: ProviderSet,
     database: SessionDatabase,
     events: Arc<dyn crate::session_events::EventSink>,
@@ -39,7 +38,6 @@ impl DynamicWorkflowTool {
     pub(crate) fn new(
         spawner: Arc<dyn ChildSpawner>,
         configuration: SharedConfiguration,
-        catalog: CatalogStore,
         providers: ProviderSet,
         database: SessionDatabase,
         events: Arc<dyn crate::session_events::EventSink>,
@@ -47,7 +45,6 @@ impl DynamicWorkflowTool {
         Self {
             spawner,
             configuration,
-            catalog,
             providers,
             database,
             events,
@@ -244,7 +241,6 @@ impl Tool for DynamicWorkflowTool {
             call_entry: context.call_entry,
             spawner: Arc::clone(&self.spawner),
             configuration: self.configuration.clone(),
-            catalog: self.catalog.clone(),
             providers: self.providers.clone(),
             database: self.database.clone(),
             events: Arc::clone(&self.events),

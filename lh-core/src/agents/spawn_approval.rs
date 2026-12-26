@@ -4,7 +4,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     configuration::Configuration,
     entry_tree::EntryOrdinal,
-    provider::{CatalogStore, ModelReference, ProviderSet},
+    provider::{ModelReference, ProviderSet},
     store::TimestampMs,
     tools::{Action, Approver, Decision, SubagentSpawnAction, SubagentWriteAction},
 };
@@ -20,7 +20,7 @@ use super::{
 pub(crate) enum SpawnFailure {
     Disabled { agent: String },
     Unconfigured { agent: String },
-    ModelUnavailable { model: String },
+    ModelUnavailable { model: String, reason: String },
     Denied { reason: String },
     Interrupted,
 }
@@ -32,9 +32,12 @@ impl std::fmt::Display for SpawnFailure {
             Self::Unconfigured { agent } => {
                 t!(SPAWN_UNCONFIGURED, agent = agent.as_str()).to_string()
             }
-            Self::ModelUnavailable { model } => {
-                t!(MODEL_UNAVAILABLE, model = model.as_str()).to_string()
-            }
+            Self::ModelUnavailable { model, reason } => t!(
+                MODEL_UNAVAILABLE,
+                model = model.as_str(),
+                reason = reason.as_str()
+            )
+            .to_string(),
             Self::Denied { reason } => reason.clone(),
             Self::Interrupted => "interrupted".to_owned(),
         };
@@ -54,7 +57,6 @@ pub(crate) struct SpawnApprovalRequest<'a> {
     pub agent: &'a AgentDefinition,
     pub task: &'a str,
     pub providers: &'a ProviderSet,
-    pub catalog: &'a CatalogStore,
 }
 
 impl SpawnApprover<'_> {
@@ -77,7 +79,6 @@ impl SpawnApprover<'_> {
             agent,
             task,
             providers,
-            catalog,
         } = *request;
         if !enabled(configuration, agent.name) {
             return Err(SpawnFailure::Disabled {
@@ -89,13 +90,10 @@ impl SpawnApprover<'_> {
                 agent: agent.name.to_owned(),
             });
         };
-        if providers
-            .find_model(catalog, model.as_str())
-            .await
-            .is_none()
-        {
+        if let Err(error) = providers.resolve_model(&model) {
             return Err(SpawnFailure::ModelUnavailable {
                 model: model.as_str().to_owned(),
+                reason: error.message,
             });
         }
         if agent.access == crate::session_events::ChildAccess::Write {

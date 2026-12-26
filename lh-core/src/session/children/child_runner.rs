@@ -16,7 +16,7 @@ use crate::{
     configuration::{ConfigurationKey, SharedConfiguration},
     entry_tree::{EntryKind, EntryTree, entry_text, payload_partial_assistant},
     extensions::{LoadedExtension, LoadedExtensions},
-    provider::{CatalogStore, ProviderFactory, ThinkingValue, Usage, keys::ThinkingKey},
+    provider::{ProviderFactory, ThinkingValue, Usage, keys::ThinkingKey},
     session::{
         RequestUsages, Session, TITLE_LIMIT,
         turn_loop::{
@@ -100,7 +100,6 @@ pub(crate) struct ChildAssembly {
     pub parent_database: SessionDatabase,
     pub configuration: SharedConfiguration,
     pub provider_factory: ProviderFactory,
-    pub catalog: CatalogStore,
     pub reviewer: Arc<dyn Reviewer>,
     pub answerer: Arc<dyn Answerer>,
     pub project_grants: ProjectGrantStore,
@@ -253,7 +252,6 @@ fn assemble_child_runner(
         model: prepared.full_model,
         thinking: prepared.thinking,
         configuration: assembly.configuration.clone(),
-        catalog: assembly.catalog.clone(),
         apply_provider: None,
         apply_model: None,
         provider_factory: None,

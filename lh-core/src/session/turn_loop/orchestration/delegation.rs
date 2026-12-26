@@ -95,7 +95,6 @@ pub(in crate::session::turn_loop) async fn run_dynamic_workflow(
         call_entry,
         spawner: Arc::clone(children) as Arc<dyn ChildSpawner>,
         configuration: engine.configuration.clone(),
-        catalog: engine.catalog.clone(),
         providers: factory.providers().clone(),
         database: engine.database.clone(),
         events: Arc::clone(&engine.events),

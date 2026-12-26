@@ -72,7 +72,6 @@ pub(in crate::session::turn_loop) async fn run(
                 agent,
                 task: &request.task,
                 providers: factory.providers(),
-                catalog: &engine.catalog,
             },
             requested.as_ref(),
         )

@@ -337,7 +337,6 @@ pub(super) fn build_session_control_parts(
             model: resolved.model,
             thinking,
             configuration: runtime.shared_configuration(),
-            catalog: runtime.catalog_store().clone(),
             apply_provider: resolved.apply_provider,
             apply_model: resolved.apply_model,
             provider_factory: Some(runtime.provider_factory().clone()),

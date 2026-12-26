@@ -10,7 +10,7 @@
 "agents.invalid_boolean" = "invalid boolean %{value}: expected true or false"
 "agents.spawn_disabled" = "agent %{agent} is disabled"
 "agents.spawn_unconfigured" = "agent %{agent} has no model configured; pass a model to spawn it"
-"agents.model_unavailable" = "model %{model} is not in the available model catalog"
+"agents.model_unavailable" = "model %{model}: %{reason}"
 "agents.invalid_arguments" = "invalid subagent arguments: %{detail}"
 "agents.arg_unknown_action" = "unknown action %{action}: expected spawn, resume, cancel, or inspect"
 "agents.arg_agent_nonempty" = "agent must be a non-empty string"

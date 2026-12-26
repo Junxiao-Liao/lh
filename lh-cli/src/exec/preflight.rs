@@ -252,7 +252,6 @@ fn build_exec_capabilities(
         model: req.model.to_owned(),
         thinking: ThinkingKey::resolve(req.configuration).as_f64(),
         configuration: req.runtime.shared_configuration(),
-        catalog: req.runtime.catalog_store().clone(),
         apply_provider,
         apply_model,
         provider_factory: Some(req.runtime.provider_factory().clone()),

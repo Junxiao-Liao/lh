@@ -286,7 +286,6 @@ impl Handles {
             model: model.to_owned(),
             thinking: self.thinking,
             configuration: self.shared_configuration(),
-            catalog: self.catalog_store().clone(),
             apply_provider: apply.0,
             apply_model: apply.1,
             provider_factory: Some(factory.clone()),

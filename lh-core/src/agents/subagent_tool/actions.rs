@@ -75,7 +75,6 @@ impl SubagentTool {
                     agent,
                     task: &task,
                     providers: &self.providers,
-                    catalog: &self.catalog,
                 },
                 requested_model.as_ref(),
             )
@@ -155,7 +154,6 @@ impl SubagentTool {
                     agent,
                     task: &task,
                     providers: &self.providers,
-                    catalog: &self.catalog,
                 },
                 selected_model,
             )

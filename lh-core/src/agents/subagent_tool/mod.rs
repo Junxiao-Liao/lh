@@ -8,7 +8,7 @@ use serde_json::{Value as Json, json};
 
 use crate::{
     configuration::SharedConfiguration,
-    provider::{CatalogStore, ProviderSet, ToolCall},
+    provider::{ProviderSet, ToolCall},
     tools::{Tool, ToolCallContext, ToolResult},
 };
 
@@ -22,7 +22,6 @@ use self::{
 pub(crate) struct SubagentTool {
     pub(super) spawner: Arc<dyn ChildSpawner>,
     pub(super) configuration: SharedConfiguration,
-    pub(super) catalog: CatalogStore,
     pub(super) providers: ProviderSet,
     pub(super) workspace_root: PathBuf,
 }
@@ -31,14 +30,12 @@ impl SubagentTool {
     pub(crate) fn new(
         spawner: Arc<dyn ChildSpawner>,
         configuration: SharedConfiguration,
-        catalog: CatalogStore,
         providers: ProviderSet,
         workspace_root: PathBuf,
     ) -> Self {
         Self {
             spawner,
             configuration,
-            catalog,
             providers,
             workspace_root,
         }
