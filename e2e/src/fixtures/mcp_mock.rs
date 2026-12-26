@@ -70,6 +70,26 @@ impl McpMockState {
             .clone()
     }
 
+    fn record(&self, headers: &HeaderMap, request: &Value) {
+        let headers = headers
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.as_str().to_owned(),
+                    value.to_str().unwrap_or("").to_owned(),
+                )
+            })
+            .collect();
+        self.headers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(headers);
+        self.calls
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(request.clone());
+    }
+
     fn accepts_token(&self, headers: &HeaderMap) -> bool {
         self.required_token().is_none_or(|token| {
             headers
@@ -229,27 +249,8 @@ async fn mcp_http_handler(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let header_pairs: Vec<(String, String)> = headers
-        .iter()
-        .map(|(name, value)| {
-            (
-                name.as_str().to_owned(),
-                value.to_str().unwrap_or("").to_owned(),
-            )
-        })
-        .collect();
-    state
-        .headers
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .push(header_pairs);
-
     let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    state
-        .calls
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .push(request.clone());
+    state.record(&headers, &request);
 
     let refusal = state
         .refusal

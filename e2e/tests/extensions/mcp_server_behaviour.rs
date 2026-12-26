@@ -88,7 +88,7 @@ async fn allow_everything_until(client: &mut AcpClient, reached: impl Fn() -> bo
                 .await;
         }
     }
-    panic!("the session did not get that far");
+    assert!(reached(), "the session did not get that far");
 }
 
 async fn cancel_a_call(
