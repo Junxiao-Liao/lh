@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use super::private_directories::{is_private, masks_for};
 
+const SMALLEST_TMPFS_MB: u32 = 64;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BindMount {
     pub host: PathBuf,
@@ -49,16 +51,10 @@ pub(super) fn plan(
         guest: workspace_root.to_path_buf(),
         read_only: false,
     }];
-    let tmpfs = vec![
-        TmpfsMount {
-            guest: "/tmp".to_owned(),
-            size_mb: (memory_mb / 4).clamp(64, 512),
-        },
-        TmpfsMount {
-            guest: "/var/tmp".to_owned(),
-            size_mb: (memory_mb / 8).clamp(32, 256),
-        },
-    ];
+    let tmpfs = ["/tmp", "/var/tmp"].map(|guest| TmpfsMount {
+        guest: guest.to_owned(),
+        size_mb: (memory_mb / 2).max(SMALLEST_TMPFS_MB),
+    });
     for path in granted_paths {
         if path.starts_with(workspace_root)
             || guest_private_path(path, &tmpfs)
@@ -75,7 +71,7 @@ pub(super) fn plan(
     let masks = masks_for(&binds, private_directories);
     MountPlan {
         binds,
-        tmpfs,
+        tmpfs: tmpfs.into(),
         masks,
         identity,
     }

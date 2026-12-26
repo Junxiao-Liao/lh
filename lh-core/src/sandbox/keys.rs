@@ -3,7 +3,7 @@ use rust_i18n::t;
 use crate::configuration::{ConfigurationKey, KeyEntry};
 
 use super::egress_hosts::normalize_host;
-use super::host_memory::default_memory_mb;
+use super::host_resources::{default_cpus, default_memory_mb};
 use super::strings::{
     INVALID_SANDBOX_COUNT, INVALID_SANDBOX_CPUS, INVALID_SANDBOX_EGRESS, INVALID_SANDBOX_IMAGE,
 };
@@ -64,7 +64,7 @@ impl ConfigurationKey for SandboxCpusKey {
         text.trim().parse::<u8>().ok().filter(|value| *value > 0)
     }
     fn default_text() -> Option<&'static str> {
-        Some("2")
+        None
     }
     fn invalid_message(value: &str) -> String {
         t!(INVALID_SANDBOX_CPUS, value = value).to_string()
@@ -92,7 +92,7 @@ impl ConfigurationKey for SandboxDiskMbKey {
         parse_mebibytes(text)
     }
     fn default_text() -> Option<&'static str> {
-        Some("4096")
+        Some("65536")
     }
     fn invalid_message(value: &str) -> String {
         t!(INVALID_SANDBOX_COUNT, value = value).to_string()
@@ -131,7 +131,12 @@ pub(crate) fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<SandboxImageKey>(),
         KeyEntry::of::<SandboxEgressKey>().when_unreadable(""),
-        KeyEntry::of::<SandboxCpusKey>(),
+        KeyEntry::dynamic(
+            SandboxCpusKey::NAME.to_owned(),
+            Some(default_cpus().to_string()),
+            |text| SandboxCpusKey::parse(text).is_some(),
+            SandboxCpusKey::invalid_message,
+        ),
         KeyEntry::dynamic(
             SandboxMemoryMbKey::NAME.to_owned(),
             Some(default_memory_mb().to_string()),

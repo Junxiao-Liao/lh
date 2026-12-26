@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::configuration::{Configuration, ConfigurationKey};
 use crate::tools::{ApprovalMode, ApprovalModeKey};
 
-use super::host_memory::default_memory_mb;
+use super::host_resources::{default_cpus, default_memory_mb};
 use super::keys::{
     DEFAULT_IMAGE, SandboxCpusKey, SandboxDiskMbKey, SandboxEgressKey, SandboxGitEmailKey,
     SandboxGitNameKey, SandboxImageKey, SandboxMemoryMbKey,
@@ -37,7 +37,7 @@ impl SandboxSettings {
             cpus: configuration
                 .resolved_text(SandboxCpusKey::NAME)
                 .and_then(SandboxCpusKey::parse)
-                .unwrap_or(2),
+                .unwrap_or_else(default_cpus),
             memory_mb: configuration
                 .source(SandboxMemoryMbKey::NAME)
                 .and_then(|_| configuration.resolved_text(SandboxMemoryMbKey::NAME))
@@ -46,7 +46,7 @@ impl SandboxSettings {
             disk_mb: configuration
                 .resolved_text(SandboxDiskMbKey::NAME)
                 .and_then(SandboxDiskMbKey::parse)
-                .unwrap_or(4096),
+                .unwrap_or(65536),
             git_name: configuration
                 .resolved_text(SandboxGitNameKey::NAME)
                 .unwrap_or("")
