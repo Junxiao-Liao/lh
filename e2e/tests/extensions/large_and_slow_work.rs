@@ -94,12 +94,11 @@ fn a_long_article_is_shown_from_its_beginning_and_can_be_read_on() {
     assert!(shown.contains("\"complete\":true"), "{shown}");
     assert!(shown.contains("\n\nline 1 — paragraph"), "{shown}");
     assert!(shown.contains("bytes omitted"), "{shown}");
-    let saved = shown
-        .split_whitespace()
-        .map(|word| word.trim_matches(|end: char| !end.is_alphanumeric() && end != '/'))
-        .find(|word| word.ends_with(".out"))
+    let (_, rest) = shown
+        .split_once("Full output: ")
         .expect("the whole article is saved");
-    let saved = fs::read_to_string(fixture.root.join(saved)).unwrap();
+    let (path, _) = rest.split_once(".out").unwrap();
+    let saved = fs::read_to_string(format!("{path}.out")).unwrap();
     assert!(saved.trim_end().ends_with(article.trim_end()), "{saved}");
 }
 

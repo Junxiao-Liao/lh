@@ -1,4 +1,7 @@
-use std::fs;
+use std::{
+    fs,
+    time::{Duration, SystemTime},
+};
 
 use lh_e2e::{
     fixtures::{TestFixture, days_ago_ms, execute_statements},
@@ -20,6 +23,13 @@ async fn fixture_with_unreadable_sessions(tag: &str) -> TestFixture {
         ],
     )
     .await;
+    let an_hour_ago = SystemTime::now() - Duration::from_secs(3600);
+    let newer = fixture.session_db("s-newer");
+    for path in [newer.with_extension("db-wal"), newer] {
+        if let Ok(file) = fs::File::options().write(true).open(path) {
+            file.set_modified(an_hour_ago).unwrap();
+        }
+    }
     for id in ["s-damaged", "c-damaged"] {
         fs::write(
             fixture.session_db(id),

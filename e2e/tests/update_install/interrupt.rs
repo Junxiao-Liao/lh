@@ -8,8 +8,9 @@ use std::{
 };
 
 use lh_e2e::pty::Pty;
+use serde_json::json;
 
-use super::{UpdateFixture, assert_no_live_line, target_binary_name};
+use super::{UpdateFixture, assert_no_live_line, sha256_hex, target_binary_name};
 
 const CTRL_C: &str = "\x03";
 #[cfg(target_os = "linux")]
@@ -243,6 +244,28 @@ fn create_crowded_directory(directory: &Path) {
     }
 }
 
+fn install_crowded_older_openai(fixture: &UpdateFixture) {
+    const OLDER_MANIFEST: &str = "name = \"openai\"\nversion = \"0.0.1\"\n";
+    let directory = fixture.roots().global_extensions_dir().join("openai");
+    create_crowded_directory(&directory);
+    fs::write(directory.join("extension.toml"), OLDER_MANIFEST).unwrap();
+    let content = [
+        b"extension.toml\0",
+        (OLDER_MANIFEST.len() as u64).to_le_bytes().as_slice(),
+        OLDER_MANIFEST.as_bytes(),
+    ]
+    .concat();
+    let state = json!({
+        "synced_version": "0.0.1",
+        "extensions": {
+            "openai": { "version": "0.0.1", "content_hash": sha256_hex(&content) },
+        },
+    });
+    let state_file = fixture.roots().official_extensions_state_file();
+    fs::create_dir_all(state_file.parent().unwrap()).unwrap();
+    fs::write(state_file, state.to_string()).unwrap();
+}
+
 fn wait_until_exists(path: &Path) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !path.exists() {
@@ -259,7 +282,7 @@ fn ctrl_c_between_two_official_extensions_records_the_finished_ones() {
     ] {
         let fixture = UpdateFixture::new("official-interrupt");
         let extensions = fixture.roots().global_extensions_dir();
-        create_crowded_directory(&extensions.join("openai/crowded"));
+        install_crowded_older_openai(&fixture);
         let mut pty = fixture.spawn_in_terminal(120, args, &[]);
         wait_until_exists(&extensions.join("openrouter/extension.toml"));
 
