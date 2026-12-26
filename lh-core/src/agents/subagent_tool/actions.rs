@@ -8,7 +8,7 @@ use crate::{
         ChildSpawnRequest, SpawnApprovalRequest, SpawnApprover, resolve_agent, resume_hint,
         strings::{
             ARG_TASK_REQUIRED_COMPLETED_RESUME, FULL_REPORT_LINE, LEGACY_EXTERNAL_CHILD_REMOVED,
-            SUBAGENT_CANCELLED, SUBAGENT_NONE, SUBAGENT_STARTED,
+            SUBAGENT_CANCELLED, SUBAGENT_LAST_OUTPUT, SUBAGENT_NONE, SUBAGENT_STARTED,
         },
     },
     project_state::project_state_paths,
@@ -17,8 +17,8 @@ use crate::{
     session_events::{ChildAccess, TaskState},
     store::SessionId,
     tools::{
-        ChildReport, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, Termination,
-        ToolCallContext, ToolResult, bound_head,
+        ChildReport, EffectOutcome, ExecutionOutcome, ExternalOutput, Termination, ToolCallContext,
+        ToolResult,
     },
 };
 
@@ -284,9 +284,10 @@ impl SubagentTool {
     pub(super) async fn execute_inspect(
         &self,
         call: &ToolCall,
+        context: &ToolCallContext<'_>,
         child_id: Option<SessionId>,
     ) -> ToolResult {
-        match child_id {
+        let text = match child_id {
             None => {
                 let children = self.spawner.all_children().await;
                 if children.is_empty() {
@@ -314,27 +315,32 @@ impl SubagentTool {
                         })
                     })
                     .collect();
-                let rendered = serde_json::to_string_pretty(&entries).unwrap_or_default();
-                let bounded = bound_head(&rendered, &DEFAULT_OUTPUT_LIMITS);
-                self.base(
-                    call,
-                    ExecutionOutcome::Completed,
-                    bounded.text.unwrap_or_default(),
-                )
+                serde_json::to_string_pretty(&entries).unwrap_or_default()
             }
             Some(child_id) => match self.spawner.inspect_child(&child_id).await {
                 Ok(inspection) => {
-                    let rendered = serde_json::to_string_pretty(&inspection).unwrap_or_default();
-                    let bounded = bound_head(&rendered, &DEFAULT_OUTPUT_LIMITS);
-                    self.base(
-                        call,
-                        ExecutionOutcome::Completed,
-                        bounded.text.unwrap_or_default(),
-                    )
+                    let details = serde_json::to_string_pretty(&inspection).unwrap_or_default();
+                    match &inspection.last_output {
+                        Some(output) => {
+                            format!("{details}\n\n{}\n{output}", t!(SUBAGENT_LAST_OUTPUT))
+                        }
+                        None => details,
+                    }
                 }
-                Err(error) => self.rejected(call, error.to_string()),
+                Err(error) => return self.rejected(call, error.to_string()),
             },
+        };
+        ExternalOutput {
+            text,
+            file_prefix: "subagent",
+            workspace_root: &self.workspace_root,
+            session_id: &self.session_id,
         }
+        .attach_to(
+            ToolResult::new(call, ExecutionOutcome::Completed, EffectOutcome::None),
+            context,
+        )
+        .await
     }
 
     async fn dispatch_spawn(

@@ -281,6 +281,7 @@ pub(in crate::session::turn_loop) fn register_delegation_tools(
         configuration.clone(),
         factory.providers().clone(),
         workspace_root.to_path_buf(),
+        database.id().as_str(),
     )));
     tools.register(Arc::new(
         crate::dynamic_workflows::DynamicWorkflowTool::new(

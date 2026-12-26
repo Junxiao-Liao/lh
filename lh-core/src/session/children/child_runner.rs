@@ -27,8 +27,8 @@ use crate::{
     session_events::TaskState,
     store::{SessionDatabase, SessionId, TimestampMs},
     tools::{
-        Answerer, DEFAULT_OUTPUT_LIMITS, LongCommands, OutputFiles, ProjectGrantStore,
-        QuestionAsker, Reviewer, ToolRegistry, UnavailableAsker, bound_head,
+        Answerer, LongCommands, OutputFiles, ProjectGrantStore, QuestionAsker, Reviewer,
+        ToolRegistry, UnavailableAsker,
         results::{payload_tool_call, payload_tool_result},
         tasks::current_timestamp,
     },
@@ -121,7 +121,7 @@ pub(super) struct ChildRunOutput {
 }
 
 pub(super) struct ChildDatabaseInspection {
-    pub last_assistant_summary: Option<String>,
+    pub last_output: Option<String>,
     pub recent_tool_calls: Vec<ChildToolCallSnapshot>,
     pub last_completed_step: Option<String>,
     pub output_spool_path: Option<String>,
@@ -368,13 +368,13 @@ pub(super) async fn inspect_database(database: &SessionDatabase) -> ChildDatabas
     };
     let mut call_names: HashMap<String, String> = HashMap::new();
     let mut tool_calls: Vec<ChildToolCallSnapshot> = Vec::new();
-    let mut last_assistant: Option<String> = None;
+    let mut last_output: Option<String> = None;
     let mut last_completed_step: Option<String> = None;
     for entry in &entries {
         match entry.kind {
             EntryKind::AssistantMessage => {
                 if let Ok(text) = entry_text(entry) {
-                    last_assistant = Some(text);
+                    last_output = Some(text);
                     last_completed_step =
                         Some(format!("assistant message at entry #{}", entry.ordinal.0));
                 }
@@ -383,7 +383,7 @@ pub(super) async fn inspect_database(database: &SessionDatabase) -> ChildDatabas
                 if let Ok(partial) = payload_partial_assistant(&entry.payload)
                     && !partial.text.trim().is_empty()
                 {
-                    last_assistant = Some(partial.text);
+                    last_output = Some(partial.text);
                 }
             }
             EntryKind::ToolCall => {
@@ -411,8 +411,6 @@ pub(super) async fn inspect_database(database: &SessionDatabase) -> ChildDatabas
     }
     let keep = tool_calls.len().saturating_sub(10);
     let recent_tool_calls = tool_calls.into_iter().skip(keep).collect();
-    let last_assistant_summary =
-        last_assistant.and_then(|text| bound_head(&text, &DEFAULT_OUTPUT_LIMITS).text);
     let output_spool_path = OutputFiles::new(database)
         .latest()
         .await
@@ -420,7 +418,7 @@ pub(super) async fn inspect_database(database: &SessionDatabase) -> ChildDatabas
         .flatten()
         .map(|file| file.path);
     ChildDatabaseInspection {
-        last_assistant_summary,
+        last_output,
         recent_tool_calls,
         last_completed_step,
         output_spool_path,

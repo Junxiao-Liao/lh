@@ -24,6 +24,7 @@ pub(crate) struct SubagentTool {
     pub(super) configuration: SharedConfiguration,
     pub(super) providers: ProviderSet,
     pub(super) workspace_root: PathBuf,
+    pub(super) session_id: String,
 }
 
 impl SubagentTool {
@@ -32,12 +33,14 @@ impl SubagentTool {
         configuration: SharedConfiguration,
         providers: ProviderSet,
         workspace_root: PathBuf,
+        session_id: &str,
     ) -> Self {
         Self {
             spawner,
             configuration,
             providers,
             workspace_root,
+            session_id: session_id.to_owned(),
         }
     }
 }
@@ -157,7 +160,7 @@ impl Tool for SubagentTool {
                 .await
             }
             Action::Cancel { child_id } => self.execute_cancel(call, context, child_id).await,
-            Action::Inspect { child_id } => self.execute_inspect(call, child_id).await,
+            Action::Inspect { child_id } => self.execute_inspect(call, context, child_id).await,
         }
     }
 }

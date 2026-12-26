@@ -30,6 +30,7 @@ pub(super) const ARG_AGENT_REQUIRED: &str = "agents.arg_agent_required";
 pub(super) const ARG_UNKNOWN_AGENT: &str = "agents.arg_unknown_agent";
 pub(super) const SUBAGENT_STARTED: &str = "agents.subagent_started";
 pub(super) const SUBAGENT_CANCELLED: &str = "agents.subagent_cancelled";
+pub(super) const SUBAGENT_LAST_OUTPUT: &str = "agents.subagent_last_output";
 pub(super) const SUBAGENT_NONE: &str = "agents.subagent_none";
 pub(super) const LEGACY_EXTERNAL_CHILD_REMOVED: &str = "agents.legacy_external_child_removed";
 pub(super) const BACKEND_REMOVED: &str = "agents.backend_removed";

@@ -26,6 +26,7 @@
 "agents.arg_unknown_keys" = "unknown argument(s) for subagent: %{keys}; valid arguments are: %{allowed}"
 "agents.subagent_started" = "Subagent %{agent} started (%{disposition}): child %{child_id}. Its completion arrives as a notification; do not poll for it or invent its findings."
 "agents.subagent_cancelled" = "Subagent %{child_id} is %{state} (resumable: %{resumable})."
+"agents.subagent_last_output" = "Last output:"
 "agents.subagent_none" = "No subagents recorded in this session."
 "agents.legacy_external_child_removed" = "child %{child_id} used a removed external subagent backend and cannot be continued"
 "agents.backend_removed" = "backend is no longer supported: subagents always run as native lh child sessions"

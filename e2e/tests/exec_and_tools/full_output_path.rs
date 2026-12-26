@@ -249,6 +249,8 @@ fn long_subagent_report_names_a_readable_file() {
         .unwrap()
         .unwrap();
     assert_readable_full_output(Path::new(details["output_spool_path"].as_str().unwrap()));
+    assert!(inspection.contains("Last output:\n1\n2\n"), "{inspection}");
+    assert_readable_full_output(&advertised_path(&inspection, "Full output: "));
 }
 
 #[tokio::test]

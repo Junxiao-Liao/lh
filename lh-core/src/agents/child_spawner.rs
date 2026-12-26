@@ -67,9 +67,10 @@ pub struct ChildInspection {
     pub created_at_ms: i64,
     pub started_at_ms: Option<i64>,
     pub ended_at_ms: Option<i64>,
-    pub last_assistant_summary: Option<String>,
     pub recent_tool_calls: Vec<ChildToolCallSnapshot>,
     pub output_spool_path: Option<String>,
+    #[serde(skip)]
+    pub last_output: Option<String>,
 }
 
 #[derive(Debug)]

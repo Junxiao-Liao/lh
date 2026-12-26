@@ -367,9 +367,6 @@ impl ChildRegistry {
             created_at_ms: record.created_at.0,
             started_at_ms: record.started_at.map(|ts| ts.0),
             ended_at_ms: record.ended_at.map(|ts| ts.0),
-            last_assistant_summary: inspected
-                .as_ref()
-                .and_then(|info| info.last_assistant_summary.clone()),
             recent_tool_calls: inspected
                 .as_ref()
                 .map_or_default(|info| info.recent_tool_calls.clone()),
@@ -382,6 +379,7 @@ impl ChildRegistry {
                         .to_string_lossy()
                         .into_owned()
                 }),
+            last_output: inspected.and_then(|info| info.last_output),
         })
     }
 
