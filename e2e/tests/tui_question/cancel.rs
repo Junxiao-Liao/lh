@@ -124,7 +124,7 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
         },
         "paste question dock renders options",
     );
-    pty.write("\x1b[200~ship after\x1b[201~").unwrap();
+    pty.write("\x1b[200~ship\nafter\x1b[201~").unwrap();
     wait_for(&mut pty, "ship after");
     pty.write("\x1b").unwrap();
     wait_for_screen(
@@ -134,7 +134,7 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
     );
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "esc again discards your answers");
-    pty.write("\x1b[200~ green ci\x1b[201~").unwrap();
+    pty.write("\x1b[200~ green\nci\x1b[201~").unwrap();
     wait_for_screen(
         &mut pty,
         |text| text.contains("ship after green ci") && !text.contains("esc again discards"),

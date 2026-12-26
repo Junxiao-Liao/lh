@@ -301,12 +301,6 @@ fn run_tui(
 
 fn spawn_input_reader(input_tx: mpsc::UnboundedSender<terminal::Input>) {
     std::thread::spawn(move || {
-        while let Ok(event) = crossterm::event::read() {
-            if let Some(input) = terminal::decode(event)
-                && input_tx.send(input).is_err()
-            {
-                break;
-            }
-        }
+        let _ = terminal::read_inputs(|input| input_tx.send(input).is_ok());
     });
 }
