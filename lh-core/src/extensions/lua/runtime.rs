@@ -326,7 +326,7 @@ fn classify(budget: &InstructionBudget, error: mlua::Error) -> RuntimeError {
         mlua::Error::RuntimeError(message) | mlua::Error::SyntaxError { message, .. } => {
             RuntimeError::Handler(message)
         }
-        _ => RuntimeError::Crashed,
+        other => RuntimeError::Handler(other.to_string()),
     })
 }
 

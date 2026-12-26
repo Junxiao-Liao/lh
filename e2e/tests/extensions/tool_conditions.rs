@@ -76,3 +76,20 @@ fn tool_condition_on_an_undeclared_config_key_is_reported_by_verify() {
     assert!(!verify.status.success(), "{stderr}");
     assert!(stderr.contains("undeclared config key mod"), "{stderr}");
 }
+
+#[test]
+fn a_wrong_registration_is_explained_by_verify() {
+    let fixture = TestFixture::new("wrong-registration");
+    let source = fixture.write_extension(
+        "wrong",
+        "name = \"wrong\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n",
+        r#"register_tool({ name = "wrong_tool" }, function() return "ok" end)"#,
+    );
+    let verify = fixture.run_lh(&["ext", "verify", source.to_str().unwrap()]);
+    let stderr = String::from_utf8_lossy(&verify.stderr);
+    assert!(!verify.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("bad argument #1") && stderr.contains("expected string"),
+        "{stderr}"
+    );
+}
