@@ -185,7 +185,7 @@ pub(crate) fn config_keys() -> Vec<KeyEntry> {
         KeyEntry::of::<SubagentsEffortsExploreKey>(),
         KeyEntry::of::<SubagentsModelsGeneralKey>(),
         KeyEntry::of::<SubagentsEffortsGeneralKey>(),
-        KeyEntry::of::<SubagentsGeneralEnabledKey>(),
+        KeyEntry::of::<SubagentsGeneralEnabledKey>().when_unreadable("false"),
     ]
 }
 

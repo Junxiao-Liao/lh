@@ -22,6 +22,7 @@ async fn fixture_with_strange_settings(tag: &str, server: &MockLlmServer) -> Tes
         store("approval.mode", "ask_twice"),
         store("edit.mode", "telepathy"),
         store("storage.max_research", "1"),
+        store("subagents.general.enabled", "off"),
     ];
     execute_statements(
         &fixture.project_config_db(),
@@ -50,7 +51,7 @@ async fn settings_that_cannot_be_used_are_named_and_the_rest_works() {
     let told = String::from_utf8_lossy(&run.stderr);
     assert!(
         told.contains(
-            "Ignored settings: approval.mode (cannot be read, manual is used), edit.mode (cannot be read, exact is used), storage.max_research (unknown)"
+            "Ignored settings: approval.mode (cannot be read, manual is used), edit.mode (cannot be read, exact is used), storage.max_research (unknown), subagents.general.enabled (cannot be read, false is used)"
         ),
         "{told}"
     );
@@ -60,8 +61,10 @@ async fn settings_that_cannot_be_used_are_named_and_the_rest_works() {
             "SELECT value FROM configuration WHERE updated_at_ms = 7 ORDER BY key",
         )
         .await,
-        ["ask_twice", "telepathy", "1"]
+        ["ask_twice", "telepathy", "1", "off"]
     );
+    let tools = server.captured_json_requests()[0]["tools"].to_string();
+    assert!(tools.contains(r#""enum":["explore"]"#), "{tools}");
     let pruned = fixture.run_lh(&["storage", "prune"]);
     let refused = String::from_utf8_lossy(&pruned.stderr);
     assert!(
