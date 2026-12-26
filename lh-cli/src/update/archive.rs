@@ -14,7 +14,7 @@ use super::{
     types::UpdateError,
 };
 
-const MAX_BINARY_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_BINARY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 pub(super) fn extract_binary_to_file(
     archive_path: &Path,

@@ -16,10 +16,10 @@ use super::{
 };
 
 const METADATA_TIMEOUT_SECS: u64 = 30;
-const DOWNLOAD_TIMEOUT_SECS: u64 = 300;
+const DOWNLOAD_STALL_SECS: u64 = 60;
 const MAX_METADATA_BYTES: usize = 2 * 1024 * 1024;
 const MAX_CHECKSUMS_BYTES: usize = 256 * 1024;
-const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
 const GITHUB_API_ACCEPT: &str = "application/vnd.github+json";
 
 #[derive(Deserialize)]
@@ -41,6 +41,7 @@ impl UpdateHttpClient {
     pub(super) fn new() -> Result<Self, UpdateError> {
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(30))
+            .read_timeout(Duration::from_secs(DOWNLOAD_STALL_SECS))
             .pool_max_idle_per_host(4)
             .user_agent("lh-updater")
             .build()
@@ -128,22 +129,16 @@ impl UpdateHttpClient {
     where
         F: FnMut(u64, Option<u64>),
     {
-        let mut response = self
-            .client
-            .get(url)
-            .timeout(Duration::from_secs(DOWNLOAD_TIMEOUT_SECS))
-            .send()
-            .await
-            .map_err(|error| {
-                UpdateError::Download(
-                    t!(
-                        super::strings::DOWNLOAD_ERROR,
-                        target = url,
-                        error = network_failure_reason(error)
-                    )
-                    .to_string(),
+        let mut response = self.client.get(url).send().await.map_err(|error| {
+            UpdateError::Download(
+                t!(
+                    super::strings::DOWNLOAD_ERROR,
+                    target = url,
+                    error = network_failure_reason(error)
                 )
-            })?;
+                .to_string(),
+            )
+        })?;
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(UpdateError::Download(
