@@ -34,10 +34,9 @@ pub(crate) fn denial(
         }
         Action::PathWrite(_) => Some(CHILD_POLICY_WRITE),
         Action::MemoryWrite(_) => Some(CHILD_POLICY_MEMORY),
-        Action::SubagentSpawn(_)
-        | Action::SubagentWrite(_)
-        | Action::DynamicWorkflowScript(_)
-        | Action::DynamicWorkflowFanout(_) => Some(CHILD_POLICY_DELEGATION),
+        Action::SubagentSpawn(_) | Action::SubagentWrite(_) | Action::DynamicWorkflowScript(_) => {
+            Some(CHILD_POLICY_DELEGATION)
+        }
         Action::PathRead(_) | Action::Egress(_) => None,
         Action::McpToolCall(call) => {
             if call.read_only_hint {

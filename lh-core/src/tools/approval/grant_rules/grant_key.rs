@@ -140,7 +140,6 @@ impl GrantKey {
                     digest: script.digest.clone(),
                 })
             }
-            Action::DynamicWorkflowFanout(_) => Ok(Self::DynamicWorkflowFanout),
             Action::McpToolCall(call) => {
                 if call.server.is_empty() || call.tool.is_empty() {
                     return Err(GrantKeyError::InvalidResource);

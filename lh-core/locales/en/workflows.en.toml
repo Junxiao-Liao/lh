@@ -7,8 +7,6 @@
 "dynamic_workflows.invalid_state" = "invalid dynamic workflow run state %{value}"
 "dynamic_workflows.invalid_origin" = "invalid dynamic workflow origin %{value}"
 "dynamic_workflows.script_failed" = "dynamic workflow script failed: %{detail}"
-"dynamic_workflows.spawn_failed" = "dynamic workflow child spawn refused: %{detail}"
-"dynamic_workflows.fanout_denied" = "dynamic workflow fan-out denied: %{reason}"
 "dynamic_workflows.interrupted" = "the dynamic workflow run was interrupted; resume it to replay stored children"
 "dynamic_workflows.trust_failed" = "dynamic workflow trust decision failed: %{detail}"
 "dynamic_workflows.discovery_read" = "cannot read dynamic workflow %{name}: %{detail}"

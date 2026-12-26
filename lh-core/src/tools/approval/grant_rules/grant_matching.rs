@@ -57,7 +57,6 @@ pub(crate) fn matches_for(
         (GrantKey::DynamicWorkflowScript { digest }, Action::DynamicWorkflowScript(script)) => {
             digest == &script.digest
         }
-        (GrantKey::DynamicWorkflowFanout, Action::DynamicWorkflowFanout(_)) => true,
         (GrantKey::McpTool { server, tool }, Action::McpToolCall(call)) => {
             server == &call.server && tool == &call.tool
         }

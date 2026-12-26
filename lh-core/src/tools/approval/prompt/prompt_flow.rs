@@ -218,8 +218,6 @@ fn available_scopes(action: &Action, can_be_remembered: bool) -> &'static [Grant
         &[GrantScope::Once]
     } else if prepare::is_harness_state_write(action) {
         &[GrantScope::Once, GrantScope::Session]
-    } else if matches!(action, Action::DynamicWorkflowFanout(_)) {
-        &[GrantScope::Once, GrantScope::Project]
     } else {
         &[GrantScope::Once, GrantScope::Session, GrantScope::Project]
     }

@@ -7,11 +7,14 @@ use std::{
 use mlua::{Function, Lua, Thread, Value, thread::ThreadStatus};
 use tokio::task::JoinSet;
 
-use crate::{agents::SpawnApprover, entry_tree::EntryOrdinal, lua::from_lua, store::TimestampMs};
+use crate::{
+    agents::SpawnApprover, entry_tree::EntryOrdinal, lua::from_lua, session_events::TaskState,
+    store::TimestampMs,
+};
 
 use super::{
     child_execute::{ChildOutcome, execute_child},
-    child_prepare::{Prepared, prepare_child},
+    child_prepare::{NotStarted, Prepared, prepare_child},
     error::DynamicWorkflowsError,
     primitives::{RunState, report_value},
 };
@@ -273,23 +276,16 @@ async fn handle_agent_request(
 ) -> Result<(), DynamicWorkflowsError> {
     let options: Value = request.get("options").map_err(script_error)?;
     let options = from_lua(options).map_err(script_error)?;
-    match prepare_child(
+    let prepared = prepare_child(
         sched.state,
         sched.approver,
         &options,
         sched.call_entry,
         sched.now,
     )
-    .await?
-    {
-        Prepared::Replayed { report, value } => {
-            let value = report_value(sched.lua, &report, value.as_ref()).map_err(script_error)?;
-            if let Some(task) = sched.tasks.get_mut(task_id) {
-                task.slot = TaskSlot::Ready(vec![value]);
-            }
-            sched.ready_queue.push_back(task_id);
-        }
-        Prepared::Spawn(prepared) => {
+    .await;
+    let outcome = match prepared {
+        Ok(Prepared::Spawn(prepared)) => {
             let task_state = Arc::clone(sched.state);
             let call_entry = sched.call_entry;
             let now = sched.now;
@@ -300,8 +296,31 @@ async fn handle_agent_request(
                 let outcome = execute_child(task_state, *prepared, call_entry, now).await;
                 (task_id, outcome)
             });
+            return Ok(());
         }
+        Ok(Prepared::Replayed { report, value }) => ChildOutcome::Report { report, value },
+        Err(NotStarted::Refused(report)) => {
+            tokio::task::yield_now().await;
+            ChildOutcome::Failure {
+                status: TaskState::Failed,
+                report,
+            }
+        }
+        Err(NotStarted::Interrupted) => return Err(DynamicWorkflowsError::Interrupted),
+    };
+    continue_with_outcome(sched, task_id, outcome)
+}
+
+fn continue_with_outcome(
+    sched: &mut SchedulerState<'_>,
+    task_id: usize,
+    outcome: ChildOutcome,
+) -> Result<(), DynamicWorkflowsError> {
+    let value = outcome_value(sched.lua, outcome).map_err(script_error)?;
+    if let Some(task) = sched.tasks.get_mut(task_id) {
+        task.slot = TaskSlot::Ready(vec![value]);
     }
+    sched.ready_queue.push_back(task_id);
     Ok(())
 }
 
@@ -373,14 +392,7 @@ async fn await_next_child(
         }
         completed = join_set.join_next() => {
             match completed {
-                Some(Ok((task_id, Ok(outcome)))) => {
-                    let value = outcome_value(sched.lua, outcome).map_err(script_error)?;
-                    if let Some(task) = sched.tasks.get_mut(task_id) {
-                        task.slot = TaskSlot::Ready(vec![value]);
-                    }
-                    sched.ready_queue.push_back(task_id);
-                    Ok(())
-                }
+                Some(Ok((task_id, Ok(outcome)))) => continue_with_outcome(sched, task_id, outcome),
                 Some(Ok((_, Err(error)))) => Err(error),
                 Some(Err(error)) => Err(DynamicWorkflowsError::Script {
                     detail: t!(super::strings::SCHEDULER_CHILD_FAILED, error = error.to_string()).to_string(),

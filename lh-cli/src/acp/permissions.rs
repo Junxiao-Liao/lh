@@ -60,7 +60,7 @@ fn raw_input(prompt: &ApprovalPrompt<'_>) -> serde_json::Value {
         Action::SubagentWrite(write) => Some(("task", json!(write.task))),
         Action::DynamicWorkflowScript(script) => Some(("script", json!(script.script))),
         Action::McpToolCall(call) => Some(("arguments", call.arguments.clone())),
-        Action::PathRead(_) | Action::DynamicWorkflowFanout(_) => None,
+        Action::PathRead(_) => None,
     };
     let web_request = match prompt.action {
         Action::Egress(egress) => egress.web_request.as_ref(),

@@ -28,7 +28,7 @@ pub use child_spawner::{
 pub use error::AgentsError;
 pub(crate) use policy::tool_policy;
 pub(crate) use prompts::prompt_for;
-pub(crate) use spawn_approval::{SpawnApprovalRequest, SpawnApprover};
+pub(crate) use spawn_approval::{SpawnApprovalRequest, SpawnApprover, SpawnFailure};
 pub use spawn_resolution::configured_model;
 pub(crate) use spawn_resolution::{configured_effort_override, resolve_with_default};
 pub(crate) use store::{ChildEndUpdate, ChildRunRecord, ChildRuns};

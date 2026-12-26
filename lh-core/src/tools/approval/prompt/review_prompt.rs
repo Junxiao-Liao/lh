@@ -71,9 +71,7 @@ pub(crate) fn render_context(request: &ReviewRequest<'_>) -> String {
         Action::SubagentWrite(write) => {
             format!("subagent-write {}\ntask:\n{}", write.agent, write.task)
         }
-        other @ (Action::PathRead(_) | Action::DynamicWorkflowFanout(_)) => {
-            format!("{} {}", other.kind(), other.resource())
-        }
+        Action::PathRead(read) => format!("path-read {}", read.path.display()),
     };
     let grants = request
         .grants

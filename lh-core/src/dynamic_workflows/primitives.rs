@@ -16,17 +16,14 @@ use crate::{
 
 pub(super) const PRELUDE: &str = include_str!("prelude.lua");
 pub(super) const DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET: u64 = 10_000_000_000;
-pub(super) const FANOUT_ASK_THRESHOLD: u64 = 10;
 pub(super) const SCHEMA_RETRIES: usize = 5;
 
 #[derive(Default)]
 pub(super) struct RunInner {
     pub children: Vec<crate::store::SessionId>,
     pub start_order: i64,
-    pub spawned: u64,
     pub spent_tokens: u64,
     pub phase: Option<String>,
-    pub fanout_approved: bool,
     pub replay: Vec<DynamicWorkflowChildRecord>,
     pub replay_valid: bool,
 }

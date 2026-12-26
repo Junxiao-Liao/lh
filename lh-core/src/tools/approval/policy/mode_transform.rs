@@ -68,7 +68,6 @@ pub(in crate::tools::approval) fn verdict_effect(
             | Action::SubagentSpawn(_)
             | Action::SubagentWrite(_)
             | Action::DynamicWorkflowScript(_)
-            | Action::DynamicWorkflowFanout(_)
     ) || matches!(action, Action::McpToolCall(call) if !call.read_only_hint);
     match mode {
         ApprovalMode::Yolo => VerdictEffect::Run,

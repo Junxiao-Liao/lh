@@ -29,7 +29,6 @@
 "approval.start_writing_subagent" = "Start %{agent}, which can change files?"
 "approval.run_workflow" = "Run the workflow %{name}?"
 "approval.workflow_arguments" = "arguments: %{arguments}"
-"approval.workflow_agents" = "Let the workflow %{name} start more than %{count} agents?"
 "approval.call_tool" = "Call %{tool} on %{server}?"
 "approval.trust" = "Trust %{name}?"
 "approval.trust_notice" = "It comes with this project and will run its own code. Trust it only if you control this repository."

@@ -1,8 +1,9 @@
 description = """
 Run a scripted workflow that orchestrates child sessions. Primitives: agent{prompt, agent,
 label, phase, model, schema}, parallel(thunks), pipeline(items, stages), phase(name),
-log(line), budget(). Scripts are pure functions of args and child reports. Use resume with
-a run id after interruption.
+log(line), budget(). agent returns the report of the child, or, when the child was refused or
+did not finish, a table with failure = true, status and report (the reason). Scripts are pure
+functions of args and child reports. Use resume with a run id after interruption.
 """
 
 [params]

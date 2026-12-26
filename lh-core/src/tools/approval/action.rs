@@ -10,7 +10,6 @@ pub enum Action {
     SubagentSpawn(SubagentSpawnAction),
     SubagentWrite(SubagentWriteAction),
     DynamicWorkflowScript(DynamicWorkflowScriptAction),
-    DynamicWorkflowFanout(DynamicWorkflowFanoutAction),
     McpToolCall(McpToolCallAction),
 }
 
@@ -93,12 +92,6 @@ pub struct DynamicWorkflowScriptAction {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DynamicWorkflowFanoutAction {
-    pub name: String,
-    pub child_count: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct McpToolCallAction {
     pub server: String,
     pub tool: String,
@@ -131,7 +124,6 @@ impl Action {
             | Self::SubagentSpawn(_)
             | Self::SubagentWrite(_)
             | Self::DynamicWorkflowScript(_)
-            | Self::DynamicWorkflowFanout(_)
             | Self::McpToolCall(_) => ExecutionLocation::Host,
         }
     }
@@ -146,7 +138,6 @@ impl Action {
             Self::SubagentSpawn(_) => "subagent-spawn",
             Self::SubagentWrite(_) => "subagent-write",
             Self::DynamicWorkflowScript(_) => "dynamic-workflow-script",
-            Self::DynamicWorkflowFanout(_) => "dynamic-workflow-fanout",
             Self::McpToolCall(_) => "mcp-tool-call",
         }
     }
@@ -161,7 +152,6 @@ impl Action {
             Self::SubagentSpawn(spawn) => format!("{} {}", spawn.agent, spawn.model),
             Self::SubagentWrite(write) => write.agent.clone(),
             Self::DynamicWorkflowScript(script) => format!("{} {}", script.name, script.digest),
-            Self::DynamicWorkflowFanout(fanout) => fanout.name.clone(),
             Self::McpToolCall(call) => format!("{}.{}", call.server, call.tool),
         }
     }

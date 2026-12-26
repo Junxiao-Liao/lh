@@ -3,8 +3,8 @@ use std::fmt;
 use rust_i18n::t;
 
 use super::strings::{
-    DISCOVERY_READ, FANOUT_DENIED, INTERRUPTED, INVALID_ORIGIN, INVALID_STATE, RUN_NOT_FOUND,
-    SCRIPT_FAILED, SPAWN_FAILED, TRUST_FAILED,
+    DISCOVERY_READ, INTERRUPTED, INVALID_ORIGIN, INVALID_STATE, RUN_NOT_FOUND, SCRIPT_FAILED,
+    TRUST_FAILED,
 };
 use crate::store::DatabaseError;
 
@@ -14,8 +14,6 @@ pub enum DynamicWorkflowsError {
     InvalidState { value: String },
     InvalidOrigin { value: String },
     Script { detail: String },
-    Spawn { detail: String },
-    FanoutDenied { reason: String },
     Interrupted,
     Trust { detail: String },
     Discovery { name: String, detail: String },
@@ -35,10 +33,6 @@ impl fmt::Display for DynamicWorkflowsError {
             Self::InvalidState { value } => t!(INVALID_STATE, value = value.as_str()).to_string(),
             Self::InvalidOrigin { value } => t!(INVALID_ORIGIN, value = value.as_str()).to_string(),
             Self::Script { detail } => t!(SCRIPT_FAILED, detail = detail.as_str()).to_string(),
-            Self::Spawn { detail } => t!(SPAWN_FAILED, detail = detail.as_str()).to_string(),
-            Self::FanoutDenied { reason } => {
-                t!(FANOUT_DENIED, reason = reason.as_str()).to_string()
-            }
             Self::Interrupted => t!(INTERRUPTED).to_string(),
             Self::Trust { detail } => t!(TRUST_FAILED, detail = detail.as_str()).to_string(),
             Self::Discovery { name, detail } => t!(

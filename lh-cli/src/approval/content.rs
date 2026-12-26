@@ -14,7 +14,7 @@ use super::{
         ALWAYS_WRITING_SUBAGENT, CALL_TOOL, CHANGE_PATH, CONNECT, CREATE_PATH, DELETE_PATH,
         DIRECTORY, EMPTY_FILE, FORGET, IN_SANDBOX, OUTSIDE_SANDBOX, READ_PATH, REMEMBER,
         RUN_COMMAND, RUN_WORKFLOW, SAME_CONTENT, SAVED_COMMAND_TEXT, START_SUBAGENT,
-        START_WRITING_SUBAGENT, THIS_PROJECT, UPDATE_MEMORY, WORKFLOW_AGENTS, WORKFLOW_ARGUMENTS,
+        START_WRITING_SUBAGENT, THIS_PROJECT, UPDATE_MEMORY, WORKFLOW_ARGUMENTS,
     },
 };
 
@@ -90,14 +90,6 @@ pub fn describe_action(action: &Action, workspace_root: &Path) -> ActionContent 
                 t!(WORKFLOW_ARGUMENTS, arguments = script.arguments.as_str()),
                 script.script
             )),
-        ),
-        Action::DynamicWorkflowFanout(fanout) => (
-            t!(
-                WORKFLOW_AGENTS,
-                name = fanout.name.as_str(),
-                count = fanout.child_count.saturating_sub(1)
-            ),
-            ActionDetails::None,
         ),
         Action::McpToolCall(call) => (
             t!(

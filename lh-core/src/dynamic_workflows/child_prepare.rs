@@ -6,22 +6,23 @@ use serde_json::Value as Json;
 use crate::{
     agents::{
         BUILTIN_BACKEND, ChildCancelScope, ChildSpawnRequest, SpawnApprovalRequest, SpawnApprover,
-        configured_effort_override, keys::SubagentsDefaultModelKey, resolve_with_default,
+        SpawnFailure, configured_effort_override, keys::SubagentsDefaultModelKey,
+        resolve_with_default,
     },
     entry_tree::EntryOrdinal,
     entry_tree::title_of_prompt,
     provider::{ModelReference, ThinkingValue, keys::ModelKey},
     store::{SessionId, TimestampMs},
-    tools::{Action, Decision, DynamicWorkflowFanoutAction},
 };
 
 use super::{
-    error::DynamicWorkflowsError,
     keys::{DynamicWorkflowsDefaultEffortKey, DynamicWorkflowsDefaultModelKey},
-    primitives::{FANOUT_ASK_THRESHOLD, RunState},
+    primitives::RunState,
     replay::{self, ReplayDecision},
     schema,
-    strings::BACKEND_REMOVED,
+    strings::{
+        BACKEND_REMOVED, CHILD_AGENT_NONEMPTY, CHILD_MODEL_REFERENCE, CHILD_PROMPT_REQUIRED,
+    },
 };
 
 pub(super) struct SpawnPrepared {
@@ -38,6 +39,11 @@ pub(super) enum Prepared {
     Spawn(Box<SpawnPrepared>),
 }
 
+pub(super) enum NotStarted {
+    Refused(String),
+    Interrupted,
+}
+
 struct ParsedChildOptions<'a> {
     requested_agent: Option<&'a str>,
     prompt: &'a str,
@@ -50,11 +56,10 @@ struct ParsedChildOptions<'a> {
 fn parse_child_options<'a>(
     state: &RunState,
     options: &'a Json,
-) -> Result<ParsedChildOptions<'a>, DynamicWorkflowsError> {
+) -> Result<ParsedChildOptions<'a>, NotStarted> {
+    let refused = |key: &str| NotStarted::Refused(t!(key).to_string());
     if options.get("backend").is_some_and(|value| !value.is_null()) {
-        return Err(DynamicWorkflowsError::Script {
-            detail: t!(BACKEND_REMOVED).to_string(),
-        });
+        return Err(refused(BACKEND_REMOVED));
     }
     let requested_agent = options
         .get("agent")
@@ -63,30 +68,27 @@ fn parse_child_options<'a>(
             value
                 .as_str()
                 .filter(|agent| !agent.is_empty())
-                .ok_or_else(|| DynamicWorkflowsError::Script {
-                    detail: t!(super::strings::CHILD_AGENT_NONEMPTY).to_string(),
-                })
+                .ok_or_else(|| refused(CHILD_AGENT_NONEMPTY))
         })
         .transpose()?;
     let prompt = options["prompt"]
         .as_str()
         .filter(|prompt| !prompt.is_empty())
-        .ok_or_else(|| DynamicWorkflowsError::Script {
-            detail: t!(super::strings::CHILD_PROMPT_REQUIRED).to_string(),
-        })?;
+        .ok_or_else(|| refused(CHILD_PROMPT_REQUIRED))?;
     let label = options["label"]
         .as_str()
         .filter(|label| !label.is_empty())
         .map_or_else(|| title_of_prompt(prompt), str::to_owned);
-    let requested_model =
-        match options.get("model").filter(|value| !value.is_null()) {
-            Some(value) => Some(value.as_str().and_then(ModelReference::parse).ok_or_else(
-                || DynamicWorkflowsError::Script {
-                    detail: t!(super::strings::CHILD_MODEL_REFERENCE).to_string(),
-                },
-            )?),
-            None => None,
-        };
+    let requested_model = options
+        .get("model")
+        .filter(|value| !value.is_null())
+        .map(|value| {
+            value
+                .as_str()
+                .and_then(ModelReference::parse)
+                .ok_or_else(|| refused(CHILD_MODEL_REFERENCE))
+        })
+        .transpose()?;
     let schema = options
         .get("schema")
         .filter(|value| value.is_object())
@@ -111,7 +113,7 @@ pub(super) async fn prepare_child(
     options: &Json,
     call_entry: EntryOrdinal,
     now: TimestampMs,
-) -> Result<Prepared, DynamicWorkflowsError> {
+) -> Result<Prepared, NotStarted> {
     let ParsedChildOptions {
         requested_agent,
         prompt,
@@ -122,7 +124,7 @@ pub(super) async fn prepare_child(
     } = parse_child_options(state, options)?;
     let configuration = state.configuration.get();
     let agent = crate::agents::resolve_agent(requested_agent, Some("explore"))
-        .map_err(|detail| DynamicWorkflowsError::Script { detail })?;
+        .map_err(NotStarted::Refused)?;
     let default_model = DynamicWorkflowsDefaultModelKey::resolve(&configuration)
         .or_else(|| SubagentsDefaultModelKey::resolve(&configuration))
         .or_else(|| ModelKey::resolve(&configuration));
@@ -143,8 +145,9 @@ pub(super) async fn prepare_child(
             resolved,
         )
         .await
-        .map_err(|failure| DynamicWorkflowsError::Spawn {
-            detail: failure.to_string(),
+        .map_err(|failure| match failure {
+            SpawnFailure::Interrupted => NotStarted::Interrupted,
+            refusal => NotStarted::Refused(refusal.to_string()),
         })?;
     let effort = DynamicWorkflowsDefaultEffortKey::resolve(&configuration)
         .or_else(|| configured_effort_override(&configuration, agent.name))
@@ -158,10 +161,7 @@ pub(super) async fn prepare_child(
         &digest_model,
         schema.as_ref(),
     );
-    if let Some(replayed) =
-        try_replay_or_authorize_fanout(state, approver, &digest, schema.as_ref(), call_entry, now)
-            .await?
-    {
+    if let Some(replayed) = replay_child(state, &digest, schema.as_ref()) {
         return Ok(replayed);
     }
     let (start_order, child_id) = reserve_child_slot(state)?;
@@ -190,59 +190,30 @@ pub(super) async fn prepare_child(
     })))
 }
 
-async fn try_replay_or_authorize_fanout(
-    state: &Arc<RunState>,
-    approver: &SpawnApprover<'_>,
-    digest: &str,
-    schema: Option<&Json>,
-    call_entry: EntryOrdinal,
-    now: TimestampMs,
-) -> Result<Option<Prepared>, DynamicWorkflowsError> {
-    let fanout = {
-        let mut inner = state.lock();
-        if inner.replay_valid {
-            match replay::decide(&inner.replay, inner.start_order, digest) {
-                ReplayDecision::Stored { report } => {
-                    let value = schema.and_then(|_| schema::parse_object(&report).ok());
-                    inner.start_order += 1;
-                    return Ok(Some(Prepared::Replayed { report, value }));
-                }
-                ReplayDecision::Rerun => inner.replay_valid = false,
-            }
+fn replay_child(state: &RunState, digest: &str, schema: Option<&Json>) -> Option<Prepared> {
+    let mut inner = state.lock();
+    if !inner.replay_valid {
+        return None;
+    }
+    match replay::decide(&inner.replay, inner.start_order, digest) {
+        ReplayDecision::Stored { report } => {
+            let value = schema.and_then(|_| schema::parse_object(&report).ok());
+            inner.start_order += 1;
+            Some(Prepared::Replayed { report, value })
         }
-        (inner.spawned >= FANOUT_ASK_THRESHOLD && !inner.fanout_approved).then(|| inner.spawned + 1)
-    };
-    if let Some(child_count) = fanout {
-        let action = Action::DynamicWorkflowFanout(DynamicWorkflowFanoutAction {
-            name: state.run_name.clone(),
-            child_count,
-        });
-        let decision = tokio::select! {
-            biased;
-            _ = state.cancel.cancelled() => return Err(DynamicWorkflowsError::Interrupted),
-            decision = approver.approver.authorize(&action, call_entry, now, &state.cancel) => decision,
-        };
-        match decision {
-            Decision::Allowed { .. } => state.lock().fanout_approved = true,
-            Decision::Denied { reason } => {
-                return Err(DynamicWorkflowsError::FanoutDenied { reason });
-            }
+        ReplayDecision::Rerun => {
+            inner.replay_valid = false;
+            None
         }
     }
-    Ok(None)
 }
 
-fn reserve_child_slot(state: &Arc<RunState>) -> Result<(i64, SessionId), DynamicWorkflowsError> {
+fn reserve_child_slot(state: &RunState) -> Result<(i64, SessionId), NotStarted> {
+    let child_id = SessionId::new(format!("c-{}", uuid::Uuid::new_v4().simple()))
+        .map_err(|error| NotStarted::Refused(error.to_string()))?;
     let mut inner = state.lock();
     let start_order = inner.start_order;
     inner.start_order += 1;
-    inner.spawned += 1;
-    let child_id =
-        SessionId::new(format!("c-{}", uuid::Uuid::new_v4().simple())).map_err(|error| {
-            DynamicWorkflowsError::Script {
-                detail: error.to_string(),
-            }
-        })?;
     inner.children.push(child_id.clone());
     Ok((start_order, child_id))
 }

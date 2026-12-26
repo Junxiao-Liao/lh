@@ -13,7 +13,6 @@ pub(super) const START_SUBAGENT: &str = "approval.start_subagent";
 pub(super) const START_WRITING_SUBAGENT: &str = "approval.start_writing_subagent";
 pub(super) const RUN_WORKFLOW: &str = "approval.run_workflow";
 pub(super) const WORKFLOW_ARGUMENTS: &str = "approval.workflow_arguments";
-pub(super) const WORKFLOW_AGENTS: &str = "approval.workflow_agents";
 pub(super) const CALL_TOOL: &str = "approval.call_tool";
 pub(super) const TRUST: &str = "approval.trust";
 pub(super) const TRUST_NOTICE: &str = "approval.trust_notice";
