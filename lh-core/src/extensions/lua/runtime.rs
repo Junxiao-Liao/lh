@@ -3,7 +3,7 @@ use std::sync::{Arc, atomic::AtomicBool};
 use mlua::{Function, Lua, Value};
 use rust_i18n::t;
 use serde_json::Value as Json;
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -123,17 +123,17 @@ impl LoadedState {
     }
 }
 
-struct DispatchRequest<'a> {
-    event: &'a str,
+struct DispatchRequest {
+    event: String,
     payload: Json,
-    effects: &'a mut dyn EffectHandler,
-    receiver: &'a mut mpsc::UnboundedReceiver<EffectRequest>,
-    cancel: &'a CancellationToken,
+    effects: mpsc::UnboundedSender<EffectRequest>,
+    cancel: CancellationToken,
+    reply: oneshot::Sender<Result<Json, RuntimeError>>,
 }
 
 pub struct ExtensionRuntime {
     source: Arc<ExtensionSource>,
-    state: Mutex<Option<LoadedState>>,
+    requests: mpsc::UnboundedSender<DispatchRequest>,
 }
 
 impl ExtensionRuntime {
@@ -154,20 +154,17 @@ impl ExtensionRuntime {
         };
         let budget = InstructionBudget::new(EXTENSION_INSTRUCTION_BUDGET, interrupt);
         let (state, registrations) = LoadedState::load(&source, &budget).await?;
-        Ok((
-            Self {
-                source: Arc::new(source),
-                state: Mutex::new(Some(state)),
-            },
-            registrations,
-        ))
+        Ok((Self::start(Arc::new(source), Some(state)), registrations))
     }
 
     pub(crate) fn with_own_state(&self) -> Self {
-        Self {
-            source: Arc::clone(&self.source),
-            state: Mutex::new(None),
-        }
+        Self::start(Arc::clone(&self.source), None)
+    }
+
+    fn start(source: Arc<ExtensionSource>, state: Option<LoadedState>) -> Self {
+        let (requests, received) = mpsc::unbounded_channel();
+        tokio::spawn(answer_dispatches(Arc::clone(&source), state, received));
+        Self { source, requests }
     }
 
     pub async fn dispatch(
@@ -180,57 +177,94 @@ impl ExtensionRuntime {
         if cancel.is_cancelled() {
             return Err(RuntimeError::Cancelled);
         }
-        let mut guard = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return Err(RuntimeError::Cancelled),
-            guard = self.state.lock() => guard,
-        };
-        let budget =
-            InstructionBudget::for_async_call(EXTENSION_INSTRUCTION_BUDGET, cancel.clone());
-        let state = match guard.take() {
-            Some(state) => {
-                budget
-                    .install(&state.lua)
-                    .map_err(|error| classify_setup(&budget, &error))?;
-                guard.insert(state)
-            }
-            None => guard.insert(LoadedState::load(&self.source, &budget).await?.0),
-        };
-        let (sender, mut receiver) = mpsc::unbounded_channel::<EffectRequest>();
-        state.set_effect_sender(Some(sender));
-        let result = Self::dispatch_inner(
-            state,
-            &budget,
-            DispatchRequest {
-                event,
+        let (effect_sender, mut requested_effects) = mpsc::unbounded_channel();
+        let (reply, mut answer) = oneshot::channel();
+        self.requests
+            .send(DispatchRequest {
+                event: event.to_owned(),
                 payload,
-                effects,
-                receiver: &mut receiver,
-                cancel,
-            },
-        )
-        .await;
-        state.set_effect_sender(None);
-        if matches!(result, Err(RuntimeError::Memory | RuntimeError::Crashed)) {
-            *guard = None;
+                effects: effect_sender,
+                cancel: cancel.clone(),
+                reply,
+            })
+            .map_err(|_| RuntimeError::Crashed)?;
+        loop {
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(RuntimeError::Cancelled),
+                answer = &mut answer => return answer.unwrap_or(Err(RuntimeError::Crashed)),
+                Some(request) = requested_effects.recv() => {
+                    let response = effects.handle(&request.primitive, &request.arguments).await;
+                    let _ = request.response.send(response);
+                }
+            }
         }
-        result
     }
+}
 
-    async fn dispatch_inner(
-        state: &LoadedState,
-        budget: &InstructionBudget,
-        request: DispatchRequest<'_>,
-    ) -> Result<Json, RuntimeError> {
+async fn answer_dispatches(
+    source: Arc<ExtensionSource>,
+    mut state: Option<LoadedState>,
+    mut received: mpsc::UnboundedReceiver<DispatchRequest>,
+) {
+    while let Some(request) = received.recv().await {
         let DispatchRequest {
             event,
             payload,
             effects,
-            receiver,
             cancel,
+            mut reply,
         } = request;
+        tokio::select! {
+            biased;
+            () = reply.closed() => {}
+            answer = run_dispatch(&source, &mut state, &event, payload, effects, &cancel) => {
+                drop(reply.send(answer));
+            }
+        }
+    }
+}
+
+async fn run_dispatch(
+    source: &ExtensionSource,
+    kept_state: &mut Option<LoadedState>,
+    event: &str,
+    payload: Json,
+    effects: mpsc::UnboundedSender<EffectRequest>,
+    cancel: &CancellationToken,
+) -> Result<Json, RuntimeError> {
+    let budget = InstructionBudget::for_async_call(EXTENSION_INSTRUCTION_BUDGET, cancel.clone());
+    let state = match kept_state.take() {
+        Some(state) => {
+            budget
+                .install(&state.lua)
+                .map_err(|error| classify_setup(&budget, &error))?;
+            kept_state.insert(state)
+        }
+        None => kept_state.insert(LoadedState::load(source, &budget).await?.0),
+    };
+    state.set_effect_sender(Some(effects));
+    let result = tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(RuntimeError::Cancelled),
+        result = state.call_handler(&budget, event, payload) => result,
+    };
+    state.set_effect_sender(None);
+    if matches!(result, Err(RuntimeError::Memory | RuntimeError::Crashed)) {
+        *kept_state = None;
+    }
+    result
+}
+
+impl LoadedState {
+    async fn call_handler(
+        &self,
+        budget: &InstructionBudget,
+        event: &str,
+        payload: Json,
+    ) -> Result<Json, RuntimeError> {
         let (key, argument) = {
-            let handlers = state
+            let handlers = self
                 .handlers
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -280,33 +314,17 @@ impl ExtensionRuntime {
                 t!(crate::extensions::strings::NO_HANDLER, event = event).to_string(),
             )
         })?;
-        let function: Function = state
+        let function: Function = self
             .lua
             .registry_value(&key)
             .map_err(|error| classify(budget, error))?;
-        let argument = to_lua(&state.lua, &argument)
+        let argument = to_lua(&self.lua, &argument)
             .map_err(|error| RuntimeError::Handler(error.to_string()))?;
-        let mut call = Box::pin(function.call_async::<Value>(argument));
-        loop {
-            tokio::select! {
-                biased;
-                _ = cancel.cancelled() => return Err(RuntimeError::Cancelled),
-                result = &mut call => {
-                    return match result {
-                        Ok(value) => from_lua(value)
-                            .map_err(|error| RuntimeError::Handler(error.to_string())),
-                        Err(error) => Err(classify(budget, error)),
-                    };
-                }
-                request = receiver.recv() => match request {
-                    Some(request) => {
-                        let response = effects.handle(&request.primitive, &request.arguments).await;
-                        let _ = request.response.send(response);
-                    }
-                    None => return Err(RuntimeError::Crashed),
-                },
-            }
-        }
+        let value = function
+            .call_async::<Value>(argument)
+            .await
+            .map_err(|error| classify(budget, error))?;
+        from_lua(value).map_err(|error| RuntimeError::Handler(error.to_string()))
     }
 }
 
