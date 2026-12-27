@@ -200,6 +200,7 @@ fn a_running_subagent_is_shown_as_running_and_not_as_interrupted() {
     wait_for(&mut pty, "Quick Start");
     pty.write("delegate\r").unwrap();
     server.wait_for_requests(3, Duration::from_secs(8));
+    wait_for(&mut pty, "Tasks · 1 running");
     pty.write("\x1b[B").unwrap();
     wait_for(&mut pty, "enter open");
     pty.write("\r").unwrap();

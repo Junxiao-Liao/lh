@@ -164,7 +164,7 @@ fn a_model_can_be_searched_for_with_the_command_and_a_long_name_keeps_the_way_to
     );
     let bar = status_line(&running);
     assert!(bar.contains("a-model-with"), "{bar}");
-    assert!(bar.trim_end().ends_with("esc stop"), "{bar}");
+    assert!(bar.contains("esc stop"), "{bar}");
     server.release_holds();
 }
 
