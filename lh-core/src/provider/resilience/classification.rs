@@ -16,6 +16,7 @@ use crate::provider::{
 };
 
 const STATUS_OF_UNNAMED_FAILURE: u16 = 500;
+const STATUS_OF_TOO_LARGE_REQUEST: u16 = 413;
 
 pub(crate) fn classify_status(provider: &str, status: u16, body: &str) -> ProviderError {
     let meta = ResponseMeta {
@@ -30,7 +31,8 @@ pub(crate) fn classify_response(provider: &str, meta: &ResponseMeta, body: &str)
     let said = error_text(body);
     let value = error_object(serde_json::from_str(body).unwrap_or_default());
     let names = error_names(&value);
-    let named = status_of_names(&names).filter(|named| !is_general(*named));
+    let named = status_of_names(&names)
+        .filter(|named| status != STATUS_OF_TOO_LARGE_REQUEST && !is_general(*named));
     let kind = kind_of(named.unwrap_or(status), &names, &said);
     let detail = match said.trim() {
         "" => format!("HTTP {status}"),
@@ -112,8 +114,10 @@ fn error_object(value: Value) -> Value {
 }
 
 fn kind_of(status: u16, names: &[String], said: &str) -> ProviderErrorKind {
-    let may_be_overflow = matches!(status, 400 | 413 | 422 | 500..);
-    if status == 413 || (may_be_overflow && names_context_overflow(names, said)) {
+    let may_be_overflow = matches!(status, 400 | STATUS_OF_TOO_LARGE_REQUEST | 422 | 500..);
+    if status == STATUS_OF_TOO_LARGE_REQUEST
+        || (may_be_overflow && names_context_overflow(names, said))
+    {
         return ProviderErrorKind::ContextLengthExceeded;
     }
     if status == 400 && rejects_replayed_reasoning(said) {

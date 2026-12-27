@@ -275,3 +275,33 @@ fn the_time_named_by_the_provider_is_waited_for() {
         assert!((shortest..=longest).contains(&delay), "{tag}: {delay}");
     }
 }
+
+#[test]
+fn only_a_reached_limit_waits_for_the_reset_of_the_limits() {
+    let run = ask(
+        "kinds-outage-with-reset",
+        "chat-completions",
+        refusal(502, "REFUSED_HERE")
+            .with_header("x-ratelimit-reset", "7200")
+            .with_header("x-ratelimit-remaining-requests", "0")
+            .with_header("x-ratelimit-reset-requests", "2h"),
+    );
+    assert_eq!(run.answer(), Some("BACK_AGAIN"), "{:?}", run.events);
+    assert!((375..=625).contains(&run.first_delay_ms()));
+}
+
+#[test]
+fn a_too_large_request_is_no_rate_limit_whatever_its_name_says() {
+    let run = ask(
+        "kinds-too-large",
+        "chat-completions",
+        WebReply::json(
+            413,
+            &json!({ "error": {
+                "code": "rate_limit_exceeded",
+                "message": "Request too large for the tokens per minute of this model"
+            } }),
+        ),
+    );
+    assert!(run.pauses().is_empty(), "{:?}", run.events);
+}

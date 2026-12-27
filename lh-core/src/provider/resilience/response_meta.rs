@@ -6,6 +6,7 @@ use serde_json::Value;
 
 const FIRST_UNIX_MILLISECOND_VALUE: f64 = 1e12;
 const FIRST_UNIX_SECOND_VALUE: f64 = 1e9;
+const STATUSES_OF_A_REACHED_LIMIT: [u16; 2] = [429, 529];
 const REQUEST_ID_HEADERS: [&str; 3] = ["x-request-id", "request-id", "cf-ray"];
 const LIMITS: [(&str, &str); 6] = [
     (
@@ -43,7 +44,12 @@ impl ResponseMeta {
         let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
         Self {
             status,
-            retry_after: wait_named_by(&header, now),
+            retry_after: wait_asked_for(&header, now).or_else(|| {
+                STATUSES_OF_A_REACHED_LIMIT
+                    .contains(&status)
+                    .then(|| wait_until_limits_reset(&header, now))
+                    .flatten()
+            }),
             request_id: REQUEST_ID_HEADERS
                 .into_iter()
                 .find_map(header)
@@ -52,22 +58,26 @@ impl ResponseMeta {
     }
 }
 
-fn wait_named_by<'a>(
+fn wait_asked_for<'a>(
+    header: &impl Fn(&str) -> Option<&'a str>,
+    now: DateTime<Utc>,
+) -> Option<Duration> {
+    header("retry-after-ms")
+        .and_then(|value| value.trim().parse::<f64>().ok())
+        .and_then(|milliseconds| seconds(milliseconds / 1000.0))
+        .or_else(|| header("retry-after").and_then(|value| time_until(value, now)))
+}
+
+fn wait_until_limits_reset<'a>(
     header: &impl Fn(&str) -> Option<&'a str>,
     now: DateTime<Utc>,
 ) -> Option<Duration> {
     let reset = |name: &str| header(name).and_then(|value| time_until(value, now));
-    header("retry-after-ms")
-        .and_then(|value| value.trim().parse::<f64>().ok())
-        .and_then(|milliseconds| seconds(milliseconds / 1000.0))
-        .or_else(|| reset("retry-after"))
-        .or_else(|| {
-            LIMITS
-                .into_iter()
-                .filter(|(remaining, _)| header(remaining).is_some_and(is_used_up))
-                .filter_map(|(_, name)| reset(name))
-                .max()
-        })
+    LIMITS
+        .into_iter()
+        .filter(|(remaining, _)| header(remaining).is_some_and(is_used_up))
+        .filter_map(|(_, name)| reset(name))
+        .max()
         .or_else(|| reset("x-ratelimit-reset"))
 }
 
