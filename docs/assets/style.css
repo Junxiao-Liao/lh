@@ -258,6 +258,10 @@ code {
   overflow-wrap: anywhere;
 }
 
+td code {
+  overflow-wrap: break-word;
+}
+
 pre {
   margin: 0 0 1.4rem;
   padding: 1rem 1.15rem;
