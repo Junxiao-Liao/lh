@@ -329,6 +329,20 @@ impl WorkspaceRuntime {
         interrupt: Arc<AtomicBool>,
         now: TimestampMs,
     ) -> Result<(), ConfigurationError> {
+        *self = self
+            .with_reloaded_extensions(explicit_extensions, frontend_keys, trust, interrupt, now)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn with_reloaded_extensions(
+        &self,
+        explicit_extensions: &[PathBuf],
+        frontend_keys: Vec<KeyEntry>,
+        trust: &dyn extensions::TrustDecider,
+        interrupt: Arc<AtomicBool>,
+        now: TimestampMs,
+    ) -> Result<Self, ConfigurationError> {
         self.close_extensions().await;
         let mut extensions = load_extensions(LoadExtensionsRequest {
             workspace_root: &self.workspace_root,
@@ -361,12 +375,30 @@ impl WorkspaceRuntime {
             self.shared_configuration.clone(),
             self.protocol_store.clone(),
         );
-        self.extensions = Arc::new(extensions);
-        self.providers = providers;
-        self.provider_errors = provider_errors;
-        self.catalog_fetcher = catalog_fetcher;
-        self.configuration = configuration;
-        self.provider_factory = provider_factory;
-        Ok(())
+        Ok(Self {
+            workspace_root: self.workspace_root.clone(),
+            home: self.home.clone(),
+            project: self.project.clone(),
+            user: self.user.clone(),
+            auth: self.auth.clone(),
+            http: self.http.clone(),
+            credentials: self.credentials.clone(),
+            catalog_store: self.catalog_store.clone(),
+            protocol_store: self.protocol_store.clone(),
+            project_grants: self.project_grants.clone(),
+            trust_store: self.trust_store.clone(),
+            extension_state: self.extension_state.clone(),
+            mcp_servers: self.mcp_servers.clone(),
+            mcp_manager: Arc::clone(&self.mcp_manager),
+            extensions: Arc::new(extensions),
+            providers,
+            provider_errors,
+            catalog_fetcher,
+            openai_login: self.openai_login.clone(),
+            login_registry: self.login_registry.clone(),
+            configuration,
+            shared_configuration: self.shared_configuration.clone(),
+            provider_factory,
+        })
     }
 }

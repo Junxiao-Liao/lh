@@ -1,7 +1,4 @@
-use std::{
-    path::PathBuf,
-    sync::{Arc, atomic::AtomicBool},
-};
+use std::{path::PathBuf, sync::Arc};
 
 use agent_client_protocol::{Error, Result};
 use lh_core::api::{
@@ -47,7 +44,7 @@ impl AcpSession {
         let current_model = self.runner.model();
         let thinking = self.runner.thinking();
         let (providers, catalog, credentials) = {
-            let runtime = self.workspace.runtime.read().await;
+            let runtime = self.workspace.runtime().await;
             (
                 runtime.providers().clone(),
                 runtime.catalog_store().clone(),
@@ -69,7 +66,7 @@ impl AcpSession {
 
     pub(crate) async fn refresh_stale_catalogs(&self) -> bool {
         let (fetcher, providers, catalog, credentials) = {
-            let runtime = self.workspace.runtime.read().await;
+            let runtime = self.workspace.runtime().await;
             (
                 runtime.catalog_fetcher().clone(),
                 runtime.providers().clone(),
@@ -83,7 +80,7 @@ impl AcpSession {
 
     pub(crate) async fn refresh_empty_catalogs(&self) -> bool {
         let (fetcher, providers, catalog, credentials) = {
-            let runtime = self.workspace.runtime.read().await;
+            let runtime = self.workspace.runtime().await;
             (
                 runtime.catalog_fetcher().clone(),
                 runtime.providers().clone(),
@@ -119,7 +116,7 @@ impl AcpSession {
                 .data(rust_i18n::t!(strings::ERROR_INVALID_MODEL, model = model_id).to_string()));
         };
         let (declaration, factory, credentials) = {
-            let runtime = self.workspace.runtime.read().await;
+            let runtime = self.workspace.runtime().await;
             let (declaration, _) = runtime
                 .providers()
                 .resolve_model(&reference)
@@ -151,7 +148,7 @@ impl AcpSession {
     pub(crate) async fn set_thought_level_id(&self, level_id: &str) -> Result<()> {
         let current_model = self.runner.model();
         let (providers, catalog) = {
-            let runtime = self.workspace.runtime.read().await;
+            let runtime = self.workspace.runtime().await;
             (runtime.providers().clone(), runtime.catalog_store().clone())
         };
         let levels = providers.thinking_levels(&catalog, &current_model).await;
@@ -175,17 +172,7 @@ impl AcpSession {
     }
 
     pub(crate) async fn reload_workspace(&self) -> Result<String> {
-        let mut runtime = self.workspace.runtime.write().await;
-        runtime
-            .reload_extensions(
-                &[],
-                crate::startup::frontend_config_keys(),
-                &FailClosedTrust,
-                Arc::new(AtomicBool::new(false)),
-                now_ms(),
-            )
-            .await
-            .map_err(|error| Error::internal_error().data(error.to_string()))?;
+        let runtime = self.workspace.reload().await?;
         let ext_count = runtime.extensions().extensions.len();
         let provider_count = runtime.providers().declarations().count();
         let error_count = runtime.extensions().errors.len() + runtime.provider_errors().len();
@@ -208,7 +195,7 @@ impl AcpSession {
     }
 
     pub(crate) async fn config_summary(&self) -> String {
-        let runtime = self.workspace.runtime.read().await;
+        let runtime = self.workspace.runtime().await;
         let config = runtime.shared_configuration().get();
         let model = self.runner.model();
         let model_display = if model.is_empty() {

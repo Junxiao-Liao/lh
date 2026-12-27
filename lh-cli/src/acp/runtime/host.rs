@@ -3,32 +3,29 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex as StdMutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64},
     },
 };
 
 use agent_client_protocol::{Error, Result};
 use lh_core::api::{
-    extensions::FailClosedTrust,
     session::{EventSink, SessionListing, TurnLoopError},
     storage::SessionId,
 };
 use lh_core::bootstrap;
-use tokio::sync::{Mutex, Notify, RwLock, mpsc};
+use tokio::sync::{Mutex, Notify, mpsc};
 
-use crate::{
-    engine::now_ms, ext::ensure_auto_installed, paths,
-    startup::ignored_settings::ignored_settings_notice, storage_cleanup::spawn_storage_cleanup,
-};
+use crate::{engine::now_ms, paths};
 
 use super::{
     config::build_session_control_parts,
     session::{AcpSession, TurnQueueState},
     session_not_found_error,
     session_settings::{SessionSettings, SettingChanges},
+    workspace::WorkspaceContext,
 };
 use crate::acp::{
-    domain::{DomainUpdate, NoticeSeverityIr},
+    domain::DomainUpdate,
     elicitation::{AcpAsker, OwnedQuestionRequest},
     permissions::{AcpAnswerer, OwnedPermissionRequest},
     projection::DomainEventSink,
@@ -43,33 +40,6 @@ struct HostState {
     workspaces: HashMap<PathBuf, Arc<WorkspaceContext>>,
     sessions: HashMap<String, Arc<AcpSession>>,
     settings: HashMap<(PathBuf, String), SessionSettings>,
-}
-
-pub(crate) struct WorkspaceContext {
-    pub root: PathBuf,
-    pub home: PathBuf,
-    pub runtime: RwLock<bootstrap::WorkspaceRuntime>,
-    session_opened: AtomicBool,
-}
-
-impl WorkspaceContext {
-    fn after_first_session(
-        &self,
-        runtime: &bootstrap::WorkspaceRuntime,
-        updates: &mpsc::UnboundedSender<DomainUpdate>,
-    ) {
-        if self.session_opened.swap(true, Ordering::Relaxed) {
-            return;
-        }
-        let configuration = runtime.configuration().configuration();
-        spawn_storage_cleanup(&self.root, &self.home, configuration);
-        if let Some(message) = ignored_settings_notice(configuration) {
-            let _ = updates.send(DomainUpdate::Notice {
-                severity: NoticeSeverityIr::Warning,
-                message,
-            });
-        }
-    }
 }
 
 pub(crate) struct OpenedSession {
@@ -118,7 +88,7 @@ impl AcpHost {
                 return Ok(Arc::clone(existing));
             }
         }
-        let built = Arc::new(open_workspace_context(root.clone()).await?);
+        let built = Arc::new(WorkspaceContext::open(root.clone()).await?);
         let mut guard = self.state.lock().await;
         Ok(Arc::clone(guard.workspaces.entry(root).or_insert(built)))
     }
@@ -259,7 +229,7 @@ impl AcpHost {
         let event_sink: Arc<dyn EventSink> = Arc::new(DomainEventSink::new(updates_tx.clone()));
 
         let (runner, reviewer, reviewer_follows_main) = {
-            let runtime = request.workspace.runtime.read().await;
+            let runtime = request.workspace.runtime().await;
             let mut parts = build_session_control_parts(
                 &runtime,
                 Some(request.cwd.clone()),
@@ -378,7 +348,7 @@ impl AcpHost {
             shutdown.await;
         }
         for workspace in workspaces {
-            workspace.runtime.read().await.close_extensions().await;
+            workspace.runtime().await.close_extensions().await;
         }
     }
 }
@@ -410,27 +380,4 @@ fn map_open_runner_error(error: TurnLoopError, session_id: &str) -> Error {
         }
         other => Error::internal_error().data(other.to_string()),
     }
-}
-
-async fn open_workspace_context(root: PathBuf) -> Result<WorkspaceContext> {
-    let home = paths::home();
-    let home_for_sync = home.clone();
-    let _ = tokio::task::spawn_blocking(move || ensure_auto_installed(&home_for_sync)).await;
-    let runtime = bootstrap::WorkspaceRuntime::open(bootstrap::WorkspaceRuntimeConfig {
-        workspace_root: root.clone(),
-        home: home.clone(),
-        explicit_extensions: &[],
-        frontend_keys: crate::startup::frontend_config_keys(),
-        trust: &FailClosedTrust,
-        interrupt: Arc::new(AtomicBool::new(false)),
-        now: now_ms(),
-    })
-    .await
-    .map_err(|error| Error::internal_error().data(error.to_string()))?;
-    Ok(WorkspaceContext {
-        root,
-        home,
-        runtime: RwLock::new(runtime),
-        session_opened: AtomicBool::new(false),
-    })
 }

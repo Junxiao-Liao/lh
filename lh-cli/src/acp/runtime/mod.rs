@@ -3,6 +3,7 @@ mod host;
 mod interactions;
 mod session;
 mod session_settings;
+mod workspace;
 
 use std::{
     io::{self, Write},

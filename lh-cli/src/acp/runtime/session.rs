@@ -15,7 +15,7 @@ use lh_core::api::{
 use lh_core::bootstrap;
 use tokio::sync::Notify;
 
-use super::{host::WorkspaceContext, internal_error_with_detail};
+use super::{internal_error_with_detail, workspace::WorkspaceContext};
 use crate::{
     acp::{
         commands::{SlashDisposition, answer_during_turn, try_execute_slash},
