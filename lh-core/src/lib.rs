@@ -190,7 +190,7 @@ pub mod api {
     }
 
     pub mod tools {
-        pub use crate::session_events::ToolRole;
+        pub use crate::session_events::{ToolImage, ToolRole};
         pub use crate::tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord};
         pub use crate::tools::{
             Action, Answer, AnswerError, Answerer, ApplyEffortKey, ApplyModelKey, ApprovalError,

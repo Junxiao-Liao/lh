@@ -29,6 +29,7 @@ pub(super) const COMMAND_SESSION_DESCRIPTION: &str = "acp.command_session_descri
 pub(super) const SYSTEM_PROMPT_TEXT: &str = "cli.acp.system_prompt_text";
 pub(super) const SYSTEM_PROMPT_MODE: &str = "cli.acp.system_prompt_mode";
 pub(super) const HINT_EXPORT_ARGS: &str = "acp.hint_export_args";
+pub(super) const IMAGES_OMITTED: &str = "acp.images_omitted";
 pub(super) const HINT_GOAL_ARGS: &str = "acp.hint_goal_args";
 pub(super) const HINT_TREE_ARGS: &str = "acp.hint_tree_args";
 pub(super) const HINT_ARGUMENTS: &str = "acp.hint_arguments";

@@ -164,9 +164,7 @@ async fn replay_session_history(
         }
     };
     let runner = &session.runner;
-    let updates = project_entries(&entries, &runner.project_state(), |name| {
-        runner.tool_role(name)
-    });
+    let updates = project_entries(&entries, runner).await;
     for domain_update in updates {
         for wire in encode_v2_update(domain_update) {
             if let Err(error) = send_update(connection, &session.id, wire) {

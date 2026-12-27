@@ -20,6 +20,9 @@ mod native_delegation;
 #[path = "acp/outcomes.rs"]
 mod outcomes;
 #[cfg(unix)]
+#[path = "acp/pictures.rs"]
+mod pictures;
+#[cfg(unix)]
 #[path = "acp/process_left_behind.rs"]
 mod process_left_behind;
 #[path = "acp/request_prefix.rs"]

@@ -2,6 +2,9 @@ use agent_client_protocol::v2;
 use base64::Engine;
 use lh_core::api::session::TaskState;
 
+use lh_core::api::tools::ToolImage;
+
+use super::image_content::{ImageContent, omitted_images_note, shown_images};
 use crate::acp::{
     capabilities::SESSION_PLAN_ID,
     domain::{
@@ -62,6 +65,7 @@ pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionU
             exit_code,
             bounded_output,
             output_file,
+            images,
             raw_output,
         } => {
             let terminal = (tool_name == "bash").then(|| {
@@ -71,6 +75,7 @@ pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionU
                 call_id,
                 status,
                 bounded_output.as_deref(),
+                &images,
                 output_file.as_deref(),
                 raw_output,
             ))
@@ -111,6 +116,26 @@ pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionU
 
 fn text_block(text: impl Into<String>) -> v2::schema::ContentBlock {
     v2::schema::ContentBlock::Text(v2::schema::TextContent::new(text.into()))
+}
+
+fn image_block(image: ImageContent) -> v2::schema::ContentBlock {
+    v2::schema::ContentBlock::Image(
+        v2::schema::ImageContent::new(image.data, image.mime)
+            .uri(image.uri)
+            .meta(image.size),
+    )
+}
+
+fn tool_content(text: Option<&str>, images: &[ToolImage]) -> Vec<v2::schema::ToolCallContent> {
+    let shown = shown_images(images);
+    text.map(text_block)
+        .into_iter()
+        .chain(shown.images.into_iter().map(image_block))
+        .chain(omitted_images_note(shown.omitted).map(text_block))
+        .map(|block| {
+            v2::schema::ToolCallContent::Content(Box::new(v2::schema::Content::new(block)))
+        })
+        .collect()
 }
 
 fn encode_v2_notice(severity: NoticeSeverityIr, message: String) -> v2::schema::SessionUpdate {
@@ -158,14 +183,14 @@ fn encode_v2_tool_finished(
     call_id: String,
     status: ToolStatusIr,
     bounded_output: Option<&str>,
+    images: &[ToolImage],
     output_file: Option<&str>,
     raw_output: Option<serde_json::Value>,
 ) -> v2::schema::SessionUpdate {
     let mut tool_update = v2::schema::ToolCallUpdate::new(call_id).status(v2_tool_status(status));
-    if let Some(text) = bounded_output {
-        tool_update = tool_update.content(vec![v2::schema::ToolCallContent::Content(Box::new(
-            v2::schema::Content::new(text_block(text)),
-        ))]);
+    let content = tool_content(bounded_output, images);
+    if !content.is_empty() {
+        tool_update = tool_update.content(content);
     }
     if let Some(raw) = raw_output {
         tool_update = tool_update.raw_output(raw);

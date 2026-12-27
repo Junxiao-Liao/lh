@@ -15,10 +15,10 @@ use crate::{
     request_construction::{ContextReport, ContextUsage},
     session::{SessionMetadata, UsageTotals, usage_totals},
     session_debug_log::DebugEventKind,
-    session_events::ToolRole,
+    session_events::{ToolImage, ToolRole},
     session_plan::PlanEntry,
     store::TimestampMs,
-    tools::SessionGrants,
+    tools::{SessionGrants, ToolResult, results::tool_images},
 };
 
 use super::{
@@ -180,6 +180,16 @@ impl SessionRunner {
 
     pub fn project_state(&self) -> ProjectStatePaths {
         project_state_paths(&self.engine.workspace_root)
+    }
+
+    pub async fn tool_images(&self, result: &ToolResult) -> Vec<ToolImage> {
+        tool_images(
+            result,
+            &self.engine.output_files,
+            &self.project_state(),
+            &self.engine.workspace_root,
+        )
+        .await
     }
 
     pub async fn active_branch_entries(&self) -> Result<Vec<MessageEntry>, TurnLoopError> {

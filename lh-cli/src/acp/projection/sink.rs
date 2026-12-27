@@ -5,10 +5,9 @@ use std::sync::{
 
 use lh_core::api::{
     agents::render_subtask_report,
-    project_state::ProjectStatePaths,
     session::{
         EntryPayload, EventSink, MessageEntry, PlanEntry, PlanEntryPriority, PlanEntryStatus,
-        SessionEvent, ToolOutcome, decode_entry,
+        SessionEvent, SessionRunner, ToolOutcome, decode_entry,
     },
     tools::ToolRole,
 };
@@ -21,15 +20,15 @@ use crate::acp::domain::{
     ToolStatusIr, UsageSnapshot,
 };
 
-pub(crate) fn project_entries(
+pub(crate) async fn project_entries(
     entries: &[MessageEntry],
-    project: &ProjectStatePaths,
-    tool_role: impl Fn(&str) -> ToolRole,
+    runner: &SessionRunner,
 ) -> Vec<DomainUpdate> {
+    let project = runner.project_state();
     let mut updates = Vec::new();
     for entry in entries {
         let message_id = format!("entry-{}", entry.ordinal.0);
-        match decode_entry(entry).with_output_files_resolved_in(project) {
+        match decode_entry(entry).with_output_files_resolved_in(&project) {
             EntryPayload::UserMessage(text) => {
                 let display = crate::skills::display_text(&text).into_owned();
                 updates.push(DomainUpdate::UserMessage {
@@ -50,7 +49,7 @@ pub(crate) fn project_entries(
                 let raw_input = serde_json::from_str::<serde_json::Value>(&call.arguments).ok();
                 updates.push(DomainUpdate::ToolCall {
                     call_id: call.call_id,
-                    kind: classify_tool_kind(&call.tool_name, tool_role(&call.tool_name)),
+                    kind: classify_tool_kind(&call.tool_name, runner.tool_role(&call.tool_name)),
                     tool_name: call.tool_name,
                     status: ToolStatusIr::Pending,
                     raw_input,
@@ -58,6 +57,7 @@ pub(crate) fn project_entries(
                 });
             }
             EntryPayload::ToolResult(result) => {
+                let images = runner.tool_images(&result).await;
                 let raw_output = serde_json::to_value(result.as_ref()).ok();
                 let outcome = result.outcome();
                 let child = result.child.clone();
@@ -69,6 +69,7 @@ pub(crate) fn project_entries(
                     exit_code: outcome.exit_code(),
                     bounded_output: result.bounded_output,
                     output_file,
+                    images,
                     raw_output,
                 });
                 if let Some(child) = child {
@@ -229,6 +230,7 @@ impl EventSink for DomainEventSink {
                 outcome,
                 bounded_output,
                 output_file,
+                images,
                 ..
             } => {
                 self.send(DomainUpdate::ToolFinished {
@@ -238,6 +240,7 @@ impl EventSink for DomainEventSink {
                     exit_code: outcome.exit_code(),
                     bounded_output,
                     output_file,
+                    images,
                     raw_output: None,
                 });
             }

@@ -8,7 +8,7 @@ use crate::{
 
 use super::{
     child::ChildSummary, dynamic_workflow::DynamicWorkflowSummary, request_kind::RequestKind,
-    task::TaskState, task::TaskSummary, tool_outcome::ToolOutcome,
+    task::TaskState, task::TaskSummary, tool_image::ToolImage, tool_outcome::ToolOutcome,
     tool_role::ToolRole,
 };
 
@@ -69,6 +69,7 @@ pub enum SessionEvent {
         outcome: ToolOutcome,
         bounded_output: Option<String>,
         output_file: Option<String>,
+        images: Vec<ToolImage>,
         duration_ms: u64,
     },
     TurnBoundary {

@@ -2,7 +2,7 @@ use crate::{
     project_state::ProjectStatePaths,
     prompts::prompt_text,
     provider::ImagePart,
-    tools::results::{OutputFileId, OutputFiles, ToolResult},
+    tools::results::{OutputFileId, OutputFiles, ToolResult, stored_path},
 };
 
 const MISSING_IMAGE: &str = include_str!("../../prompts/sections/missing_image.md");
@@ -39,8 +39,7 @@ async fn read_stored_image(
     output_files: &OutputFiles,
     project: &ProjectStatePaths,
 ) -> Option<Vec<u8>> {
-    let record = output_files.output_file(output_file_id?).await.ok()??;
-    let path = project.resolve_recorded_path(&record.path);
+    let path = stored_path(output_file_id, output_files, project).await?;
     tokio::task::spawn_blocking(move || std::fs::read(&path))
         .await
         .ok()?

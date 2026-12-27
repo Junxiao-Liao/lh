@@ -1,6 +1,11 @@
 use agent_client_protocol::v1;
 
-use super::ReplayOptions;
+use super::{
+    ReplayOptions,
+    image_content::{ImageContent, omitted_images_note, shown_images},
+};
+use lh_core::api::tools::ToolImage;
+
 use crate::acp::domain::{
     DomainUpdate, NoticeSeverityIr, PlanItemIr, PlanPriorityIr, PlanStatusIr, ToolKindIr,
     ToolStatusIr, UsageSnapshot,
@@ -57,12 +62,13 @@ pub(crate) fn encode_v1_update(
             status,
             bounded_output,
             output_file,
+            images,
             raw_output,
             ..
         } => vec![encode_v1_tool_finished(
             call_id,
             status,
-            bounded_output.as_deref(),
+            tool_content(bounded_output.as_deref(), &images),
             output_file.as_deref(),
             raw_output,
         )],
@@ -103,6 +109,23 @@ fn text_tool_content(text: impl Into<String>) -> v1::schema::ToolCallContent {
     )))
 }
 
+fn image_tool_content(image: ImageContent) -> v1::schema::ToolCallContent {
+    v1::schema::ToolCallContent::Content(v1::schema::Content::new(v1::schema::ContentBlock::Image(
+        v1::schema::ImageContent::new(image.data, image.mime)
+            .uri(image.uri)
+            .meta(image.size),
+    )))
+}
+
+fn tool_content(text: Option<&str>, images: &[ToolImage]) -> Vec<v1::schema::ToolCallContent> {
+    let shown = shown_images(images);
+    text.map(text_tool_content)
+        .into_iter()
+        .chain(shown.images.into_iter().map(image_tool_content))
+        .chain(omitted_images_note(shown.omitted).map(text_tool_content))
+        .collect()
+}
+
 fn encode_v1_notice(severity: NoticeSeverityIr, message: String) -> v1::schema::SessionUpdate {
     let sev = match severity {
         NoticeSeverityIr::Info => v1::schema::NoticeSeverity::Info,
@@ -132,13 +155,13 @@ fn encode_v1_tool_call(
 fn encode_v1_tool_finished(
     call_id: String,
     status: ToolStatusIr,
-    bounded_output: Option<&str>,
+    content: Vec<v1::schema::ToolCallContent>,
     output_file: Option<&str>,
     raw_output: Option<serde_json::Value>,
 ) -> v1::schema::SessionUpdate {
     let mut fields = v1::schema::ToolCallUpdateFields::new().status(v1_tool_status(status));
-    if let Some(text) = bounded_output {
-        fields = fields.content(vec![text_tool_content(text)]);
+    if !content.is_empty() {
+        fields = fields.content(content);
     }
     if let Some(path) = output_file {
         fields = fields.locations(vec![v1::schema::ToolCallLocation::new(path)]);

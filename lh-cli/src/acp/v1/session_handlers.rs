@@ -128,9 +128,7 @@ pub(super) async fn handle_load_session(
         }
     };
     let runner = &opened.session.runner;
-    let updates = project_entries(&entries, &runner.project_state(), |name| {
-        runner.tool_role(name)
-    });
+    let updates = project_entries(&entries, runner).await;
     for domain_update in updates {
         for wire in encode_v1_update(domain_update, &options, true) {
             if let Err(error) = send_update(&connection, &opened.session.id, wire) {

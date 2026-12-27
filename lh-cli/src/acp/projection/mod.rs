@@ -1,5 +1,6 @@
 mod encode_v1;
 mod encode_v2;
+mod image_content;
 mod sink;
 
 pub(crate) use encode_v1::encode_v1_update;

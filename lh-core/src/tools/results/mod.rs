@@ -10,6 +10,7 @@ mod strings;
 mod task_report;
 mod termination;
 mod tool_call_payload;
+mod tool_images;
 mod tool_result;
 mod tool_result_payload;
 mod tool_result_rendering;
@@ -32,6 +33,7 @@ pub(crate) use output_tail::OutputTail;
 pub use task_report::TaskReport;
 pub use termination::Termination;
 pub(crate) use tool_call_payload::{payload_tool_call, tool_call_payload};
+pub(crate) use tool_images::{stored_path, tool_images};
 pub use tool_result::{
     EffectOutcome, ExecutionOutcome, Omission, OutputFileReference, ReachedLimit, ToolResult,
 };

@@ -1,4 +1,4 @@
-use lh_core::api::session::TaskState;
+use lh_core::api::{session::TaskState, tools::ToolImage};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ToolKindIr {
@@ -133,6 +133,7 @@ pub(super) enum DomainUpdate {
         exit_code: Option<i32>,
         bounded_output: Option<String>,
         output_file: Option<String>,
+        images: Vec<ToolImage>,
         raw_output: Option<serde_json::Value>,
     },
     Plan {

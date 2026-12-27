@@ -27,6 +27,7 @@
 "acp.error_no_elicitation" = "client does not advertise elicitation capability"
 "acp.command_session_description" = "show the id, title and model of this session"
 "acp.hint_export_args" = "path (optional)"
+"acp.images_omitted" = "+%{count} images not shown here"
 "acp.hint_goal_args" = "what to reach, or status, pause, resume, clear"
 "acp.hint_tree_args" = "number of an earlier message, such as #4 (optional)"
 "acp.hint_arguments" = "arguments"

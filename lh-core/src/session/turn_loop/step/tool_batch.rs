@@ -13,7 +13,7 @@ use crate::{
     store::TimestampMs,
     tools::{
         EffectOutcome, ExecutionLocation, ExternalOutput, Termination, ToolCallContext, ToolResult,
-        interrupted_tool_result, tool_call_payload, tool_result_payload,
+        interrupted_tool_result, results::tool_images, tool_call_payload, tool_result_payload,
     },
 };
 
@@ -80,7 +80,7 @@ pub(super) async fn execute_tool_batch(
             now(),
         )
         .await?;
-        emit_tool_result(engine, &result, result_entry.ordinal, duration_ms, now());
+        emit_tool_result(engine, &result, result_entry.ordinal, duration_ms, now()).await;
         leaf = result_entry.ordinal;
         if matches!(result.termination, Some(Termination::Interrupted)) {
             return Ok(None);
@@ -170,13 +170,21 @@ async fn with_long_output_saved(
     }
 }
 
-fn emit_tool_result(
+async fn emit_tool_result(
     engine: &SessionEngine,
     result: &ToolResult,
     ordinal: EntryOrdinal,
     duration_ms: u64,
     result_ts: TimestampMs,
 ) {
+    let project = project_state_paths(&engine.workspace_root);
+    let images = tool_images(
+        result,
+        &engine.output_files,
+        &project,
+        &engine.workspace_root,
+    )
+    .await;
     engine.events.emit(SessionEvent::ToolResultStored {
         ordinal,
         call_id: result.call_id.clone(),
@@ -184,11 +192,12 @@ fn emit_tool_result(
         outcome: result.outcome(),
         bounded_output: result.bounded_output.clone(),
         output_file: result.file_with_more_output().map(|file| {
-            project_state_paths(&engine.workspace_root)
+            project
                 .resolve_recorded_path(&file.path)
                 .to_string_lossy()
                 .into_owned()
         }),
+        images,
         duration_ms,
     });
     engine.debug_log.record(
