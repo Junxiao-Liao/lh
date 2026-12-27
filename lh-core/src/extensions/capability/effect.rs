@@ -298,6 +298,10 @@ impl EffectDispatcher<'_> {
         })
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "no other tool call may write the file between the check and the write"
+    )]
     async fn write_file(
         &self,
         context: &EffectContext<'_>,

@@ -198,6 +198,10 @@ impl WriteTool {
         Ok((existing, original_text))
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "no other tool call may write the file between the check and the write"
+    )]
     async fn write_locked(
         &self,
         call: &ToolCall,

@@ -28,6 +28,10 @@ use super::{
     },
 };
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "callers for the same file wait for the one connection being opened"
+)]
 pub async fn open_shared_session_database(
     path: &Path,
     id: &SessionId,
