@@ -86,23 +86,13 @@ jobs:
             git push origin "lh-release-version:${GITHUB_REF_NAME}"
             release_sha="$(git rev-parse HEAD)"
           fi
-          if git ls-remote --exit-code --heads origin main >/dev/null 2>&1; then
-            git fetch origin main
-            main_current="$(git show origin/main:Cargo.toml | sed -n 's/^version = "\([^"]*\)"/\1/p' | head -n 1)"
-            if [ "$main_current" != "$tag" ]; then
-              if git merge-base --is-ancestor origin/main "$release_sha"; then
-                if ! git push origin "$release_sha:refs/heads/main"; then
-                  echo "::warning::main moved while the release was preparing; main was not advanced to $tag"
-                fi
-              else
-                echo "::warning::main is not an ancestor of ${GITHUB_REF_NAME}; main was not advanced to $tag"
-              fi
-            fi
-          fi
           echo "release_sha=$release_sha" >> "$GITHUB_OUTPUT"
           echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
 
-  pipeline:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  build:
     name: ${{ matrix.name }}
     needs: [prepare]
     timeout-minutes: 45
@@ -111,58 +101,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Verify (Linux slim)
-            phase: verify
-            cache_prefix: ci
-            runner: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            variant: slim
-            check_bundled_refused: false
-          - name: Verify (Linux bundled)
-            phase: verify
-            cache_prefix: ci
-            runner: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            variant: bundled
-            check_bundled_refused: false
-          - name: Verify (macOS slim)
-            phase: verify
-            cache_prefix: ci
-            runner: macos-latest
-            target: aarch64-apple-darwin
-            variant: slim
-            check_bundled_refused: true
-          - name: Verify (Windows slim)
-            phase: verify
-            cache_prefix: ci
-            runner: windows-latest
-            target: x86_64-pc-windows-msvc
-            variant: slim
-            check_bundled_refused: true
           - name: Build (Linux slim)
-            phase: build
-            cache_prefix: release
             runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             variant: slim
             archive: tar.gz
           - name: Build (Linux bundled)
-            phase: build
-            cache_prefix: release
             runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             variant: bundled
             archive: tar.gz
           - name: Build (macOS slim)
-            phase: build
-            cache_prefix: release
             runner: macos-latest
             target: aarch64-apple-darwin
             variant: slim
             archive: tar.gz
           - name: Build (Windows slim)
-            phase: build
-            cache_prefix: release
             runner: windows-latest
             target: x86_64-pc-windows-msvc
             variant: slim
@@ -172,11 +126,6 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.release_sha }}
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        if: matrix.phase == 'verify'
-        with:
-          components: clippy, rustfmt
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        if: matrix.phase == 'build'
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: matrix.variant == 'bundled'
         with:
@@ -184,44 +133,7 @@ jobs:
           key: microsandbox-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             microsandbox-${{ matrix.target }}-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: ${{ matrix.cache_prefix }}-${{ matrix.variant }}-${{ matrix.target }}
-          cache-on-failure: true
-      - name: Check bundled refused on non-Linux
-        if: matrix.phase == 'verify' && matrix.check_bundled_refused
-        shell: bash
-        run: |
-          if cargo check --locked --profile ci -p lh-cli --no-default-features --features bundled; then
-            echo "bundled variant must fail to compile on non-Linux" >&2
-            exit 1
-          fi
-      - name: Check formatting
-        if: matrix.phase == 'verify' && matrix.runner == 'ubuntu-latest' && matrix.variant == 'slim'
-        run: cargo fmt --all -- --check
-      - name: Clippy workspace
-        if: matrix.phase == 'verify'
-        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli -p lh-e2e --no-default-features --features lh-cli/${{ matrix.variant }},lh-e2e/${{ matrix.variant }} --all-targets -- -D warnings
-      - name: Install cargo-nextest
-        if: matrix.phase == 'verify' && matrix.variant == 'slim'
-        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
-        with:
-          tool: cargo-nextest
-      - name: Build lh for E2E tests
-        if: matrix.phase == 'verify' && matrix.variant == 'slim'
-        run: cargo build --locked --profile ci -p lh-cli --no-default-features --features ${{ matrix.variant }}
-      - name: lh-e2e nextest tests
-        if: matrix.phase == 'verify' && matrix.variant == 'slim'
-        run: cargo nextest run --locked --cargo-profile ci --profile ci -p lh-e2e --no-default-features --features ${{ matrix.variant }} --no-fail-fast --failure-output immediate-final --status-level fail
-      - name: Upload nextest JUnit XML on failure
-        if: failure() && matrix.phase == 'verify' && matrix.variant == 'slim'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nextest-junit-${{ matrix.variant }}-${{ matrix.target }}
-          path: target/nextest/ci/junit.xml
-          if-no-files-found: ignore
       - name: Set release version
-        if: matrix.phase == 'build'
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -250,29 +162,27 @@ jobs:
           fi
           echo "LH_RELEASE_VERSION=$tag" >> "$GITHUB_ENV"
       - name: Build release binary
-        if: matrix.phase == 'build'
         run: cargo build --locked --release -p lh-cli --no-default-features --features ${{ matrix.variant }}
       - name: Package tar.gz
-        if: matrix.phase == 'build' && matrix.archive == 'tar.gz'
+        if: matrix.archive == 'tar.gz'
         shell: bash
         run: |
           mkdir -p dist
           tar -czf "dist/lh-${{ matrix.variant }}-${{ matrix.target }}.tar.gz" -C target/release lh
       - name: Package zip
-        if: matrix.phase == 'build' && matrix.archive == 'zip'
+        if: matrix.archive == 'zip'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path target/release/lh.exe -DestinationPath "dist/lh-${{ matrix.variant }}-${{ matrix.target }}.zip" -Force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.phase == 'build'
         with:
           name: lh-${{ matrix.variant }}-${{ matrix.target }}
           path: dist/*
 
   publish:
     name: Create GitHub Release
-    needs: [prepare, pipeline]
+    needs: [prepare, checks, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -282,6 +192,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.release_sha }}
+          fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: 'lh-*'
@@ -317,3 +228,23 @@ jobs:
         run: |
           notes="$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="$RELEASE_TAG" -f target_commitish="${{ needs.prepare.outputs.release_sha }}" --jq .body)"
           gh release create "$RELEASE_TAG" dist/* --latest --title "$RELEASE_TAG" --notes "$notes" --target "${{ needs.prepare.outputs.release_sha }}"
+      - name: Advance main to the release
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ needs.prepare.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if git ls-remote --exit-code --heads origin main >/dev/null 2>&1; then
+            git fetch origin main
+            main_current="$(git show origin/main:Cargo.toml | sed -n 's/^version = "\([^"]*\)"/\1/p' | head -n 1)"
+            if [ "$main_current" != "$tag" ]; then
+              if git merge-base --is-ancestor origin/main "$RELEASE_SHA"; then
+                if ! git push origin "$RELEASE_SHA:refs/heads/main"; then
+                  echo "::warning::main moved while the release was preparing; main was not advanced to $tag"
+                fi
+              else
+                echo "::warning::main is not an ancestor of ${GITHUB_REF_NAME}; main was not advanced to $tag"
+              fi
+            fi
+          fi
