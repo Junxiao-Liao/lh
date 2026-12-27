@@ -174,7 +174,7 @@ async fn go_on(
     };
     if let Some(stop) = stop {
         tell(engine, stop_message(stop, &goal));
-    } else if goal.is_active() {
+    } else if goal.is_active() && !engine.interrupt_signal.is_requested() {
         let prompt = goal_prompt(CONTINUE, &goal, "");
         admit_input(&engine.input_admission, &prompt, now()).await?;
     }
@@ -204,6 +204,7 @@ async fn wait_for_subagents(engine: &SessionEngine) {
     };
     let cancel = engine.interrupt_signal.token();
     while !cancel.is_cancelled()
+        && is_active(engine).await
         && !has_waiting_input(engine).await.unwrap_or(true)
         && children
             .visible_children()
