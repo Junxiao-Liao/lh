@@ -3,7 +3,7 @@
 ## Documentation
 
 - `docs/` holds the user documentation as plain Markdown and owns the description of commands, settings and storage. `README.md` only introduces `lh` and links to it; rules for contributors live in this file. Do not add other documentation files.
-- Change the matching page of `docs/` together with the behavior it describes. Keep it plain Markdown that GitHub renders, without a site generator.
+- Change the matching page of `docs/` together with the behavior it describes. Keep it plain Markdown without front matter: GitHub Pages renders the folder with its built-in Jekyll, and `docs/_config.yml` lists the pages in order. Link to files outside `docs/` with full GitHub URLs, and write double braces as HTML entities, because Jekyll would evaluate them.
 - Every CLI command and subcommand must have thorough `-h`/`--help`.
 - User-facing text lives in domain-split files under `lh-cli/locales/en/`.
 

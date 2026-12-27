@@ -41,4 +41,4 @@ lh ext mcp add files -- npx -y @modelcontextprotocol/server-filesystem .
 lh ext mcp list
 ```
 
-Store header tokens with `lh ext mcp secret` and refer to them in the header as `{{secret:name}}`.
+Store header tokens with `lh ext mcp secret` and refer to them in the header as <code>&#123;&#123;secret:name&#125;&#125;</code>.
