@@ -1,0 +1,9 @@
+pub(super) const NONE: &str = "goal.none";
+pub(super) const NOTHING_TO_PAUSE: &str = "goal.nothing_to_pause";
+pub(super) const NOTHING_TO_RESUME: &str = "goal.nothing_to_resume";
+pub(super) const PAUSED: &str = "goal.paused";
+pub(super) const CLEARED: &str = "goal.cleared";
+pub(super) const STATE: &str = "goal.state";
+pub(super) const CRITERIA: &str = "goal.criteria";
+pub(super) const NOTE: &str = "goal.note";
+pub(super) const WITHOUT_PROGRESS: &str = "goal.without_progress";

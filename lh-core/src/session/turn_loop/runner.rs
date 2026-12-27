@@ -28,6 +28,7 @@ use super::{
     delegation,
     engine::SessionEngine,
     error::TurnLoopError,
+    goal::{self, PauseReason},
     hooks,
     interrupt::Interrupt,
     recovery::reconcile_lost_results,
@@ -240,6 +241,7 @@ impl SessionRunner {
             if claimed.is_empty() {
                 return Ok(completed);
             }
+            let goal_was_active = goal::is_active(&self.engine).await;
             hooks::turn_start(&self.engine, turn_index).await;
             let mut turn_guard = TurnGuard::new(&self.engine, turn_index);
             self.engine.approval.observe_mode("turn_start", now());
@@ -247,6 +249,7 @@ impl SessionRunner {
                 Ok(turn) => turn,
                 Err(error) => {
                     turn_guard.finish(hooks::TurnEndStatus::Failed).await;
+                    goal::pause_with_notice(&self.engine, PauseReason::TurnFailed, now()).await;
                     self.engine.debug_log.record(
                         now(),
                         DebugEventKind::Error {
@@ -267,6 +270,7 @@ impl SessionRunner {
                     };
                     turn_guard.finish(status).await;
                     turn_index += 1;
+                    Box::pin(goal::after_turn(&self.engine, &turn, goal_was_active, now)).await?;
                     completed.push(turn);
                     if self.engine.interrupt_signal.is_requested() {
                         Box::pin(hooks::interrupted(&self.engine)).await;

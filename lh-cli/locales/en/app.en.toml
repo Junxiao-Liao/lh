@@ -36,6 +36,7 @@
 "status.running" = "running"
 "status.next_try" = "next try in %{time}"
 "status.esc_stop" = "esc stop"
+"status.goal" = "goal %{turn}/%{max_turns}"
 "status.brief" = "brief"
 "status.brief_key" = "ctrl+o"
 "status.waiting_for_user" = "waiting for you"

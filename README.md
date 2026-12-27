@@ -56,6 +56,7 @@ lh uninstall
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit without touching workspace files |
 | `/fork`, `/clone` | Aliases: copy the full conversation tree (preserving the active leaf) into a new independent session, titled `copy: …`, and continue there without touching workspace files |
 | `/plan` | Edit the session plan checklist |
+| `/goal <what to reach>` | Work on its own, turn after turn, until the goal is reached or the model needs you. Messages you send meanwhile steer it, and `Esc` pauses it. `/goal` shows how it stands; `/goal pause`, `/goal resume [note]` and `/goal clear` control it. It pauses by itself after 64 turns or 3 turns without progress (`/config`, Models), when a turn fails and when the session is closed |
 | `/btw <question>` | Ask a side question without interrupting the turn, also while a command runs |
 | `/compact [instructions]` | Summarize the older messages now, or when the running turn ends; the latest ones stay as they are. `lh` does it by itself when the context window fills up, also in the middle of a turn and before a message that would not fit. For a model whose provider names no window, `compaction.fallback_context_window` counts (`/config`, Models) |
 | `/context` | Show how full the context window is and what fills it |

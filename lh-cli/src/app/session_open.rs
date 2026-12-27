@@ -176,6 +176,9 @@ fn effect_after_open(id: &str, action: PendingSessionAction) -> Option<Effect> {
             question,
             cancel,
         }),
+        PendingSessionAction::RunGoalCommand { args } => {
+            Some(Effect::RunGoalCommand { session, args })
+        }
         PendingSessionAction::RunSubtask { agent, task } => Some(Effect::RunSubtask {
             session,
             agent,
@@ -220,6 +223,12 @@ fn report_failed_open(
                 session,
                 text,
                 error,
+            });
+        }
+        PendingSessionAction::RunGoalCommand { .. } => {
+            let _ = handles.engine_tx.send(EngineMessage::GoalAnswered {
+                session,
+                result: Err(error),
             });
         }
         PendingSessionAction::RunSubtask { .. }

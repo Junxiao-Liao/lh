@@ -24,6 +24,7 @@ fn tool_definition_files_cover_registered_tools() {
         "bash",
         "dynamic_workflow",
         "edit",
+        "get_goal",
         "mcp_call",
         "mcp_run",
         "mcp_search",
@@ -32,6 +33,7 @@ fn tool_definition_files_cover_registered_tools() {
         "read",
         "skill",
         "subagent",
+        "update_goal",
         "write",
     ]
     .into_iter()

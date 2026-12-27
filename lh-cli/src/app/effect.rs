@@ -93,6 +93,10 @@ pub enum Effect {
         question: String,
         cancel: tokio_util::sync::CancellationToken,
     },
+    RunGoalCommand {
+        session: String,
+        args: String,
+    },
     MeasureContext {
         session: String,
     },

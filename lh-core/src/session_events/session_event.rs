@@ -1,13 +1,15 @@
 use crate::{
     entry_tree::EntryOrdinal,
     provider::{RequestPause, Usage},
+    session_goal::Goal,
     session_plan::PlanEntry,
     store::SessionId,
 };
 
 use super::{
     child::ChildSummary, dynamic_workflow::DynamicWorkflowSummary, request_kind::RequestKind,
-    task::TaskState, task::TaskSummary, tool_outcome::ToolOutcome, tool_role::ToolRole,
+    task::TaskState, task::TaskSummary, tool_outcome::ToolOutcome,
+    tool_role::ToolRole,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -74,6 +76,9 @@ pub enum SessionEvent {
     },
     PlanUpdated {
         entries: Vec<PlanEntry>,
+    },
+    GoalUpdated {
+        goal: Option<Goal>,
     },
     MemoryRebuildFailed {
         message: String,

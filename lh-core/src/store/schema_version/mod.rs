@@ -15,10 +15,11 @@ use self::{
     sql::{execute, table_exists, value_as_i64, value_as_string},
 };
 
-pub(crate) const SCHEMA_VERSION: i64 = 4;
+pub(crate) const SCHEMA_VERSION: i64 = 5;
 
 pub(super) const CREATE_EXTENSION_STATE_SQL: &str = "CREATE TABLE IF NOT EXISTS extension_state (ext_name TEXT PRIMARY KEY NOT NULL, enabled INTEGER NOT NULL, source_kind TEXT NOT NULL, updated_at_ms INTEGER NOT NULL)";
 pub(super) const CREATE_MCP_SERVERS_SQL: &str = "CREATE TABLE IF NOT EXISTS mcp_servers (name TEXT PRIMARY KEY NOT NULL, transport TEXT NOT NULL, command TEXT, args_json TEXT, env_json TEXT, cwd TEXT, url TEXT, headers_json TEXT, enabled INTEGER NOT NULL, idle_timeout_secs INTEGER NOT NULL, description TEXT, updated_at_ms INTEGER NOT NULL)";
+pub(super) const CREATE_SESSION_GOAL_SQL: &str = "CREATE TABLE IF NOT EXISTS session_goal (id INTEGER PRIMARY KEY NOT NULL, objective TEXT NOT NULL, status TEXT NOT NULL, criteria TEXT NOT NULL, progress_note TEXT NOT NULL, turns INTEGER NOT NULL, max_turns INTEGER NOT NULL, turns_without_progress INTEGER NOT NULL, max_turns_without_progress INTEGER NOT NULL, started_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL)";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DbSchemaKind {

@@ -426,5 +426,6 @@ async fn assemble_and_reconcile(
     runner.reconcile_background_tasks(now).await?;
     runner.reconcile_children(now).await?;
     runner.reconcile_dynamic_workflows(now).await?;
+    runner.pause_goal(now).await?;
     Ok(runner)
 }

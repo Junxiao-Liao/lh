@@ -14,13 +14,14 @@ use crate::{
     session::ChildRegistry,
     session_debug_log::SessionDebugLog,
     session_events::{EventSink, SessionEvent},
+    session_goal::SessionGoals,
     session_plan::PlanWriter,
     skills::discover as discover_skills,
     store::SessionDatabase,
     tools::{
-        AskTool, BashTool, EditSnapshots, EditTool, FileAccess, LongCommands, MemoryTool,
-        PathWriteLocks, PlanTool, QuestionAsker, ReadCoverage, ReadTool, SkillTool, ToolRegistry,
-        WriteTool, tasks::TaskRegistry,
+        AskTool, BashTool, EditSnapshots, EditTool, FileAccess, GetGoalTool, LongCommands,
+        MemoryTool, PathWriteLocks, PlanTool, QuestionAsker, ReadCoverage, ReadTool, SkillTool,
+        ToolRegistry, UpdateGoalTool, WriteTool, tasks::TaskRegistry,
     },
 };
 
@@ -31,6 +32,7 @@ pub(in crate::session::turn_loop) struct PrimaryToolsRequest<'a> {
     pub current_dir: Option<&'a PathBuf>,
     pub extension_home: Option<&'a PathBuf>,
     pub session_id: &'a str,
+    pub database: &'a SessionDatabase,
     pub plan_writer: &'a Arc<dyn PlanWriter>,
     pub asker: &'a Arc<dyn QuestionAsker>,
     pub memory: &'a ProjectMemory,
@@ -46,12 +48,16 @@ pub(in crate::session::turn_loop) fn register_primary_tools(
         current_dir,
         extension_home,
         session_id,
+        database,
         plan_writer,
         asker,
         memory,
         events,
     } = *request;
     tools.register(Arc::new(PlanTool::new(Arc::clone(plan_writer))));
+    let goals = SessionGoals::new(database);
+    tools.register(Arc::new(GetGoalTool::new(goals.clone())));
+    tools.register(Arc::new(UpdateGoalTool::new(goals, Arc::clone(events))));
     if asker.supports_questions() {
         tools.register(Arc::new(AskTool::new(Arc::clone(asker))));
     }
@@ -315,6 +321,7 @@ pub(in crate::session::turn_loop) fn wire_tools(
                 current_dir: ctx.current_dir,
                 extension_home: ctx.extension_home,
                 session_id: ctx.session_id,
+                database: ctx.database,
                 plan_writer: ctx.plan_writer,
                 asker: ctx.asker,
                 memory: ctx.memory,

@@ -31,6 +31,7 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         | Effect::Rewind { .. }
         | Effect::WritePlan { .. }
         | Effect::SideRequest { .. }
+        | Effect::RunGoalCommand { .. }
         | Effect::OpenChildSession { .. }
         | Effect::ResumeChild { .. }
         | Effect::StopBackgroundCommand { .. }

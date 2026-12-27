@@ -11,6 +11,7 @@ use super::{SlashDisposition, available_commands, export::export_session_markdow
 use crate::{
     acp::{runtime::AcpSession, strings as acp_strings},
     engine::now_ms,
+    goal::{GoalAnswer, GoalCommand},
     ui::truncate_ellipsis,
 };
 
@@ -26,6 +27,7 @@ pub(super) async fn execute_command(
     match name {
         "session" => cmd_session(session).await,
         "plan" => cmd_plan(session).await,
+        "goal" => cmd_goal(session, trimmed, now).await,
         "context" => cmd_context(session).await,
         "compact" => cmd_compact(session, trimmed).await,
         "btw" => Box::pin(cmd_btw(session, name, trimmed)).await,
@@ -115,6 +117,17 @@ async fn cmd_plan(session: &AcpSession) -> SlashDisposition {
                 output: lines.join("\n"),
             }
         }
+        Err(error) => SlashDisposition::Failed {
+            message: error.to_string(),
+        },
+    }
+}
+
+async fn cmd_goal(session: &AcpSession, trimmed: &str, now: TimestampMs) -> SlashDisposition {
+    match GoalCommand::parse(trimmed).run(&session.runner, now).await {
+        Ok(GoalAnswer::Shown(output)) => SlashDisposition::Handled { output },
+        Ok(GoalAnswer::Refused(message)) => SlashDisposition::Failed { message },
+        Ok(GoalAnswer::Prompt(text)) => SlashDisposition::ForwardPrompt { text },
         Err(error) => SlashDisposition::Failed {
             message: error.to_string(),
         },

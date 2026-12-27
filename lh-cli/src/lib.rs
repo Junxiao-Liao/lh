@@ -27,6 +27,7 @@ pub mod exec;
 pub mod ext;
 pub mod extension_setup;
 pub mod fuzzy;
+pub mod goal;
 pub mod help;
 pub mod interrupt;
 pub mod keymap;

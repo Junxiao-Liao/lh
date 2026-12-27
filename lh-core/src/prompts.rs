@@ -124,6 +124,17 @@ pub(crate) fn plan_tool_definition() -> &'static ToolDefinition {
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/plan.toml")))
 }
 
+pub(crate) fn get_goal_tool_definition() -> &'static ToolDefinition {
+    static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
+    DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/get_goal.toml")))
+}
+
+pub(crate) fn update_goal_tool_definition() -> &'static ToolDefinition {
+    static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
+    DEFINITION
+        .get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/update_goal.toml")))
+}
+
 pub(crate) fn ask_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/ask.toml")))

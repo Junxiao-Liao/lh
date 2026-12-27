@@ -6,7 +6,8 @@ use crate::store::{
 };
 
 use super::{
-    CREATE_EXTENSION_STATE_SQL, CREATE_MCP_SERVERS_SQL, DbSchemaKind, SCHEMA_VERSION,
+    CREATE_EXTENSION_STATE_SQL, CREATE_MCP_SERVERS_SQL, CREATE_SESSION_GOAL_SQL, DbSchemaKind,
+    SCHEMA_VERSION,
     sql::{
         column_exists, execute, rebuild_table_with_canonical_values, rename_table_if_needed,
         table_exists,
@@ -20,7 +21,7 @@ pub(super) async fn apply_migrations(
     from_version: i64,
     kind: DbSchemaKind,
 ) -> Result<(), DatabaseError> {
-    if !matches!(from_version, 1..=3) {
+    if !matches!(from_version, 1..=4) {
         return Err(DatabaseError::UnsupportedSchemaVersion {
             path: path.to_path_buf(),
             found: from_version,
@@ -37,7 +38,10 @@ pub(super) async fn apply_migrations(
         if from_version <= 2 {
             apply_v2_migration(&mut tx, kind).await?;
         }
-        apply_v3_migration(&mut tx, kind).await
+        if from_version <= 3 {
+            apply_v3_migration(&mut tx, kind).await?;
+        }
+        apply_v4_migration(&mut tx, kind).await
     }
     .await;
     if let Err(error) = result {
@@ -127,6 +131,17 @@ async fn apply_v3_migration(
         }
     }
     execute(tx, "PRAGMA user_version = 4").await?;
+    Ok(())
+}
+
+async fn apply_v4_migration(
+    tx: &mut toasty::Transaction<'_>,
+    kind: DbSchemaKind,
+) -> toasty::Result<()> {
+    if kind == DbSchemaKind::Session {
+        execute(tx, CREATE_SESSION_GOAL_SQL).await?;
+    }
+    execute(tx, "PRAGMA user_version = 5").await?;
     Ok(())
 }
 

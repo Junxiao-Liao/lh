@@ -1,4 +1,4 @@
-use lh_core::api::session::{RequestKind, SessionEvent};
+use lh_core::api::session::{Goal, RequestKind, SessionEvent};
 use rust_i18n::t;
 
 use super::{
@@ -22,13 +22,11 @@ pub(super) fn apply_session_event(
         session_state.next_try_ms = None;
     }
     match event {
-        SessionEvent::TurnStarted => {
-            session_state.turn_started(crate::engine::now_ms());
-        }
+        SessionEvent::TurnStarted => session_state.turn_started(crate::engine::now_ms()),
         SessionEvent::InputsDelivered { texts } => {
-            for text in texts {
-                session_state.prompt_delivered(text);
-            }
+            texts
+                .into_iter()
+                .for_each(|text| session_state.prompt_delivered(text));
         }
         SessionEvent::RequestCompleted {
             kind,
@@ -70,6 +68,9 @@ pub(super) fn apply_session_event(
             session_state.transcript.commit_assistant_message(text);
         }
         SessionEvent::TurnBoundary { .. } | SessionEvent::ContextUsed { .. } => {}
+        SessionEvent::GoalUpdated { goal } => {
+            session_state.active_goal = goal.filter(Goal::is_active);
+        }
         SessionEvent::PlanUpdated { entries } => {
             session_state.transcript.plan_updated(entries);
         }

@@ -16,6 +16,7 @@ use crate::{
         state::{AppState, EngineMessage, PendingSessionAction, SessionState, ToastKind},
     },
     engine::now_ms,
+    goal::{GoalAnswer, GoalCommand},
     startup::Handles,
 };
 
@@ -42,6 +43,9 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
             question,
             cancel,
         } => side_request(session, question, cancel, handles),
+        Effect::RunGoalCommand { session, args } => {
+            run_goal_command(session, args, handles).await;
+        }
         Effect::OpenChildSession { id } => open_child_session_effect(state, handles, id),
         Effect::ResumeChild { session, child_id } => {
             act_on_child(session, state, handles, |runner| async move {
@@ -112,6 +116,36 @@ async fn submit(session: String, text: String, handles: &mut Handles) {
             text,
             error,
         });
+    }
+}
+
+async fn run_goal_command(session: String, args: String, handles: &mut Handles) {
+    let result = if let Some(bridge) = handles.bridges.get(&session) {
+        answer_goal_command(bridge, &args).await
+    } else {
+        let action = PendingSessionAction::RunGoalCommand { args };
+        match spawn_session_open(&session, action, handles) {
+            Ok(()) => return,
+            Err(error) => Err(error),
+        }
+    };
+    let _ = handles
+        .engine_tx
+        .send(EngineMessage::GoalAnswered { session, result });
+}
+
+async fn answer_goal_command(
+    bridge: &crate::engine::SessionBridge,
+    args: &str,
+) -> Result<Option<String>, String> {
+    let answer = GoalCommand::parse(args)
+        .run(bridge.runner(), now_ms())
+        .await
+        .map_err(|error| error.to_string())?;
+    match answer {
+        GoalAnswer::Shown(text) => Ok(Some(text)),
+        GoalAnswer::Refused(reason) => Err(reason),
+        GoalAnswer::Prompt(prompt) => bridge.submit(&prompt).await.map(|()| None),
     }
 }
 

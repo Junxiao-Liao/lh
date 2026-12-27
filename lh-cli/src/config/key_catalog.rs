@@ -27,6 +27,8 @@ const CORE_CONFIG_KEYS: &[&str] = &[
     "subagents.general.enabled",
     "dynamic_workflows.default_model",
     "dynamic_workflows.default_effort",
+    "goal.max_turns",
+    "goal.max_turns_without_progress",
     "debug_log.max_bytes",
     "debug_log.max_files",
     "storage.max_sessions_per_project",

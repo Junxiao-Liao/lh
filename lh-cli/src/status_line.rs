@@ -17,7 +17,7 @@ use crate::{
 const MARGINS: usize = 2;
 const SIDE_GAP: usize = 2;
 const SHORTEST_MODEL: usize = 8;
-const DROPPED_FIRST: [Detail; 7] = [
+const DROPPED_FIRST: [Detail; 8] = [
     Detail::Rate,
     Detail::BriefKey,
     Detail::Cache,
@@ -25,6 +25,7 @@ const DROPPED_FIRST: [Detail; 7] = [
     Detail::Brief,
     Detail::Effort,
     Detail::BackgroundKey,
+    Detail::Goal,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,6 +37,7 @@ enum Detail {
     Brief,
     Effort,
     BackgroundKey,
+    Goal,
 }
 
 #[derive(Clone, Debug)]
@@ -50,6 +52,7 @@ pub struct StatusInfo {
     pub elapsed_ms: Option<u64>,
     pub next_try_in_seconds: Option<u64>,
     pub waiting_for_user: bool,
+    pub goal_turns: Option<(i64, i64)>,
     pub sandbox: Option<String>,
     pub brief_mode: bool,
     pub tick: u64,
@@ -212,6 +215,15 @@ fn build_left_segments(
                 Style::default().fg(theme.text_muted),
             ));
         }
+    }
+
+    if let Some((turn, max_turns)) = info.goal_turns
+        && shown.contains(&Detail::Goal)
+    {
+        segments.push(Segment::single(
+            t!("status.goal", turn = turn, max_turns = max_turns).to_string(),
+            Style::default().fg(theme.accent),
+        ));
     }
 
     if info.brief_mode && shown.contains(&Detail::Brief) {

@@ -12,7 +12,7 @@ use crate::{
 use super::{domain::CommandDescriptor, runtime::AcpSession};
 
 pub(super) const ACP_COMMANDS: &[&str] = &[
-    "session", "plan", "context", "compact", "btw", "tree", "subtask", "reload", "skills",
+    "session", "plan", "goal", "context", "compact", "btw", "tree", "subtask", "reload", "skills",
     "config", "export", "help",
 ];
 
@@ -47,6 +47,7 @@ pub(super) fn available_commands(
         if let Some(command) = registered.iter().find(|cmd| cmd.name == name) {
             let input_hint = match name {
                 "export" => Some(t!(super::strings::HINT_EXPORT_ARGS).to_string()),
+                "goal" => Some(t!(super::strings::HINT_GOAL_ARGS).to_string()),
                 "tree" => Some(t!(super::strings::HINT_TREE_ARGS).to_string()),
                 _ => command_input_hint(command.args),
             };

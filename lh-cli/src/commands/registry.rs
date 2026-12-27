@@ -101,6 +101,12 @@ const COMMANDS: &[Command] = &[
         args: ArgShape::None,
     },
     Command {
+        name: "goal",
+        aliases: &[],
+        description_key: strings::GOAL,
+        args: ArgShape::OptionalText,
+    },
+    Command {
         name: "btw",
         aliases: &[],
         description_key: strings::BTW,

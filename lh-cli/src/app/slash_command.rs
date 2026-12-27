@@ -12,6 +12,7 @@ use super::{
 use crate::{
     commands,
     config::ConfigRoute,
+    goal::GoalCommand,
     login::{LoginContinuation, LoginFlow},
     models::ModelEffortStage,
     modes::{self},
@@ -27,9 +28,10 @@ fn is_bundled_variant() -> bool {
     false
 }
 
-const WRITING_COMMANDS: [&str; 7] = [
+const WRITING_COMMANDS: [&str; 8] = [
     "tree",
     "plan",
+    "goal",
     "btw",
     "context",
     "compact",
@@ -81,7 +83,7 @@ pub(super) fn execute_command_with_typed(
             }
         }
         "new" => vec![Effect::NewSession],
-        "tree" | "fork" | "plan" | "btw" | "context" | "export" | "compact" => {
+        "tree" | "fork" | "plan" | "goal" | "btw" | "context" | "export" | "compact" => {
             execute_session_command(state, command.name, args)
         }
         "model" => open_session_model(state, args, ModelEffortStage::ChooseModel),
@@ -141,6 +143,7 @@ fn execute_session_command(state: &mut AppState, command: &str, args: &str) -> V
         "tree" => vec![Effect::LoadTree { session }],
         "fork" => vec![Effect::ForkSession { session }],
         "plan" => vec![Effect::LoadPlan { session }],
+        "goal" => run_goal_command(state, session, args),
         "btw" => {
             if args.trim().is_empty() {
                 state.set_toast(t!(crate::btw::EMPTY_QUESTION), ToastKind::Warning);
@@ -172,6 +175,19 @@ fn execute_session_command(state: &mut AppState, command: &str, args: &str) -> V
         }
         _ => Vec::new(),
     }
+}
+
+fn run_goal_command(state: &mut AppState, session: String, args: &str) -> Vec<Effect> {
+    if let GoalCommand::Start { objective } = GoalCommand::parse(args)
+        && let Some(session_state) = state.sessions.get_mut(&session)
+        && session_state.title.is_empty()
+    {
+        session_state.title = crate::sessions::title_line(&objective);
+    }
+    vec![Effect::RunGoalCommand {
+        session,
+        args: args.to_owned(),
+    }]
 }
 
 fn command_effort(state: &mut AppState, args: &str) -> Vec<Effect> {

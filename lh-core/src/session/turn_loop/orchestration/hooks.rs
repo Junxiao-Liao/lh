@@ -7,7 +7,10 @@ use crate::{
         capability::{HookKind, effect::EffectDispatcher},
         lua::RuntimeError,
     },
-    session::turn_loop::engine::SessionEngine,
+    session::turn_loop::{
+        engine::SessionEngine,
+        goal::{self, PauseReason},
+    },
     session_debug_log::DebugEventKind,
     session_events::SessionEvent,
     tools::ToolResult,
@@ -189,6 +192,7 @@ pub(in crate::session::turn_loop) async fn interrupted(engine: &SessionEngine) {
     if let Some(children) = &engine.children {
         children.terminate_foreground(now).await;
     }
+    goal::pause_with_notice(engine, PauseReason::Interrupted, now).await;
 }
 
 pub(in crate::session::turn_loop) async fn session_end(engine: &SessionEngine) {
@@ -202,6 +206,7 @@ pub(in crate::session::turn_loop) async fn session_end(engine: &SessionEngine) {
     if let Some(children) = &engine.children {
         children.terminate_all(now).await;
     }
+    goal::pause_with_notice(engine, PauseReason::Interrupted, now).await;
     engine.sandbox.stop().await;
     if engine.owns_mcp_manager
         && let Some(mcp_manager) = &engine.mcp_manager

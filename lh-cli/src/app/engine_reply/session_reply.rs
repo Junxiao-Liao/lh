@@ -7,7 +7,7 @@ use crate::{
         effect::Effect,
         event::{BtwReply, MeasuredContext, ReadOnlySession},
         session_open::show_branch,
-        slash_command::fail_command,
+        slash_command::{fail_command, refuse_command},
         state::{AppState, EngineMessage, Overlay, SessionState, ToastKind, TurnOutcome},
     },
     composer::{Menu, MenuKind, detect_trigger},
@@ -91,6 +91,10 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         EngineMessage::CompactionRequested { session, result } => {
             compaction_requested(state, &session, result)
         }
+        EngineMessage::GoalAnswered { session, result } => {
+            goal_answered(state, &session, result);
+            Vec::new()
+        }
         EngineMessage::FilesLoaded {
             request_id,
             session,
@@ -98,6 +102,18 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             files,
         } => files_loaded(state, request_id, &session, &prefix, files),
         _ => Vec::new(),
+    }
+}
+
+fn goal_answered(state: &mut AppState, session: &str, result: Result<Option<String>, String>) {
+    match result {
+        Ok(Some(text)) => {
+            if let Some(session) = state.sessions.get_mut(session) {
+                session.transcript.push_message(text);
+            }
+        }
+        Ok(None) => {}
+        Err(reason) => refuse_command(state, session, "goal", &reason),
     }
 }
 

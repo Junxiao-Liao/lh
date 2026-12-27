@@ -1,0 +1,8 @@
+description = """
+Record the state of the goal the user set for this session. Use it only while a goal is active.
+"""
+
+[params]
+status = "active while you work on it, completed when it is reached and checked, blocked when you cannot go on without the user."
+criteria = "What must hold for the goal to count as reached."
+progress_note = "What was reached and how it was checked, or what blocks the goal. Required for completed and blocked."

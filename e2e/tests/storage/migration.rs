@@ -162,7 +162,7 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
     ] {
         assert_eq!(
             user_version(path).await,
-            4,
+            5,
             "schema version for {}",
             path.display()
         );
@@ -178,7 +178,7 @@ async fn exec_future_schema_version_is_refused() {
     fixture.suppress_official_extensions();
     fixture.configure_model("mock/m1").await;
     let project_db_path = fixture.project_config_db();
-    execute_statements(&project_db_path, &["PRAGMA user_version = 5"]).await;
+    execute_statements(&project_db_path, &["PRAGMA user_version = 6"]).await;
     let mut cmd = tokio::process::Command::new(lh_e2e::lh_bin());
     cmd.args(["exec", "--json", "must refuse future schema"])
         .current_dir(&fixture.root)
@@ -192,9 +192,9 @@ async fn exec_future_schema_version_is_refused() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        output_text.contains("uses schema version 5")
-            && output_text.contains("supports up to version 4"),
+        output_text.contains("uses schema version 6")
+            && output_text.contains("supports up to version 5"),
         "future schema error: {output_text}"
     );
-    assert_eq!(user_version(&project_db_path).await, 5);
+    assert_eq!(user_version(&project_db_path).await, 6);
 }

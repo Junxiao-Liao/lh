@@ -7,7 +7,7 @@ use super::{collect_rust_files, is_ident_continue, relative_path, strip_strings,
 fn lh_core_tier(module: &str) -> Option<u8> {
     match module {
         "prompts" | "project_state" | "store" | "configuration" | "lua" | "skills"
-        | "extension_trust" | "session_plan" | "entry_tree" | "project_memory"
+        | "extension_trust" | "session_goal" | "session_plan" | "entry_tree" | "project_memory"
         | "input_admission" => Some(0),
         "provider" | "session_events" | "session_debug_log" => Some(1),
         "tools"

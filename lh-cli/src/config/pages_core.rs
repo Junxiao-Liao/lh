@@ -104,6 +104,13 @@ fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
                 "compaction.fallback_context_window",
                 &tr(strings::LABEL_FALLBACK_WINDOW),
             ),
+            ConfigItem::heading(tr(strings::SECTION_GOAL)),
+            number_item(snapshot, "goal.max_turns", &tr(strings::LABEL_GOAL_TURNS)),
+            number_item(
+                snapshot,
+                "goal.max_turns_without_progress",
+                &tr(strings::LABEL_GOAL_IDLE_TURNS),
+            ),
         ])
         .chain([
             ConfigItem::heading(tr(strings::SECTION_API_FORMAT)),

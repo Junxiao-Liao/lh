@@ -9,6 +9,7 @@
 "command.tree" = "go back to an earlier message"
 "command.fork" = "copy this session and continue"
 "command.plan" = "edit the plan"
+"command.goal" = "work on its own until a goal is reached"
 "command.btw" = "ask aside while it works"
 "command.compact" = "summarize to free context space"
 "command.context" = "what fills the context window"

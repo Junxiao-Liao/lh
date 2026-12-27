@@ -126,6 +126,10 @@ pub enum EngineMessage {
         session: String,
         result: Result<lh_core::api::session::CompactionOutcome, String>,
     },
+    GoalAnswered {
+        session: String,
+        result: Result<Option<String>, String>,
+    },
     FilesLoaded {
         request_id: u64,
         session: String,
@@ -212,6 +216,9 @@ pub enum PendingSessionAction {
     SideRequest {
         question: String,
         cancel: tokio_util::sync::CancellationToken,
+    },
+    RunGoalCommand {
+        args: String,
     },
     RunSubtask {
         agent: String,

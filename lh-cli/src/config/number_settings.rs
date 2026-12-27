@@ -12,6 +12,7 @@ enum NumberUnit {
 
 pub(super) struct NumberSetting {
     smallest: u64,
+    largest: u64,
     unit: NumberUnit,
 }
 
@@ -20,12 +21,23 @@ impl NumberSetting {
         let (smallest, unit) = match key {
             "compaction.fallback_context_window" => (4096, NumberUnit::Count),
             "debug_log.max_files" => (0, NumberUnit::Count),
-            "storage.max_sessions_per_project" => (1, NumberUnit::Count),
+            "goal.max_turns"
+            | "goal.max_turns_without_progress"
+            | "storage.max_sessions_per_project" => (1, NumberUnit::Count),
             "storage.max_session_age_days" => (1, NumberUnit::Days),
             "debug_log.max_bytes" | "storage.max_project_bytes" => (1, NumberUnit::Bytes),
             _ => return None,
         };
-        Some(Self { smallest, unit })
+        let largest = match key {
+            "goal.max_turns" => 500,
+            "goal.max_turns_without_progress" => 20,
+            _ => u64::MAX,
+        };
+        Some(Self {
+            smallest,
+            largest,
+            unit,
+        })
     }
 
     pub(super) fn parse(&self, text: &str) -> Option<u64> {
@@ -33,7 +45,7 @@ impl NumberSetting {
             NumberUnit::Bytes => parse_size(text),
             NumberUnit::Count | NumberUnit::Days => text.trim().parse::<u64>().ok(),
         };
-        number.filter(|number| *number >= self.smallest)
+        number.filter(|number| (self.smallest..=self.largest).contains(number))
     }
 
     pub(super) fn editable(&self, stored: &str) -> String {
@@ -57,6 +69,13 @@ impl NumberSetting {
     pub(super) fn expected(&self) -> String {
         match self.unit {
             NumberUnit::Bytes => tr(strings::MESSAGE_EXPECTED_SIZE),
+            NumberUnit::Count | NumberUnit::Days if self.largest < u64::MAX => tr_replace(
+                strings::MESSAGE_EXPECTED_NUMBER_WITHIN,
+                &[
+                    ("{smallest}", &self.smallest.to_string()),
+                    ("{largest}", &self.largest.to_string()),
+                ],
+            ),
             NumberUnit::Count | NumberUnit::Days => tr_replace(
                 strings::MESSAGE_EXPECTED_NUMBER,
                 &[("{smallest}", &self.smallest.to_string())],

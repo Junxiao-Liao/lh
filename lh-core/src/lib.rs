@@ -24,6 +24,7 @@ pub(crate) mod sandbox;
 pub(crate) mod session;
 pub(crate) mod session_debug_log;
 pub(crate) mod session_events;
+pub(crate) mod session_goal;
 pub(crate) mod session_plan;
 pub(crate) mod skills;
 pub(crate) mod store;
@@ -161,6 +162,7 @@ pub mod api {
             SessionEvent, SessionNotice, TaskDisposition, TaskId, TaskState, TaskSummary,
             ToolOutcome, ToolProgress,
         };
+        pub use crate::session_goal::{Goal, GoalLimits, GoalStatus};
         pub use crate::session_plan::{
             PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError,
         };

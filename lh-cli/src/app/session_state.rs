@@ -40,6 +40,7 @@ pub struct SessionState {
     pub tasks: Vec<lh_core::api::session::TaskSummary>,
     pub children: Vec<lh_core::api::session::ChildSummary>,
     pub sandbox_summary: Option<String>,
+    pub active_goal: Option<lh_core::api::session::Goal>,
 }
 
 fn is_command(text: &str, name: &str) -> bool {
@@ -74,6 +75,7 @@ impl SessionState {
             tasks: Vec::new(),
             children: Vec::new(),
             sandbox_summary: None,
+            active_goal: None,
         }
     }
 
