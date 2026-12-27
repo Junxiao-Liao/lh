@@ -232,7 +232,7 @@ fn the_time_named_by_the_provider_is_waited_for() {
     let now_ms = lh_e2e::fixtures::hours_ago_ms(0);
     let limited = || refusal(429, "slow down");
     let in_ms = |delay: i64| (now_ms + delay).to_string();
-    for (tag, refused, shortest, longest) in [
+    let cases = [
         (
             "reset-ms",
             limited().with_header("x-ratelimit-reset", &in_ms(8000)),
@@ -268,12 +268,17 @@ fn the_time_named_by_the_provider_is_waited_for() {
             10_000,
             11_500,
         ),
-    ] {
-        let run = ask(&format!("kinds-{tag}"), "chat-completions", refused);
-        assert_eq!(run.answer(), Some("BACK_AGAIN"), "{tag}: {:?}", run.events);
-        let delay = run.first_delay_ms();
-        assert!((shortest..=longest).contains(&delay), "{tag}: {delay}");
-    }
+    ];
+    std::thread::scope(|scope| {
+        for (tag, refused, shortest, longest) in cases {
+            scope.spawn(move || {
+                let run = ask(&format!("kinds-{tag}"), "chat-completions", refused);
+                assert_eq!(run.answer(), Some("BACK_AGAIN"), "{tag}: {:?}", run.events);
+                let delay = run.first_delay_ms();
+                assert!((shortest..=longest).contains(&delay), "{tag}: {delay}");
+            });
+        }
+    });
 }
 
 #[test]
