@@ -135,6 +135,16 @@ fn a_click_on_a_choice_answers_it() {
     pty.write("make a file\r").unwrap();
     let armed = wait_for(&mut pty, "enter confirm");
     let (column, row) = text_position(&armed, "2 deny").unwrap();
+    let blank = line_containing(&armed, "2 deny")
+        .unwrap()
+        .trim_end()
+        .chars()
+        .count()
+        + 2;
+    mouse_click(&mut pty, blank, row);
+    pty.read_for(Duration::from_millis(500));
+    let unanswered = pty.screen_text();
+    assert!(unanswered.contains("enter confirm"), "{unanswered}");
     mouse_click(&mut pty, column, row);
     wait_for(&mut pty, "Understood.");
     assert!(!fixture.root.join("made.txt").exists());

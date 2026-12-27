@@ -162,6 +162,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) ->
         && active_overlay.is_full_screen()
     {
         draw_full_screen(frame, state, active_overlay, &mut metrics);
+        metrics.hit_map.keep_only_drawn_parts(frame.buffer_mut());
         hover::apply_hover_highlight(
             frame.buffer_mut(),
             &metrics.hit_map,
@@ -207,6 +208,7 @@ pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) ->
     if let Some(session) = state.active_session() {
         draw_session_body(frame, state, session, &regions, cache, &mut metrics);
     }
+    metrics.hit_map.keep_only_drawn_parts(frame.buffer_mut());
     hover::apply_hover_highlight(
         frame.buffer_mut(),
         &metrics.hit_map,

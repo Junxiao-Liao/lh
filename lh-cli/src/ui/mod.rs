@@ -1,4 +1,5 @@
 mod dock;
+mod drawn_text;
 mod form;
 pub mod glyphs;
 mod hit_map;
