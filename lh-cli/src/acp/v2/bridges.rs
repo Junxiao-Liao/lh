@@ -71,16 +71,7 @@ pub(super) fn run_inserted_prompt_v2(
             }
             TurnExecutionResult::Cancelled => schema::StopReason::Cancelled,
             TurnExecutionResult::CommandOutput { text } => {
-                let assistant_id = spawn_session.next_message_id("agent-msg");
-                let _ = send_update(
-                    &prompt_conn,
-                    &spawn_session.id,
-                    schema::SessionUpdate::AgentMessage(
-                        schema::AgentMessage::new(assistant_id).content(vec![
-                            schema::ContentBlock::Text(schema::TextContent::new(text)),
-                        ]),
-                    ),
-                );
+                let _ = send_command_output(&prompt_conn, &spawn_session, text);
                 schema::StopReason::EndTurn
             }
             TurnExecutionResult::Failed { error, detail } => {
@@ -335,4 +326,19 @@ pub(super) fn send_update(
         session_id.to_owned(),
         update,
     ))
+}
+
+pub(super) fn send_command_output(
+    connection: &ConnectionTo<Client>,
+    session: &AcpSession,
+    text: String,
+) -> Result<()> {
+    let message_id = session.next_message_id("agent-msg");
+    send_update(
+        connection,
+        &session.id,
+        schema::SessionUpdate::AgentMessage(schema::AgentMessage::new(message_id).content(vec![
+            schema::ContentBlock::Text(schema::TextContent::new(text)),
+        ])),
+    )
 }

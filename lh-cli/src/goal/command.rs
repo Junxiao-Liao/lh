@@ -44,6 +44,10 @@ impl GoalCommand {
         }
     }
 
+    pub const fn starts_a_turn(&self) -> bool {
+        matches!(self, Self::Resume { .. } | Self::Start { .. })
+    }
+
     pub async fn run(
         self,
         runner: &SessionRunner,

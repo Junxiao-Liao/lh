@@ -6,6 +6,7 @@ use rust_i18n::t;
 
 use crate::{
     commands::{ArgShape, find, moved_command, parse, registry, strings},
+    goal::GoalCommand,
     skills::slash_available,
 };
 
@@ -121,6 +122,18 @@ pub(super) async fn try_execute_slash(
     SlashDisposition::ForwardPrompt {
         text: crate::skills::expand_skill(&skill, &invocation.args),
     }
+}
+
+pub(super) async fn answer_during_turn(
+    input: &str,
+    session: &AcpSession,
+    now: TimestampMs,
+) -> Option<SlashDisposition> {
+    let invocation = parse(input).filter(|invocation| invocation.name == "goal")?;
+    if GoalCommand::parse(&invocation.args).starts_a_turn() {
+        return None;
+    }
+    Some(try_execute_slash(input, session, now).await)
 }
 
 fn command_input_hint(shape: ArgShape) -> Option<String> {

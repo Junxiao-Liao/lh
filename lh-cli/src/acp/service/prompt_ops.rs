@@ -4,7 +4,7 @@ use agent_client_protocol::{Error, Result};
 
 use crate::acp::{
     domain::UsageSnapshot,
-    runtime::{AcpHost, AcpSession, PromptRunOutcome, error_detail},
+    runtime::{AcpHost, AcpSession, PromptRunOutcome, SteerOutcome, error_detail},
     strings,
 };
 
@@ -73,8 +73,8 @@ pub(crate) async fn steer_session_prompt(
     host: &AcpHost,
     session_id: &str,
     prompt_text: &str,
-) -> Result<(Arc<AcpSession>, bool)> {
+) -> Result<(Arc<AcpSession>, SteerOutcome)> {
     let session = host.get_session(session_id).await?;
-    let accepted = session.steer_prompt_text(prompt_text).await?;
-    Ok((session, accepted))
+    let outcome = session.steer_prompt_text(prompt_text).await?;
+    Ok((session, outcome))
 }

@@ -49,13 +49,7 @@ pub(super) fn spawn_prompt_v1(
             }
             TurnExecutionResult::Cancelled => schema::StopReason::Cancelled,
             TurnExecutionResult::CommandOutput { text } => {
-                let _ = send_update(
-                    &prompt_conn,
-                    &spawn_session.id,
-                    schema::SessionUpdate::AgentMessageChunk(schema::ContentChunk::new(
-                        schema::ContentBlock::Text(schema::TextContent::new(text)),
-                    )),
-                );
+                let _ = send_command_output(&prompt_conn, &spawn_session, text);
                 schema::StopReason::EndTurn
             }
             TurnExecutionResult::Failed { error, detail } => {
@@ -252,4 +246,18 @@ pub(super) fn send_update(
         session_id.to_owned(),
         update,
     ))
+}
+
+pub(super) fn send_command_output(
+    connection: &ConnectionTo<Client>,
+    session: &AcpSession,
+    text: String,
+) -> Result<()> {
+    send_update(
+        connection,
+        &session.id,
+        schema::SessionUpdate::AgentMessageChunk(schema::ContentChunk::new(
+            schema::ContentBlock::Text(schema::TextContent::new(text)),
+        )),
+    )
 }

@@ -15,7 +15,7 @@ use super::{strings, v1 as acp_v1, v2 as acp_v2};
 use crate::shutdown_signal::shutdown_requested;
 
 pub(crate) use host::{AcpHost, OpenedSession};
-pub(crate) use session::{AcpSession, PromptRunOutcome, PromptSlot};
+pub(crate) use session::{AcpSession, PromptRunOutcome, PromptSlot, SteerOutcome};
 pub(crate) use session_settings::{NATIVE_DELEGATION_META, SettingChanges};
 
 pub async fn run() -> i32 {

@@ -18,7 +18,7 @@ use tokio::sync::Notify;
 use super::{host::WorkspaceContext, internal_error_with_detail};
 use crate::{
     acp::{
-        commands::{SlashDisposition, try_execute_slash},
+        commands::{SlashDisposition, answer_during_turn, try_execute_slash},
         domain::UsageSnapshot,
         elicitation::QuestionReplySender,
         permissions::AnswerReplySender,
@@ -63,6 +63,12 @@ pub(crate) enum PromptRunOutcome {
     Completed,
     Cancelled,
     CommandOutput { text: String },
+}
+
+pub(crate) enum SteerOutcome {
+    Idle,
+    Steered,
+    Answered { text: String },
 }
 
 impl AcpSession {
@@ -166,19 +172,29 @@ impl AcpSession {
         state.active && state.foreground_work
     }
 
-    pub(crate) async fn steer_prompt_text(&self, prompt: &str) -> Result<bool> {
+    pub(crate) async fn steer_prompt_text(&self, prompt: &str) -> Result<SteerOutcome> {
         if prompt.trim().is_empty() {
             return Err(Error::invalid_params()
                 .data(rust_i18n::t!(strings::ERROR_PROMPT_EMPTY).to_string()));
         }
         if !self.foreground_active() {
-            return Ok(false);
+            return Ok(SteerOutcome::Idle);
+        }
+        match Box::pin(answer_during_turn(prompt, self, now_ms())).await {
+            Some(SlashDisposition::Handled { output: text })
+            | Some(SlashDisposition::Failed { message: text }) => {
+                return Ok(SteerOutcome::Answered { text });
+            }
+            _ => {}
         }
         self.runner
             .submit_if_active(prompt, now_ms())
             .await
             .map_err(|error| Error::internal_error().data(error.to_string()))
-            .map(|input| input.is_some())
+            .map(|input| match input {
+                Some(_) => SteerOutcome::Steered,
+                None => SteerOutcome::Idle,
+            })
     }
 
     pub(crate) fn finish_foreground_work(&self) -> bool {

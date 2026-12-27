@@ -6,11 +6,11 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use super::{
     V1ConnectionState,
-    bridges::{send_update, spawn_prompt_v1},
+    bridges::{send_command_output, send_update, spawn_prompt_v1},
 };
 use crate::acp::{
     config_options::to_v1_config_options,
-    runtime::{AcpHost, PromptSlot},
+    runtime::{AcpHost, PromptSlot, SteerOutcome},
     service::{
         prompt_ops::{extract_prompt_text, steer_session_prompt},
         session_ops::apply_config_option,
@@ -165,7 +165,11 @@ pub(super) async fn handle_steer(
         Err(error) => return responder.respond_with_error(error),
     };
     match steer_session_prompt(host, &request.session_id, &prompt_text).await {
-        Ok((session, true)) => {
+        Ok((_, SteerOutcome::Idle)) => responder.respond(SteerSessionResponse {
+            accepted: false,
+            mode: "idle".to_owned(),
+        }),
+        Ok((session, outcome)) => {
             if let Err(error) = send_update(
                 &connection,
                 &session.id,
@@ -175,15 +179,16 @@ pub(super) async fn handle_steer(
             ) {
                 return responder.respond_with_error(error);
             }
+            if let SteerOutcome::Answered { text } = outcome
+                && let Err(error) = send_command_output(&connection, &session, text)
+            {
+                return responder.respond_with_error(error);
+            }
             responder.respond(SteerSessionResponse {
                 accepted: true,
                 mode: "steered".to_owned(),
             })
         }
-        Ok((_, false)) => responder.respond(SteerSessionResponse {
-            accepted: false,
-            mode: "idle".to_owned(),
-        }),
         Err(error) => responder.respond_with_error(error),
     }
 }
