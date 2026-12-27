@@ -1,0 +1,35 @@
+# Scripts
+
+`lh exec` runs one prompt without the terminal app and prints the answer. Use it in scripts and in CI.
+
+```sh
+lh exec "explain the parser"
+git diff | lh exec "review this change"
+```
+
+Piped text is added to the prompt.
+
+## Permissions
+
+`lh exec` never asks. What would need an approval is denied, so by default it only reads. With `--allow-mutations` it may change files, run commands and call MCP tools in the project, if the reviewer model agrees.
+
+## Options
+
+| Option | What it does |
+|---|---|
+| `--model <provider/model>` | Uses another model |
+| `--session <id>` | Continues a session |
+| `--json` | Prints one JSON object with the result |
+| `--jsonl` | Prints every event as a line of JSON |
+| `-q`, `--quiet` | Does not list tool calls on stderr |
+| `-e <folder>` | Loads an extension for this run |
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | A provider, a tool or `lh` failed |
+| 2 | Wrong options or settings, or no usable model |
+| 3 | Something was denied because it needs an approval |
+| 4 | Interrupted |

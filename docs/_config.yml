@@ -1,38 +1,30 @@
 title: lh
-description: Lightweight coding agent for the terminal
-remote_theme: just-the-docs/just-the-docs@v0.10.1
+description: Documentation of lh, a coding agent for the terminal
+repository_url: https://github.com/Junxiao-Liao/lh
 markdown: GFM
 optional_front_matter:
   remove_originals: true
-favicon_ico: /images/icon.svg
-aux_links:
-  GitHub: https://github.com/Junxiao-Liao/lh
 defaults:
   - scope:
-      path: index.md
+      path: ""
     values:
-      nav_order: 1
-  - scope:
-      path: getting-started.md
-    values:
-      nav_order: 2
-  - scope:
-      path: commands.md
-    values:
-      nav_order: 3
-  - scope:
-      path: extensions.md
-    values:
-      nav_order: 4
-  - scope:
-      path: approvals-and-sandbox.md
-    values:
-      nav_order: 5
-  - scope:
-      path: acp.md
-    values:
-      nav_order: 6
-  - scope:
-      path: reference.md
-    values:
-      nav_order: 7
+      layout: default
+chapters:
+  - title: Start
+    pages: [start/install, start/first-start, start/update]
+  - title: Conversation
+    pages: [conversation/input, conversation/turns, conversation/questions, conversation/plan, conversation/side-questions, conversation/memory]
+  - title: Models
+    pages: [models/providers, models/model, models/effort, models/context-window, models/provider-errors]
+  - title: Sessions
+    pages: [sessions/sessions, sessions/resume, sessions/tree, sessions/fork, sessions/export]
+  - title: Longer work
+    pages: [work/goals, work/subagents, work/background-commands, work/workflows]
+  - title: Permissions
+    pages: [safety/approvals, safety/approval-modes, safety/sandbox, safety/host-commands]
+  - title: Adding to lh
+    pages: [extensions/extensions, extensions/write, extensions/web, extensions/skills, extensions/mcp]
+  - title: Outside the terminal app
+    pages: [clients/acp, clients/exec]
+  - title: Reference
+    pages: [reference/slash-commands, reference/keys, reference/command-line, reference/settings, reference/editing-mode, reference/themes, reference/directories, reference/cleanup, reference/earlier-versions]

@@ -1,0 +1,43 @@
+# Goals
+
+Normally `lh` waits for you after every turn. With a goal it starts the next turn itself, until the goal is reached.
+
+```text
+/goal make the parser keep quoted arguments together, with tests that pass
+```
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="../images/goal-light.webp">
+  <img src="../images/goal-dark.webp" alt="A goal in its second turn">
+</picture>
+
+The status line shows the turn, for example `goal 2/64`.
+
+## A good goal
+
+Name a result that can be checked. "All tests in `parser_tests.rs` pass" works better than "improve the parser", because the model has to check its work before it may finish.
+
+## While it runs
+
+| You type | What happens |
+|---|---|
+| A message | The model reads it and takes it into account |
+| `/goal` | Shows the status, the criteria and the last note of the model |
+| `/goal pause` | Pauses after this turn |
+| `Esc` | Stops the turn and pauses |
+| `/goal resume` | Goes on; you can add a note: `/goal resume the tests are in src` |
+| `/goal clear` | Removes the goal |
+
+## When it ends
+
+| State | Reason |
+|---|---|
+| Completed | The model has reached the goal and checked it |
+| Blocked | The model needs you |
+| Paused | 64 turns, 3 turns in a row without a successful tool call, a failed turn, `Esc`, or the session was closed |
+
+Both numbers can be changed in `/config`, Models, `/goal pauses after`.
+
+## Permissions
+
+The [approval mode](../safety/approval-modes.md) still counts. In `manual` mode the goal stops at every edit and command until you answer.
