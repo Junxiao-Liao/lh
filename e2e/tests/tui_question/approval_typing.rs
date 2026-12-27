@@ -219,10 +219,13 @@ fn typing_when_a_text_question_opens_does_not_answer_it() {
     let mut pty = spawn_asking(&fixture, &server, "manual", (100, 30));
     wait_for(&mut pty, "/model");
     pty.write("name it\r").unwrap();
-    let opened = wait_for(&mut pty, "Which name?");
-    assert!(!opened.contains("enter submit"), "{opened}");
     pty.write("also the docs").unwrap();
-    let typed = wait_for(&mut pty, "also the docs");
+    let typed = wait_for_screen(
+        &mut pty,
+        |text| text.contains("Which name?") && text.contains("also the docs"),
+        "the question opens above the draft",
+    );
+    assert!(!typed.contains("enter submit"), "{typed}");
     assert!(
         line_containing(&typed, "also the docs")
             .unwrap()
