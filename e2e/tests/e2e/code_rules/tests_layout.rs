@@ -76,8 +76,20 @@ fn workspace_contains_no_unit_tests_or_non_e2e_targets() {
         }
     }
 
-    let e2e_tests_dir = root.join("e2e").join("tests");
-    for entry in fs::read_dir(&e2e_tests_dir).expect("readable e2e/tests") {
+    let all_tests_dir = root.join("e2e").join("tests");
+    let targets: Vec<_> = fs::read_dir(&all_tests_dir)
+        .expect("readable e2e/tests")
+        .map(|entry| entry.expect("readable entry").file_name())
+        .collect();
+    if targets != ["e2e"] {
+        violations.push(format!(
+            "{}: all E2E tests belong to the one target e2e, not {targets:?}",
+            all_tests_dir.display()
+        ));
+    }
+
+    let e2e_tests_dir = all_tests_dir.join("e2e");
+    for entry in fs::read_dir(&e2e_tests_dir).expect("readable e2e/tests/e2e") {
         let path = entry.expect("readable entry").path();
         if path.is_dir() {
             let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
@@ -92,6 +104,9 @@ fn workspace_contains_no_unit_tests_or_non_e2e_targets() {
                     root_file.display()
                 ));
             }
+            continue;
+        }
+        if path.file_name().is_some_and(|name| name == "main.rs") {
             continue;
         }
         if path.extension().is_none_or(|ext| ext != "rs") {
@@ -110,7 +125,7 @@ fn workspace_contains_no_unit_tests_or_non_e2e_targets() {
         let text = read_target_text(&path, feature_dir, &mut violations);
         if !text.contains("#[test]") && !text.contains("#[tokio::test]") {
             violations.push(format!(
-                "{}: e2e/tests target contains no test function",
+                "{}: test module contains no test function",
                 path.display()
             ));
         }
@@ -120,7 +135,7 @@ fn workspace_contains_no_unit_tests_or_non_e2e_targets() {
             || text.contains("binary()");
         if path.file_name().is_none_or(|name| name != "code_rules.rs") && !drives_binary {
             violations.push(format!(
-                "{}: E2E test target must drive the compiled lh binary",
+                "{}: E2E tests must drive the compiled lh binary",
                 path.display()
             ));
         }

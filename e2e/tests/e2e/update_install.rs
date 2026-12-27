@@ -1,22 +1,9 @@
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing
-)]
-
-#[path = "update_install/cli_progress.rs"]
 mod cli_progress;
-#[path = "update_install/extension_sources.rs"]
 mod extension_sources;
-#[path = "update_install/install_sh.rs"]
 mod install_sh;
 #[cfg(unix)]
-#[path = "update_install/interrupt.rs"]
 mod interrupt;
-#[path = "update_install/official_refresh.rs"]
 mod official_refresh;
-#[path = "update_install/version_update.rs"]
 mod version_update;
 
 use std::{

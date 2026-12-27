@@ -1,45 +1,20 @@
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing
-)]
-
-#[path = "tui_core/composer.rs"]
 mod composer;
-#[path = "tui_core/config_extension_drawer.rs"]
 mod config_extension_drawer;
-#[path = "tui_core/config_extensions.rs"]
 mod config_extensions;
-#[path = "tui_core/config_mcp_servers.rs"]
 mod config_mcp_servers;
-#[path = "tui_core/config_overlay.rs"]
 mod config_overlay;
-#[path = "tui_core/config_reload.rs"]
 mod config_reload;
-#[path = "tui_core/config_split.rs"]
 mod config_split;
-#[path = "tui_core/config_storage_limits.rs"]
 mod config_storage_limits;
-#[path = "tui_core/fork_clone.rs"]
 mod fork_clone;
-#[path = "tui_core/keys.rs"]
 mod keys;
-#[path = "tui_core/live_ux.rs"]
 mod live_ux;
-#[path = "tui_core/login_and_setup.rs"]
 mod login_and_setup;
-#[path = "tui_core/models.rs"]
 mod models;
-#[path = "tui_core/selection.rs"]
 mod selection;
-#[path = "tui_core/smoke.rs"]
 mod smoke;
-#[path = "tui_core/streaming.rs"]
 mod streaming;
-#[path = "tui_core/tree.rs"]
 mod tree;
-#[path = "tui_core/visible_selection.rs"]
 mod visible_selection;
 
 use std::path::{Path, PathBuf};

@@ -1,41 +1,22 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
-
-#[path = "acp/claude_messages.rs"]
 mod claude_messages;
 #[cfg(unix)]
-#[path = "acp/close_and_resume.rs"]
 mod close_and_resume;
-#[path = "acp/commands.rs"]
 mod commands;
-#[path = "acp/context_use.rs"]
 mod context_use;
-#[path = "acp/interop.rs"]
 mod interop;
-#[path = "acp/masked_output.rs"]
 mod masked_output;
-#[path = "acp/models.rs"]
 mod models;
-#[path = "acp/native_delegation.rs"]
 mod native_delegation;
-#[path = "acp/outcomes.rs"]
 mod outcomes;
 #[cfg(unix)]
-#[path = "acp/pictures.rs"]
 mod pictures;
 #[cfg(unix)]
-#[path = "acp/process_left_behind.rs"]
 mod process_left_behind;
-#[path = "acp/request_prefix.rs"]
 mod request_prefix;
-#[path = "acp/steering.rs"]
 mod steering;
-#[path = "acp/system_prompt.rs"]
 mod system_prompt;
-#[path = "acp/v1.rs"]
 mod v1;
-#[path = "acp/v2.rs"]
 mod v2;
-#[path = "acp/web_tool_kinds.rs"]
 mod web_tool_kinds;
 
 use lh_e2e::acp_client::AcpClient;

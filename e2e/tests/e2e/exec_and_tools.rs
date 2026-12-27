@@ -1,34 +1,15 @@
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing
-)]
-
-#[path = "exec_and_tools/approvals.rs"]
 mod approvals;
-#[path = "exec_and_tools/exec.rs"]
 mod exec;
-#[path = "exec_and_tools/full_output_path.rs"]
 mod full_output_path;
-#[path = "exec_and_tools/image_read.rs"]
 mod image_read;
-#[path = "exec_and_tools/long_files.rs"]
 mod long_files;
-#[path = "exec_and_tools/memory.rs"]
 mod memory;
-#[path = "exec_and_tools/project_limits.rs"]
 mod project_limits;
-#[path = "exec_and_tools/protocols.rs"]
 mod protocols;
-#[path = "exec_and_tools/provider_replies.rs"]
 mod provider_replies;
-#[path = "exec_and_tools/reasoning.rs"]
 mod reasoning;
 #[cfg(feature = "bundled")]
-#[path = "exec_and_tools/sandbox_state.rs"]
 mod sandbox_state;
-#[path = "exec_and_tools/tools.rs"]
 mod tools;
 
 use std::{fs, process::Output};

@@ -1,4 +1,4 @@
-use crate::{CTRL_C, CTRL_S, DOWN, END, HOME, LEFT, RIGHT, configured, press, selected_row};
+use super::{CTRL_C, CTRL_S, DOWN, END, HOME, LEFT, RIGHT, configured, press, selected_row};
 use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::wait_for_project_config_value;
 use lh_e2e::pty::{

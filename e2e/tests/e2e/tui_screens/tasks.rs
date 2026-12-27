@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::{CTRL_C, DOWN, END, ESC, HOME, press};
+use super::{CTRL_C, DOWN, END, ESC, HOME, press};
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use lh_e2e::pty::{line_containing, wait_for, wait_for_screen};

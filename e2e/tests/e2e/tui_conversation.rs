@@ -1,45 +1,20 @@
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing
-)]
-
-#[path = "tui_conversation/answer_layout.rs"]
 mod answer_layout;
-#[path = "tui_conversation/compaction.rs"]
 mod compaction;
-#[path = "tui_conversation/context_size.rs"]
 mod context_size;
-#[path = "tui_conversation/cut_answers.rs"]
 mod cut_answers;
-#[path = "tui_conversation/leaving_running_work.rs"]
 mod leaving_running_work;
-#[path = "tui_conversation/long_turns.rs"]
 mod long_turns;
-#[path = "tui_conversation/masked_rows.rs"]
 mod masked_rows;
-#[path = "tui_conversation/queued_prompts.rs"]
 mod queued_prompts;
-#[path = "tui_conversation/read_only.rs"]
 mod read_only;
-#[path = "tui_conversation/reopening.rs"]
 mod reopening;
-#[path = "tui_conversation/reports.rs"]
 mod reports;
-#[path = "tui_conversation/session_list.rs"]
 mod session_list;
-#[path = "tui_conversation/side_question.rs"]
 mod side_question;
-#[path = "tui_conversation/tool_rows.rs"]
 mod tool_rows;
-#[path = "tui_conversation/tree_rows.rs"]
 mod tree_rows;
-#[path = "tui_conversation/unfinished_turns.rs"]
 mod unfinished_turns;
-#[path = "tui_conversation/unreadable_sessions.rs"]
 mod unreadable_sessions;
-#[path = "tui_conversation/unsent_text.rs"]
 mod unsent_text;
 
 use lh_core::api::config::WriteScope;

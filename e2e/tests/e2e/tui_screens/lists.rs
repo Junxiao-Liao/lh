@@ -1,4 +1,4 @@
-use crate::{END, ESC, HOME, RIGHT, SHIFT_TAB, configured, press, selected_row};
+use super::{END, ESC, HOME, RIGHT, SHIFT_TAB, configured, press, selected_row};
 use lh_e2e::fixtures::{TestFixture, wait_for_project_config_value};
 use lh_e2e::mock_llm::MockChatServer;
 use lh_e2e::pty::{status_line, wait_for, wait_for_screen};

@@ -1,4 +1,4 @@
-use crate::{ESC, configured, press, selected_row};
+use super::{ESC, configured, press, selected_row};
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use lh_e2e::pty::{status_line, system_path, wait_for, wait_for_screen};

@@ -1,15 +1,5 @@
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing
-)]
-
-#[path = "stress_and_leaks/concurrency.rs"]
 mod concurrency;
-#[path = "stress_and_leaks/leaks.rs"]
 mod leaks;
-#[path = "stress_and_leaks/signals.rs"]
 mod signals;
 
 use std::process::{Command, Output, Stdio};

@@ -1,18 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
-
-#[path = "tui_question/approval_content.rs"]
 mod approval_content;
-#[path = "tui_question/approval_exact_command.rs"]
 mod approval_exact_command;
-#[path = "tui_question/approval_reviewer.rs"]
 mod approval_reviewer;
-#[path = "tui_question/approval_typing.rs"]
 mod approval_typing;
-#[path = "tui_question/cancel.rs"]
 mod cancel;
-#[path = "tui_question/dock.rs"]
 mod dock;
-#[path = "tui_question/navigation.rs"]
 mod navigation;
 
 use lh_e2e::fixtures::TestFixture;

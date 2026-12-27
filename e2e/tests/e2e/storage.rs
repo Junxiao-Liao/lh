@@ -1,0 +1,12 @@
+mod ignored_settings;
+mod migration;
+mod migration_v1_fixture;
+mod migration_v4;
+mod no_agents_write;
+mod old_research_runs;
+mod project_import;
+mod retired_keys;
+mod ro_agents_compat;
+mod saved_theme;
+mod user_dirs;
+mod user_state_upgrade;

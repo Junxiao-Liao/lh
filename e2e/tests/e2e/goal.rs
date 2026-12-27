@@ -1,15 +1,5 @@
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing
-)]
-
-#[path = "goal/acp_commands.rs"]
 mod acp_commands;
-#[path = "goal/endings.rs"]
 mod endings;
-#[path = "goal/pausing.rs"]
 mod pausing;
 
 use lh_core::api::config::WriteScope;

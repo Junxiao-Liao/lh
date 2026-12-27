@@ -1,4 +1,4 @@
-use crate::{CTRL_S, DOWN, configured, press, selected_row};
+use super::{CTRL_S, DOWN, configured, press, selected_row};
 use lh_e2e::pty::{Pty, line_containing, text_position, wait_for, wait_for_screen};
 
 fn open_new_lua_extension(pty: &mut Pty) {
