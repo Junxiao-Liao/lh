@@ -255,7 +255,7 @@ fn build_tool_result_node(
         call_node.outcome = outcome;
         call_node.rewind = RewindAction::RewindTo(entry.ordinal);
         if !preview.trim().is_empty() {
-            call_node.preview = preview.clone();
+            call_node.preview.clone_from(&preview);
             call_node.full_text = format!("{}\n{}", call_node.full_text, preview);
         }
     }

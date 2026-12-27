@@ -54,7 +54,7 @@ impl TaskRegistry {
             } => {
                 self.live
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .insert(
                         start.task_id.clone(),
                         LiveTask {
@@ -87,7 +87,7 @@ impl TaskRegistry {
     ) -> Option<OutputFileReference> {
         self.live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(task_id);
         let spool = run.spool.take()?;
         let (_, recorded, id) = self.spool_paths(task_id);
@@ -110,7 +110,7 @@ impl TaskRegistry {
             let mut live = self
                 .live
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let entry = live
                 .get_mut(task_id)
                 .ok_or_else(|| BackgroundTaskError::UnknownTask {
@@ -151,7 +151,7 @@ impl TaskRegistry {
             let mut live = self
                 .live
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(entry) = live.get_mut(task_id) {
                 entry.output_file_id = Some(id);
                 entry.output_path = Some(recorded);
@@ -189,7 +189,7 @@ impl TaskRegistry {
         let live = self
             .live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for entry in live.values() {
             if entry.foreground
                 && let Some(control) = &entry.control

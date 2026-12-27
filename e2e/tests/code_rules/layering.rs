@@ -164,8 +164,9 @@ fn dfs_cycles(
                 0 => dfs_cycles(target, graph, state, stack, cycles),
                 1 => {
                     if let Some(pos) = stack.iter().position(|item| item == target) {
-                        let mut path: Vec<String> =
-                            stack.get(pos..).map_or_default(|slice| slice.to_vec());
+                        let mut path: Vec<String> = stack
+                            .get(pos..)
+                            .map_or_default(<[std::string::String]>::to_vec);
                         path.push(target.clone());
                         cycles.insert(path.join(" -> "));
                     }

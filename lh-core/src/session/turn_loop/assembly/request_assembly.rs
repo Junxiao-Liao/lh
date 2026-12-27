@@ -40,7 +40,7 @@ pub(in crate::session::turn_loop) async fn assemble_request_from_entries(
     let model = engine
         .model
         .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
     Ok(ModelRequest {
         model,

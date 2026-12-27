@@ -254,7 +254,10 @@ impl BashTool {
                     .detach_foreground(call, arguments, &task_id, receiver, context.now)
                     .await;
             }
-            match completion.as_mut().map(|receiver| receiver.try_recv()) {
+            match completion
+                .as_mut()
+                .map(tokio::sync::oneshot::Receiver::try_recv)
+            {
                 Some(Ok(run)) => {
                     return self
                         .finish_foreground_run(call, arguments, &task_id, run, context.now)

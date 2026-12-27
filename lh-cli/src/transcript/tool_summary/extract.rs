@@ -101,8 +101,8 @@ fn ask_arguments(object: &serde_json::Map<String, serde_json::Value>) -> ToolArg
         .into_iter()
         .flatten()
         .filter_map(|item| {
-            item.as_object()
-                .and_then(|question| str_field(question, &["question"]))
+            let question = item.as_object()?;
+            str_field(question, &["question"])
         })
         .collect::<Vec<_>>();
     if questions.len() < 2 {

@@ -16,11 +16,10 @@ pub fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(usize, 
         .iter()
         .position(|(start, end, _)| column >= *start && column < *end)
         .or_else(|| {
-            column.checked_sub(1).and_then(|previous| {
-                cells
-                    .iter()
-                    .position(|(start, end, _)| previous >= *start && previous < *end)
-            })
+            let previous = column.checked_sub(1)?;
+            cells
+                .iter()
+                .position(|(start, end, _)| previous >= *start && previous < *end)
         })?;
     let &(_, _, ch) = cells.get(index)?;
     if !is_word_char(ch) {

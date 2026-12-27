@@ -137,7 +137,7 @@ fn place(command: &CommandAction, workspace_root: &Path) -> Option<String> {
     let parts = directory
         .into_iter()
         .chain(sandbox)
-        .map(|part| part.into_owned())
+        .map(std::borrow::Cow::into_owned)
         .collect::<Vec<_>>();
     (!parts.is_empty()).then(|| parts.join(" · "))
 }

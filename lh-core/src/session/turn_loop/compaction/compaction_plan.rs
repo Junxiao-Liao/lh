@@ -85,7 +85,7 @@ pub(in crate::session::turn_loop) fn plan_cut(
     let within_budget = starts.iter().copied().find(|start| *start >= tail_start);
     let keep_index = match trigger {
         Trigger::TurnEnd | Trigger::WithinTurn | Trigger::Manual(_) => {
-            within_budget.or(starts.last().copied())?
+            within_budget.or_else(|| starts.last().copied())?
         }
         Trigger::Overflow(OverflowCut::KeepLatest) => within_budget.unwrap_or(entries.len()),
         Trigger::Overflow(OverflowCut::Everything) => entries.len(),

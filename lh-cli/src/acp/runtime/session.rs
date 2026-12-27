@@ -88,7 +88,7 @@ impl AcpSession {
             let mut state = self
                 .turn_state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             self.cancelled.store(true, Ordering::Relaxed);
             self.runner.interrupt().request();
             state.cancelled = true;
@@ -105,7 +105,7 @@ impl AcpSession {
             let mut state = self
                 .turn_state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.active = false;
         }
         self.turn_notify.notify_waiters();
@@ -117,7 +117,7 @@ impl AcpSession {
         let mut state = self
             .turn_state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if state.foreground_work || !state.held_prompts.is_empty() {
             let ticket = state.next_ticket;
             state.next_ticket += 1;
@@ -144,7 +144,7 @@ impl AcpSession {
                 let mut state = self
                     .turn_state
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if !state.active || state.cancel_epoch != cancel_epoch {
                     state.held_prompts.retain(|held| *held != ticket);
                     drop(state);
@@ -168,7 +168,7 @@ impl AcpSession {
         let state = self
             .turn_state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.active && state.foreground_work
     }
 
@@ -180,12 +180,11 @@ impl AcpSession {
         if !self.foreground_active() {
             return Ok(SteerOutcome::Idle);
         }
-        match Box::pin(answer_during_turn(prompt, self, now_ms())).await {
-            Some(SlashDisposition::Handled { output: text })
-            | Some(SlashDisposition::Failed { message: text }) => {
-                return Ok(SteerOutcome::Answered { text });
-            }
-            _ => {}
+        if let Some(
+            SlashDisposition::Handled { output: text } | SlashDisposition::Failed { message: text },
+        ) = Box::pin(answer_during_turn(prompt, self, now_ms())).await
+        {
+            return Ok(SteerOutcome::Answered { text });
         }
         self.runner
             .submit_if_active(prompt, now_ms())
@@ -202,7 +201,7 @@ impl AcpSession {
             let mut state = self
                 .turn_state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let was_cancelled = state.cancelled || self.cancelled.load(Ordering::Relaxed);
             state.foreground_work = false;
             state.cancelled = false;

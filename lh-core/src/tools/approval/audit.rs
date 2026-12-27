@@ -41,7 +41,7 @@ impl ApprovalGate {
             {
                 self.notices
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(t!(YOLO_AUDIT_LOST).to_string());
                 Decision::Allowed { basis }
             }

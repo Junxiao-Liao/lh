@@ -299,13 +299,12 @@ impl AppState {
                 .map(|child| crate::ui::on_one_line(&child.label))
         });
         found.or_else(|| {
-            self.active_session().and_then(|session| {
-                if session.title.is_empty() {
-                    None
-                } else {
-                    Some(session.title.clone())
-                }
-            })
+            let session = self.active_session()?;
+            if session.title.is_empty() {
+                None
+            } else {
+                Some(session.title.clone())
+            }
         })
     }
 

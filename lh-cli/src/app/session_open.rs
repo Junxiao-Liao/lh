@@ -427,11 +427,10 @@ pub(super) async fn open_read_only_inner(
             .history_page(None, std::num::NonZeroU16::MIN)
             .await
             .is_ok_and(|page| !page.is_empty());
-    let model = metadata.model.unwrap_or_else(|| {
-        default_model
-            .unwrap_or(rust_i18n::t!("app.no_model").as_ref())
-            .to_owned()
-    });
+    let model = metadata
+        .model
+        .or_else(|| default_model.map(str::to_owned))
+        .unwrap_or_else(|| rust_i18n::t!("app.no_model").into_owned());
     let blocks = background::entries_to_blocks(
         &entries,
         &lh_core::api::project_state::project_state_paths(workspace_root),

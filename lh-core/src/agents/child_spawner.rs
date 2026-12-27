@@ -93,7 +93,8 @@ impl ChildCompletion {
 
     pub async fn wait(mut self) -> Option<ChildRunResult> {
         loop {
-            if let Some(result) = self.0.borrow_and_update().clone() {
+            let current = self.0.borrow_and_update().clone();
+            if let Some(result) = current {
                 return Some(result);
             }
             if self.0.changed().await.is_err() {

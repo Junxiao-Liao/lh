@@ -23,7 +23,7 @@ impl ChildRegistry {
                 .inner
                 .live
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut selected = Vec::new();
             for (child_id, entry) in live.iter_mut() {
                 if entry.cancel_scope == ChildCancelScope::CallerTurn
@@ -64,7 +64,7 @@ impl ChildRegistry {
                 .inner
                 .live
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut selected = Vec::new();
             for (child_id, entry) in live.iter_mut() {
                 entry.terminating = true;
@@ -98,7 +98,7 @@ impl ChildRegistry {
             .inner
             .live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         targets.iter().any(|(child_id, generation)| {
             live.get(child_id)
                 .is_some_and(|entry| entry.generation == *generation && entry.terminating)
@@ -109,7 +109,7 @@ impl ChildRegistry {
         self.inner
             .live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .any(|entry| entry.terminating)
     }
@@ -119,7 +119,7 @@ impl ChildRegistry {
             .inner
             .live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stragglers = Vec::new();
         for (child_id, generation) in targets {
             let matches = live
@@ -188,7 +188,7 @@ impl ChildRegistry {
             .inner
             .live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for entry in live.values_mut() {
             if entry.summary.disposition == ChildDisposition::Foreground {
                 entry.detach.store(true, Ordering::Release);
@@ -219,7 +219,7 @@ impl ChildRegistry {
             .inner
             .live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match live.get_mut(child_id) {
             Some(entry) => {
                 entry.terminating = true;
@@ -258,7 +258,7 @@ impl ChildRegistry {
                 .inner
                 .live
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             live.get_mut(child_id).map(|entry| {
                 entry.terminating = true;
                 entry.interrupt.request();

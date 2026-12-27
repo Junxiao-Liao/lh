@@ -110,7 +110,10 @@ pub(super) fn build_reasoning_block(
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-        .or_else(|| streamed.as_ref().and_then(|slot| slot.id.clone()));
+        .or_else(|| {
+            let slot = streamed.as_ref()?;
+            slot.id.clone()
+        });
 
     if let Some(slot) = streamed {
         if summary_entries.is_empty() && !slot.summary_text.is_empty() {

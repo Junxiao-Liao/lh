@@ -20,7 +20,7 @@ impl Selection {
     }
 
     pub fn set_filter(&mut self, filter: &str) {
-        self.filter = filter.to_owned();
+        filter.clone_into(&mut self.filter);
         self.filtered = filter_ranked(&self.items, filter);
         self.selected = 0;
     }
@@ -125,7 +125,7 @@ impl Selection {
     }
 
     pub fn selected_item(&self) -> Option<&str> {
-        self.selected_index()
-            .and_then(|index| self.items.get(index).map(String::as_str))
+        let index = self.selected_index()?;
+        self.items.get(index).map(String::as_str)
     }
 }

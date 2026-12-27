@@ -151,7 +151,7 @@ impl StreamDecoder for ChatCompletionsStreamDecoder {
                     .and_then(Value::as_str)
                     .map(str::to_owned);
                 if let Some(id) = &call_id {
-                    call.id = id.clone();
+                    call.id.clone_from(id);
                 }
                 let tool_name = fragment
                     .pointer("/function/name")

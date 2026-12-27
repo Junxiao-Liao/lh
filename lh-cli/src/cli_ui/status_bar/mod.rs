@@ -274,7 +274,7 @@ impl CliStatusBar {
         let clean = sanitize_single_line(label);
         state.step = step;
         state.total = total;
-        state.label = clean.clone();
+        state.label.clone_from(&clean);
         state.mode = BarMode::Idle;
         state.rate.reset();
         state.last_draw = None;
@@ -349,5 +349,5 @@ impl Drop for CliStatusBar {
 fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }

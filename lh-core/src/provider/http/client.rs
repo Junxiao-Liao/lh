@@ -240,7 +240,7 @@ impl Answer {
 
     async fn next_chunk(&mut self) -> Result<Option<impl Deref<Target = [u8]>>, HttpError> {
         let chunk = self.response.chunk().await?;
-        self.received_bytes += chunk.as_ref().map_or(0, |bytes| bytes.len());
+        self.received_bytes += chunk.as_ref().map_or(0, tokio_util::bytes::Bytes::len);
         if self.received_bytes > LARGEST_ANSWER_BYTES {
             return Err(HttpError::InvalidRequest(t!(ANSWER_TOO_LARGE).to_string()));
         }

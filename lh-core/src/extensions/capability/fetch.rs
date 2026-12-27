@@ -139,7 +139,7 @@ pub(crate) async fn execute_fetch(
                 headers.retain(|entry| !entry.sensitive);
             }
             if matches!(outcome.status, 301..=303) && !matches!(method.as_str(), "GET" | "HEAD") {
-                method = "GET".to_owned();
+                "GET".clone_into(&mut method);
                 body = None;
             }
             current_url = next_url;

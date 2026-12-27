@@ -83,11 +83,7 @@ pub(crate) fn raw_string_start(bytes: &[u8], index: usize) -> Option<(usize, usi
         hashes += 1;
         pos += 1;
     }
-    if bytes.get(pos) == Some(&b'"') {
-        Some((prefix_len + hashes + 1, hashes))
-    } else {
-        None
-    }
+    (bytes.get(pos) == Some(&b'"')).then(|| (prefix_len + hashes + 1, hashes))
 }
 
 pub(crate) fn skip_quoted_string(bytes: &[u8], mut index: usize) -> usize {

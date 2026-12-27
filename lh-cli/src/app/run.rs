@@ -104,7 +104,7 @@ async fn run_events<B: Backend>(
             event,
             &mut state,
             handles,
-            &last_metrics,
+            last_metrics.as_ref(),
             &mut pointer,
         ))
         .await;
@@ -131,7 +131,7 @@ async fn run_events<B: Backend>(
                 next,
                 &mut state,
                 handles,
-                &last_metrics,
+                last_metrics.as_ref(),
                 &mut pointer,
             ))
             .await;
@@ -209,7 +209,7 @@ async fn process_event(
     event: Event,
     state: &mut AppState,
     handles: &mut Handles,
-    last_metrics: &Option<RenderMetrics>,
+    last_metrics: Option<&RenderMetrics>,
     pointer: &mut PointerState,
 ) -> EventOutcome {
     if let Event::Input(Input::Mouse(mouse)) = &event {
@@ -238,7 +238,7 @@ async fn process_mouse_event(
     mouse: crate::terminal::MouseInput,
     state: &mut AppState,
     handles: &mut Handles,
-    last_metrics: &Option<RenderMetrics>,
+    last_metrics: Option<&RenderMetrics>,
     pointer: &mut PointerState,
 ) -> EventOutcome {
     let mut outcome = EventOutcome::default();
@@ -289,7 +289,7 @@ async fn process_scroll_event(
     mouse: crate::terminal::MouseInput,
     state: &mut AppState,
     handles: &mut Handles,
-    last_metrics: &Option<RenderMetrics>,
+    last_metrics: Option<&RenderMetrics>,
 ) -> EventOutcome {
     let mut outcome = EventOutcome::default();
     let zone = last_metrics

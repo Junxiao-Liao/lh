@@ -356,7 +356,7 @@ fn row_from_credential(
             row.id_token = Some(tokens.id_token.clone());
             row.client_id = Some(tokens.client_id.clone());
             row.expires_at_ms = Some(tokens.expires_at_ms);
-            scopes = tokens.scopes.clone();
+            scopes.clone_from(&tokens.scopes);
         }
     }
     (row, scopes)

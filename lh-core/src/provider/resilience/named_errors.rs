@@ -64,9 +64,10 @@ pub(super) fn status_in_body(body: &Value) -> Option<u16> {
         .into_iter()
         .filter_map(|place| body.pointer(place))
         .find_map(|value| {
-            value
-                .as_u64()
-                .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+            value.as_u64().or_else(|| {
+                let text = value.as_str()?;
+                text.parse().ok()
+            })
         })
         .and_then(|status| u16::try_from(status).ok())
         .filter(|status| (400..600).contains(status))

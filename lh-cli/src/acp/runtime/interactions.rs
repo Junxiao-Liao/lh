@@ -10,7 +10,7 @@ impl AcpSession {
         let id = self.next_interaction_id.fetch_add(1, Ordering::Relaxed) + 1;
         self.pending_permissions
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id, Arc::clone(&request.responder));
         id
     }
@@ -18,7 +18,7 @@ impl AcpSession {
     pub(crate) fn release_permission(&self, id: u64) {
         self.pending_permissions
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&id);
     }
 
@@ -26,7 +26,7 @@ impl AcpSession {
         let id = self.next_interaction_id.fetch_add(1, Ordering::Relaxed) + 1;
         self.pending_questions
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id, Arc::clone(&request.responder));
         id
     }
@@ -34,7 +34,7 @@ impl AcpSession {
     pub(crate) fn release_question(&self, id: u64) {
         self.pending_questions
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&id);
     }
 
@@ -43,14 +43,14 @@ impl AcpSession {
             &mut *self
                 .pending_permissions
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         for (_, slot) in permissions {
-            if let Some(tx) = slot
+            let responder = slot
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .take()
-            {
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            if let Some(tx) = responder {
                 let _ = tx.send(Err(lh_core::api::tools::AnswerError::new(
                     rust_i18n::t!(strings::ERROR_CANCELLED).as_ref(),
                 )));
@@ -60,14 +60,14 @@ impl AcpSession {
             &mut *self
                 .pending_questions
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         for (_, slot) in questions {
-            if let Some(tx) = slot
+            let responder = slot
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .take()
-            {
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            if let Some(tx) = responder {
                 let _ = tx.send(Err(QuestionError::new(
                     rust_i18n::t!(strings::ERROR_CANCELLED).as_ref(),
                 )));

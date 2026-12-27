@@ -53,7 +53,7 @@ fn records_directory(fixture: &TestFixture) -> PathBuf {
 }
 
 fn record_count(fixture: &TestFixture) -> usize {
-    std::fs::read_dir(records_directory(fixture)).map_or(0, |entries| entries.count())
+    std::fs::read_dir(records_directory(fixture)).map_or(0, std::iter::Iterator::count)
 }
 
 fn wait_for_a_record(fixture: &TestFixture) {

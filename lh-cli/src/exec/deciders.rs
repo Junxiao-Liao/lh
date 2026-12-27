@@ -30,7 +30,7 @@ impl HeadlessAnswerer {
     pub(super) fn take_pending(&self) -> Option<PendingApproval> {
         self.pending
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
     }
 }
@@ -54,7 +54,7 @@ impl Answerer for HeadlessAnswerer {
         *self
             .pending
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(recorded);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(recorded);
         Ok(Answer::Reject)
     }
 }

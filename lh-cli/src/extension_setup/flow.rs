@@ -221,7 +221,10 @@ fn starter_dialog() -> FormDialog {
 
 fn starter_outcome(values: &FormValues, scope: WriteScope) -> ExtensionSetupOutcome {
     let mut spec = StarterExtensionSpec::named(text(values, "name"));
-    spec.kind = values.choice("kind").unwrap_or("tool").to_owned();
+    values
+        .choice("kind")
+        .unwrap_or("tool")
+        .clone_into(&mut spec.kind);
     spec.version = text(values, "version");
     spec.description = text(values, "description");
     spec.primitives = values

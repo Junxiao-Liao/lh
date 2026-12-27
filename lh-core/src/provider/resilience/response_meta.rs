@@ -41,7 +41,10 @@ pub(crate) struct ResponseMeta {
 
 impl ResponseMeta {
     pub(crate) fn read(status: u16, headers: &HeaderMap, now: DateTime<Utc>) -> Self {
-        let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+        let header = |name: &str| {
+            let value = headers.get(name)?;
+            value.to_str().ok()
+        };
         Self {
             status,
             retry_after: wait_asked_for(&header, now).or_else(|| {
@@ -72,7 +75,10 @@ fn wait_until_limits_reset<'a>(
     header: &impl Fn(&str) -> Option<&'a str>,
     now: DateTime<Utc>,
 ) -> Option<Duration> {
-    let reset = |name: &str| header(name).and_then(|value| time_until(value, now));
+    let reset = |name: &str| {
+        let value = header(name)?;
+        time_until(value, now)
+    };
     LIMITS
         .into_iter()
         .filter(|(remaining, _)| header(remaining).is_some_and(is_used_up))
@@ -101,14 +107,15 @@ pub(super) fn wait_named_in_body(body: &Value, now: DateTime<Utc>) -> Option<Dur
             .and_then(|delay| time_until(delay, now))
     };
     let forwarded_header = || {
-        body.pointer("/error/metadata/headers")?
+        let (_, value) = body
+            .pointer("/error/metadata/headers")?
             .as_object()?
             .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case("x-ratelimit-reset"))
-            .and_then(|(_, value)| match value {
-                Value::String(text) => time_until(text, now),
-                other => time_until(&other.to_string(), now),
-            })
+            .find(|(name, _)| name.eq_ignore_ascii_case("x-ratelimit-reset"))?;
+        match value {
+            Value::String(text) => time_until(text, now),
+            other => time_until(&other.to_string(), now),
+        }
     };
     until_reset.or_else(retry_delay).or_else(forwarded_header)
 }

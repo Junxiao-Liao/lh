@@ -102,14 +102,13 @@ impl ConfigSurface {
     }
 
     pub fn selected_item_index(&self) -> Option<usize> {
-        self.selection
-            .selected_index()
-            .and_then(|index| self.selectable_items.get(index).copied())
+        let index = self.selection.selected_index()?;
+        self.selectable_items.get(index).copied()
     }
 
     pub fn selected_item(&self) -> Option<&ConfigItem> {
-        self.selected_item_index()
-            .and_then(|index| self.items.get(index))
+        let index = self.selected_item_index()?;
+        self.items.get(index)
     }
 
     pub fn move_rows(&mut self, movement: RowMove) {

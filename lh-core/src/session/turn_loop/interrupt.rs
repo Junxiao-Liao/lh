@@ -33,7 +33,7 @@ impl InterruptSignal {
         let guard = self
             .token
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.requested.store(true, Ordering::Relaxed);
         guard.cancel();
     }
@@ -42,7 +42,7 @@ impl InterruptSignal {
         let mut guard = self
             .token
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !self.requested.load(Ordering::Relaxed) && !guard.is_cancelled() {
             return;
         }
@@ -55,7 +55,7 @@ impl InterruptSignal {
             || self
                 .token
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .is_cancelled()
     }
 
@@ -67,7 +67,7 @@ impl InterruptSignal {
         let token = self
             .token
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         if self.requested.load(Ordering::Relaxed) {
             token.cancel();

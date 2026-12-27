@@ -107,7 +107,8 @@ impl ServerStarts {
     }
 
     pub(super) fn stop(&self, server_name: &str) {
-        if let Some(start) = self.lock().remove(server_name) {
+        let start = self.lock().remove(server_name);
+        if let Some(start) = start {
             start.stop.cancel();
         }
     }
@@ -131,7 +132,7 @@ impl ServerStarts {
     fn lock(&self) -> MutexGuard<'_, HashMap<String, RunningStart>> {
         self.running
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

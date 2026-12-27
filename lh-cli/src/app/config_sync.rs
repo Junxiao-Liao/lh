@@ -33,23 +33,23 @@ pub(super) fn refresh_config_state(state: &mut AppState, handles: &mut Handles) 
     for bridge in handles.bridges.values() {
         bridge.runner().observe_mode(now);
     }
-    state.mode = lh_core::api::tools::ApprovalModeKey::resolve(&configuration)
+    lh_core::api::tools::ApprovalModeKey::resolve(&configuration)
         .resolved_for_variant(is_bundled_variant())
         .as_str()
-        .to_owned();
+        .clone_into(&mut state.mode);
     state.reviewer_model = lh_core::api::tools::ReviewerModelKey::resolve(&configuration)
         .map(|r| r.as_str().to_owned());
     let primary_model =
         lh_core::api::models::ModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
     state.reviewer_model_configured = state.reviewer_model.is_some() || primary_model.is_some();
-    state.edit_mode = lh_core::api::tools::EditModeKey::resolve(&configuration)
+    lh_core::api::tools::EditModeKey::resolve(&configuration)
         .as_str()
-        .to_owned();
+        .clone_into(&mut state.edit_mode);
     state.edit_apply_model =
         lh_core::api::tools::ApplyModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
     state.subagent_general_enabled =
         lh_core::api::agents::SubagentsGeneralEnabledKey::resolve(&configuration);
-    state.extensions = handles.loaded_extensions.clone();
+    state.extensions.clone_from(&handles.loaded_extensions);
     let workspace_root = handles.workspace_root().to_path_buf();
     refresh_theme_from_config(state, &workspace_root, &configuration);
     state.keymap = crate::keymap::Keymap::defaults();

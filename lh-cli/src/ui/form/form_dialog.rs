@@ -364,7 +364,7 @@ fn apply_text_editor_key(editor: &mut Editor, key: Key) -> TextKeyOutcome {
             edited = true;
             true
         }
-        Key::CtrlBackspace | Key::AltBackspace | Key::Ctrl('w') | Key::Ctrl('h') => {
+        Key::CtrlBackspace | Key::AltBackspace | Key::Ctrl('w' | 'h') => {
             editor.delete_word_backward();
             edited = true;
             true
@@ -374,7 +374,7 @@ fn apply_text_editor_key(editor: &mut Editor, key: Key) -> TextKeyOutcome {
             edited = true;
             true
         }
-        Key::CtrlDelete | Key::AltDelete | Key::Alt('d') | Key::Alt('D') => {
+        Key::CtrlDelete | Key::AltDelete | Key::Alt('d' | 'D') => {
             editor.delete_word_forward();
             edited = true;
             true

@@ -110,7 +110,7 @@ fn lock_requests(state: &WebMockState) -> MutexGuard<'_, Vec<WebRequest>> {
     state
         .requests
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 async fn web_mock_handler(

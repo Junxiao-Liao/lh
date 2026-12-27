@@ -46,7 +46,7 @@ impl RunState {
     pub(super) fn lock(&self) -> MutexGuard<'_, RunInner> {
         self.inner
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub(super) fn summary(&self, state: DynamicWorkflowRunState) -> DynamicWorkflowSummary {

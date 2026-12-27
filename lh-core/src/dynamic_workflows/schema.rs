@@ -21,7 +21,7 @@ impl CompiledSchema {
         if let Some(key) = cache_key.as_deref() {
             let guard = cache
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(validator) = guard.get(key) {
                 return Ok(Self {
                     validator: Arc::clone(validator),
@@ -38,7 +38,7 @@ impl CompiledSchema {
         if let Some(key) = cache_key {
             let mut guard = cache
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if guard.len() >= MAX_CACHED_SCHEMAS {
                 guard.clear();
             }

@@ -45,7 +45,7 @@ impl McpMockState {
     fn listed_tools(&self) -> Vec<Value> {
         self.tools
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -66,7 +66,7 @@ impl McpMockState {
     fn required_token(&self) -> Option<String> {
         self.token_checked_on_every_request
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -82,11 +82,11 @@ impl McpMockState {
             .collect();
         self.headers
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(headers);
         self.calls
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(request.clone());
     }
 
@@ -138,7 +138,7 @@ impl MockMcpHttpServer {
         self.state
             .calls
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -157,7 +157,7 @@ impl MockMcpHttpServer {
         self.state
             .headers
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .flatten()
             .filter(|(header, _)| header.eq_ignore_ascii_case(name))
@@ -170,7 +170,7 @@ impl MockMcpHttpServer {
             .state
             .next_connection_loss
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(loss);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(loss);
     }
 
     pub fn check_token_instead_of_session(&self, token: &str) {
@@ -178,7 +178,7 @@ impl MockMcpHttpServer {
             .state
             .token_checked_on_every_request
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(token.to_owned());
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(token.to_owned());
     }
 
     pub fn replace_tools(&self, tools: Vec<Value>) {
@@ -186,7 +186,7 @@ impl MockMcpHttpServer {
             .state
             .tools
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = tools;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = tools;
     }
 
     pub fn answer_as_event_stream(&self) {
@@ -204,7 +204,7 @@ impl MockMcpHttpServer {
             .state
             .refusal
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(reason);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(reason);
     }
 
     pub fn forget_sessions(&self) {
@@ -255,7 +255,7 @@ async fn mcp_http_handler(
     let refusal = state
         .refusal
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
     if let Some(reason) = refusal {
         return refused(StatusCode::INTERNAL_SERVER_ERROR, reason);
@@ -304,7 +304,7 @@ async fn mcp_http_handler(
             let loss = state
                 .next_connection_loss
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take();
             if let Some(loss) = loss {
                 return lose_connection(loss);

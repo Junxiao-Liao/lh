@@ -208,7 +208,7 @@ impl MockLlmServer {
                 .requests
                 .ready
                 .wait_timeout(entries, remaining)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             entries = guard;
             if body_request_count(&entries) >= count {
                 return;
@@ -390,7 +390,7 @@ fn body_request_count(entries: &[CapturedRequest]) -> usize {
 pub(super) fn lock_mutex<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 pub struct ServerHandle {

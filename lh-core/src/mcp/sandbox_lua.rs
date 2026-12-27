@@ -27,7 +27,7 @@ impl PrintedOutput {
         let mut text = self
             .0
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let limit = MAX_SAVED_OUTPUT_BYTES as usize;
         if text.len() >= limit {
             return;
@@ -47,7 +47,7 @@ impl PrintedOutput {
             &mut *self
                 .0
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
         )
     }
 }

@@ -198,7 +198,7 @@ impl TaskRegistry {
     pub(super) fn output_reference(&self, task_id: &TaskId) -> Option<OutputFileReference> {
         self.live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(task_id)
             .and_then(|entry| {
                 entry.output_file_id.clone().map(|id| OutputFileReference {
@@ -261,7 +261,7 @@ impl TaskRegistry {
         let queued: Vec<TaskId> = if permanent {
             self.queue
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .drain(..)
                 .collect()
         } else {
@@ -271,7 +271,7 @@ impl TaskRegistry {
             let mut live = self
                 .live
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             for entry in live.values_mut() {
                 if !permanent && !entry.foreground {
                     continue;
@@ -285,7 +285,7 @@ impl TaskRegistry {
         for task_id in queued {
             self.live
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&task_id);
             let _ = self
                 .store
@@ -299,7 +299,7 @@ impl TaskRegistry {
             let mut live = self
                 .live
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(entry) = live.get_mut(task_id) else {
                 return;
             };
@@ -326,7 +326,7 @@ impl TaskRegistry {
     pub(crate) fn take_live(&self, task_id: &TaskId) -> Option<LiveTask> {
         self.live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(task_id)
     }
 
@@ -366,7 +366,7 @@ impl TaskRegistry {
     pub(crate) fn has_running_background(&self) -> bool {
         self.live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .any(|entry| !entry.foreground && (entry.control.is_some() || entry.pending.is_some()))
     }
@@ -376,7 +376,7 @@ impl TaskRegistry {
         let mut live = self
             .live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (task_id, entry) in live.iter_mut() {
             if entry.foreground || entry.control.is_none() {
                 continue;
@@ -426,7 +426,7 @@ impl Drop for TaskRegistry {
         let live = self
             .live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for entry in live.values() {
             if let Some(control) = &entry.control {
                 control.kill();

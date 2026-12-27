@@ -218,10 +218,7 @@ fn invalid_integer(value: &str) -> String {
 
 fn validate_float(text: &str) -> bool {
     let trimmed = text.trim();
-    trimmed.is_empty()
-        || trimmed
-            .parse::<f64>()
-            .is_ok_and(|number| number.is_finite())
+    trimmed.is_empty() || trimmed.parse::<f64>().is_ok_and(f64::is_finite)
 }
 
 fn invalid_float(value: &str) -> String {

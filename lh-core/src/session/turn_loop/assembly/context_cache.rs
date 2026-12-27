@@ -86,6 +86,6 @@ impl SessionContextCache {
     fn lock(&self) -> MutexGuard<'_, CacheInner> {
         self.inner
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }

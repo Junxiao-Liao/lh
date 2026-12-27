@@ -225,11 +225,11 @@ async fn wait_guest(
         }
         match tokio::time::timeout(POLL, handle.recv()).await {
             Ok(Some(ExecEvent::Started { .. })) => started = true,
-            Ok(Some(ExecEvent::Stdout(bytes))) | Ok(Some(ExecEvent::Stderr(bytes))) => {
+            Ok(Some(ExecEvent::Stdout(bytes) | ExecEvent::Stderr(bytes))) => {
                 let window = {
                     let mut capture = capture
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     capture.append(&bytes, &request.spool_path);
                     capture.progress_window()
                 };
@@ -286,7 +286,7 @@ fn limited_network(hosts: &[String]) -> String {
 fn append_line(capture: &Mutex<OutputCapture>, line: &str, spool_path: &Path) {
     let mut capture = capture
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let after_a_line = matches!(capture.snapshot().window.last(), None | Some(b'\n'));
     let line_break = if after_a_line { "" } else { "\n" };
     capture.append(format!("{line_break}{line}\n").as_bytes(), spool_path);
@@ -298,6 +298,6 @@ fn finish_capture(
 ) -> (OutputTail, Option<crate::tools::results::OutputSpool>, bool) {
     capture
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .finish(limits)
 }

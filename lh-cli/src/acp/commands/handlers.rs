@@ -74,21 +74,19 @@ fn unsupported_command(name: &str) -> SlashDisposition {
 
 async fn cmd_session(session: &AcpSession) -> SlashDisposition {
     match session.runner.metadata().await {
-        Ok(meta) => SlashDisposition::Handled {
-            output: t!(
-                acp_strings::SESSION_INFO,
-                id = meta.id.as_str(),
-                title = meta
-                    .title
-                    .as_deref()
-                    .unwrap_or(t!(acp_strings::UNTITLED).as_ref()),
-                model = meta
-                    .model
-                    .as_deref()
-                    .unwrap_or(t!(acp_strings::DEFAULT_MODEL).as_ref())
-            )
-            .to_string(),
-        },
+        Ok(meta) => {
+            let untitled = t!(acp_strings::UNTITLED);
+            let default_model = t!(acp_strings::DEFAULT_MODEL);
+            SlashDisposition::Handled {
+                output: t!(
+                    acp_strings::SESSION_INFO,
+                    id = meta.id.as_str(),
+                    title = meta.title.as_deref().unwrap_or(&untitled),
+                    model = meta.model.as_deref().unwrap_or(&default_model)
+                )
+                .to_string(),
+            }
+        }
         Err(error) => SlashDisposition::Failed {
             message: error.to_string(),
         },

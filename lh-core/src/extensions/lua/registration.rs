@@ -57,7 +57,7 @@ impl RegistrationCollector {
             &mut *self
                 .registrations
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
         )
     }
 
@@ -78,7 +78,7 @@ impl RegistrationCollector {
     fn push(&self, registration: Registration) {
         self.registrations
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(registration);
     }
 }
@@ -101,7 +101,7 @@ pub(super) fn bind(lua: &Lua, collector: &Arc<RegistrationCollector>) -> Result<
             collector
                 .handlers
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .tools
                 .insert(name.clone(), key);
             collector.push(Registration::Tool(ToolRegistration {
@@ -124,7 +124,7 @@ pub(super) fn bind(lua: &Lua, collector: &Arc<RegistrationCollector>) -> Result<
             collector
                 .handlers
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .commands
                 .insert(name.clone(), key);
             collector.push(Registration::Command(CommandRegistration {
@@ -153,7 +153,7 @@ pub(super) fn bind(lua: &Lua, collector: &Arc<RegistrationCollector>) -> Result<
             collector
                 .handlers
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .hooks
                 .insert(hook, key);
             collector.push(Registration::Hook(HookRegistration { hook }));
@@ -170,7 +170,7 @@ pub(super) fn bind(lua: &Lua, collector: &Arc<RegistrationCollector>) -> Result<
             collector
                 .handlers
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .readers
                 .insert(name.clone(), key);
             collector.push(Registration::CatalogReader(CatalogReaderRegistration {

@@ -42,7 +42,7 @@ impl HeadlessEventSink {
             let _guard = self
                 .stdout_lock
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let _ = writeln!(io::stdout().lock(), "{clean}");
         }
     }
@@ -55,7 +55,7 @@ impl HeadlessEventSink {
         let _guard = self
             .stderr_lock
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _ = writeln!(io::stderr().lock(), "{clean}");
     }
 

@@ -144,12 +144,8 @@ fn scroll_bottom_button_label(lines_below: usize, max_width: usize) -> Option<St
     if display_width(&compact) <= max_width {
         return Some(compact);
     }
-    let minimal = " ↓ ".to_owned();
-    if display_width(&minimal) <= max_width {
-        Some(minimal)
-    } else {
-        None
-    }
+    let minimal = " ↓ ";
+    (display_width(minimal) <= max_width).then(|| minimal.to_owned())
 }
 
 pub(super) fn draw_composer_top_rule(

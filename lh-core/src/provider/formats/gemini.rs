@@ -426,7 +426,7 @@ fn extract_parts(
                 .map_or_else(|| format!("gemini-call-{index}"), str::to_owned);
             let arguments = call
                 .get("args")
-                .map_or_else(|| "{}".to_owned(), |args| args.to_string());
+                .map_or_else(|| "{}".to_owned(), std::string::ToString::to_string);
             events(ModelStreamEvent::ToolCallDelta {
                 index,
                 call_id: Some(call_id.clone()),

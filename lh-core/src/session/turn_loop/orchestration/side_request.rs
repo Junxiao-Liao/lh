@@ -73,7 +73,7 @@ async fn ask(
     let _ = forwarder.await;
     let streamed = *last_usage
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     finish_side_request(engine, &model, duration_ms, result, streamed, now()).await
 }
 
@@ -109,7 +109,7 @@ fn spawn_usage_forwarder(
             if let ModelStreamEvent::Usage(usage) = event {
                 *forward_usage
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(usage);
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(usage);
             }
             let _ = events.send(event);
         }

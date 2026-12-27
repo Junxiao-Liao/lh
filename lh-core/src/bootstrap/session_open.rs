@@ -55,7 +55,7 @@ fn shared_session_database(path: &Path) -> SharedDatabaseSlot {
     let mut registry = REGISTRY
         .get_or_init(Mutex::default)
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     Arc::clone(registry.entry(key).or_default())
 }
 

@@ -152,7 +152,7 @@ impl SessionRunner {
         self.engine
             .model
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -224,8 +224,8 @@ impl SessionRunner {
             .engine
             .model
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *current = model.to_owned();
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        model.clone_into(&mut current);
         Ok(())
     }
 
@@ -420,7 +420,7 @@ impl SessionRunner {
                 .engine
                 .pending_compaction
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(instructions);
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(instructions);
             return Ok(CompactionOutcome::Pending);
         }
         let Some(leaf) = self

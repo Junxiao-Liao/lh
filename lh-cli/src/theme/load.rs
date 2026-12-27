@@ -71,7 +71,7 @@ pub fn active_theme(workspace_root: &Path, configured: &str) -> (Theme, Option<S
 pub fn available_themes(workspace_root: &Path) -> Vec<String> {
     let mut names: Vec<String> = builtin::BUILTIN_NAMES
         .iter()
-        .map(|name| name.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
     for directory in theme_directories(workspace_root) {
         if let Ok(entries) = fs::read_dir(directory) {

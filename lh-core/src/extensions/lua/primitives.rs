@@ -48,7 +48,7 @@ fn bind_one(
         async move {
             let sender = slot
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone()
                 .ok_or_else(|| {
                     mlua::Error::RuntimeError(

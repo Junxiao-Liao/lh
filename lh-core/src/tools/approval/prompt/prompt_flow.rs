@@ -96,7 +96,7 @@ impl ApprovalGate {
         *self
             .user_waits
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .entry(call_entry)
             .or_default() += waited;
     }
@@ -104,7 +104,7 @@ impl ApprovalGate {
     pub(crate) fn take_user_wait(&self, call_entry: EntryOrdinal) -> Duration {
         self.user_waits
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&call_entry)
             .unwrap_or_default()
     }

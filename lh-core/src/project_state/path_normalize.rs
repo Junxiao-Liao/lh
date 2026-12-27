@@ -20,7 +20,7 @@ pub(crate) fn normalize_lexically(path: &Path) -> PathBuf {
             Component::RootDir => normalized.push(component.as_os_str()),
             Component::CurDir => {}
             Component::ParentDir => match normalized.components().next_back() {
-                Some(Component::RootDir) | Some(Component::Prefix(_)) => {}
+                Some(Component::RootDir | Component::Prefix(_)) => {}
                 Some(Component::Normal(_)) => {
                     normalized.pop();
                 }
@@ -47,7 +47,7 @@ pub(crate) fn canonicalize_deepest_existing_ancestor(path: &Path) -> PathBuf {
             }
             return strip_windows_verbatim_prefix(&resolved);
         }
-        let Some(name) = current.file_name().map(|name| name.to_os_string()) else {
+        let Some(name) = current.file_name().map(std::ffi::OsStr::to_os_string) else {
             return clean;
         };
         tail.push(name);

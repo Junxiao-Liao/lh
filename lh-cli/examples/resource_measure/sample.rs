@@ -26,7 +26,7 @@ pub(crate) fn machine_tag() -> MachineTag {
         os: std::env::consts::OS.to_owned(),
         kernel: read_trim("/proc/sys/kernel/osrelease").unwrap_or_else(|| "unknown".to_owned()),
         cpu: cpu_model(),
-        cores: std::thread::available_parallelism().map_or(1, |n| n.get()),
+        cores: std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
         memory_kb: memory_total_kb(),
     }
 }

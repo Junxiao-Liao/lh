@@ -141,7 +141,7 @@ async fn mark_child_running(
     if let Some(entry) = inner
         .live
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_mut(child_id)
         .filter(|entry| entry.generation == generation)
     {
@@ -273,7 +273,7 @@ pub(super) async fn prepare(
     inner
         .live
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(
             child_id.clone(),
             LiveChild {

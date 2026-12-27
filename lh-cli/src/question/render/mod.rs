@@ -286,28 +286,25 @@ fn pinned_input_metrics(
     width: usize,
     hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
-    pinned.input_row_offset.and_then(|input_row_offset| {
-        if metrics.pinned_area.height > input_row_offset && width >= 4 {
-            let input_metrics = OverlayInputMetrics {
-                row: metrics.pinned_area.y.saturating_add(input_row_offset),
-                start_col: metrics.pinned_area.x.saturating_add(2),
-                inner_width: width.saturating_sub(4),
-                prefix_cols: display_width(INPUT_PREFIX),
-                masked: false,
-            };
-            hit_map.push_target(
-                Rect::new(
-                    input_metrics.start_col,
-                    input_metrics.row,
-                    input_metrics.inner_width.min(u16::MAX as usize) as u16,
-                    1,
-                ),
-                HitTarget::InlineInput(input_metrics),
-            );
-            Some(input_metrics)
-        } else {
-            None
-        }
+    let input_row_offset = pinned.input_row_offset?;
+    (metrics.pinned_area.height > input_row_offset && width >= 4).then(|| {
+        let input_metrics = OverlayInputMetrics {
+            row: metrics.pinned_area.y.saturating_add(input_row_offset),
+            start_col: metrics.pinned_area.x.saturating_add(2),
+            inner_width: width.saturating_sub(4),
+            prefix_cols: display_width(INPUT_PREFIX),
+            masked: false,
+        };
+        hit_map.push_target(
+            Rect::new(
+                input_metrics.start_col,
+                input_metrics.row,
+                input_metrics.inner_width.min(u16::MAX as usize) as u16,
+                1,
+            ),
+            HitTarget::InlineInput(input_metrics),
+        );
+        input_metrics
     })
 }
 

@@ -50,7 +50,7 @@ impl TaskRegistry {
         let control = self
             .live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(task_id)
             .and_then(|entry| entry.control.clone());
         let slice = match spool_path {

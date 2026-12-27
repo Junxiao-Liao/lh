@@ -32,7 +32,7 @@ impl ExtensionDrawerState {
         self.mcp_servers
             .as_ref()?
             .open_entry()
-            .map(|entry| entry.shown_name())
+            .map(crate::config::mcp_servers::McpServerEntry::shown_name)
     }
 
     pub fn focused_server(&self) -> Option<usize> {

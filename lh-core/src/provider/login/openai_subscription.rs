@@ -80,11 +80,7 @@ impl OpenAiLogin {
                 state: &state,
                 nonce: &nonce,
                 challenge: &pkce.challenge,
-                agent_name_hint: if is_new_registration {
-                    Some(AGENT_NAME)
-                } else {
-                    None
-                },
+                agent_name_hint: is_new_registration.then_some(AGENT_NAME),
                 id_token_hint: id_token_hint.as_deref(),
             },
         );

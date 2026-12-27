@@ -130,7 +130,7 @@ impl SessionEngine {
         manager: Option<Arc<crate::mcp::McpClientManager>>,
         active: bool,
     ) {
-        self.mcp_manager = manager.clone();
+        self.mcp_manager.clone_from(&manager);
         self.mcp_active = active && manager.is_some();
         if self.child_prompt.is_none()
             && self.mcp_active

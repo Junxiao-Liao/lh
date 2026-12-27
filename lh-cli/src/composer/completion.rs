@@ -98,7 +98,7 @@ impl Menu {
         self.line_index = trigger.line_index;
         self.start_char = trigger.start_char;
         self.end_char = trigger.end_char;
-        self.query = trigger.query.clone();
+        self.query.clone_from(&trigger.query);
         if self.kind == MenuKind::Commands {
             self.selection.set_filter(&trigger.query);
         }

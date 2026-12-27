@@ -38,10 +38,8 @@ impl SessionAccess {
     }
 
     async fn settings(&self) -> SandboxSettings {
-        match self.turn_settings.lock().await.clone() {
-            Some(settings) => settings,
-            None => SandboxSettings::resolve(&self.configuration.get()),
-        }
+        let of_this_turn = self.turn_settings.lock().await.clone();
+        of_this_turn.unwrap_or_else(|| SandboxSettings::resolve(&self.configuration.get()))
     }
 
     pub(super) fn workspace_is_private(&self) -> bool {

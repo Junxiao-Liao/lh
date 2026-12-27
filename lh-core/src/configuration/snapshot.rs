@@ -28,7 +28,8 @@ impl Configuration {
     }
 
     pub fn source(&self, name: &str) -> Option<WriteScope> {
-        self.resolved.get(name).and_then(|value| value.source)
+        let value = self.resolved.get(name)?;
+        value.source
     }
 
     pub fn resolved_under(&self, prefix: &str) -> Vec<(&str, &str, Option<WriteScope>)> {

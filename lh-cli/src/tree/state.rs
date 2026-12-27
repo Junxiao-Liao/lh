@@ -58,8 +58,8 @@ impl TreeState {
     }
 
     pub fn selected_node(&self) -> Option<&TreeNode> {
-        self.selected_row()
-            .and_then(|row| self.nodes.get(row.node_index))
+        let row = self.selected_row()?;
+        self.nodes.get(row.node_index)
     }
 
     pub fn move_up(&mut self) {
@@ -211,9 +211,10 @@ impl TreeState {
             }) {
                 return Some(pos);
             }
-            current = ordinal_to_idx
-                .get(&ord.0)
-                .and_then(|&idx| self.nodes.get(idx).and_then(|node| node.parent));
+            current = ordinal_to_idx.get(&ord.0).and_then(|&idx| {
+                let node = self.nodes.get(idx)?;
+                node.parent
+            });
         }
         None
     }

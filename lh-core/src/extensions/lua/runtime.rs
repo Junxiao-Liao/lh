@@ -119,7 +119,7 @@ impl LoadedState {
         *self
             .effect_slot
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = sender;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = sender;
     }
 }
 
@@ -267,7 +267,7 @@ impl LoadedState {
             let handlers = self
                 .handlers
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             match event {
                 "tool-call" => {
                     let name = payload

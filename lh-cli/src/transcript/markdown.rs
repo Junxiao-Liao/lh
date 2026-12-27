@@ -247,10 +247,7 @@ fn parse_list_item(raw: &str) -> Option<(&str, &str, &str)> {
             return Some((indent, marker, body));
         }
     }
-    let digits = rest
-        .bytes()
-        .take_while(|byte| byte.is_ascii_digit())
-        .count();
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     if (1..=4).contains(&digits)
         && let Some(body) = rest.get(digits..).and_then(|s| s.strip_prefix(". "))
     {

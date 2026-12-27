@@ -95,7 +95,7 @@ impl Editor {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.lines.iter().all(|line| line.is_empty())
+        self.lines.iter().all(std::string::String::is_empty)
     }
 
     pub fn set_text(&mut self, text: &str) {

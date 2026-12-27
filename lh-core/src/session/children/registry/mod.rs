@@ -70,7 +70,7 @@ impl Inner {
     ) -> Option<(ChildSummary, bool)> {
         self.live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(child_id)
             .filter(|entry| entry.generation == generation)
             .map(|entry| (entry.summary.clone(), entry.terminating))
@@ -84,7 +84,7 @@ impl Inner {
         let mut live = self
             .live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if live
             .get(child_id)
             .is_none_or(|entry| entry.generation != generation)
@@ -119,7 +119,7 @@ impl Inner {
     fn notifies_parent(&self, child_id: &SessionId) -> bool {
         self.live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(child_id)
             .is_some_and(|entry| entry.notify_parent)
     }
@@ -127,7 +127,7 @@ impl Inner {
     fn live_database(&self, child_id: &SessionId) -> Option<SessionDatabase> {
         self.live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(child_id)
             .and_then(|entry| entry.slots.cached_database())
     }
@@ -217,7 +217,7 @@ impl Drop for ChildRegistry {
             .inner
             .live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for entry in live.values_mut() {
             entry.terminating = true;
             entry.interrupt.request();
@@ -244,7 +244,7 @@ impl ChildSpawner for ChildRegistry {
         if let Some(entry) = inner
             .live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get_mut(&child_id)
             .filter(|entry| entry.generation == generation)
         {
@@ -259,7 +259,8 @@ impl ChildSpawner for ChildRegistry {
         let mut receiver = completion;
         let mut waiter_guard = Some(waiter_cancel.drop_guard());
         loop {
-            if let Some(result) = receiver.borrow_and_update().clone() {
+            let current = receiver.borrow_and_update().clone();
+            if let Some(result) = current {
                 if let Some(guard) = waiter_guard.take() {
                     guard.disarm();
                 }
@@ -279,7 +280,8 @@ impl ChildSpawner for ChildRegistry {
             tokio::select! {
                 changed = receiver.changed() => {
                     if changed.is_err() {
-                        if let Some(result) = receiver.borrow().clone() {
+                        let last = receiver.borrow().clone();
+                        if let Some(result) = last {
                             if let Some(guard) = waiter_guard.take() {
                                 guard.disarm();
                             }

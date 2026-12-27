@@ -155,7 +155,10 @@ fn extract_paths(mode: EditMode, arguments: &str) -> Vec<String> {
             .map_or_default(|files| {
                 files
                     .iter()
-                    .filter_map(|file| file.get("path").and_then(|path| path.as_str()))
+                    .filter_map(|file| {
+                        let path = file.get("path")?;
+                        path.as_str()
+                    })
                     .map(str::to_owned)
                     .collect()
             }),

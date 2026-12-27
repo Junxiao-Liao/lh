@@ -64,7 +64,10 @@ pub fn state_note(task: &TaskOutput, tick: u64, theme: &Theme) -> (String, Color
         .chain(duration)
         .collect();
     let note = words.join(" · ");
-    let text = spinner.map_or(note.clone(), |spinner| format!("{spinner} {note}"));
+    let text = match spinner {
+        Some(spinner) => format!("{spinner} {note}"),
+        None => note,
+    };
     (text, status_color(state, theme))
 }
 

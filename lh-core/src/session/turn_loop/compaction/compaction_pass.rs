@@ -33,7 +33,7 @@ pub(crate) async fn model_window(engine: &SessionEngine) -> (Option<u64>, Option
     let model = engine
         .model
         .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
     let without_provider = model.split_once('/').map(|(_, model_id)| model_id);
     let mut entry = None;
@@ -105,7 +105,7 @@ pub(crate) async fn run_pass(
     let model = engine
         .model
         .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
     let call = match summarize_span(engine, &model, limits, span, &trigger, now).await? {
         SummaryStep::Ready(call) => call,

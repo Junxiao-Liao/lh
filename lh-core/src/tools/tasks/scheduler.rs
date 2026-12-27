@@ -47,7 +47,7 @@ impl TaskRegistry {
     fn waited_for_a_slot(&self, task_id: &TaskId) -> bool {
         self.live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(task_id)
             .is_some_and(|entry| entry.state == TaskState::Queued)
     }
@@ -55,7 +55,7 @@ impl TaskRegistry {
     fn running_background_count(&self) -> u32 {
         self.live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .filter(|entry| !entry.foreground && entry.control.is_some())
             .count() as u32
@@ -102,7 +102,7 @@ impl TaskRegistry {
         self.store.record(&record).await?;
         self.live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(
                 start.task_id.clone(),
                 LiveTask {
@@ -136,14 +136,14 @@ impl TaskRegistry {
             if let Some(entry) = self
                 .live
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get_mut(&start.task_id)
             {
                 entry.pending = Some(request);
             }
             self.queue
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push_back(start.task_id.clone());
             return Ok(BackgroundStart {
                 task_id: start.task_id,
@@ -189,7 +189,7 @@ impl TaskRegistry {
                     let mut live = self
                         .live
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     let entry =
                         live.get_mut(&task_id)
                             .ok_or_else(|| BackgroundTaskError::UnknownTask {
@@ -252,7 +252,7 @@ impl TaskRegistry {
         };
         self.live
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(task_id);
         self.store
             .set_state(task_id, state, None, None, Some(current_timestamp()))
@@ -294,13 +294,13 @@ impl TaskRegistry {
             let next = self
                 .queue
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .pop_front();
             let Some(task_id) = next else { break };
             let pending = self
                 .live
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get_mut(&task_id)
                 .and_then(|entry| entry.pending.take());
             let Some(request) = pending else { continue };

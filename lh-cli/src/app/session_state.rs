@@ -194,11 +194,8 @@ impl SessionState {
             self.generation.record(usage.output, duration_ms);
             let total_input = usage.total_input();
             self.ctx_used = Some(total_input.saturating_add(usage.output));
-            self.last_cache_hit = if total_input > 0 {
-                Some(usage.cache_read as f64 / total_input as f64)
-            } else {
-                None
-            };
+            self.last_cache_hit =
+                (total_input > 0).then_some(usage.cache_read as f64 / total_input as f64);
         } else {
             self.last_cache_hit = None;
         }

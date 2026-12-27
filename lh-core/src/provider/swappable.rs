@@ -21,7 +21,7 @@ impl SwappableProvider {
             &self
                 .current
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
         )
     }
 
@@ -29,7 +29,7 @@ impl SwappableProvider {
         *self
             .current
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = provider;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = provider;
     }
 }
 

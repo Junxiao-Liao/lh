@@ -180,8 +180,8 @@ async fn reload_extensions(
             .get(&root_id)
             .is_some_and(|session| !session.read_only);
     let report = Box::pin(handles.reload_extensions()).await?;
-    state.providers = report.provider_choices.clone();
-    state.extensions = handles.loaded_extensions.clone();
+    state.providers.clone_from(&report.provider_choices);
+    state.extensions.clone_from(&handles.loaded_extensions);
     if let Some(session) = state.sessions.get_mut(&root_id) {
         for error in &report.errors {
             session.transcript.push_error(error.clone());

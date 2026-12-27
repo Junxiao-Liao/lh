@@ -53,11 +53,7 @@ pub(super) fn override_dir(
 fn xdg_dir(get_var: &impl Fn(&str) -> Option<OsString>, key: &str) -> Option<PathBuf> {
     let value = non_empty(get_var, key)?;
     let path = PathBuf::from(value);
-    if path.is_absolute() {
-        Some(path.join(APP_DIR))
-    } else {
-        None
-    }
+    path.is_absolute().then(|| path.join(APP_DIR))
 }
 
 fn non_empty(get_var: &impl Fn(&str) -> Option<OsString>, key: &str) -> Option<OsString> {

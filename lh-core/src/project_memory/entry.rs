@@ -65,16 +65,16 @@ impl EntryUpdate {
 
     pub(crate) fn apply(&self, entry: &mut MemoryEntry) {
         if let Some(title) = &self.title {
-            entry.title = title.clone();
+            entry.title.clone_from(title);
         }
         if let Some(hook) = &self.hook {
-            entry.hook = hook.clone();
+            entry.hook.clone_from(hook);
         }
         if let Some(body) = &self.body {
-            entry.body = body.clone();
+            entry.body.clone_from(body);
         }
         if let Some(source) = &self.source {
-            entry.source = source.clone();
+            entry.source.clone_from(source);
         }
     }
 }

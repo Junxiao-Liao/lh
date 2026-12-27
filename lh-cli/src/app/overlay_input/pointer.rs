@@ -6,9 +6,11 @@ pub(crate) fn clamp_overlay_primary_scroll(
     max_offset: usize,
 ) {
     match state.active_overlay_mut() {
-        Some(Overlay::Help { scroll })
-        | Some(Overlay::Context { scroll, .. })
-        | Some(Overlay::TaskOutput { scroll, .. }) => scroll.set_end(max_offset),
+        Some(
+            Overlay::Help { scroll }
+            | Overlay::Context { scroll, .. }
+            | Overlay::TaskOutput { scroll, .. },
+        ) => scroll.set_end(max_offset),
         Some(Overlay::Btw(overlay)) => overlay.scroll.set_end(max_offset),
         Some(_) => {}
         None => state
@@ -19,9 +21,11 @@ pub(crate) fn clamp_overlay_primary_scroll(
 
 pub(crate) fn set_overlay_primary_scroll(state: &mut AppState, offset: usize) {
     match state.active_overlay_mut() {
-        Some(Overlay::Help { scroll })
-        | Some(Overlay::Context { scroll, .. })
-        | Some(Overlay::TaskOutput { scroll, .. }) => scroll.scroll_to(offset),
+        Some(
+            Overlay::Help { scroll }
+            | Overlay::Context { scroll, .. }
+            | Overlay::TaskOutput { scroll, .. },
+        ) => scroll.scroll_to(offset),
         Some(Overlay::Btw(overlay)) => overlay.scroll.scroll_to(offset),
         Some(_) => {}
         None => state.user_requests.set_scroll(offset),

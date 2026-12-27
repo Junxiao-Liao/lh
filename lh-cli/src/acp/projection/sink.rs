@@ -123,7 +123,9 @@ impl DomainEventSink {
     }
 
     fn active_id(&self, slot: &Mutex<Option<String>>, prefix: &str) -> String {
-        let mut guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut guard = slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match guard.as_ref() {
             Some(existing) => existing.clone(),
             None => {
@@ -136,7 +138,9 @@ impl DomainEventSink {
     }
 
     fn take_or_alloc_id(&self, slot: &Mutex<Option<String>>, prefix: &str) -> String {
-        let mut guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut guard = slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(existing) = guard.take() {
             existing
         } else {
@@ -195,7 +199,7 @@ impl EventSink for DomainEventSink {
                 *self
                     .current_thought_id
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                 self.send(DomainUpdate::AgentMessage { message_id, text });
             }
             SessionEvent::ToolCallStarted {

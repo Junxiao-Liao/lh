@@ -22,7 +22,7 @@ pub(super) async fn compact_at_boundary(
     let pending = engine
         .pending_compaction
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
     let trigger = match pending {
         Some(instructions) => Trigger::Manual(instructions),

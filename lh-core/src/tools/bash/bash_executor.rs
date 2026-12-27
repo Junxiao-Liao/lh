@@ -91,14 +91,14 @@ impl TaskControl {
     pub fn snapshot(&self) -> CaptureSnapshot {
         self.capture
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .snapshot()
     }
 
     pub fn ensure_spool(&self) {
         self.capture
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .ensure_spool(&self.spool_path);
     }
 }

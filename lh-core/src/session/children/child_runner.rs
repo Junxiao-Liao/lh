@@ -88,7 +88,7 @@ impl ChildExecutionSlots {
     pub(super) fn cached_database(&self) -> Option<SessionDatabase> {
         self.database
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 }
@@ -188,7 +188,7 @@ async fn prepare_child_session(
     *slots
         .database
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(database.clone());
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(database.clone());
     let session = Session::new(&database);
     if !request.resuming {
         if let Err(error) = session.set_parent(&assembly.parent_id, now).await {

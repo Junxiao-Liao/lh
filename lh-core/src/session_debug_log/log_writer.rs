@@ -96,7 +96,7 @@ impl SessionDebugLog {
         *self
             .event_sink
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sink);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(sink);
     }
 
     pub fn record(&self, timestamp: TimestampMs, kind: DebugEventKind) {
@@ -119,7 +119,7 @@ impl SessionDebugLog {
         let mut state = self
             .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Err(error) = append_line(output_dir, &mut state, &line, bounds) {
             state.writer = None;
             state.dir_created = false;
@@ -127,7 +127,7 @@ impl SessionDebugLog {
                 && let Some(sink) = self
                     .event_sink
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .clone()
             {
                 sink.emit(SessionEvent::Diagnostic {
@@ -147,7 +147,7 @@ impl SessionDebugLog {
         let mut state = self
             .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(writer) = state.writer.as_mut() {
             let _ = writer.flush();
             state.last_flush = Instant::now();
@@ -160,7 +160,7 @@ impl Drop for SessionDebugLog {
         let mut state = self
             .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(mut writer) = state.writer.take() {
             let _ = writer.flush();
         }

@@ -86,7 +86,8 @@ impl McpServerList {
     }
 
     pub fn open_entry(&self) -> Option<&McpServerEntry> {
-        self.form.and_then(|form| self.entries.get(form.entry))
+        let form = self.form?;
+        self.entries.get(form.entry)
     }
 
     pub fn visible(&self, scope: WriteScope) -> Vec<usize> {

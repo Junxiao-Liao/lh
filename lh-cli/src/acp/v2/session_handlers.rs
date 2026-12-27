@@ -62,7 +62,7 @@ pub(super) async fn handle_list_sessions(
     request: schema::ListSessionsRequest,
     responder: Responder<schema::ListSessionsResponse>,
 ) -> Result<()> {
-    let cwd_filter = request.cwd.as_ref().map(|p| p.as_ref());
+    let cwd_filter = request.cwd.as_ref().map(std::convert::AsRef::as_ref);
     let (resolved_cwd, listings) =
         match list_sessions_with_cwd(host, request.cursor.is_some(), cwd_filter).await {
             Ok(result) => result,

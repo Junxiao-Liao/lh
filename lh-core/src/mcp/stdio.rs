@@ -139,7 +139,7 @@ impl StdioMcpTransport {
         }
         self.writer
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .ok_or_else(not_sent)?
             .send(line)
@@ -149,7 +149,7 @@ impl StdioMcpTransport {
     fn forget_request(&self, id: u64) {
         self.pending
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&id);
     }
 
@@ -160,7 +160,7 @@ impl StdioMcpTransport {
     fn has_running_process(&self) -> bool {
         self.processes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
             .is_some_and(|processes| !processes.leader_has_exited())
     }
@@ -182,7 +182,7 @@ impl StdioMcpTransport {
     fn take_processes(&self) -> Option<ProcessTree> {
         self.processes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
     }
 
@@ -191,7 +191,7 @@ impl StdioMcpTransport {
         *self
             .writer
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         fail_all_pending(&self.pending, || self.process_ended(true));
     }
 }
@@ -218,7 +218,7 @@ impl McpTransport for StdioMcpTransport {
         let (tx, rx) = oneshot::channel();
         self.pending
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id, tx);
         if let Err(error) = self.send_line(encoded) {
             self.forget_request(id);
@@ -343,7 +343,7 @@ impl ServerOutput {
         let answered = answered_request_of_a_cut_message(start).and_then(|id| {
             self.pending
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&id)
         });
         match answered {
@@ -369,7 +369,7 @@ impl ServerOutput {
         let sender = self
             .pending
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&id);
         if let Some(sender) = sender {
             let _ = sender.send(extract_jsonrpc_result(&self.server_name, message));
@@ -401,7 +401,7 @@ fn fail_all_pending(pending: &PendingMap, error: impl Fn() -> McpError) {
     let waiting = std::mem::take(
         &mut *pending
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
     );
     for waiter in waiting.into_values() {
         let _ = waiter.send(Err(error()));

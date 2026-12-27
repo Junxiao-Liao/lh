@@ -28,14 +28,14 @@ impl ModelReviewer {
         *self
             .provider
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = provider;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = provider;
     }
 
     pub fn set_model(&self, model: impl Into<String>) {
         *self
             .model
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = model.into();
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = model.into();
     }
 
     fn snapshot(&self) -> (Arc<dyn Provider>, String) {
@@ -43,12 +43,12 @@ impl ModelReviewer {
             &self
                 .provider
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         let model = self
             .model
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         (provider, model)
     }

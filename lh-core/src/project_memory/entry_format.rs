@@ -79,7 +79,7 @@ pub(super) fn parse(path: &str, text: &str) -> Result<MemoryEntry, FormatError> 
             .iter()
             .find(|(key, _)| *key == name)
             .map(|(_, value)| *value)
-            .ok_or(FormatError::Field {
+            .ok_or_else(|| FormatError::Field {
                 key: name.to_owned(),
             })
     };

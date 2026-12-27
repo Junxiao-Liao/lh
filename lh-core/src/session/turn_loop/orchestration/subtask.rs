@@ -193,7 +193,7 @@ fn waiting(engine: &SessionEngine) -> MutexGuard<'_, VecDeque<SubtaskRequest>> {
     engine
         .waiting_subtasks
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 async fn record(

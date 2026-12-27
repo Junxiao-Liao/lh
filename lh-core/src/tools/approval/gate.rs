@@ -105,7 +105,7 @@ impl ApprovalGate {
         *self
             .last_mode
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = current;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = current;
         self
     }
 
@@ -133,7 +133,7 @@ impl ApprovalGate {
             &mut *self
                 .notices
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
         )
     }
 
@@ -145,7 +145,7 @@ impl ApprovalGate {
         let override_mode = *self
             .mode_override
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         override_mode
             .unwrap_or_else(|| ApprovalModeKey::resolve(&self.configuration.get()))
             .resolved_for_variant(cfg!(feature = "sandbox"))
@@ -161,7 +161,7 @@ impl ApprovalGate {
         *self
             .mode_override
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(resolved);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(resolved);
         self.observe_mode(source, now)
     }
 
@@ -171,7 +171,7 @@ impl ApprovalGate {
             let mut last = self
                 .last_mode
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let prev = *last;
             *last = current;
             prev

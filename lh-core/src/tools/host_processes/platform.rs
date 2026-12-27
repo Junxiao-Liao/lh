@@ -22,9 +22,8 @@ pub(super) fn lead_own_process_tree(wrapped: &mut CommandWrap) {
 
 #[cfg(unix)]
 pub(super) fn current_terminal_session() -> Option<u32> {
-    nix::unistd::getsid(None)
-        .ok()
-        .and_then(|session| u32::try_from(session.as_raw()).ok())
+    let session = nix::unistd::getsid(None).ok()?;
+    u32::try_from(session.as_raw()).ok()
 }
 
 #[cfg(windows)]

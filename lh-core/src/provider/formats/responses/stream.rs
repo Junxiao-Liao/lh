@@ -103,7 +103,10 @@ impl ResponsesStreamDecoder {
             .get("output_index")
             .and_then(Value::as_u64)
             .filter(|index| self.reasoning_slots.contains_key(index))
-            .or_else(|| item_id.and_then(|id| self.reasoning_item_slots.get(id).copied()));
+            .or_else(|| {
+                let id = item_id?;
+                self.reasoning_item_slots.get(id).copied()
+            });
         let removed = key.and_then(|slot_key| self.reasoning_slots.remove(&slot_key));
         if let Some(id) = item_id {
             self.reasoning_item_slots.remove(id);
@@ -116,9 +119,8 @@ impl ResponsesStreamDecoder {
             .and_then(Value::as_str)
             .and_then(|id| self.item_call_indices.get(id).copied())
             .or_else(|| {
-                data.get("output_index")
-                    .and_then(Value::as_u64)
-                    .and_then(|index| self.output_call_indices.get(&index).copied())
+                let index = data.get("output_index").and_then(Value::as_u64)?;
+                self.output_call_indices.get(&index).copied()
             })
             .or_else(|| self.next_call_index.checked_sub(1))
     }
@@ -402,7 +404,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                     && let Some(index) = self.resolve_call_index(&data)
                     && let Some(call) = self.partial_calls.get_mut(index)
                 {
-                    call.arguments = arguments.to_owned();
+                    arguments.clone_into(&mut call.arguments);
                 }
             }
             Some("response.output_item.done") => {

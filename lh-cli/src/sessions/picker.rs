@@ -20,10 +20,8 @@ impl SessionPicker {
     }
 
     pub fn selected(&self) -> Option<&SessionListing> {
-        self.list
-            .selection
-            .selected_index()
-            .and_then(|index| self.listings.get(index))
+        let index = self.list.selection.selected_index()?;
+        self.listings.get(index)
     }
 }
 

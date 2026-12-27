@@ -421,5 +421,5 @@ fn drain_readers(capture: &Mutex<OutputCapture>, pipes: u8) {
 fn lock(capture: &Mutex<OutputCapture>) -> std::sync::MutexGuard<'_, OutputCapture> {
     capture
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }

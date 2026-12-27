@@ -236,7 +236,7 @@ pub fn linux_fd_count(pid: u32) -> Option<usize> {
 fn linux_fd_count_inner(pid: u32) -> Option<usize> {
     std::fs::read_dir(format!("/proc/{pid}/fd"))
         .ok()
-        .map(|entries| entries.count())
+        .map(std::iter::Iterator::count)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -252,9 +252,10 @@ pub fn linux_rss_bytes(pid: u32) -> Option<u64> {
 fn linux_rss_bytes_inner(pid: u32) -> Option<u64> {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     let kb = status.lines().find_map(|line| {
-        line.strip_prefix("VmRSS:")
-            .and_then(|rest| rest.split_whitespace().next())
-            .and_then(|value| value.parse::<u64>().ok())
+        let value = line
+            .strip_prefix("VmRSS:")
+            .and_then(|rest| rest.split_whitespace().next())?;
+        value.parse::<u64>().ok()
     })?;
     Some(kb * 1024)
 }
@@ -271,5 +272,5 @@ fn process_rss_bytes(pid: u32) -> Option<u64> {
     let system = sysinfo::System::new_all();
     system
         .process(sysinfo::Pid::from_u32(pid))
-        .map(|process| process.memory())
+        .map(sysinfo::Process::memory)
 }

@@ -43,7 +43,7 @@ impl ServerStderr {
         let bytes = self
             .last_bytes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let text = String::from_utf8_lossy(&bytes);
         let complete_lines = if bytes.len() > KEPT_BYTES {
             text.split_once(['\n', '\r']).map_or("", |(_, rest)| rest)
@@ -67,7 +67,7 @@ fn keep_last_bytes(mut stderr: impl Read, last_bytes: &Mutex<Vec<u8>>) {
     {
         let mut kept = last_bytes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         kept.extend(buffer.iter().take(read));
         let surplus = kept.len().saturating_sub(KEPT_BYTES + 1);
         kept.drain(..surplus);

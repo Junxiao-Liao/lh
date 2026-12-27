@@ -17,7 +17,7 @@ pub fn handle_question_paste(view: &mut QuestionView, text: &str) -> bool {
             view.enter_custom_answer();
         } else if view
             .current_entry()
-            .is_some_and(|entry| entry.has_options())
+            .is_some_and(super::view::QuestionEntryState::has_options)
         {
             view.open_note();
         }
@@ -94,7 +94,7 @@ fn edit_text(view: &mut QuestionView, key: Key, action: Option<Action>) -> Quest
         Key::Up
             if view
                 .current_entry()
-                .is_some_and(|entry| entry.has_options()) =>
+                .is_some_and(super::view::QuestionEntryState::has_options) =>
         {
             view.close_note();
             view.scroll_to_selection = true;

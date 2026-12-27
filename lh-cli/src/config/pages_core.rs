@@ -206,7 +206,8 @@ fn value_of(snapshot: &ConfigSnapshot, key: &str) -> String {
 }
 
 fn source_of(snapshot: &ConfigSnapshot, key: &str) -> Option<WriteScope> {
-    find_row(snapshot, key).and_then(|row| row.source)
+    let row = find_row(snapshot, key)?;
+    row.source
 }
 
 pub(super) fn on_off(is_on: bool) -> (String, ValueTone) {
