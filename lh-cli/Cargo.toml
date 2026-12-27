@@ -36,7 +36,6 @@ tokio-util = { workspace = true, features = ["compat"] }
 toml.workspace = true
 unicode-segmentation = "1.13"
 unicode-width.workspace = true
-uuid.workspace = true
 zip.workspace = true
 
 [features]

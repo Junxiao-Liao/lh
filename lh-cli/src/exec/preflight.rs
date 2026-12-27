@@ -1,10 +1,7 @@
 use std::{
     io::{IsTerminal, Read},
     path::Path,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
+    sync::{Arc, atomic::AtomicBool},
 };
 
 use lh_core::api::extensions::FailClosedTrust;
@@ -29,8 +26,6 @@ use crate::{
 use super::{
     args::ExecOptions, deciders::HeadlessAnswerer, error::ExecFailure, events::HeadlessEventSink,
 };
-
-static SESSION_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub(super) struct PreparedExec {
     pub prompt: String,
@@ -306,11 +301,7 @@ async fn resolve_target_session(
             }
             Ok(id)
         }
-        None => {
-            let seq = SESSION_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let id = format!("s-{}-{seq}", now_ms().0);
-            SessionId::new(id).map_err(|error| error.to_string())
-        }
+        None => Ok(SessionId::new_at(now_ms())),
     }
 }
 

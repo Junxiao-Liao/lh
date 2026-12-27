@@ -200,7 +200,9 @@ fn new_session(state: &mut AppState, handles: &mut Handles) {
         .get(state.root_session_id())
         .map_or_default(|session| session.composer.history().to_vec());
     state.collapse_view_chain("");
-    let id = format!("s-{}", now_ms().0);
+    let id = lh_core::api::storage::SessionId::new_at(now_ms())
+        .as_str()
+        .to_owned();
     let model = handles
         .default_model
         .clone()

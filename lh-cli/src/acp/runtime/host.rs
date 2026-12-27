@@ -153,9 +153,7 @@ impl AcpHost {
         changes: SettingChanges,
     ) -> Result<OpenedSession> {
         let workspace = self.workspace_for(cwd).await?;
-        let raw_id = format!("s-{}-{}", now_ms().0, uuid::Uuid::new_v4().simple());
-        let session_id = SessionId::new(&raw_id)
-            .map_err(|error| Error::internal_error().data(error.to_string()))?;
+        let session_id = SessionId::new_at(now_ms());
         Box::pin(self.open_session_internal(OpenSessionRequest {
             workspace,
             cwd: cwd.to_path_buf(),

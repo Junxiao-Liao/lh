@@ -276,11 +276,7 @@ fn verify_clone_empty_session() {
         Duration::from_secs(4),
     )
     .unwrap();
-    let clone_id = empty
-        .session_ids()
-        .into_iter()
-        .find(|id| id.matches('-').count() >= 2)
-        .unwrap();
+    let clone_id = empty.session_ids().into_iter().max().unwrap();
     submit_prompt(&mut ep, "EMPTY_CLONE_PROMPT", "EMPTY_CLONE_REPLY");
     wait_for_session_snapshot(
         &empty,

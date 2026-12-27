@@ -111,7 +111,9 @@ fn spawn_skill_discovery(
 }
 
 fn initial_sessions_map(default_model: Option<&str>) -> (String, HashMap<String, SessionState>) {
-    let session_id = format!("s-{}", now_ms().0);
+    let session_id = lh_core::api::storage::SessionId::new_at(now_ms())
+        .as_str()
+        .to_owned();
     let model_label =
         default_model.map_or_else(|| rust_i18n::t!("app.no_model").to_string(), str::to_owned);
     let initial_session = SessionState::new(&session_id, &model_label);

@@ -1,6 +1,8 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as DeError};
 
-use super::super::{DatabaseError, validation::valid_id};
+use super::super::{DatabaseError, TimestampMs, validation::valid_id};
+
+const DISTINGUISHING_CHARACTERS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SessionId(String);
@@ -12,6 +14,12 @@ impl SessionId {
             return Err(DatabaseError::InvalidId(value));
         }
         Ok(Self(value))
+    }
+
+    pub fn new_at(now: TimestampMs) -> Self {
+        let random = uuid::Uuid::new_v4().simple().to_string();
+        let distinguishing = random.get(..DISTINGUISHING_CHARACTERS).unwrap_or(&random);
+        Self::trusted(format!("s-{}-{distinguishing}", now.0))
     }
 
     pub fn as_str(&self) -> &str {

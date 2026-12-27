@@ -85,7 +85,7 @@ pub async fn fork_session(
     source_id: &SessionId,
     now: TimestampMs,
 ) -> Result<SessionId, turn_loop::TurnLoopError> {
-    let target_id = SessionId::trusted(format!("s-{}-{}", now.0, uuid::Uuid::new_v4().simple()));
+    let target_id = SessionId::new_at(now);
     let sessions_dir = sessions_directory(workspace_root);
     let target_path = sessions_dir.join(format!("{}.db", target_id.as_str()));
     let source_path = sessions_dir.join(format!("{}.db", source_id.as_str()));

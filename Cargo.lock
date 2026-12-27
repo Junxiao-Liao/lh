@@ -3165,7 +3165,6 @@ dependencies = [
  "toml 1.2.1+spec-1.1.0",
  "unicode-segmentation",
  "unicode-width",
- "uuid",
  "zip",
 ]
 
