@@ -12,7 +12,7 @@ use crate::project_state::{database_opening_lock, older_database_opening_lock};
 
 use super::{
     DatabaseError, DbSchemaKind, LockFile,
-    driver::{BUSY_DATABASE_PATIENCE, SqliteOnBlockingThreads},
+    driver::{BUSY_DATABASE_PATIENCE, SqliteOnOwnThreads},
     ensure_schema_version,
     error::is_busy,
     older_versions::forget_older_coordination,
@@ -63,7 +63,7 @@ async fn connect_before(
     let older_versions_kept_out = older_versions_kept_out.map(Arc::new);
     let mut attempt = 0u32;
     loop {
-        let driver = SqliteOnBlockingThreads::file(path, older_versions_kept_out.clone());
+        let driver = SqliteOnOwnThreads::file(path, older_versions_kept_out.clone());
         match connect_once(driver, models.clone()).await {
             Err(error) if is_busy(&error) && Instant::now() < deadline => {
                 attempt += 1;
@@ -75,7 +75,7 @@ async fn connect_before(
 }
 
 async fn connect_once(
-    driver: SqliteOnBlockingThreads,
+    driver: SqliteOnOwnThreads,
     models: toasty::ModelSet,
 ) -> toasty::Result<toasty::Db> {
     let mut db = toasty::Db::builder().models(models).build(driver).await?;

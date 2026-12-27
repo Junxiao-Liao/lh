@@ -1,5 +1,6 @@
 pub(crate) mod bounded_spool;
 mod connect;
+mod connection_thread;
 mod driver;
 mod error;
 mod existing_database;

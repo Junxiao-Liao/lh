@@ -19,7 +19,7 @@ struct SharedDatabase {
     path: PathBuf,
     schema_kind: DbSchemaKind,
     models: toasty::ModelSet,
-    open: tokio::sync::Mutex<Option<toasty::Db>>,
+    open: tokio::sync::OnceCell<toasty::Db>,
 }
 
 type DatabasesByPath = HashMap<PathBuf, Weak<SharedDatabase>>;
@@ -42,7 +42,7 @@ impl LazyDatabase {
             path,
             schema_kind,
             models,
-            open: tokio::sync::Mutex::default(),
+            open: tokio::sync::OnceCell::new(),
         });
         databases.insert(key, Arc::downgrade(&shared));
         Self { shared }
@@ -60,23 +60,19 @@ impl LazyDatabase {
     }
 
     pub(crate) async fn writable(&self) -> Result<toasty::Db, DatabaseError> {
-        let mut open = self.shared.open.lock().await;
-        if let Some(db) = &*open {
-            return Ok(db.clone());
-        }
-        let db = Box::pin(open_database(
-            &self.shared.path,
-            self.shared.models.clone(),
-            self.shared.schema_kind,
-        ))
-        .await?;
-        *open = Some(db.clone());
-        Ok(db)
+        let shared = &self.shared;
+        let open = || {
+            Box::pin(open_database(
+                &shared.path,
+                shared.models.clone(),
+                shared.schema_kind,
+            ))
+        };
+        shared.open.get_or_try_init(open).await.cloned()
     }
 
     pub(crate) async fn checkpoint_if_open(&self) {
-        let open = self.shared.open.lock().await.clone();
-        if let Some(mut db) = open {
+        if let Some(mut db) = self.shared.open.get().cloned() {
             checkpoint_wal_truncate(&mut db).await;
         }
     }
