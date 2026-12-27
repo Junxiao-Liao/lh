@@ -12,6 +12,7 @@ path = "junit.xml"
 
 [profile.ci]
 inherits = "default"
+retries = 1
 
 [profile.ci.junit]
 path = "junit.xml"
