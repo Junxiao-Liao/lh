@@ -222,7 +222,7 @@ fn typing_when_a_text_question_opens_does_not_answer_it() {
     pty.write("also the docs").unwrap();
     let typed = wait_for_screen(
         &mut pty,
-        |text| text.contains("Which name?") && text.contains("also the docs"),
+        |text| text.contains("esc answer this") && text.contains("also the docs"),
         "the question opens above the draft",
     );
     assert!(!typed.contains("enter submit"), "{typed}");
