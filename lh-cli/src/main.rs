@@ -294,7 +294,7 @@ fn run_tui(
             },
         ))
         .await;
-        terminal.show_cursor().map_err(|error| error.to_string())?;
+        let _ = terminal.show_cursor();
         result
     })
 }

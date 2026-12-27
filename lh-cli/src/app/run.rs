@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use ratatui::{Terminal, backend::Backend};
 use tokio::sync::mpsc;
 
@@ -24,6 +25,7 @@ use crate::{
 
 const MAX_EVENT_BATCH: usize = 64;
 const SESSION_CLOSE_LIMIT: Duration = Duration::from_secs(3);
+const HANGUP_ARRIVAL_LIMIT: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 struct EventOutcome {
@@ -46,19 +48,26 @@ pub async fn run<B: Backend>(
     options: RunOptions,
 ) -> Result<(), String> {
     let events = run_events(terminal, state, &mut handles, input_rx, engine_rx, options);
+    let mut shutdown = Box::pin(shutdown_requested());
     let outcome = tokio::select! {
+        biased;
+        () = &mut shutdown => Ok(()),
         outcome = Box::pin(events) => outcome,
-        () = shutdown_requested() => Ok(()),
     };
+    let terminal_was_closed = outcome.is_err()
+        && tokio::time::timeout(HANGUP_ARRIVAL_LIMIT, shutdown)
+            .await
+            .is_ok();
     close_sessions(&handles).await;
-    outcome
+    if terminal_was_closed { Ok(()) } else { outcome }
 }
 
 async fn close_sessions(handles: &Handles) {
-    for bridge in handles.bridges.values() {
+    let closing = handles.bridges.values().map(|bridge| {
         bridge.interrupt();
-        let _ = tokio::time::timeout(SESSION_CLOSE_LIMIT, bridge.close()).await;
-    }
+        tokio::time::timeout(SESSION_CLOSE_LIMIT, bridge.close())
+    });
+    join_all(closing).await;
 }
 
 async fn run_events<B: Backend>(

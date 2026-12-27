@@ -1,5 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
+#[cfg(unix)]
+#[path = "resilience/closed_terminal.rs"]
+mod closed_terminal;
 #[path = "resilience/database_opening.rs"]
 mod database_opening;
 #[path = "resilience/failure_kinds.rs"]
