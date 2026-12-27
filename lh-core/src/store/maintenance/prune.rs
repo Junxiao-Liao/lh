@@ -13,7 +13,7 @@ use super::{
     items::take_inventory,
     keys::{ACTIVE_SANDBOXES_DIRECTORY, GC_INTERVAL_MS, StoragePolicy},
     prune_report::PruneReport,
-    removal::{carry_out, clear_directory_contents, compact_database},
+    removal::{carry_out, clear_directory_contents, shorten_log},
     removal_plan::plan_removal,
     research_runs::prune_research_runs,
     stored_project::ProjectLimits,
@@ -93,8 +93,8 @@ pub async fn prune_storage(home: &Path, options: &PruneOptions) -> PruneReport {
     }
 
     if !options.dry_run && total.bytes_reclaimed > 0 {
-        compact_database(&roots.global_config_db()).await;
-        compact_database(&roots.auth_db()).await;
+        shorten_log(&roots.global_config_db()).await;
+        shorten_log(&roots.auth_db()).await;
     }
 
     if options.prune_caches {
@@ -170,7 +170,7 @@ async fn prune_project(
     }
     let removed = carry_out(&plan).await.merged(research);
     if removed.removed_items() > 0 {
-        compact_database(&project_dir.join("config.db")).await;
+        shorten_log(&project_dir.join("config.db")).await;
     }
     report.merged(removed)
 }

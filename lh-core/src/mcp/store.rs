@@ -135,7 +135,7 @@ impl McpServerStore {
             .idle_timeout_secs(idle)
             .description(config.description.clone())
             .updated_at_ms(now)
-            .exec(&mut *db)
+            .exec(&mut db)
             .await
             .map_err(failure::<McpError>(
                 target.path(),
@@ -245,7 +245,7 @@ async fn read_one(
         return Ok(None);
     };
     let rows = McpServerRow::filter_by_name(name.to_owned())
-        .exec(&mut *db)
+        .exec(&mut db)
         .await
         .map_err(failure::<McpError>(
             database.path(),
@@ -274,7 +274,7 @@ async fn read_rows(database: &LazyDatabase) -> Result<Vec<McpServerRow>, McpErro
     };
     McpServerRow::all()
         .order_by(McpServerRow::fields().name().asc())
-        .exec(&mut *db)
+        .exec(&mut db)
         .await
         .map_err(failure::<McpError>(
             database.path(),

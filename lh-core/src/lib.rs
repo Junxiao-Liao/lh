@@ -184,8 +184,8 @@ pub mod api {
             MAX_SAVED_OUTPUT_BYTES, ProjectLimits, ProjectStorageStatus, PruneOptions, PruneReport,
             ResearchDirectoryUsage, SessionDatabase, SessionId, SpoolCap, StoragePolicy,
             StorageStatus, StoredProject, StoredResearchRun, StoredResearchRuns, TimestampMs,
-            copy_database_in_use, maybe_run_throttled_gc, prune_storage,
-            read_only_research_directories, storage_status, stored_projects, stored_research_runs,
+            maybe_run_throttled_gc, prune_storage, read_only_research_directories, storage_status,
+            stored_projects, stored_research_runs,
         };
     }
 

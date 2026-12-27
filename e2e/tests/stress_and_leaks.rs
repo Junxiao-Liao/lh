@@ -18,10 +18,9 @@ use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::MockLlmServer;
 use serde_json::Value;
 
-pub(crate) fn exec_command(fixture: &TestFixture, lease_policy: &str, prompt: &str) -> Command {
+pub(crate) fn exec_command(fixture: &TestFixture, prompt: &str) -> Command {
     let mut command = fixture.command(&["exec", "--json", "--allow-mutations", prompt]);
     command
-        .env("LH_DB_LEASE_POLICY", lease_policy)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

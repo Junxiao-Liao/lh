@@ -7,8 +7,8 @@ use lh_e2e::process::ChildGuard;
 use super::{assert_successful_json, configure_mock, exec_command, run_exec_command};
 
 #[test]
-fn stress_exclusive_lease_policy_survives_concurrent_exec_contention() {
-    let fixture = TestFixture::new("exclusive-lease-contention");
+fn stress_eight_processes_share_one_project_and_user_database() {
+    let fixture = TestFixture::new("shared-database-contention");
     let server = MockLlmServer::start(
         vec![MockTurnReply::Text {
             text: "concurrency complete".to_owned(),
@@ -22,11 +22,7 @@ fn stress_exclusive_lease_policy_survives_concurrent_exec_contention() {
         for index in 0..8 {
             let fixture = &fixture;
             handles.push(scope.spawn(move || {
-                run_exec_command(exec_command(
-                    fixture,
-                    "exclusive",
-                    &format!("concurrent lease write {index}"),
-                ))
+                run_exec_command(exec_command(fixture, &format!("concurrent write {index}")))
             }));
         }
         handles
@@ -46,7 +42,7 @@ fn stress_exclusive_lease_policy_survives_concurrent_exec_contention() {
 }
 
 #[test]
-fn stress_wal_policy_recovers_after_sigkill_during_active_turn() {
+fn stress_databases_recover_after_sigkill_during_active_turn() {
     let fixture = TestFixture::new("wal-kill-recovery");
     let server = MockLlmServer::start(
         vec![
@@ -60,7 +56,7 @@ fn stress_wal_policy_recovers_after_sigkill_during_active_turn() {
     );
     configure_mock(&fixture, &server);
     let mut killed =
-        ChildGuard::spawn(exec_command(&fixture, "wal", "hold this turn before kill")).unwrap();
+        ChildGuard::spawn(exec_command(&fixture, "hold this turn before kill")).unwrap();
     server.wait_for_request(Duration::from_secs(8));
     killed.kill().unwrap();
     let _ = killed.wait().unwrap();
@@ -73,7 +69,6 @@ fn stress_wal_policy_recovers_after_sigkill_during_active_turn() {
             handles.push(scope.spawn(move || {
                 run_exec_command(exec_command(
                     fixture,
-                    "wal",
                     &format!("open and write after the killed process {index}"),
                 ))
             }));

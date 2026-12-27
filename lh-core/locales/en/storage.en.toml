@@ -11,7 +11,7 @@
 "store.lock" = "could not lock %{path}: %{source}"
 "store.database" = "%{operation} in %{path}: %{source}"
 "store.unsupported_schema_version" = "database %{path} uses schema version %{found}; this binary supports up to version %{supported}"
-"store.busy" = "database %{path} is busy; another lh process kept it for too long"
+"store.older_version_is_running" = "an older lh is still using %{path}; close every running lh and start again"
 "store.operation.open" = "open the database"
 "entry_tree.operation.set_active_leaf" = "set active leaf %{leaf}"
 "entry_tree.operation.append_entry" = "append %{kind} entry"

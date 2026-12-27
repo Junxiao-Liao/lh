@@ -107,8 +107,7 @@ fn sqlite_builders_enforce_wal_limits_and_checkpoints() {
     for path in files {
         let rel = relative_path(&root, &path);
         let text = fs::read_to_string(&path).expect("readable lh-core source file");
-        let builds_sqlite =
-            text.contains("toasty_driver_turso::Turso::file") || text.contains("turso::Builder");
+        let builds_sqlite = text.contains("Sqlite::open");
         if builds_sqlite
             && (!text.contains("journal_size_limit") || !text.contains("wal_autocheckpoint"))
         {
@@ -120,21 +119,12 @@ fn sqlite_builders_enforce_wal_limits_and_checkpoints() {
 
     let connect_text =
         fs::read_to_string(root.join("lh-core/src/store/connect.rs")).expect("connect.rs");
-    for required in [
-        "PRAGMA journal_size_limit",
-        "PRAGMA wal_autocheckpoint",
-        "PRAGMA wal_checkpoint(TRUNCATE)",
-        "PRAGMA incremental_vacuum",
-    ] {
-        if !connect_text.contains(required) {
-            violations.push(format!(
-                "lh-core/src/store/connect.rs: missing required `{required}`"
-            ));
-        }
+    if !connect_text.contains("PRAGMA wal_checkpoint(TRUNCATE)") {
+        violations.push("lh-core/src/store/connect.rs: missing the closing checkpoint".to_owned());
     }
 
     for shutdown_file in [
-        "lh-core/src/store/lease/manager/lifecycle.rs",
+        "lh-core/src/store/lazy_database.rs",
         "lh-core/src/store/session_database.rs",
     ] {
         let text = fs::read_to_string(root.join(shutdown_file)).expect("shutdown file");

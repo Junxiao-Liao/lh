@@ -123,7 +123,7 @@ impl ExtensionStateStore {
             .enabled(enabled)
             .source_kind(ExtensionActivationSourceRow::from(source_kind))
             .updated_at_ms(now)
-            .exec(&mut *db)
+            .exec(&mut db)
             .await
             .map_err(failure::<ExtensionStateError>(
                 target.path(),
@@ -143,7 +143,7 @@ impl ExtensionStateStore {
         };
         ExtensionStateRow::filter_by_ext_name(ext_name.to_owned())
             .delete()
-            .exec(&mut *db)
+            .exec(&mut db)
             .await
             .map_err(failure::<ExtensionStateError>(
                 target.path(),
@@ -169,7 +169,7 @@ async fn read_one(
         return Ok(None);
     };
     let rows = ExtensionStateRow::filter_by_ext_name(ext_name.to_owned())
-        .exec(&mut *db)
+        .exec(&mut db)
         .await
         .map_err(failure::<ExtensionStateError>(
             database.path(),
@@ -192,7 +192,7 @@ async fn read_all(
         return Ok(Vec::new());
     };
     let rows = ExtensionStateRow::all()
-        .exec(&mut *db)
+        .exec(&mut db)
         .await
         .map_err(failure::<ExtensionStateError>(
             database.path(),

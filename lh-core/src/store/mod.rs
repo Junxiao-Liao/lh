@@ -1,11 +1,12 @@
 pub(crate) mod bounded_spool;
 mod connect;
-mod copy_for_reading;
+mod driver;
 mod error;
+mod existing_database;
 mod lazy_database;
-pub(crate) mod lease;
 mod lock_file;
 pub(crate) mod maintenance;
+mod older_versions;
 mod schema_version;
 mod session_database;
 mod strings;
@@ -16,14 +17,12 @@ pub(crate) use bounded_spool::write_bounded_file;
 pub use bounded_spool::{BoundedSpool, BoundedWriteSummary, MAX_SAVED_OUTPUT_BYTES, SpoolCap};
 
 pub(crate) use connect::{
-    SQLITE_INCREMENTAL_VACUUM_PAGES, begin_write_tx, checkpoint_wal_truncate, connect,
-    connect_existing_raw, failure, incremental_vacuum,
+    begin_write_tx, checkpoint_wal_truncate, connect, failure, open_database,
 };
-pub use copy_for_reading::copy_database_in_use;
-pub(crate) use copy_for_reading::{ReadableDatabase, connect_for_reading};
 pub use error::DatabaseError;
+pub(crate) use existing_database::with_existing_database;
 pub(crate) use lazy_database::LazyDatabase;
-pub(crate) use lock_file::LockFile;
+pub(crate) use lock_file::{LockFile, share_lock_before};
 #[cfg(feature = "sandbox")]
 pub(crate) use maintenance::ACTIVE_SANDBOXES_DIRECTORY;
 pub(crate) use maintenance::database_modified_ms;

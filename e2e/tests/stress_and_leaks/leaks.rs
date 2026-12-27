@@ -34,7 +34,7 @@ fn stress_large_tool_output_spools_without_backpressure_deadlock() {
         "ALLOW",
     );
     configure_mock(&fixture, &server);
-    let output = run_exec_command(exec_command(&fixture, "wal", "stream large bash output"));
+    let output = run_exec_command(exec_command(&fixture, "stream large bash output"));
     let json = assert_successful_json(&output);
     assert_eq!(json["status"], "completed", "large output json: {json}");
     let session = json["session_id"].as_str().unwrap();

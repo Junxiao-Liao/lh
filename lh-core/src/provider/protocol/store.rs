@@ -110,7 +110,7 @@ impl ModelProtocolStore {
         ModelProtocolRow::upsert_by_model_ref(model_ref)
             .protocol(row_protocol)
             .updated_at_ms(now)
-            .exec(&mut *db)
+            .exec(&mut db)
             .await
             .map_err(failure::<ProtocolStoreError>(
                 target.path(),
@@ -130,7 +130,7 @@ impl ModelProtocolStore {
         };
         ModelProtocolRow::filter_by_model_ref(model_ref)
             .delete()
-            .exec(&mut *db)
+            .exec(&mut db)
             .await
             .map_err(failure::<ProtocolStoreError>(
                 target.path(),
@@ -155,7 +155,7 @@ async fn read_one(
         return Ok(None);
     };
     let rows = ModelProtocolRow::filter_by_model_ref(model_ref)
-        .exec(&mut *db)
+        .exec(&mut db)
         .await
         .map_err(failure::<ProtocolStoreError>(
             database.path(),
@@ -175,7 +175,7 @@ async fn read_all(
     };
     let rows =
         ModelProtocolRow::all()
-            .exec(&mut *db)
+            .exec(&mut db)
             .await
             .map_err(failure::<ProtocolStoreError>(
                 database.path(),

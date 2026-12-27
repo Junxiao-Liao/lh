@@ -4,14 +4,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use toasty::stmt::Value;
+use rusqlite::Connection;
 
 use crate::{
     project_state::{
         StagingDirectory, copy_database, legacy_deep_research_directories, read_workspace_root_at,
         user_state_roots,
     },
-    store::connect_existing_raw,
+    store::with_existing_database,
 };
 
 use super::{
@@ -128,37 +128,26 @@ pub async fn stored_research_runs(
     Ok(runs)
 }
 
-async fn read_run(database: &Path) -> Option<StoredResearchRun> {
-    let mut db = connect_existing_raw(database).await?;
-    for table in RUN_TABLES {
-        let query = format!("SELECT run_id, question, updated_at_ms, report_markdown FROM {table}");
-        if let Ok(rows) = toasty::sql::query(query).exec(&mut db).await {
-            return rows
-                .iter()
-                .filter_map(Value::as_record)
-                .find_map(|record| run_from_fields(&record.fields));
-        }
-    }
-    None
+async fn read_run(copy: &Path) -> Option<StoredResearchRun> {
+    with_existing_database(copy, |database| {
+        Ok(RUN_TABLES
+            .iter()
+            .find_map(|table| run_in_table(database, table).ok()))
+    })
+    .await
+    .flatten()
 }
 
-fn run_from_fields(fields: &[Value]) -> Option<StoredResearchRun> {
-    let [
-        Value::String(run_id),
-        Value::String(question),
-        Value::I64(updated_at_ms),
-        report,
-    ] = fields
-    else {
-        return None;
-    };
-    Some(StoredResearchRun {
-        run_id: run_id.clone(),
-        question: question.clone(),
-        updated_at_ms: *updated_at_ms,
-        report_markdown: match report {
-            Value::String(markdown) if !markdown.trim().is_empty() => Some(markdown.clone()),
-            _ => None,
-        },
+fn run_in_table(database: &Connection, table: &str) -> rusqlite::Result<StoredResearchRun> {
+    let query = format!("SELECT run_id, question, updated_at_ms, report_markdown FROM {table}");
+    database.query_row(&query, (), |row| {
+        Ok(StoredResearchRun {
+            run_id: row.get(0)?,
+            question: row.get(1)?,
+            updated_at_ms: row.get(2)?,
+            report_markdown: row
+                .get::<_, Option<String>>(3)?
+                .filter(|markdown| !markdown.trim().is_empty()),
+        })
     })
 }

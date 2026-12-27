@@ -1,11 +1,8 @@
 use std::{fs, path::Path};
 
 use crate::{
-    project_state::{database_access_lock, database_use_lock},
-    store::{
-        LockFile, SQLITE_INCREMENTAL_VACUUM_PAGES, checkpoint_wal_truncate, connect_existing_raw,
-        incremental_vacuum,
-    },
+    project_state::database_use_lock,
+    store::{LockFile, with_existing_database},
 };
 
 use super::{
@@ -85,10 +82,9 @@ async fn is_unchanged(item: &StoredItem) -> bool {
 }
 
 fn lock_unused(db_path: &Path) -> Option<LockFile> {
-    let lock = LockFile::try_acquire(database_use_lock(db_path))
+    LockFile::try_acquire(database_use_lock(db_path))
         .ok()
-        .flatten()?;
-    (!LockFile::is_held(&database_access_lock(db_path))).then_some(lock)
+        .flatten()
 }
 
 fn remove_item(item: &StoredItem) -> Option<u64> {
@@ -140,10 +136,9 @@ pub(super) fn clear_directory_contents(dir: &Path) -> u64 {
         .fold(0, u64::saturating_add)
 }
 
-pub(super) async fn compact_database(path: &Path) {
-    let Some(mut db) = connect_existing_raw(path).await else {
-        return;
-    };
-    incremental_vacuum(&mut db, SQLITE_INCREMENTAL_VACUUM_PAGES).await;
-    checkpoint_wal_truncate(&mut db).await;
+pub(super) async fn shorten_log(database: &Path) {
+    with_existing_database(database, |database| {
+        database.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+    })
+    .await;
 }

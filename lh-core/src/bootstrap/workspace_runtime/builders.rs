@@ -30,12 +30,7 @@ pub fn open_stored_project_database(project: &StoredProject) -> ProjectDatabase 
 
 fn open_project_database_at(path: PathBuf) -> ProjectDatabase {
     ProjectDatabase {
-        database: LazyDatabase::with_kind(
-            path,
-            crate::store::lease::DbKind::Project,
-            crate::store::DbSchemaKind::Project,
-            project_models(),
-        ),
+        database: LazyDatabase::new(path, crate::store::DbSchemaKind::Project, project_models()),
     }
 }
 
@@ -63,14 +58,6 @@ pub async fn initialize_config_database(
     path: &Path,
     scope: crate::configuration::WriteScope,
 ) -> Result<(), crate::store::DatabaseError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|source| {
-            crate::store::DatabaseError::CreateDirectory {
-                path: parent.to_path_buf(),
-                source,
-            }
-        })?;
-    }
     let (models, kind) = match scope {
         crate::configuration::WriteScope::Project => {
             (project_models(), crate::store::DbSchemaKind::Project)
@@ -79,8 +66,7 @@ pub async fn initialize_config_database(
             (user_models(), crate::store::DbSchemaKind::User)
         }
     };
-    let mut db = crate::store::connect(path, models).await?;
-    crate::store::ensure_schema_version(&mut db, path, "initialize", kind).await?;
+    let mut db = crate::store::open_database(path, models, kind).await?;
     crate::store::checkpoint_wal_truncate(&mut db).await;
     Ok(())
 }

@@ -27,7 +27,7 @@ fn move_database(from: &Path, to: &Path) {
         name.push(suffix);
         PathBuf::from(name)
     };
-    for suffix in ["", "-wal", "-tshm"] {
+    for suffix in ["", "-wal", "-shm"] {
         let source = sibling(from, suffix);
         if source.exists() {
             move_tree_entry(&source, &sibling(to, suffix));

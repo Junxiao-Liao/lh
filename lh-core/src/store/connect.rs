@@ -1,267 +1,86 @@
 use std::{
-    borrow::Cow,
-    path::Path,
+    fs::File,
+    io,
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use rust_i18n::t;
-use toasty_core::{
-    Schema,
-    driver::{
-        Capability, ConnectContext, Connection, Driver, ExecResponse,
-        operation::{Operation, RawSql, RawSqlRet},
-    },
-    schema::{
-        Builder as SchemaBuilder,
-        db::{AppliedMigration, Migration},
-        diff,
-    },
-};
 
-use crate::project_state::database_initialization_lock;
+use crate::project_state::{database_opening_lock, older_database_opening_lock};
 
 use super::{
-    DatabaseError, DbSchemaKind, LockFile, ensure_schema_version,
+    DatabaseError, DbSchemaKind, LockFile,
+    driver::{BUSY_DATABASE_PATIENCE, SqliteOnBlockingThreads},
+    ensure_schema_version,
     error::is_busy,
-    lease::{BUSY_DATABASE_PATIENCE, LeaseMode},
+    older_versions::forget_older_coordination,
+    share_lock_before,
     strings::OPERATION_OPEN,
 };
-
-pub(crate) const SQLITE_JOURNAL_SIZE_LIMIT_BYTES: i64 = 8 * 1024 * 1024;
-pub(crate) const SQLITE_WAL_AUTOCHECKPOINT_PAGES: i64 = 1000;
-pub(crate) const SQLITE_INCREMENTAL_VACUUM_PAGES: i64 = 200;
-
-#[derive(Debug)]
-struct PragmaTurso {
-    inner: toasty_driver_turso::Turso,
-    _access_lock: Option<LockFile>,
-    _drop_signal: std::sync::Arc<crate::store::lease::DriverDropSignal>,
-}
-
-impl PragmaTurso {
-    fn file(
-        path: &Path,
-        access_lock: Option<LockFile>,
-        drop_signal: std::sync::Arc<crate::store::lease::DriverDropSignal>,
-    ) -> Self {
-        Self {
-            inner: toasty_driver_turso::Turso::file(path)
-                .experimental_multiprocess_wal(LeaseMode::current() == LeaseMode::MultiprocessWal),
-            _access_lock: access_lock,
-            _drop_signal: drop_signal,
-        }
-    }
-}
-
-#[async_trait::async_trait]
-impl Driver for PragmaTurso {
-    fn url(&self) -> Cow<'_, str> {
-        self.inner.url()
-    }
-
-    fn capability(&self) -> &'static Capability {
-        self.inner.capability()
-    }
-
-    async fn connect(&self, cx: &ConnectContext) -> toasty_core::Result<Box<dyn Connection>> {
-        let inner = self.inner.connect(cx).await?;
-        let mut connection = PragmaConnection {
-            inner,
-            schema: pragma_schema(self.inner.capability())?,
-        };
-        connection.apply_pragmas().await?;
-        Ok(Box::new(connection))
-    }
-
-    fn max_connections(&self) -> Option<usize> {
-        self.inner.max_connections()
-    }
-
-    fn generate_migration(&self, schema_diff: &diff::Schema<'_>) -> Migration {
-        self.inner.generate_migration(schema_diff)
-    }
-
-    async fn reset_db(&self) -> toasty_core::Result<()> {
-        self.inner.reset_db().await
-    }
-}
-
-#[derive(Debug)]
-struct PragmaConnection {
-    inner: Box<dyn Connection>,
-    schema: Arc<Schema>,
-}
-
-impl PragmaConnection {
-    async fn apply_pragmas(&mut self) -> toasty_core::Result<()> {
-        let busy_timeout = format!(
-            "PRAGMA busy_timeout = {}",
-            BUSY_DATABASE_PATIENCE.as_millis()
-        );
-        for statement in [
-            busy_timeout.as_str(),
-            "PRAGMA journal_mode = WAL",
-            "PRAGMA synchronous = NORMAL",
-        ] {
-            self.inner.exec(&self.schema, raw_query(statement)).await?;
-        }
-        let journal_limit =
-            format!("PRAGMA journal_size_limit = {SQLITE_JOURNAL_SIZE_LIMIT_BYTES}");
-        let autocheckpoint =
-            format!("PRAGMA wal_autocheckpoint = {SQLITE_WAL_AUTOCHECKPOINT_PAGES}");
-        for statement in [journal_limit.as_str(), autocheckpoint.as_str()] {
-            let _ = self.inner.exec(&self.schema, raw_query(statement)).await;
-        }
-        Ok(())
-    }
-}
-
-#[async_trait::async_trait]
-impl Connection for PragmaConnection {
-    async fn exec(
-        &mut self,
-        schema: &Arc<Schema>,
-        plan: Operation,
-    ) -> toasty_core::Result<ExecResponse> {
-        self.inner.exec(schema, plan).await
-    }
-
-    fn is_valid(&self) -> bool {
-        self.inner.is_valid()
-    }
-
-    async fn ping(&mut self) -> toasty_core::Result<()> {
-        self.inner.ping().await
-    }
-
-    async fn push_schema(&mut self, schema: &Schema) -> toasty_core::Result<()> {
-        self.inner.push_schema(schema).await
-    }
-
-    async fn applied_migrations(&mut self) -> toasty_core::Result<Vec<AppliedMigration>> {
-        self.inner.applied_migrations().await
-    }
-
-    async fn apply_migration(
-        &mut self,
-        id: u64,
-        name: &str,
-        migration: &Migration,
-    ) -> toasty_core::Result<()> {
-        self.inner.apply_migration(id, name, migration).await
-    }
-}
-
-fn raw_query(sql: &str) -> Operation {
-    RawSql {
-        sql: sql.to_owned(),
-        params: Vec::new(),
-        ret: RawSqlRet::Infer,
-    }
-    .into()
-}
-
-fn pragma_schema(capability: &Capability) -> toasty_core::Result<Arc<Schema>> {
-    let app = toasty_core::schema::app::Schema {
-        models: Default::default(),
-    };
-    Ok(Arc::new(SchemaBuilder::new().build(app, capability)?))
-}
 
 pub(crate) async fn connect(
     path: &Path,
     models: toasty::ModelSet,
 ) -> Result<toasty::Db, DatabaseError> {
-    connect_with(path, models, t!(OPERATION_OPEN)).await
-}
-
-async fn connect_with(
-    path: &Path,
-    models: toasty::ModelSet,
-    operation: impl Into<String>,
-) -> Result<toasty::Db, DatabaseError> {
     create_parent(path)?;
-    let operation = operation.into();
     let deadline = Instant::now() + BUSY_DATABASE_PATIENCE;
-    let mut attempt = 0u32;
-    loop {
-        match connect_once(path, models.clone()).await {
-            Ok(db) => return Ok(db),
-            Err(error) if is_busy(&error) && Instant::now() < deadline => {
-                attempt += 1;
-                tokio::time::sleep(retry_delay(attempt)).await;
-            }
-            Err(error) => return Err(failure::<DatabaseError>(path, operation.clone())(error)),
-        }
-    }
-}
-
-pub(crate) async fn connect_once(
-    path: &Path,
-    models: toasty::ModelSet,
-) -> Result<toasty::Db, toasty::Error> {
-    let mut db = toasty::Db::builder()
-        .models(models)
-        .build(PragmaTurso::file(
-            path,
-            None,
-            crate::store::lease::DriverDropSignal::new(),
-        ))
-        .await?;
-    toasty::sql::query("SELECT 1").exec(&mut db).await?;
-    Ok(db)
-}
-
-pub(crate) struct SchemaInitialization {
-    pub(crate) kind: DbSchemaKind,
-    pub(crate) lock_deadline: Instant,
+    connect_before(deadline, path, models, None).await
 }
 
 pub(crate) async fn open_database(
     path: &Path,
     models: toasty::ModelSet,
-    access_lock: Option<LockFile>,
-    drop_signal: std::sync::Arc<crate::store::lease::DriverDropSignal>,
-    initialization: Option<SchemaInitialization>,
+    kind: DbSchemaKind,
 ) -> Result<toasty::Db, DatabaseError> {
-    let operation = t!(OPERATION_OPEN).to_string();
-    let initialization = match initialization {
-        Some(SchemaInitialization {
-            kind,
-            lock_deadline,
-        }) => Some((kind, lock_initialization(path, lock_deadline).await?)),
-        None => None,
-    };
-    let result: Result<toasty::Db, toasty::Error> = async {
-        let mut db = toasty::Db::builder()
-            .models(models.clone())
-            .build(PragmaTurso::file(path, access_lock, drop_signal))
-            .await?;
-        if initialization.is_some() {
-            toasty::sql::query("PRAGMA journal_mode = WAL")
-                .exec(&mut db)
-                .await?;
-        }
-        toasty::sql::query("SELECT 1").exec(&mut db).await?;
-        Ok(db)
-    }
-    .await;
-    let mut db = result.map_err(failure::<DatabaseError>(path, operation.clone()))?;
-    if let Some((kind, _lock)) = initialization {
-        ensure_schema_version(&mut db, path, &operation, kind).await?;
-    }
+    create_parent(path)?;
+    let deadline = Instant::now() + BUSY_DATABASE_PATIENCE;
+    let opening_lock = database_opening_lock(path);
+    let _opening = LockFile::acquire_before(opening_lock.clone(), deadline)
+        .await
+        .map_err(not_locked(opening_lock))?;
+    let older_opening_lock = older_database_opening_lock(path);
+    let older_versions_kept_out = share_lock_before(&older_opening_lock, deadline)
+        .await
+        .map_err(not_locked(older_opening_lock))?;
+    let mut db = connect_before(deadline, path, models, Some(older_versions_kept_out)).await?;
+    ensure_schema_version(&mut db, path, &t!(OPERATION_OPEN), kind).await?;
     Ok(db)
 }
 
-async fn lock_initialization(path: &Path, deadline: Instant) -> Result<LockFile, DatabaseError> {
-    let lock_path = database_initialization_lock(path);
-    LockFile::acquire_before(lock_path.clone(), deadline)
-        .await
-        .map_err(|source| DatabaseError::Lock {
-            path: lock_path,
-            source,
-        })
+fn not_locked(path: PathBuf) -> impl FnOnce(io::Error) -> DatabaseError {
+    move |source| DatabaseError::Lock { path, source }
+}
+
+async fn connect_before(
+    deadline: Instant,
+    path: &Path,
+    models: toasty::ModelSet,
+    older_versions_kept_out: Option<File>,
+) -> Result<toasty::Db, DatabaseError> {
+    forget_older_coordination(path)?;
+    let older_versions_kept_out = older_versions_kept_out.map(Arc::new);
+    let mut attempt = 0u32;
+    loop {
+        let driver = SqliteOnBlockingThreads::file(path, older_versions_kept_out.clone());
+        match connect_once(driver, models.clone()).await {
+            Err(error) if is_busy(&error) && Instant::now() < deadline => {
+                attempt += 1;
+                tokio::time::sleep(retry_delay(attempt)).await;
+            }
+            finished => return finished.map_err(failure(path, t!(OPERATION_OPEN))),
+        }
+    }
+}
+
+async fn connect_once(
+    driver: SqliteOnBlockingThreads,
+    models: toasty::ModelSet,
+) -> toasty::Result<toasty::Db> {
+    let mut db = toasty::Db::builder().models(models).build(driver).await?;
+    toasty::sql::query("SELECT 1").exec(&mut db).await?;
+    Ok(db)
 }
 
 pub(crate) fn create_parent(path: &Path) -> Result<(), DatabaseError> {
@@ -274,29 +93,8 @@ pub(crate) fn create_parent(path: &Path) -> Result<(), DatabaseError> {
     })
 }
 
-pub(crate) async fn connect_existing_raw(path: &Path) -> Option<toasty::Db> {
-    if !path.is_file() {
-        return None;
-    }
-    toasty::Db::builder()
-        .models(toasty::ModelSet::new())
-        .build(PragmaTurso::file(
-            path,
-            None,
-            crate::store::lease::DriverDropSignal::new(),
-        ))
-        .await
-        .ok()
-}
-
 pub(crate) async fn checkpoint_wal_truncate(db: &mut toasty::Db) {
     let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
-        .exec(db)
-        .await;
-}
-
-pub(crate) async fn incremental_vacuum(db: &mut toasty::Db, pages: i64) {
-    let _ = toasty::sql::query(format!("PRAGMA incremental_vacuum({pages})"))
         .exec(db)
         .await;
 }

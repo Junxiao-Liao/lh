@@ -1,10 +1,13 @@
-use std::{collections::HashSet, error::Error, fmt, io, path::PathBuf, sync::Arc};
+use std::{collections::HashSet, error::Error, fmt, io, path::PathBuf};
 
 use rust_i18n::t;
 
 use super::strings::{
-    BUSY, CREATE_DIRECTORY, DATABASE, INVALID_ID, INVALID_PAYLOAD, LOCK, UNSUPPORTED_SCHEMA_VERSION,
+    CREATE_DIRECTORY, DATABASE, INVALID_ID, INVALID_PAYLOAD, LOCK, OLDER_VERSION_IS_RUNNING,
+    UNSUPPORTED_SCHEMA_VERSION,
 };
+
+const IN_USE: [&str; 2] = ["database is locked", "database table is locked"];
 
 #[derive(Debug)]
 pub enum DatabaseError {
@@ -28,10 +31,9 @@ pub enum DatabaseError {
         found: i64,
         supported: i64,
     },
-    Busy {
+    OlderVersionIsRunning {
         path: PathBuf,
     },
-    NotOpened(Arc<DatabaseError>),
 }
 
 impl DatabaseError {
@@ -39,8 +41,7 @@ impl DatabaseError {
         match self {
             Self::Lock { source, .. } => source.kind() == io::ErrorKind::TimedOut,
             Self::Database { source, .. } => is_busy(source),
-            Self::Busy { .. } => true,
-            Self::NotOpened(cause) => cause.may_pass(),
+            Self::OlderVersionIsRunning { .. } => true,
             Self::InvalidId(_)
             | Self::InvalidPayload
             | Self::CreateDirectory { .. }
@@ -90,8 +91,9 @@ impl fmt::Display for DatabaseError {
                     supported = supported
                 )
             ),
-            Self::Busy { path } => write!(f, "{}", t!(BUSY, path = path.display())),
-            Self::NotOpened(cause) => cause.fmt(f),
+            Self::OlderVersionIsRunning { path } => {
+                write!(f, "{}", t!(OLDER_VERSION_IS_RUNNING, path = path.display()))
+            }
         }
     }
 }
@@ -101,7 +103,6 @@ impl Error for DatabaseError {
         match self {
             Self::CreateDirectory { source, .. } | Self::Lock { source, .. } => Some(source),
             Self::Database { source, .. } => Some(source),
-            Self::NotOpened(cause) => cause.source(),
             _ => None,
         }
     }
@@ -117,17 +118,6 @@ fn without_repeated_causes(message: &str) -> String {
 }
 
 pub(super) fn is_busy(error: &toasty::Error) -> bool {
-    if error.is_serialization_failure() || error.is_connection_lost() {
-        return true;
-    }
-    let message = error.to_string().to_ascii_lowercase();
-    [
-        "lock",
-        "busy",
-        "snapshot",
-        "shared wal coordination",
-        "used by another process",
-    ]
-    .iter()
-    .any(|part| message.contains(part))
+    let message = error.to_string();
+    IN_USE.iter().any(|cause| message.contains(cause))
 }

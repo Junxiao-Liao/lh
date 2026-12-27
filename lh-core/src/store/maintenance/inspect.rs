@@ -6,8 +6,8 @@ use std::{
 
 use crate::{
     project_state::{
-        database_access_lock, database_initialization_lock, database_sidecars, database_use_lock,
-        database_write_ahead_log, read_last_gc_ms_at, user_state_roots,
+        database_opening_lock, database_sidecars, database_use_lock, database_write_ahead_log,
+        older_database_opening_lock, read_last_gc_ms_at, user_state_roots,
     },
     store::LockFile,
 };
@@ -234,19 +234,21 @@ pub(super) fn db_sidecar_paths(db_path: &Path) -> Vec<PathBuf> {
         .chain(database_sidecars(db_path))
         .chain([
             database_use_lock(db_path),
-            database_initialization_lock(db_path),
-            database_access_lock(db_path),
+            database_opening_lock(db_path),
+            older_database_opening_lock(db_path),
         ])
         .collect()
 }
 
 pub(super) fn is_db_locked(db_path: &Path) -> bool {
     LockFile::is_held(&database_use_lock(db_path))
-        || LockFile::is_held(&database_access_lock(db_path))
 }
 
 pub(crate) fn database_modified_ms(db_path: &Path) -> i64 {
-    path_modified_ms(db_path).max(path_modified_ms(&database_write_ahead_log(db_path)))
+    let log = database_write_ahead_log(db_path);
+    let log_has_changes = fs::metadata(&log).is_ok_and(|log| log.len() > 0);
+    let log_modified_ms = log_has_changes.then(|| path_modified_ms(&log));
+    path_modified_ms(db_path).max(log_modified_ms.unwrap_or(0))
 }
 
 pub(super) fn path_modified_ms(path: &Path) -> i64 {
