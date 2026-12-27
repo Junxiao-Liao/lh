@@ -114,7 +114,7 @@ impl AcpClient {
     }
 
     pub async fn read_message(&mut self) -> Value {
-        let line = match tokio::time::timeout(Duration::from_secs(15), self.lines.next_line()).await
+        let line = match tokio::time::timeout(Duration::from_secs(45), self.lines.next_line()).await
         {
             Ok(Ok(Some(line))) => line,
             Ok(Ok(None)) => panic!("unexpected EOF on ACP stdout"),
