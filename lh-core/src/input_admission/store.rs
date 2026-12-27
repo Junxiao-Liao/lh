@@ -7,58 +7,52 @@ use std::{
 };
 
 use rust_i18n::t;
+use tokio::sync::{mpsc, oneshot};
 
 use super::{
+    admission_owner::{Reply, Request, answer_requests},
     error::InputAdmissionError,
-    orm::DurableInputRow,
+    input_rows::pending,
     strings::{
         OPERATION_ADMIT_INPUT, OPERATION_CLAIM_PENDING_INPUTS, OPERATION_PAGE_PENDING_INPUTS,
     },
-    types::{AdmissionSeq, ClaimedInput, DurableInput, InputState},
+    types::{AdmissionSeq, ClaimedInput, DurableInput},
 };
-use tokio::sync::Mutex;
-
-use crate::{
-    entry_tree::{EntryKind, append_in_tx},
-    store::{SessionDatabase, TimestampMs, ensure_payload, failure},
-};
+use crate::store::{SessionDatabase, TimestampMs, ensure_payload, failure};
 
 #[derive(Clone)]
 pub(crate) struct InputAdmission {
     database: SessionDatabase,
-    control: Arc<InputAdmissionControl>,
-}
-
-struct InputAdmissionControl {
-    gate: Mutex<()>,
-    active: AtomicBool,
+    active: Arc<AtomicBool>,
+    requests: mpsc::UnboundedSender<Request>,
 }
 
 pub(crate) struct InputAdmissionActivity {
-    control: Arc<InputAdmissionControl>,
+    active: Arc<AtomicBool>,
 }
 
 impl Drop for InputAdmissionActivity {
     fn drop(&mut self) {
-        self.control.active.store(false, Ordering::SeqCst);
+        self.active.store(false, Ordering::SeqCst);
     }
 }
 
 impl InputAdmission {
     pub(crate) fn new(database: &SessionDatabase) -> Self {
+        let active = Arc::new(AtomicBool::new(false));
+        let (requests, received) = mpsc::unbounded_channel();
+        tokio::spawn(answer_requests(Arc::clone(&active), received));
         Self {
             database: database.clone(),
-            control: Arc::new(InputAdmissionControl {
-                gate: Mutex::new(()),
-                active: AtomicBool::new(false),
-            }),
+            active,
+            requests,
         }
     }
 
     pub(crate) fn activate(&self) -> InputAdmissionActivity {
-        self.control.active.store(true, Ordering::SeqCst);
+        self.active.store(true, Ordering::SeqCst);
         InputAdmissionActivity {
-            control: Arc::clone(&self.control),
+            active: Arc::clone(&self.active),
         }
     }
 
@@ -68,8 +62,11 @@ impl InputAdmission {
         now: TimestampMs,
     ) -> Result<DurableInput, InputAdmissionError> {
         ensure_payload(payload)?;
-        let _gate = self.control.gate.lock().await;
-        self.admit_unlocked(payload, now).await
+        let payload = payload.to_owned();
+        self.ask(OPERATION_ADMIT_INPUT, |database, reply| {
+            Request::Admit(database, payload, now, reply)
+        })
+        .await
     }
 
     pub(crate) async fn admit_if_active(
@@ -78,25 +75,11 @@ impl InputAdmission {
         now: TimestampMs,
     ) -> Result<Option<DurableInput>, InputAdmissionError> {
         ensure_payload(payload)?;
-        let _gate = self.control.gate.lock().await;
-        if !self.control.active.load(Ordering::SeqCst) {
-            return Ok(None);
-        }
-        self.admit_unlocked(payload, now).await.map(Some)
-    }
-
-    async fn admit_unlocked(
-        &self,
-        payload: &str,
-        now: TimestampMs,
-    ) -> Result<DurableInput, InputAdmissionError> {
-        let mut db = self.database.db();
-        admit(&mut db, payload, now)
-            .await
-            .map_err(failure::<InputAdmissionError>(
-                self.database.path(),
-                t!(OPERATION_ADMIT_INPUT).to_string(),
-            ))
+        let payload = payload.to_owned();
+        self.ask(OPERATION_ADMIT_INPUT, |database, reply| {
+            Request::AdmitIfActive(database, payload, now, reply)
+        })
+        .await
     }
 
     pub(crate) async fn pending_inputs_after(
@@ -117,114 +100,33 @@ impl InputAdmission {
         &self,
         now: TimestampMs,
     ) -> Result<Vec<ClaimedInput>, InputAdmissionError> {
-        let _gate = self.control.gate.lock().await;
-        self.claim_pending_inputs_unlocked(now).await
+        self.ask(OPERATION_CLAIM_PENDING_INPUTS, |database, reply| {
+            Request::Claim(database, now, reply)
+        })
+        .await
     }
 
     pub(crate) async fn claim_pending_inputs_draining(
         &self,
         now: TimestampMs,
     ) -> Result<Vec<ClaimedInput>, InputAdmissionError> {
-        let _gate = self.control.gate.lock().await;
-        let claimed = self.claim_pending_inputs_unlocked(now).await?;
-        if claimed.is_empty() {
-            self.control.active.store(false, Ordering::SeqCst);
-        }
-        Ok(claimed)
+        self.ask(OPERATION_CLAIM_PENDING_INPUTS, |database, reply| {
+            Request::ClaimOrEndActivity(database, now, reply)
+        })
+        .await
     }
 
-    async fn claim_pending_inputs_unlocked(
+    async fn ask<T>(
         &self,
-        now: TimestampMs,
-    ) -> Result<Vec<ClaimedInput>, InputAdmissionError> {
-        let path = self.database.path().to_path_buf();
-        let id = self.database.id().clone();
-        let operation = t!(OPERATION_CLAIM_PENDING_INPUTS).to_string();
-        let mut db = self.database.db();
-        let mut tx = crate::store::begin_write_tx(&mut db)
-            .await
-            .map_err(failure::<InputAdmissionError>(&path, operation.clone()))?;
-        let pending = DurableInputRow::filter(DurableInputRow::fields().delivered_to().is_none())
-            .order_by(DurableInputRow::fields().admission_seq().asc())
-            .exec(&mut tx)
-            .await
-            .map_err(failure::<InputAdmissionError>(&path, operation.clone()))?;
-        let mut claimed = Vec::new();
-        for input in pending {
-            let entry = append_in_tx(&mut tx, &id, EntryKind::UserMessage, &input.payload, now)
-                .await
-                .map_err(failure::<InputAdmissionError>(&path, operation.clone()))?;
-            DurableInputRow::filter_by_admission_seq(input.admission_seq)
-                .update()
-                .delivered_to(Some(entry.ordinal))
-                .delivered_at_ms(Some(now))
-                .exec(&mut tx)
-                .await
-                .map_err(failure::<InputAdmissionError>(&path, operation.clone()))?;
-            claimed.push(ClaimedInput {
-                input: DurableInput {
-                    sequence: AdmissionSeq(input.admission_seq),
-                    payload: input.payload,
-                    admitted_at: input.admitted_at_ms,
-                    state: InputState::Delivered {
-                        entry: entry.ordinal,
-                        at: now,
-                    },
-                },
-                entry,
-            });
-        }
-        tx.commit()
-            .await
-            .map_err(failure::<InputAdmissionError>(&path, operation))?;
-        Ok(claimed)
-    }
-}
-
-async fn admit(
-    db: &mut toasty::Db,
-    payload: &str,
-    now: TimestampMs,
-) -> toasty::Result<DurableInput> {
-    let row = toasty::create!(DurableInputRow {
-        payload,
-        admitted_at_ms: now,
-    })
-    .exec(db)
-    .await?;
-    Ok(row.into())
-}
-
-async fn pending(
-    db: &mut toasty::Db,
-    after: Option<AdmissionSeq>,
-    limit: NonZeroU16,
-) -> toasty::Result<Vec<DurableInput>> {
-    let after = after.unwrap_or(AdmissionSeq(0));
-    let rows = DurableInputRow::filter(DurableInputRow::fields().delivered_to().is_none())
-        .filter(DurableInputRow::fields().admission_seq().gt(after.0))
-        .order_by(DurableInputRow::fields().admission_seq().asc())
-        .limit(limit.get() as usize)
-        .exec(db)
-        .await?;
-    Ok(rows.into_iter().map(Into::into).collect())
-}
-
-impl From<DurableInputRow> for DurableInput {
-    fn from(row: DurableInputRow) -> Self {
-        Self {
-            sequence: AdmissionSeq(row.admission_seq),
-            payload: row.payload,
-            admitted_at: row.admitted_at_ms,
-            state: match row.delivered_to {
-                None => InputState::Admitted,
-                Some(entry) => InputState::Delivered {
-                    entry,
-                    at: row
-                        .delivered_at_ms
-                        .unwrap_or(TimestampMs(row.admitted_at_ms.0)),
-                },
-            },
-        }
+        operation: &str,
+        request: impl FnOnce(SessionDatabase, Reply<T>) -> Request,
+    ) -> Result<T, InputAdmissionError> {
+        let (reply, answer) = oneshot::channel();
+        drop(self.requests.send(request(self.database.clone(), reply)));
+        answer.await.unwrap_or_else(|closed| {
+            Err(failure(self.database.path(), t!(operation))(
+                toasty::Error::connection_lost(closed),
+            ))
+        })
     }
 }
