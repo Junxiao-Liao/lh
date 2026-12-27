@@ -78,7 +78,7 @@ impl BashExecutor for GuestBashExecutor {
             }
         }
         if !once_hosts.is_empty() {
-            self.sandbox.grant_once_hosts(&once_hosts).await;
+            self.sandbox.allow_hosts_once(once_hosts);
         }
         None
     }
@@ -176,7 +176,7 @@ impl BashExecutor for GuestBashExecutor {
             ))
             .await;
             let _ = tx.send(run);
-            Box::pin(sandbox.end_command(guest)).await;
+            sandbox.end_command(guest);
         });
         CommandStart::Running {
             control: task_control,

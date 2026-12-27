@@ -121,16 +121,14 @@ pub(in crate::session::turn_loop) fn build_execution_backend(
                 ),
             );
             let cache_dir = current_user_state_roots().sandbox_cache_dir();
-            Arc::new(
-                SessionSandbox::new(
-                    workspace_root.to_path_buf(),
-                    session_id.to_owned(),
-                    cache_dir,
-                    configuration.clone(),
-                    grants,
-                )
-                .with_debug_log(Arc::clone(debug_log)),
-            )
+            Arc::new(SessionSandbox::new(
+                workspace_root.to_path_buf(),
+                session_id.to_owned(),
+                cache_dir,
+                configuration.clone(),
+                grants,
+                Arc::clone(debug_log),
+            ))
         }
     };
     ExecutionBackend {

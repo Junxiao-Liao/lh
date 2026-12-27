@@ -15,18 +15,20 @@ use crate::{
 const DROP_REMEMBERED_FILES: &str = "echo 2 > /proc/sys/vm/drop_caches";
 const LONGEST_TIME_TO_DROP_THEM: Duration = Duration::from_secs(10);
 
+pub(super) type RunningCommands = Arc<()>;
+
 pub(in crate::sandbox) struct Guest {
     pub sandbox: Sandbox,
     pub hosts_of_limited_network: Option<Vec<String>>,
     pub notice: Option<String>,
-    commands: Arc<()>,
+    commands: RunningCommands,
 }
 
 pub(super) struct RunningGuest {
     pub sandbox: Sandbox,
     pub base: GuestConfig,
     pub full: GuestConfig,
-    pub commands: Arc<()>,
+    pub commands: RunningCommands,
     pub _lock: LockFile,
 }
 
@@ -35,6 +37,12 @@ pub(super) struct Guests {
     pub current: Option<RunningGuest>,
     replaced: Vec<RunningGuest>,
     started: u32,
+}
+
+impl Guest {
+    pub(super) fn commands(&self) -> RunningCommands {
+        Arc::clone(&self.commands)
+    }
 }
 
 impl RunningGuest {
@@ -102,8 +110,8 @@ impl Guests {
         self.remove_replaced(|guest| !guest.runs_commands())
     }
 
-    pub(super) fn remove(&mut self, lost: &Guest) -> Vec<RunningGuest> {
-        let is_lost = |guest: &RunningGuest| Arc::ptr_eq(&guest.commands, &lost.commands);
+    pub(super) fn remove(&mut self, lost: &RunningCommands) -> Vec<RunningGuest> {
+        let is_lost = |guest: &RunningGuest| Arc::ptr_eq(&guest.commands, lost);
         let current = self.current.take_if(|guest| is_lost(guest));
         let mut removed = self.remove_replaced(is_lost);
         removed.extend(current);
