@@ -126,7 +126,7 @@ impl MockLlmServer {
     }
 
     pub fn release_holds(&self) {
-        let _ = self.state.hold_release.send(true);
+        self.state.hold_release.send_replace(true);
     }
 
     pub fn recorded_requests(&self) -> Vec<String> {
@@ -238,7 +238,7 @@ impl MockLlmServer {
 
 impl Drop for MockLlmServer {
     fn drop(&mut self) {
-        let _ = self.state.hold_release.send(true);
+        self.state.hold_release.send_replace(true);
     }
 }
 
