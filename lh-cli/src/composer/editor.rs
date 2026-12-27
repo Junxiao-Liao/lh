@@ -1,6 +1,6 @@
 use super::{
     editor_motion::{word_boundary_left, word_boundary_right},
-    paste_chips::PasteChips,
+    paste_pills::PastePills,
 };
 
 #[derive(Clone, Debug)]
@@ -18,7 +18,7 @@ pub struct Editor {
     pub(super) draft: Option<String>,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
-    chips: PasteChips,
+    pills: PastePills,
     whole_text_selected: bool,
 }
 
@@ -38,7 +38,7 @@ impl Editor {
             draft: None,
             undo: Vec::new(),
             redo: Vec::new(),
-            chips: PasteChips::new(),
+            pills: PastePills::default(),
             whole_text_selected: false,
         }
     }
@@ -87,7 +87,11 @@ impl Editor {
     }
 
     pub fn expanded_text(&self) -> String {
-        self.chips.expand(&self.text())
+        self.pills.expand(&self.text())
+    }
+
+    pub(super) fn pills(&self) -> &PastePills {
+        &self.pills
     }
 
     pub fn is_empty(&self) -> bool {
@@ -113,7 +117,7 @@ impl Editor {
         self.cursor = (0, 0);
         self.history_index = None;
         self.draft = None;
-        self.chips.clear();
+        self.pills.clear();
     }
 
     pub fn clear_undoable(&mut self) {
@@ -141,11 +145,9 @@ impl Editor {
             return;
         }
         let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-        if PasteChips::should_collapse(&normalized) {
-            let token = self.chips.register(&normalized);
-            self.insert(&token);
-        } else {
-            self.insert(&normalized);
+        match self.pills.pill_for(&normalized) {
+            Some(pill) => self.insert_char(pill),
+            None => self.insert(&normalized),
         }
     }
 

@@ -1,4 +1,4 @@
-use super::editor::Editor;
+use super::{editor::Editor, paste_pills::is_pill};
 use crate::{keymap::Action, terminal::Key};
 
 pub fn apply_editing_key(editor: &mut Editor, key: Key, action: Option<Action>) -> bool {
@@ -47,6 +47,13 @@ fn is_word_char(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }
 
+fn continues_run(anchor: char, ch: char) -> bool {
+    !ch.is_whitespace()
+        && !is_pill(anchor)
+        && !is_pill(ch)
+        && is_word_char(ch) == is_word_char(anchor)
+}
+
 pub(super) fn word_boundary_left(characters: &[char], offset: usize) -> usize {
     let mut pos = offset.min(characters.len());
     while pos > 0 && characters.get(pos - 1).is_some_and(|ch| ch.is_whitespace()) {
@@ -55,11 +62,13 @@ pub(super) fn word_boundary_left(characters: &[char], offset: usize) -> usize {
     let Some(&anchor) = pos.checked_sub(1).and_then(|idx| characters.get(idx)) else {
         return 0;
     };
-    let want_word = is_word_char(anchor);
+    if is_pill(anchor) {
+        return pos - 1;
+    }
     while pos > 0
         && characters
             .get(pos - 1)
-            .is_some_and(|ch| !ch.is_whitespace() && is_word_char(*ch) == want_word)
+            .is_some_and(|ch| continues_run(anchor, *ch))
     {
         pos -= 1;
     }
@@ -71,10 +80,10 @@ pub(super) fn word_boundary_right(characters: &[char], offset: usize) -> usize {
     if let Some(&anchor) = characters.get(pos)
         && !anchor.is_whitespace()
     {
-        let want_word = is_word_char(anchor);
+        pos += 1;
         while characters
             .get(pos)
-            .is_some_and(|ch| !ch.is_whitespace() && is_word_char(*ch) == want_word)
+            .is_some_and(|ch| continues_run(anchor, *ch))
         {
             pos += 1;
         }

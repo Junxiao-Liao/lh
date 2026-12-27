@@ -6,7 +6,7 @@ mod hit_test;
 mod inline_view;
 mod input_history;
 mod menu_render;
-mod paste_chips;
+mod paste_pills;
 mod render;
 pub(crate) mod strings;
 

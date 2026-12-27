@@ -115,3 +115,36 @@ fn an_error_stays_until_the_next_key() {
         "the error goes with the next key",
     );
 }
+
+#[test]
+fn a_long_paste_is_one_element_in_the_message() {
+    let server = MockLlmServer::start_texts(vec![text("PASTES_READ")]);
+    let fixture = fixture_with("paste-element", &server);
+    let mut pty = open(&fixture, 100, 30);
+    let lines_of = |name: &str| {
+        (1..=12)
+            .map(|line| format!("{name} {line}."))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    pty.write("start").unwrap();
+    paste(&mut pty, &lines_of("first"));
+    paste(&mut pty, &lines_of("second"));
+    pty.write("end").unwrap();
+    wait_for_visible(&mut pty, "start[Pasted 12 lines][Pasted 12 lines]end");
+    pty.write("\x1b[D\x1b[D\x1b[D\x1b[D|").unwrap();
+    wait_for_visible(&mut pty, "start[Pasted 12 lines]|[Pasted 12 lines]end");
+    pty.write("\x7f\x7f").unwrap();
+    wait_for_visible(&mut pty, "start[Pasted 12 lines]end");
+    paste(&mut pty, &lines_of("third"));
+    wait_for_visible(&mut pty, "start[Pasted 12 lines][Pasted 12 lines]end");
+    pty.write("\x1b[3~").unwrap();
+    wait_for_visible(&mut pty, "start[Pasted 12 lines]end");
+    pty.write(" [Pasted 12 lines] \r").unwrap();
+    wait_for(&mut pty, "PASTES_READ");
+    let sent = server.recorded_requests().join("\n");
+    assert!(sent.contains("startthird 1."), "{sent}");
+    assert!(sent.contains("third 12. [Pasted 12 lines] end"), "{sent}");
+    assert!(!sent.contains("first 1."), "{sent}");
+    assert!(!sent.contains("second 1."), "{sent}");
+}

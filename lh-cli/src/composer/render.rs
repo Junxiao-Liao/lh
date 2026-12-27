@@ -3,10 +3,13 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::{editor::Editor, hit_test::wrap_chars};
+use super::{
+    editor::Editor,
+    hit_test::wrap_chars,
+    paste_pills::{PastePills, is_pill},
+};
 use crate::{
     theme::Theme,
-    transcript::char_display_width,
     ui::glyphs::{EMPTY_GUTTER, FOCUS_GUTTER},
 };
 
@@ -21,7 +24,7 @@ pub fn visual_line_count(editor: &Editor, width: usize) -> u16 {
     let body_width = width.saturating_sub(2).max(1);
     let mut total = 0usize;
     for text in editor.lines() {
-        total += wrap_chars(text, body_width).len();
+        total += wrap_chars(text, body_width, editor.pills()).len();
     }
     total.max(1) as u16
 }
@@ -67,7 +70,7 @@ pub fn render_editor(
     let mut cursor_visual_col = 2usize;
 
     for (line_idx, text) in editor.lines().iter().enumerate() {
-        let chunks = wrap_chars(text, body_width);
+        let chunks = wrap_chars(text, body_width, editor.pills());
         let mut char_start = 0usize;
         for (chunk_idx, chunk) in chunks.iter().enumerate() {
             let chunk_len = chunk.len();
@@ -90,7 +93,7 @@ pub fn render_editor(
                     .get(..local_col)
                     .unwrap_or_default()
                     .iter()
-                    .map(|ch| char_display_width(*ch))
+                    .map(|ch| editor.pills().width_of(*ch))
                     .sum();
                 cursor_visual_col = 2 + col_width;
             }
@@ -124,8 +127,7 @@ pub fn render_editor(
             Style::default().fg(theme.text_faint)
         };
         let mut spans = vec![Span::styled(prefix, prompt_style)];
-        let body: String = chunk.iter().collect();
-        spans.push(Span::styled(body, Style::default().fg(theme.text)));
+        spans.extend(typed_spans(chunk, editor.pills(), theme));
         lines.push(Line::from(spans));
     }
 
@@ -135,4 +137,21 @@ pub fn render_editor(
         cursor_row: cursor_visual_row.saturating_sub(scroll_top) as u16,
         scroll_top,
     }
+}
+
+fn typed_spans<'a>(
+    characters: &'a [char],
+    pills: &'a PastePills,
+    theme: &'a Theme,
+) -> impl Iterator<Item = Span<'static>> + 'a {
+    characters
+        .chunk_by(|left, right| !is_pill(*left) && !is_pill(*right))
+        .map(|run| {
+            run.first()
+                .and_then(|character| pills.label(*character))
+                .map_or_else(
+                    || Span::styled(run.iter().collect::<String>(), theme.text),
+                    |label| Span::styled(label.to_owned(), theme.accent),
+                )
+        })
 }

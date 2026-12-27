@@ -1,5 +1,4 @@
-use super::{editor::Editor, inline_view::inline_view};
-use crate::transcript::char_display_width;
+use super::{editor::Editor, inline_view::inline_view, paste_pills::PastePills};
 
 pub fn composer_cursor_at(
     editor: &Editor,
@@ -15,10 +14,10 @@ pub fn composer_cursor_at(
     let mut last_pos = (0usize, 0usize);
 
     for (line_idx, text) in editor.lines().iter().enumerate() {
-        let chunks = wrap_chars(text, body_width);
+        let chunks = wrap_chars(text, body_width, editor.pills());
         let mut char_start = 0usize;
         for chunk in &chunks {
-            let local_offset = col_to_char_offset(chunk, body_col);
+            let local_offset = col_to_char_offset(chunk, body_col, editor.pills());
             let pos = (line_idx, char_start + local_offset);
             if visual_row == target_visual_row {
                 return pos;
@@ -40,14 +39,14 @@ pub fn inline_cursor_at(
 ) -> usize {
     let view = inline_view(editor, masked, width, prefix_cols);
     let body_col = rel_col.saturating_sub(prefix_cols);
-    view.first + col_to_char_offset(&view.characters, body_col)
+    view.first + col_to_char_offset(&view.characters, body_col, editor.pills())
 }
 
-fn col_to_char_offset(chars: &[char], target_col: usize) -> usize {
+fn col_to_char_offset(chars: &[char], target_col: usize, pills: &PastePills) -> usize {
     let mut used = 0usize;
     for (idx, ch) in chars.iter().enumerate() {
-        let cw = char_display_width(*ch).max(1);
-        if target_col < used + cw {
+        let cw = pills.width_of(*ch).max(1);
+        if target_col < used + cw.div_ceil(2) {
             return idx;
         }
         used += cw;
@@ -55,7 +54,7 @@ fn col_to_char_offset(chars: &[char], target_col: usize) -> usize {
     chars.len()
 }
 
-pub(super) fn wrap_chars(text: &str, body_width: usize) -> Vec<Vec<char>> {
+pub(super) fn wrap_chars(text: &str, body_width: usize, pills: &PastePills) -> Vec<Vec<char>> {
     let chars: Vec<char> = text.chars().collect();
     if chars.is_empty() {
         return vec![Vec::new()];
@@ -64,7 +63,7 @@ pub(super) fn wrap_chars(text: &str, body_width: usize) -> Vec<Vec<char>> {
     let mut current = Vec::new();
     let mut used = 0usize;
     for ch in chars {
-        let cw = char_display_width(ch).max(1);
+        let cw = pills.width_of(ch).max(1);
         if used + cw > body_width && !current.is_empty() {
             chunks.push(std::mem::take(&mut current));
             used = 0;
