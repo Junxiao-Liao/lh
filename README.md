@@ -1,4 +1,4 @@
-# <img src="docs/images/icon.svg" width="36" height="36" alt=""> lh
+# <img src="docs/images/icon.svg" width="36" height="36" alt="lh">
 
 [![CI](https://github.com/Junxiao-Liao/lh/actions/workflows/ci.yml/badge.svg)](https://github.com/Junxiao-Liao/lh/actions/workflows/ci.yml)
 
