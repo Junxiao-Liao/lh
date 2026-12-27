@@ -4,7 +4,9 @@ use crossterm::event;
 
 use super::{Input, Key, decode};
 
-const PAUSE_THAT_ENDS_A_PASTE: Duration = Duration::from_millis(8);
+const PAUSE_THAT_ENDS_A_KEY: Duration = Duration::from_millis(8);
+const PAUSE_THAT_ENDS_A_PASTE: Duration = Duration::from_millis(30);
+const KEYS_NOBODY_TYPES_TOGETHER: usize = 3;
 const KEYS_THAT_CAN_ACT: [char; 2] = ['\n', '\t'];
 
 pub fn read_inputs(mut deliver: impl FnMut(Input) -> bool) -> io::Result<()> {
@@ -33,7 +35,12 @@ fn read_keys_that_arrive_together() -> io::Result<Vec<Input>> {
             keys.push(input);
             text.push(character);
         }
-        if !event::poll(PAUSE_THAT_ENDS_A_PASTE)? {
+        let pause = if keys.len() < KEYS_NOBODY_TYPES_TOGETHER {
+            PAUSE_THAT_ENDS_A_KEY
+        } else {
+            PAUSE_THAT_ENDS_A_PASTE
+        };
+        if !event::poll(pause)? {
             return Ok(join_paste(keys, text));
         }
     }

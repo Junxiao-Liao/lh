@@ -7,7 +7,7 @@ use std::{
 const DSR_CURSOR_QUERY: &[u8] = b"\x1b[6n";
 const PASTE_START: &str = "\x1b[200~";
 const PASTE_END: &str = "\x1b[201~";
-const PAUSE_BETWEEN_KEYS: Duration = Duration::from_millis(40);
+const PAUSE_BETWEEN_KEYS: Duration = Duration::from_millis(70);
 const PAUSE_AFTER_A_PASTE: Duration = Duration::from_millis(400);
 const KEYS_IN_THE_WINDOWS_FORMAT: [(&str, &str); 3] = [
     ("\x1b[127;5u", "\x1b[8;14;127;1;8;1_\x1b[8;14;127;0;8;1_"),
