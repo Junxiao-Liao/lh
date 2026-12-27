@@ -1,5 +1,6 @@
 mod blocks;
 mod cache;
+mod streaming;
 
 use std::{
     collections::hash_map::DefaultHasher,
@@ -156,12 +157,11 @@ pub fn render_viewport(spec: &ViewportSpec<'_>, cache: &mut RenderCache) -> Rend
             theme_id,
             tick,
         };
-        let block_lines = cache.block_lines(block_id, version, block, &block_ctx);
-        total_lines += block_lines.len();
-        runs.push(BlockLineRun {
-            start_line: block_start,
-            lines: block_lines,
-        });
+        for lines in cache.block_lines(block_id, version, block, &block_ctx) {
+            let start_line = total_lines;
+            total_lines += lines.len();
+            runs.push(BlockLineRun { start_line, lines });
+        }
     }
     cache.forget_other_transcripts(transcript);
     let (start_line, clamped_offset) = transcript.resolve_scroll(total_lines, height);

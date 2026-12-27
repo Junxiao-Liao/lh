@@ -16,7 +16,7 @@ use crate::{
 pub use crate::ui::text::{char_display_width, display_width, wrap_line, wrap_with_joins};
 
 use super::{
-    code_fence::push_code_fence,
+    code_fence::{is_code_fence, push_code_fence},
     rendered_line::{RenderedLine, extend_source_map},
     table::{is_table_row, is_table_start, render_table},
 };
@@ -37,8 +37,8 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
     let mut index = 0usize;
     while let Some(&raw) = raw_lines.get(index) {
         let trimmed = raw.trim_start();
-        if let Some(lang_rest) = trimmed.strip_prefix("```") {
-            index = push_code_fence(&raw_lines, index, lang_rest.trim(), width, theme, &mut out);
+        if is_code_fence(raw) {
+            index = push_code_fence(&raw_lines, index, width, theme, &mut out);
             continue;
         }
         if is_table_start(&raw_lines, index) {

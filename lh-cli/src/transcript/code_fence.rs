@@ -12,34 +12,48 @@ use crate::{
     },
 };
 
+const FENCE: &str = "```";
+
+pub(super) fn is_code_fence(line: &str) -> bool {
+    line.trim_start().starts_with(FENCE)
+}
+
 pub(super) fn push_code_fence(
     raw_lines: &[&str],
     start: usize,
-    lang: &str,
     width: usize,
     theme: &Theme,
     out: &mut Vec<RenderedLine>,
 ) -> usize {
     let raw = raw_lines.get(start).copied().unwrap_or("");
-    out.extend(render_code_fence_top(raw, lang, width, theme));
+    out.extend(render_code_fence_top(raw, width, theme));
     let mut index = start + 1;
     while let Some(&code_line) = raw_lines.get(index) {
-        if code_line.trim_start().starts_with("```") {
+        if is_code_fence(code_line) {
             out.push(render_code_fence_bottom(code_line, width, theme));
             return index + 1;
         }
-        for (segment, join) in wrap_with_joins(code_line, inner_width(width)) {
-            let expanded = segment.replace('\t', "    ");
-            let style = Style::default()
-                .fg(theme.text_strong)
-                .bg(theme.surface_raised);
-            let line = boxed_line(expanded, style, width, theme);
-            out.push(RenderedLine::plain(line, segment, 2, join));
-        }
+        out.extend(render_code_lines(code_line, width, theme));
         index += 1;
     }
     out.push(render_code_fence_bottom("", width, theme));
     index
+}
+
+pub(super) fn render_code_lines(
+    code_line: &str,
+    width: usize,
+    theme: &Theme,
+) -> impl Iterator<Item = RenderedLine> {
+    let style = Style::default()
+        .fg(theme.text_strong)
+        .bg(theme.surface_raised);
+    wrap_with_joins(code_line, inner_width(width))
+        .into_iter()
+        .map(move |(segment, join)| {
+            let line = boxed_line(segment.replace('\t', "    "), style, width, theme);
+            RenderedLine::plain(line, segment, 2, join)
+        })
 }
 
 fn inner_width(width: usize) -> usize {
@@ -57,7 +71,12 @@ fn boxed_line(text: String, style: Style, width: usize, theme: &Theme) -> Line<'
     ])
 }
 
-fn render_code_fence_top(raw: &str, lang: &str, width: usize, theme: &Theme) -> Vec<RenderedLine> {
+pub(super) fn render_code_fence_top(raw: &str, width: usize, theme: &Theme) -> Vec<RenderedLine> {
+    let lang = raw
+        .trim_start()
+        .strip_prefix(FENCE)
+        .unwrap_or_default()
+        .trim();
     let border = Style::default().fg(theme.border);
     let lang_style = Style::default()
         .fg(theme.accent_secondary)
@@ -97,7 +116,7 @@ fn render_code_fence_top(raw: &str, lang: &str, width: usize, theme: &Theme) -> 
     lines
 }
 
-fn render_code_fence_bottom(raw: &str, width: usize, theme: &Theme) -> RenderedLine {
+pub(super) fn render_code_fence_bottom(raw: &str, width: usize, theme: &Theme) -> RenderedLine {
     let label = format!("╰{}╯", HAIRLINE.repeat(width.saturating_sub(2)));
     let line = Line::from(Span::styled(label, Style::default().fg(theme.border)));
     RenderedLine::plain(line, raw.to_owned(), 0, None)

@@ -377,10 +377,15 @@ pub(super) fn render_thinking(
             None,
         )];
     }
-    let header = format!("{EXPANDED}{}", rust_i18n::t!(THINKING_HEADER));
-    let mut lines = vec![RenderedLine::plain(
+    std::iter::once(render_thinking_header(theme))
+        .chain(render_thinking_text(thinking, width, theme))
+        .collect()
+}
+
+pub(super) fn render_thinking_header(theme: &Theme) -> RenderedLine {
+    RenderedLine::plain(
         Line::from(Span::styled(
-            header,
+            format!("{EXPANDED}{}", rust_i18n::t!(THINKING_HEADER)),
             Style::default()
                 .fg(theme.text_faint)
                 .add_modifier(Modifier::ITALIC),
@@ -388,21 +393,27 @@ pub(super) fn render_thinking(
         String::new(),
         0,
         None,
-    )];
-    let avail = width.saturating_sub(2).max(8);
-    for (segment, join) in wrap_with_joins(thinking, avail) {
-        let line = Line::from(vec![
-            Span::styled(CONTENT_GUTTER, Style::default().fg(theme.text_faint)),
-            Span::styled(
-                segment.clone(),
-                Style::default()
-                    .fg(theme.text_muted)
-                    .add_modifier(Modifier::ITALIC),
-            ),
-        ]);
-        lines.push(RenderedLine::plain(line, segment, 2, join));
-    }
-    lines
+    )
+}
+
+pub(super) fn render_thinking_text(
+    thinking: &str,
+    width: usize,
+    theme: &Theme,
+) -> impl Iterator<Item = RenderedLine> {
+    let gutter = Style::default().fg(theme.text_faint);
+    let style = Style::default()
+        .fg(theme.text_muted)
+        .add_modifier(Modifier::ITALIC);
+    wrap_with_joins(thinking, width.saturating_sub(2).max(8))
+        .into_iter()
+        .map(move |(segment, join)| {
+            let line = Line::from(vec![
+                Span::styled(CONTENT_GUTTER, gutter),
+                Span::styled(segment.clone(), style),
+            ]);
+            RenderedLine::plain(line, segment, 2, join)
+        })
 }
 
 fn render_plan(
