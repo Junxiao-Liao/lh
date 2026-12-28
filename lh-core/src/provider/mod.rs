@@ -1,5 +1,6 @@
 mod auth_headers;
 pub(crate) mod catalog;
+mod compatible_service;
 mod complete;
 pub(crate) mod credentials;
 mod decision;
@@ -27,6 +28,7 @@ pub use auth_headers::auth_headers;
 pub use catalog::{
     CatalogFetcher, CatalogRead, CatalogReader, CatalogStore, ReaderRegistry, infer_thinking,
 };
+pub use compatible_service::{CompatibleService, FORMATS_OF_COMPATIBLE_SERVICES};
 pub use complete::Provider;
 pub(crate) use complete::complete_answer;
 pub use credentials::{

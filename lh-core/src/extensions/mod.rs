@@ -6,6 +6,7 @@ pub(crate) mod manifest;
 pub(crate) mod state;
 
 mod error;
+mod launch_settings;
 mod loader;
 mod strings;
 
@@ -20,10 +21,11 @@ pub use install::{
     InstallSourceKind, InstallStore, InstalledExtension, ListedExtension, ScaffoldFile,
     ScaffoldPlan, StarterExtensionSpec, SyncEntry, SyncOutcome, VerifyReport,
 };
+pub use launch_settings::{EXTENSIONS_VARIABLE, PROVIDERS_VARIABLE, config_variable};
 pub use loader::{
     FailClosedTrust, LoadedExtension, LoadedExtensions, ScriptedExtension, TrustDecider,
 };
-pub use manifest::{ConfigKeyDecl, SecretDecl};
+pub use manifest::{ConfigKeyDecl, SecretDecl, WebServiceDecl, WebServiceKeyCheck};
 pub use state::{
     ExtensionActivationSource, ExtensionStateError, ExtensionStateRecord, ExtensionStateStore,
 };

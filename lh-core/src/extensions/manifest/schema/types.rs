@@ -1,4 +1,5 @@
 use rust_i18n::t;
+use serde::Deserialize;
 
 use crate::{
     extensions::strings::{
@@ -21,6 +22,22 @@ pub struct Manifest {
     pub provider: Option<ProviderDeclaration>,
     pub config_keys: Vec<ConfigKeyDecl>,
     pub secrets: Vec<SecretDecl>,
+    pub web_service: Option<WebServiceDecl>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct WebServiceDecl {
+    pub name: String,
+    pub key_page: Option<String>,
+    pub key_check: Option<WebServiceKeyCheck>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct WebServiceKeyCheck {
+    pub address: String,
+    pub header: String,
+    #[serde(default)]
+    pub before_key: String,
 }
 
 impl Manifest {

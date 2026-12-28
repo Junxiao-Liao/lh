@@ -71,17 +71,18 @@ pub mod api {
             parse as parse_extension_manifest,
         };
         pub use crate::extensions::{
-            ConfigKeyDecl, ConfigValidationIssue, CopyResult, ExtensionActivationSource,
-            ExtensionError, ExtensionStateError, ExtensionStateRecord, ExtensionStateStore,
-            FailClosedTrust, GitSource, InstallError, InstallRecord, InstallScope, InstallSource,
-            InstallSourceKind, InstallStore, InstalledExtension, ListedExtension, LoadedExtension,
-            LoadedExtensions, ScaffoldFile, ScaffoldPlan, ScriptedExtension, SecretDecl,
-            StarterExtensionSpec, SyncEntry, SyncOutcome, TrustDecider, VerifyReport,
+            ConfigKeyDecl, ConfigValidationIssue, CopyResult, EXTENSIONS_VARIABLE,
+            ExtensionActivationSource, ExtensionError, ExtensionStateError, ExtensionStateRecord,
+            ExtensionStateStore, FailClosedTrust, GitSource, InstallError, InstallRecord,
+            InstallScope, InstallSource, InstallSourceKind, InstallStore, InstalledExtension,
+            ListedExtension, LoadedExtension, LoadedExtensions, PROVIDERS_VARIABLE, ScaffoldFile,
+            ScaffoldPlan, ScriptedExtension, SecretDecl, StarterExtensionSpec, SyncEntry,
+            SyncOutcome, TrustDecider, VerifyReport, WebServiceDecl, WebServiceKeyCheck,
             capability::{
                 CatalogReaderRegistration, CommandRegistration, HookKind, ToolRegistration,
                 default_secret_env_var, extension_secret_provider_id,
             },
-            extension_config_key_name,
+            config_variable, extension_config_key_name,
             lua::EffectHandler,
             validate_config_field_value, validate_extension_config,
         };
@@ -100,16 +101,17 @@ pub mod api {
     pub mod models {
         pub use crate::provider::keys::{ModelKey, ProtocolKey, ThinkingKey};
         pub use crate::provider::{
-            AuthEntry, CatalogFetcher, CatalogReader, CatalogStore, Credential, CredentialStore,
-            DecisionChoice, DecisionModel, DecisionProvider, DecisionRequest, DecisionResponse,
-            DeclaredProvider, Endpoints, FinishReason, ImagePart, LoginAttempt, LoginFlow,
-            LoginRegistry, LoginTokens, ModelCapabilities, ModelEntry, ModelMessage,
-            ModelProtocolOverride, ModelProtocolStore, ModelReference, ModelRequest, ModelResponse,
-            ModelStreamEvent, OpenAiLogin, ProtocolStoreError, Provider, ProviderDeclaration,
-            ProviderError, ProviderErrorKind, ProviderFactory, ProviderSet, ReaderRegistry,
-            ReasoningBlock, RequestPause, ResolvedProvider, ResponseFormat, Secret, ThinkingStyle,
-            ThinkingValue, ToolCall, ToolDefinition, Usage, WireProtocol, auth_headers,
-            infer_thinking, network_failure_reason, resolve_credential, select_level,
+            AuthEntry, CatalogFetcher, CatalogReader, CatalogStore, CompatibleService, Credential,
+            CredentialStore, DecisionChoice, DecisionModel, DecisionProvider, DecisionRequest,
+            DecisionResponse, DeclaredProvider, Endpoints, FORMATS_OF_COMPATIBLE_SERVICES,
+            FinishReason, ImagePart, LoginAttempt, LoginFlow, LoginRegistry, LoginTokens,
+            ModelCapabilities, ModelEntry, ModelMessage, ModelProtocolOverride, ModelProtocolStore,
+            ModelReference, ModelRequest, ModelResponse, ModelStreamEvent, OpenAiLogin,
+            ProtocolStoreError, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind,
+            ProviderFactory, ProviderSet, ReaderRegistry, ReasoningBlock, RequestPause,
+            ResolvedProvider, ResponseFormat, Secret, ThinkingStyle, ThinkingValue, ToolCall,
+            ToolDefinition, Usage, WireProtocol, auth_headers, infer_thinking,
+            network_failure_reason, resolve_credential, select_level,
         };
     }
 

@@ -26,6 +26,8 @@ pub(super) struct RawManifest {
     pub(super) config: Vec<RawConfigKey>,
     #[serde(default, rename = "secrets")]
     pub(super) secrets: Vec<RawSecret>,
+    #[serde(default)]
+    pub(super) web_service: Option<super::types::WebServiceDecl>,
 }
 
 #[derive(Deserialize)]

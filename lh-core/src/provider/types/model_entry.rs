@@ -25,6 +25,19 @@ pub struct ModelCapabilities {
 }
 
 impl ModelEntry {
+    pub(in crate::provider) fn named(id: String) -> Self {
+        Self {
+            id,
+            display_name: None,
+            context_window: None,
+            output_limit: None,
+            thinking_levels: Vec::new(),
+            thinking_style: None,
+            input_image: None,
+            format: None,
+        }
+    }
+
     pub(in crate::provider) fn completed_by(self, other: Self) -> Self {
         Self {
             display_name: self.display_name.or(other.display_name),

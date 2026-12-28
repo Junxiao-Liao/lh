@@ -62,6 +62,15 @@ Any service with a compatible API works, also a local one. In `/login`, choose `
 
 Providers in the style of OpenAI are asked through the Responses API. If a model does not support it, `lh` sends the request again as Chat Completions and stays with that for the model. An API format that you set for a model in `/config` is always kept.
 
+In a container or a script, `LH_PROVIDERS` adds providers without saving them:
+
+```sh
+export HOME_KEY=...
+export LH_PROVIDERS='[{"id":"home","name":"At home","baseUrl":"https://models.example.com/v1","format":"responses","variable":"HOME_KEY"}]'
+```
+
+`format` is `responses`, `chat-completions`, `messages` or `gemini`. Leave out `variable` if no key is needed. `models` can list model IDs if the service does not.
+
 ## Disconnect
 
 `/logout` removes a saved key or sign-in.

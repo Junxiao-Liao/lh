@@ -14,6 +14,7 @@ use crate::{
             ToolRegistration,
         },
         error::ExtensionError,
+        launch_settings::{providers_of_launch, switched_on_at_launch, with_launch_defaults},
         lua::ExtensionRuntime,
         manifest::{
             ConfigKeyDecl, Primitive, SecretDecl,
@@ -114,8 +115,18 @@ pub(crate) async fn load(request: LoadRequest<'_>) -> LoadedExtensions {
     let mcp_store = crate::mcp::McpServerStore::new(project_database, user_database);
     let has_enabled_mcp_servers = mcp_store.has_enabled_servers().await.unwrap_or(false);
     let state_map = state_store.list_map().await.unwrap_or_default();
-    let mut extensions = Vec::new();
-    let mut errors = Vec::new();
+    let switched_on = switched_on_at_launch();
+    let (mut extensions, mut errors): (Vec<_>, Vec<_>) = (Vec::new(), Vec::new());
+    for provider in providers_of_launch() {
+        match provider {
+            Ok(provider) => extensions.push(provider),
+            Err(error) => errors.push(error),
+        }
+    }
+    let from_launch: Vec<_> = extensions
+        .iter()
+        .map(|extension: &LoadedExtension| extension.name.clone())
+        .collect();
     for discovered in discovery::discover(workspace_root, home, explicit) {
         let discovered = match discovered {
             Ok(discovered) => discovered,
@@ -124,10 +135,14 @@ pub(crate) async fn load(request: LoadRequest<'_>) -> LoadedExtensions {
                 continue;
             }
         };
+        if from_launch.contains(&discovered.manifest.name) {
+            continue;
+        }
         let state_record = state_map.get(&discovered.manifest.name);
         match load_one(LoadOneRequest {
             discovered: &discovered,
             state_record,
+            is_switched_on: switched_on.contains(&discovered.manifest.name),
             has_enabled_mcp_servers,
             trust_store: &trust_store,
             trust,
@@ -149,6 +164,7 @@ pub(crate) async fn load(request: LoadRequest<'_>) -> LoadedExtensions {
 struct LoadOneRequest<'a> {
     discovered: &'a DiscoveredExtension,
     state_record: Option<&'a ExtensionStateRecord>,
+    is_switched_on: bool,
     has_enabled_mcp_servers: bool,
     trust_store: &'a TrustStore,
     trust: &'a dyn TrustDecider,
@@ -160,6 +176,7 @@ async fn load_one(request: LoadOneRequest<'_>) -> Result<LoadedExtension, Extens
     let LoadOneRequest {
         discovered,
         state_record,
+        is_switched_on,
         has_enabled_mcp_servers,
         trust_store,
         trust,
@@ -176,6 +193,7 @@ async fn load_one(request: LoadOneRequest<'_>) -> Result<LoadedExtension, Extens
         Some(record) => (record.enabled, Some(record.scope)),
         None => (manifest.default_enabled, None),
     };
+    let enabled = enabled || is_switched_on;
 
     if !enabled
         || (manifest.name == "mcp"
@@ -243,7 +261,7 @@ fn build_loaded_extension(
         enabled_scope,
         scripted,
         provider: manifest.provider.clone(),
-        config_keys: manifest.config_keys.clone(),
+        config_keys: with_launch_defaults(&manifest.name, &manifest.config_keys),
         secrets: manifest.secrets.clone(),
     }
 }

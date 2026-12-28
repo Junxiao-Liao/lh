@@ -3,6 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use lh_core::api::models::CompatibleService;
+
 pub(super) const WIRE_FORMATS: &[(&str, &str)] = &[
     ("responses", super::strings::WIRE_FORMAT_RESPONSES),
     (
@@ -130,12 +132,8 @@ impl CustomProviderForm {
         let env_var = (auth_kind == "api-key").then(|| default_env_var(&id));
         let raw_models = values.text("catalog_or_models").unwrap_or_default().trim();
         let (catalog_url, static_models) = if raw_models.is_empty() {
-            let whole_list = match format.as_str() {
-                "messages" => "?limit=1000",
-                "gemini" => "?pageSize=1000",
-                _ => "",
-            };
-            (Some(format!("{base_url}/models{whole_list}")), Vec::new())
+            let service = service_at(&format, &base_url);
+            (service.model_list_url(), Vec::new())
         } else if raw_models.starts_with("http://") || raw_models.starts_with("https://") {
             (Some(raw_models.to_owned()), Vec::new())
         } else {
@@ -252,6 +250,7 @@ pub fn plan_custom_provider(
 ) -> Result<CustomProviderPlan, String> {
     validate_provider_id(&spec.id)?;
     let directory = lh_core::api::project_state::user_extensions_directory(home).join(&spec.id);
+    let service = service_at(&spec.format, &spec.base_url);
     let mut toml = String::new();
     toml.push_str(&format!("name = \"{}\"\n", escape_toml(&spec.id)));
     toml.push_str("version = \"0.1.0\"\n");
@@ -268,20 +267,22 @@ pub fn plan_custom_provider(
     toml.push_str(&format!("format = \"{}\"\n", escape_toml(&spec.format)));
     if let Some(catalog_url) = &spec.catalog_url {
         toml.push_str(&format!("catalog_url = \"{}\"\n", escape_toml(catalog_url)));
-        if spec.format == "gemini" {
-            toml.push_str("catalog_reader = \"gemini-list\"\n");
-        } else {
-            toml.push_str("catalog_reader = \"openai-list\"\n");
-        }
+        toml.push_str(&format!(
+            "catalog_reader = \"{}\"\n",
+            service.model_list_reader()
+        ));
     }
     toml.push_str("\n[provider.auth]\n");
     toml.push_str(&format!("kind = \"{}\"\n", escape_toml(&spec.auth_kind)));
     if let Some(env_var) = &spec.env_var {
         toml.push_str(&format!("env_var = \"{}\"\n", escape_toml(env_var)));
     }
-    if spec.format == "messages" {
+    let extra_headers = service.extra_headers();
+    if !extra_headers.is_empty() {
         toml.push_str("\n[provider.extra_headers]\n");
-        toml.push_str("anthropic-version = \"2023-06-01\"\n");
+    }
+    for (name, value) in extra_headers {
+        toml.push_str(&format!("{name} = \"{}\"\n", escape_toml(&value)));
     }
     for model_id in &spec.static_models {
         toml.push_str("\n[[provider.models]]\n");
@@ -294,6 +295,17 @@ pub fn plan_custom_provider(
         entry_lua: "return {}\n".to_owned(),
         api_key: spec.api_key.clone(),
     })
+}
+
+fn service_at(format: &str, base_url: &str) -> CompatibleService {
+    CompatibleService {
+        id: String::new(),
+        name: None,
+        base_url: base_url.to_owned(),
+        format: format.to_owned(),
+        variable: None,
+        models: Vec::new(),
+    }
 }
 
 fn escape_toml(text: &str) -> String {

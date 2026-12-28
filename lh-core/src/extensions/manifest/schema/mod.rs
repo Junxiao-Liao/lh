@@ -10,7 +10,10 @@ use crate::provider::{
 use self::raw::{
     RawAuth, RawConfigKey, RawFormatRule, RawManifest, RawProvider, RawProviderModel, RawSecret,
 };
-pub use self::types::{ConfigKeyDecl, Kind, Manifest, ManifestError, Primitive, SecretDecl};
+pub use self::types::{
+    ConfigKeyDecl, Kind, Manifest, ManifestError, Primitive, SecretDecl, WebServiceDecl,
+    WebServiceKeyCheck,
+};
 
 pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
     let raw: RawManifest =
@@ -71,6 +74,7 @@ pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
         provider,
         config_keys,
         secrets,
+        web_service: raw.web_service,
     })
 }
 
