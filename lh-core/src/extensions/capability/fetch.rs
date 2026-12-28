@@ -151,6 +151,10 @@ pub(crate) async fn execute_fetch(
             Some(spool) => Some(context.record_saved_output(saved_output, spool).await?),
             None => None,
         };
+        outcome.body = redact(&outcome.body, &redacted_secrets);
+        for (_, value) in &mut outcome.headers {
+            *value = redact(value, &redacted_secrets);
+        }
         let final_url = redact(&current_url, &redacted_secrets);
         return Ok(build_fetch_response(outcome, &final_url, output_file));
     }

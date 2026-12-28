@@ -7,7 +7,7 @@ pub(crate) const MEMORY_LIMIT: usize = 512 * 1024 * 1024;
 pub(crate) fn sandboxed_state(budget: &InstructionBudget) -> Result<Lua, LuaError> {
     let lua = Lua::new_with(
         StdLib::COROUTINE | StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8,
-        LuaOptions::new().catch_rust_panics(false),
+        LuaOptions::new(),
     )?;
     lua.set_memory_limit(MEMORY_LIMIT)?;
     let globals = lua.globals();
