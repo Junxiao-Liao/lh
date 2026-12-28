@@ -88,7 +88,7 @@ impl AcpHost {
                 return Ok(Arc::clone(existing));
             }
         }
-        let built = Arc::new(WorkspaceContext::open(root.clone()).await?);
+        let built = Arc::new(Box::pin(WorkspaceContext::open(root.clone())).await?);
         let mut guard = self.state.lock().await;
         Ok(Arc::clone(guard.workspaces.entry(root).or_insert(built)))
     }
