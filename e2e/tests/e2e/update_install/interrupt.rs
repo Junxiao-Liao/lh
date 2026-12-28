@@ -124,13 +124,13 @@ fn spawn_installer(fixture: &UpdateFixture, shell: &str, server: &str, args: &[&
 #[test]
 fn ctrl_c_stops_the_shell_installer_at_its_prompt_and_during_the_download() {
     let server = start_release_server_with_stalling_download();
+    let has_two_variants = cfg!(target_arch = "x86_64");
+    let prompt = has_two_variants.then_some((vec![], "Choose [1/2]"));
+    let download = (vec!["--variant", "slim"], "Downloading lh 9.9.9");
     for shell in ["sh", "bash"] {
-        for (args, reached) in [
-            (vec![], "Choose [1/2]"),
-            (vec!["--variant", "slim"], "Downloading lh 9.9.9"),
-        ] {
+        for (args, reached) in prompt.iter().chain([&download]) {
             let fixture = UpdateFixture::new("install-sh-interrupt");
-            let mut pty = spawn_installer(&fixture, shell, &server, &args);
+            let mut pty = spawn_installer(&fixture, shell, &server, args);
             pty.read_until(reached, Duration::from_secs(10)).unwrap();
             pty.read_for(SHELL_SETTLE_TIME);
             pty.write(CTRL_C).unwrap();
