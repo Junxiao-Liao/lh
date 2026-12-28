@@ -7,6 +7,7 @@ use crate::provider::{ProviderError, ProviderErrorKind, RetryPatience, strings::
 
 const FIRST_PAUSE: Duration = Duration::from_millis(500);
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
+const LONGEST_PAUSE_AT_A_NAMED_TIME: Duration = Duration::from_secs(10);
 const PAUSE_AT_A_RATE_LIMIT: Duration = Duration::from_secs(2);
 const PAUSE_AT_A_LIMIT_PER_MINUTE: Duration = Duration::from_secs(10);
 const LONGEST_OUTAGE: Duration = Duration::from_secs(60 * 60);
@@ -53,7 +54,11 @@ impl RetryState {
         if !error.is_retryable() {
             return Err(error.clone());
         }
-        let growing = growing_pause(self.failures);
+        let longest = match error.retry_after() {
+            Some(_) => LONGEST_PAUSE_AT_A_NAMED_TIME,
+            None => LONGEST_PAUSE,
+        };
+        let growing = growing_pause(self.failures).min(longest);
         let named = error.retry_after().or_else(|| usual_pause(error));
         let wait = growing.max(named.unwrap_or_default());
         if self.broken_answers >= MOST_BROKEN_ANSWERS
