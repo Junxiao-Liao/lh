@@ -1,4 +1,5 @@
 mod announced_providers;
+mod announced_web_services;
 mod capabilities;
 mod commands;
 mod config_options;

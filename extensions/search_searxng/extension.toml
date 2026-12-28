@@ -1,10 +1,13 @@
 name = "search_searxng"
-version = "0.1.0"
+version = "0.2.0"
 description = "Self-hosted SearXNG JSON API web search backend"
 entry = "main.lua"
 default_enabled = false
 primitives = ["fetch"]
 kinds = ["tool"]
+
+[web_service]
+name = "SearXNG"
 
 [[config]]
 name = "base_url"

@@ -1,0 +1,42 @@
+name = "search_you"
+version = "0.1.0"
+description = "Web search with You.com"
+entry = "main.lua"
+default_enabled = false
+primitives = ["fetch"]
+kinds = ["tool"]
+
+[web_service]
+name = "You.com"
+key_page = "https://you.com/platform/api-keys"
+
+[[config]]
+name = "base_url"
+label = "Address"
+type = "url"
+default = "https://ydc-index.io"
+description = "Address of the service"
+
+[[config]]
+name = "default_limit"
+label = "Default limit"
+type = "integer"
+default = "10"
+min = 1
+max = 100
+description = "Default maximum number of search results to return"
+
+[[config]]
+name = "timeout_secs"
+label = "Timeout (s)"
+type = "integer"
+default = "60"
+min = 1
+description = "Seconds without an answer after which a request is given up"
+
+[[secrets]]
+name = "api_key"
+label = "API key"
+required = true
+hosts = ["$base_url"]
+description = "Key from https://you.com/platform/api-keys"

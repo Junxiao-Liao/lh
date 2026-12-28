@@ -19,6 +19,7 @@ pub(super) const LEGACY_SEEDED_EXTENSIONS: &[&str] = &[
     "gemini",
     "web_fetch",
     "web_search",
+    "web_read",
 ];
 
 pub(super) const LEGACY_OFFICIAL_HASHES: &[(&str, &str)] = &[
@@ -214,7 +215,103 @@ pub const OFFICIAL_EXTENSIONS: &[OfficialExtension] = &[
     OfficialExtension {
         name: "web_search",
         manifest: include_str!("../../../extensions/web_search/extension.toml"),
-        entry: Some(include_str!("../../../extensions/web_search/main.lua")),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/free_services.lua"),
+            include_str!("../../../extensions/web_search/main.lua")
+        )),
+    },
+    OfficialExtension {
+        name: "search_tavily",
+        manifest: include_str!("../../../extensions/search_tavily/extension.toml"),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/keyed_search.lua"),
+            include_str!("../../../extensions/search_tavily/main.lua")
+        )),
+    },
+    OfficialExtension {
+        name: "search_exa",
+        manifest: include_str!("../../../extensions/search_exa/extension.toml"),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/keyed_search.lua"),
+            include_str!("../../../extensions/search_exa/main.lua")
+        )),
+    },
+    OfficialExtension {
+        name: "search_brave",
+        manifest: include_str!("../../../extensions/search_brave/extension.toml"),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/keyed_search.lua"),
+            include_str!("../../../extensions/search_brave/main.lua")
+        )),
+    },
+    OfficialExtension {
+        name: "search_serper",
+        manifest: include_str!("../../../extensions/search_serper/extension.toml"),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/keyed_search.lua"),
+            include_str!("../../../extensions/search_serper/main.lua")
+        )),
+    },
+    OfficialExtension {
+        name: "search_firecrawl",
+        manifest: include_str!("../../../extensions/search_firecrawl/extension.toml"),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/keyed_search.lua"),
+            include_str!("../../../extensions/search_firecrawl/main.lua")
+        )),
+    },
+    OfficialExtension {
+        name: "search_linkup",
+        manifest: include_str!("../../../extensions/search_linkup/extension.toml"),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/keyed_search.lua"),
+            include_str!("../../../extensions/search_linkup/main.lua")
+        )),
+    },
+    OfficialExtension {
+        name: "search_parallel",
+        manifest: include_str!("../../../extensions/search_parallel/extension.toml"),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/keyed_search.lua"),
+            include_str!("../../../extensions/search_parallel/main.lua")
+        )),
+    },
+    OfficialExtension {
+        name: "search_perplexity",
+        manifest: include_str!("../../../extensions/search_perplexity/extension.toml"),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/keyed_search.lua"),
+            include_str!("../../../extensions/search_perplexity/main.lua")
+        )),
+    },
+    OfficialExtension {
+        name: "search_you",
+        manifest: include_str!("../../../extensions/search_you/extension.toml"),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/keyed_search.lua"),
+            include_str!("../../../extensions/search_you/main.lua")
+        )),
+    },
+    OfficialExtension {
+        name: "search_deepseek",
+        manifest: include_str!("../../../extensions/search_deepseek/extension.toml"),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/keyed_search.lua"),
+            include_str!("../../../extensions/search_deepseek/main.lua")
+        )),
+    },
+    OfficialExtension {
+        name: "fetch_deepseek",
+        manifest: include_str!("../../../extensions/fetch_deepseek/extension.toml"),
+        entry: Some(include_str!("../../../extensions/fetch_deepseek/main.lua")),
+    },
+    OfficialExtension {
+        name: "web_read",
+        manifest: include_str!("../../../extensions/web_read/extension.toml"),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/free_services.lua"),
+            include_str!("../../../extensions/web_read/main.lua")
+        )),
     },
     OfficialExtension {
         name: "search_searxng",

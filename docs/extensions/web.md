@@ -4,14 +4,34 @@ The model can search the web and read pages. Both work without a key.
 
 | Tool | What it does |
 |---|---|
-| `web_search` | Searches with DuckDuckGo |
-| `web_fetch` | Reads a page and turns it into text |
+| `web_search` | Searches with [Parallel](https://parallel.ai), or with [Exa](https://exa.ai) when Parallel gives no answer |
+| `web_fetch` | Reads a page from your computer and turns it into text |
+| `web_read` | Reads a page through Parallel, Exa or [Jina](https://jina.ai/reader/), whichever answers first in this order; also PDF files and pages that need JavaScript |
 
 Connections follow the [approval mode](../safety/approval-modes.md).
 
-## Other search services
+The model sees every tool that is switched on, and can use several searches and readers for one question, also in deep research.
 
-Switch them on in `/config`, Extensions.
+Parallel, Exa and Jina are free up to a limit. They see what is searched for and which pages are read.
+
+## With your own key
+
+Switch on as many as you like in `/config`, Extensions, and enter the key. They come on top of the free ones.
+
+| Extension | Get a key |
+|---|---|
+| `search_deepseek`, `fetch_deepseek` | [DeepSeek](https://platform.deepseek.com/api_keys); the second one reads pages |
+| `search_tavily` | [Tavily](https://app.tavily.com) |
+| `search_exa` | [Exa](https://dashboard.exa.ai/api-keys) |
+| `search_brave` | [Brave Search](https://api-dashboard.search.brave.com/app/keys) |
+| `search_serper` | [Serper](https://serper.dev/api-keys), results of Google |
+| `search_firecrawl` | [Firecrawl](https://www.firecrawl.dev/app/api-keys) |
+| `search_linkup` | [Linkup](https://app.linkup.so) |
+| `search_parallel` | [Parallel](https://platform.parallel.ai) |
+| `search_perplexity` | [Perplexity](https://www.perplexity.ai/account/api/keys) |
+| `search_you` | [You.com](https://you.com/platform/api-keys) |
+
+## Search with your own server
 
 | Extension | Needs |
 |---|---|
@@ -35,4 +55,14 @@ Switch them on in `/config`, Extensions.
 | `web_searxncrawl` | A searxNcrawl or SearCrawl server |
 | `web_searcharvester` | A Searcharvester server |
 
-If you switch one on, switch off the built-in tool it replaces, so that the model does not have to choose.
+## Without saved settings
+
+In a container or a script, the environment can switch extensions on and fill in their settings:
+
+```sh
+export LH_EXTENSIONS=search_tavily,fetch_deepseek
+export LH_SECRET_SEARCH_TAVILY_API_KEY=...
+export LH_SECRET_FETCH_DEEPSEEK_API_KEY=...
+```
+
+`LH_CONFIG_SEARCH_SEARXNG_BASE_URL` is the same for a setting, here `base_url` of `search_searxng`.

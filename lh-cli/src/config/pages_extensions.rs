@@ -53,7 +53,7 @@ fn classify_extension(ext: &ExtensionSummary) -> ExtensionSection {
     if ext.provider_id.is_some() {
         return ExtensionSection::ModelProviders;
     }
-    if ext.is_official && matches!(ext.name.as_str(), "web_fetch" | "web_search") {
+    if ext.is_official && matches!(ext.name.as_str(), "web_fetch" | "web_read" | "web_search") {
         return ExtensionSection::WebTools;
     }
     if ext.is_official {

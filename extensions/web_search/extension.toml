@@ -1,10 +1,13 @@
 name = "web_search"
-version = "0.2.0"
-description = "Zero-key DuckDuckGo HTML web search with deduplicated ranked results"
+version = "0.3.0"
+description = "Web search without a key, with Parallel and, when it is busy, Exa"
 entry = "main.lua"
 default_enabled = true
 primitives = ["fetch"]
 kinds = ["tool"]
+
+[web_service]
+name = "Parallel, Exa and Jina"
 
 [[config]]
 name = "default_limit"
@@ -12,15 +15,22 @@ label = "Default limit"
 type = "integer"
 default = "8"
 min = 1
-max = 500
+max = 10
 description = "Default maximum number of search results to return"
 
 [[config]]
-name = "region"
-label = "Region"
-type = "string"
-default = "wt-wt"
-description = "DuckDuckGo region code (for example wt-wt, us-en, uk-en)"
+name = "parallel_url"
+label = "Address of Parallel"
+type = "url"
+default = "https://mcp.parallel.ai/mcp"
+description = "Asked first"
+
+[[config]]
+name = "exa_url"
+label = "Address of Exa"
+type = "url"
+default = "https://mcp.exa.ai/mcp"
+description = "Asked when Parallel gives no answer"
 
 [[config]]
 name = "timeout_secs"

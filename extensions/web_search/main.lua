@@ -1,209 +1,103 @@
-local max_results = 500
+local most_results = 10
+local longest_snippet = 1500
 
-local ENTITY_MAP = {
-    amp = "&",
-    lt = "<",
-    gt = ">",
-    quot = '"',
-    apos = "'",
-    nbsp = " ",
-}
-
-local function decode_entities(text)
-    local out = text:gsub("&#[xX](%x+);", function(hex)
-        local code = tonumber(hex, 16)
-        if code and code >= 32 and code <= 0x10FFFF then
-            local ok, ch = pcall(utf8.char, code)
-            if ok then
-                return ch
-            end
-        end
-        return " "
-    end)
-    out = out:gsub("&#(%d+);", function(dec)
-        local code = tonumber(dec, 10)
-        if code and code >= 32 and code <= 0x10FFFF then
-            local ok, ch = pcall(utf8.char, code)
-            if ok then
-                return ch
-            end
-        end
-        return " "
-    end)
-    out = out:gsub("&([%a]+);", function(name)
-        return ENTITY_MAP[name:lower()] or ("&" .. name .. ";")
-    end)
-    return out
-end
-
-local function url_encode(text)
-    return (text:gsub("([^%w%-_%.~])", function(ch)
-        return string.format("%%%02X", string.byte(ch))
-    end))
-end
-
-local function url_decode(text)
-    local unplus = text:gsub("%+", " ")
-    return (unplus:gsub("%%(%x%x)", function(hex)
-        return string.char(tonumber(hex, 16))
-    end))
-end
-
-local function clean_html_text(fragment)
-    local text = fragment:gsub("<[^>]+>", " ")
-    text = decode_entities(text)
-    return (text:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
-end
-
-local function unwrap_ddg_url(href)
-    local decoded_href = decode_entities(href)
-    if decoded_href:sub(1, 2) == "//" then
-        decoded_href = "https:" .. decoded_href
+local function shortened(text)
+    if #text <= longest_snippet then
+        return text
     end
-    local uddg = decoded_href:match("[?&]uddg=([^&]+)")
-    if uddg then
-        return url_decode(uddg)
+    local last = longest_snippet
+    while last > 0 and (text:byte(last + 1) or 0) & 0xC0 == 0x80 do
+        last = last - 1
     end
-    return decoded_href
+    return text:sub(1, last) .. "…"
 end
 
-local function looks_like_bot_challenge(status, body)
-    if status == 202 or status == 403 or status == 429 then
-        return true
-    end
-    local lower = body:lower()
-    return lower:find("anomaly-modal", 1, true) ~= nil
-        or lower:find("bots use duckduckgo", 1, true) ~= nil
-        or lower:find("confirm you are human", 1, true) ~= nil
-        or lower:find("captcha", 1, true) ~= nil
-end
-
-local function resolve_timeout()
-    return math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 60))
-end
-
-local function resolve_limit(requested)
-    local configured = tonumber(get_config("default_limit")) or 8
-    return math.floor(math.max(1, tonumber(requested) or configured))
-end
-
-local function search_duckduckgo(query, limit, region)
-    local url = "https://html.duckduckgo.com/html/?q="
-        .. url_encode(query)
-        .. "&kl="
-        .. url_encode(region)
-    local response = fetch(url, {
-        method = "GET",
-        headers = {
-            ["User-Agent"] = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-            ["Accept"] = "text/html",
-        },
-        timeout_seconds = resolve_timeout(),
-    })
-    local status = tonumber(response.status) or 0
-    if status < 200 or status >= 300 then
-        error("Web search request failed (HTTP " .. tostring(status) .. ")")
-    end
-
-    local body = tostring(response.body or "")
+local function from_parallel(query)
+    local answer = json.decode(call(get_config("parallel_url"), "web_search", {
+        objective = query,
+        search_queries = { query },
+    }))
     local results = {}
-    local seen = {}
-    local search_pos = 1
+    for _, found in ipairs(answer.results) do
+        results[#results + 1] = {
+            title = type(found.title) == "string" and found.title or found.url,
+            url = found.url,
+            snippet = shortened(table.concat(found.excerpts or {}, "\n")),
+            published_at = type(found.publish_date) == "string" and found.publish_date or nil,
+        }
+    end
+    return results
+end
 
-    while #results < limit do
-        local a_start, a_end, attrs, inner = body:find('<a%s+([^>]*result__a[^>]*)>(.-)</a>', search_pos)
-        if not a_start then
-            break
-        end
-        search_pos = a_end + 1
-
-        local href = attrs:match('href%s*=%s*"([^"]+)"') or attrs:match("href%s*=%s*'([^']+)'")
-        local target_url = href and unwrap_ddg_url(href) or ""
-        local title = clean_html_text(inner)
-
-        local next_result = body:find('class%s*=%s*"[^"]*result__a', search_pos) or #body
-        local window = body:sub(search_pos, next_result)
-        local snippet_raw = window:match('class%s*=%s*"[^"]*result__snippet[^"]*"[^>]*>(.-)</[a-zA-Z]+>') or ""
-        local snippet = clean_html_text(snippet_raw)
-
-        local canonical = target_url:gsub("#.*$", "")
-        if target_url:match("^https?://") and title ~= "" and not seen[canonical] then
-            seen[canonical] = true
+local function from_exa(query, limit)
+    local text = call(get_config("exa_url"), "web_search_exa", {
+        query = query,
+        objective = query,
+        numResults = limit,
+    })
+    local results = {}
+    local rest = "\n" .. text
+    local start = rest:find("\nTitle: ", 1, true)
+    while start do
+        local following = rest:find("\nTitle: [^\n]*\nURL: ", start + 1)
+        local entry = rest:sub(start + 1, (following or 0) - 1)
+        local title, url = entry:match("^Title: ([^\n]*)\nURL: (%S+)")
+        if url then
+            local published = entry:match("\nPublished: (%d[^\n]*)")
+            local highlights = entry:match("\nHighlights:\n(.*)") or ""
             results[#results + 1] = {
                 title = title,
-                url = target_url,
-                snippet = snippet,
+                url = url,
+                snippet = shortened((highlights:gsub("%s+$", ""))),
+                published_at = published,
             }
         end
+        start = following
     end
-
-    local warning = nil
-    if #results == 0 and looks_like_bot_challenge(status, body) then
-        warning = "Web search request was blocked by an anti-bot challenge (HTTP "
-            .. tostring(status)
-            .. ")."
+    if #results == 0 and text:find("URL: ", 1, true) then
+        error("an answer in an unknown form")
     end
-
-    return results, warning
+    return results
 end
-
-local schema = {
-    type = "object",
-    properties = {
-        query = {
-            type = "string",
-            description = "Search query string",
-        },
-        limit = {
-            type = "integer",
-            description = "Maximum number of results to return (1..500)",
-        },
-        scope = {
-            type = "string",
-            description = "Optional search scope hint (for example a domain or topic)",
-        },
-    },
-    required = { "query" },
-    additionalProperties = false,
-}
 
 register_tool(
     "web_search",
-    "Search the web via DuckDuckGo and return deduplicated ranked results (title, URL, snippet).",
-    schema,
+    "Search the web and return ranked results (title, URL, snippet).",
+    {
+        type = "object",
+        properties = {
+            query = {
+                type = "string",
+                description = "Search query string",
+            },
+            limit = {
+                type = "integer",
+                description = "Maximum number of results to return (1..10)",
+            },
+        },
+        required = { "query" },
+        additionalProperties = false,
+    },
     function(args)
         local query = type(args) == "table" and args.query or nil
         if type(query) ~= "string" or query:match("^%s*$") then
             error("web_search requires a non-empty query string")
         end
-
-        local scope = type(args.scope) == "string" and args.scope:gsub("^%s+", ""):gsub("%s+$", "") or ""
-        local effective_query = query
-        if scope ~= "" and scope ~= "web" and not query:find(scope, 1, true) then
-            effective_query = query .. " " .. scope
+        local asked = math.floor(math.max(1, tonumber(args.limit) or tonumber(get_config("default_limit")) or 8))
+        local limit = math.min(asked, most_results)
+        local backend, results = first_answer({
+            { name = "Parallel", ask = from_parallel },
+            { name = "Exa", ask = from_exa },
+        }, query, limit)
+        local kept = {}
+        for index = 1, math.min(limit, #results) do
+            kept[index] = results[index]
         end
-
-        local region = get_config("region")
-        if type(region) ~= "string" or region:match("^%s*$") then
-            region = "wt-wt"
-        end
-
-        local asked = resolve_limit(args.limit)
-        local limit = math.min(asked, max_results)
-        local results, warning = search_duckduckgo(effective_query, limit, region)
-
-        local output = {
-            scope = scope ~= "" and scope or "web",
-            exhaustive = false,
-            results = results,
+        return {
+            backend = backend,
+            results = kept,
+            note = asked > limit and "at most " .. most_results .. " results can be asked for" or nil,
         }
-        if warning then
-            output.warning = warning
-        end
-        if asked > limit then
-            output.note = "at most " .. max_results .. " results can be asked for"
-        end
-        return output
     end,
     "web_search"
 )

@@ -1,14 +1,17 @@
 use std::collections::BTreeSet;
 
-use lh_core::api::extensions::parse_extension_manifest;
-use lh_core::api::models::{Credential, ProviderDeclaration, Secret, auth_headers};
+use lh_core::api::extensions::{PROVIDERS_VARIABLE, parse_extension_manifest};
+use lh_core::api::models::{
+    Credential, FORMATS_OF_COMPATIBLE_SERVICES, ProviderDeclaration, Secret, auth_headers,
+};
 use reqwest::Url;
 use serde_json::{Map, Value, json};
 
 use crate::ext::OFFICIAL_EXTENSIONS;
 
 pub(super) const PROVIDERS_META: &str = "acpc/providers";
-const PLACE_OF_THE_KEY: &str = "{key}";
+pub(super) const OWN_PROVIDERS_META: &str = "acpc/ownProviders";
+pub(super) const PLACE_OF_THE_KEY: &str = "{key}";
 
 pub(super) fn announced_providers() -> Value {
     OFFICIAL_EXTENSIONS
@@ -16,6 +19,13 @@ pub(super) fn announced_providers() -> Value {
         .filter_map(|extension| parse_extension_manifest(extension.manifest).ok()?.provider)
         .filter_map(|declaration| announcement(&declaration))
         .collect()
+}
+
+pub(super) fn how_to_add_providers() -> Value {
+    json!({
+        "variable": PROVIDERS_VARIABLE,
+        "formats": FORMATS_OF_COMPATIBLE_SERVICES,
+    })
 }
 
 fn announcement(declaration: &ProviderDeclaration) -> Option<Value> {

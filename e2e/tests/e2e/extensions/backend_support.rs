@@ -58,14 +58,15 @@ pub(crate) fn call_tools_with_environment(
         .collect()
 }
 
-pub(crate) fn offered_tools(fixture: &TestFixture) -> Vec<String> {
+pub(crate) fn offered_tools(fixture: &TestFixture, environment: &[(&str, &str)]) -> Vec<String> {
     let server = MockLlmServer::start_texts(vec![MockTurnReply::Text {
         text: "ready".to_owned(),
         delay_ms: 0,
     }]);
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model_blocking("mock/m1");
-    fixture.run_exec(&["--json", "list the tools"]);
+    let output = fixture.run_exec_raw(&["--json", "list the tools"], None, environment);
+    assert!(output.status.success(), "{output:?}");
     request_tool_names(&server.captured_json_requests()[0])
 }
 

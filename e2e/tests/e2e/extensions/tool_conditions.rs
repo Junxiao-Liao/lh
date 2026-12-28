@@ -30,7 +30,7 @@ fn firecrawl_search_is_offered_only_while_enable_search_is_on() {
         "fetch_firecrawl",
         &[&format!("base_url={}", web.base_url())],
     );
-    let tools = offered_tools(&fixture);
+    let tools = offered_tools(&fixture, &[]);
     assert!(tools.iter().any(|tool| tool == "firecrawl_fetch"));
     assert!(
         !tools.iter().any(|tool| tool == "firecrawl_search"),
@@ -56,7 +56,7 @@ fn firecrawl_search_is_offered_only_while_enable_search_is_on() {
     );
 
     configure(&fixture, "enable_search=false");
-    let tools = offered_tools(&fixture);
+    let tools = offered_tools(&fixture, &[]);
     assert!(
         !tools.iter().any(|tool| tool == "firecrawl_search"),
         "{tools:?}"
