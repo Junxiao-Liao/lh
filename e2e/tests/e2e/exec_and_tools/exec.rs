@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use lh_e2e::failure_details::ShownChild;
 use std::fs;
 

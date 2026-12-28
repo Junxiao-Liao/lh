@@ -1,11 +1,13 @@
 #[cfg(unix)]
-use lh_e2e::failure_details::ShownCommand;
 use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
 };
+
+#[cfg(unix)]
+use lh_e2e::failure_details::ShownCommand;
 
 #[cfg(unix)]
 use super::{UpdateFixture, build_archive, sha256_hex};
