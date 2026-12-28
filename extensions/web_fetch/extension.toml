@@ -1,10 +1,13 @@
 name = "web_fetch"
 version = "0.3.0"
-description = "Fetch a web page or text document and extract readable markdown with zero external setup"
+description = "Reads web pages, and those that cannot be read directly through Parallel, Exa or Jina"
 entry = "main.lua"
 default_enabled = true
 primitives = ["fetch"]
 kinds = ["tool"]
+
+[web_service]
+name = "Parallel, Exa and Jina"
 
 [[config]]
 name = "user_agent"
@@ -36,3 +39,24 @@ label = "Extract markdown"
 type = "boolean"
 default = "true"
 description = "Extract main article content and convert HTML responses into markdown"
+
+[[config]]
+name = "parallel_url"
+label = "Address of Parallel"
+type = "url"
+default = "https://mcp.parallel.ai/mcp"
+description = "Reads a page that cannot be read directly"
+
+[[config]]
+name = "exa_url"
+label = "Address of Exa"
+type = "url"
+default = "https://mcp.exa.ai/mcp"
+description = "Asked when Parallel gives no answer"
+
+[[config]]
+name = "jina_url"
+label = "Address of Jina"
+type = "url"
+default = "https://r.jina.ai"
+description = "Reads a page when Parallel and Exa give no answer"

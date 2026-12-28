@@ -45,9 +45,7 @@ pub(super) fn extract_tool_arguments(tool_name: &str, operation: &str) -> ToolAr
             "\"{}\"",
             str_field(object, &["query", "q"]).unwrap_or("?")
         )),
-        "web_fetch" | "web_read" => {
-            ToolArguments::first_line_of(str_field(object, &["url"]).unwrap_or("?"))
-        }
+        "web_fetch" => ToolArguments::first_line_of(str_field(object, &["url"]).unwrap_or("?")),
         "memory" => ToolArguments::first_line_of(&memory_operation(object)),
         "plan" => ToolArguments::first_line_of(
             &object

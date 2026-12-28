@@ -19,7 +19,6 @@ pub(super) const LEGACY_SEEDED_EXTENSIONS: &[&str] = &[
     "gemini",
     "web_fetch",
     "web_search",
-    "web_read",
 ];
 
 pub(super) const LEGACY_OFFICIAL_HASHES: &[(&str, &str)] = &[
@@ -210,7 +209,10 @@ pub const OFFICIAL_EXTENSIONS: &[OfficialExtension] = &[
     OfficialExtension {
         name: "web_fetch",
         manifest: include_str!("../../../extensions/web_fetch/extension.toml"),
-        entry: Some(include_str!("../../../extensions/web_fetch/main.lua")),
+        entry: Some(concat!(
+            include_str!("../../../extensions/shared/free_services.lua"),
+            include_str!("../../../extensions/web_fetch/main.lua")
+        )),
     },
     OfficialExtension {
         name: "web_search",
@@ -304,14 +306,6 @@ pub const OFFICIAL_EXTENSIONS: &[OfficialExtension] = &[
         name: "fetch_deepseek",
         manifest: include_str!("../../../extensions/fetch_deepseek/extension.toml"),
         entry: Some(include_str!("../../../extensions/fetch_deepseek/main.lua")),
-    },
-    OfficialExtension {
-        name: "web_read",
-        manifest: include_str!("../../../extensions/web_read/extension.toml"),
-        entry: Some(concat!(
-            include_str!("../../../extensions/shared/free_services.lua"),
-            include_str!("../../../extensions/web_read/main.lua")
-        )),
     },
     OfficialExtension {
         name: "search_searxng",

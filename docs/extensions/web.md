@@ -5,14 +5,13 @@ The model can search the web and read pages. Both work without a key.
 | Tool | What it does |
 |---|---|
 | `web_search` | Searches with [Parallel](https://parallel.ai), or with [Exa](https://exa.ai) when Parallel gives no answer |
-| `web_fetch` | Reads a page from your computer and turns it into text |
-| `web_read` | Reads a page through Parallel, Exa or [Jina](https://jina.ai/reader/), whichever answers first in this order; also PDF files and pages that need JavaScript |
+| `web_fetch` | Reads a page and turns it into text. When a site turns programs away, needs JavaScript, cannot be reached or gives a PDF file, it asks Parallel, Exa or [Jina](https://jina.ai/reader/) instead |
 
 Connections follow the [approval mode](../safety/approval-modes.md).
 
 The model sees every tool that is switched on, and can use several searches and readers for one question, also in deep research.
 
-Parallel, Exa and Jina are free up to a limit. They see what is searched for and which pages are read.
+Parallel, Exa and Jina are free up to a limit. They see what is searched for and the addresses of the pages they read. Addresses such as `localhost`, `192.168.1.5` or `wiki.internal` are never sent to them.
 
 ## With your own key
 

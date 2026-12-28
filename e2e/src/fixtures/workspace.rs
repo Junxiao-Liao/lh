@@ -54,7 +54,6 @@ pub const DEFAULT_ENABLED_OFFICIAL: &[&str] = &[
     "zhipuai",
     "mcp",
     "web_fetch",
-    "web_read",
     "web_search",
 ];
 
@@ -121,7 +120,6 @@ pub const OFFICIAL_EXTENSION_NAMES: &[&str] = &[
     "zhipuai",
     "mcp",
     "web_fetch",
-    "web_read",
     "web_search",
     "search_tavily",
     "search_exa",

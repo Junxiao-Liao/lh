@@ -9,7 +9,11 @@ local function first_answer(services, ...)
         if answered then
             return service.name, answer
         end
-        refusals[#refusals + 1] = service.name .. ": " .. tostring(answer)
+        local reason = tostring(answer)
+        if reason:find("fetch denied for", 1, true) or reason:find("fetch interrupted", 1, true) then
+            error(answer, 0)
+        end
+        refusals[#refusals + 1] = service.name .. ": " .. reason
     end
     error("no service answered. " .. table.concat(refusals, ". "))
 end

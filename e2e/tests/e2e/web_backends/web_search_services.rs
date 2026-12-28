@@ -289,46 +289,145 @@ fn the_search_without_a_key_asks_exa_when_parallel_is_busy() {
     }
 }
 
+fn enable_page_reading(fixture: &TestFixture, web: &MockWebBackendServer) {
+    fixture.suppress_official_extensions();
+    let address = |service: &str| format!("{service}_url={}/{service}", web.base_url());
+    let addresses = ["parallel", "exa", "jina"].map(address);
+    enable_backend(
+        fixture,
+        "web_fetch",
+        &addresses.each_ref().map(String::as_str),
+    );
+}
+
+fn free_reader(request: &WebRequest, number_of_busy: usize) -> WebReply {
+    let answer_with = |text: String| {
+        WebReply::json(
+            200,
+            &json!({ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": text }] } }),
+        )
+    };
+    match request.path.as_str() {
+        "/parallel" if number_of_busy == 0 => answer_with(
+            json!({ "results": [{ "title": " Page ", "excerpts": [], "full_content": "words" }] })
+                .to_string(),
+        ),
+        "/exa" if number_of_busy == 1 => answer_with(format!("# Page\nURL: {FOUND}\nwords")),
+        path if path.starts_with("/jina/") && number_of_busy == 2 => WebReply::json(
+            200,
+            &json!({ "data": { "title": "Page", "content": "words" } }),
+        ),
+        _ => WebReply::raw_json(429, r#"{"error":"busy"}"#),
+    }
+}
+
 #[test]
-fn a_page_is_read_by_the_first_free_service_that_answers() {
+fn a_page_that_cannot_be_reached_is_read_by_the_first_free_service_that_answers() {
     for (number_of_busy, expected) in ["Parallel", "Exa", "Jina"].into_iter().enumerate() {
         let fixture = TestFixture::new("free-pages");
-        fixture.suppress_official_extensions();
-        let web = MockWebBackendServer::start(move |request| {
-            let answer_with = |text: String| {
-                WebReply::json(
-                    200,
-                    &json!({ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": text }] } }),
-                )
-            };
-            match request.path.as_str() {
-                "/parallel" if number_of_busy == 0 => answer_with(
-                    json!({ "results": [{ "title": " Page ", "excerpts": [], "full_content": "words" }] })
-                        .to_string(),
-                ),
-                "/exa" if number_of_busy == 1 => {
-                    answer_with(format!("# Page\nURL: {FOUND}\nwords"))
-                }
-                path if path.starts_with("/jina/") => WebReply::json(
-                    200,
-                    &json!({ "data": { "title": "Page", "content": "words" } }),
-                ),
-                _ => WebReply::raw_json(429, r#"{"error":"busy"}"#),
-            }
-        });
-        let address = |service: &str| format!("{service}_url={}/{service}", web.base_url());
-        let addresses = ["parallel", "exa", "jina"].map(address);
-        enable_backend(
-            &fixture,
-            "web_read",
-            &addresses.each_ref().map(String::as_str),
-        );
-        let outputs = call_tools(&fixture, &[("web_read", json!({ "url": FOUND }))]);
+        let web = MockWebBackendServer::start(move |request| free_reader(request, number_of_busy));
+        enable_page_reading(&fixture, &web);
+        let outputs = call_tools(&fixture, &[("web_fetch", json!({ "url": FOUND }))]);
         let page = parse_output(&outputs[0]);
         assert_eq!(page["backend"], expected, "{page}");
         assert_eq!(page["title"], "Page", "{page}");
         assert_eq!(page["text"], "words", "{page}");
     }
+}
+
+fn answer_of_a_site(path: &str) -> Option<WebReply> {
+    let page = |status: u16, kind: &str, text: &str| {
+        Some(WebReply::raw_json(status, text).with_header("content-type", kind))
+    };
+    let long = "A page with enough words. ".repeat(20);
+    match path {
+        "/plain" => page(200, "text/html", &format!("<p>{long}</p>")),
+        "/short" => page(200, "text/html", "<p>brief</p>"),
+        "/refused" => page(403, "text/html", "<p>no robots</p>"),
+        "/broken" => page(503, "text/html", "<p>later</p>"),
+        "/missing" => page(404, "text/html", "<p>not here</p>"),
+        "/script" => page(200, "text/html", "<div></div><script>show()</script>"),
+        "/file" => page(200, "application/pdf", "%PDF"),
+        _ => None,
+    }
+}
+
+#[test]
+fn only_pages_that_cannot_be_read_directly_go_to_the_free_services() {
+    let fixture = TestFixture::new("page-fallback");
+    let web = MockWebBackendServer::start(|request| {
+        answer_of_a_site(&request.path).unwrap_or_else(|| free_reader(request, 0))
+    });
+    enable_page_reading(&fixture, &web);
+    let paths = [
+        ("plain", false),
+        ("short", false),
+        ("missing", false),
+        ("refused", true),
+        ("broken", true),
+        ("script", true),
+        ("file", true),
+    ];
+    let calls: Vec<_> = paths
+        .iter()
+        .map(|(path, _)| {
+            let url = format!("http://site.example.invalid/{path}");
+            ("web_fetch", json!({ "url": url }))
+        })
+        .collect();
+    let proxy = web.base_url();
+    let outputs = call_tools_with_environment(
+        &fixture,
+        &calls,
+        &[
+            ("HTTP_PROXY", proxy.as_str()),
+            ("http_proxy", proxy.as_str()),
+            ("NO_PROXY", "127.0.0.1"),
+            ("no_proxy", "127.0.0.1"),
+        ],
+    );
+    for ((path, is_read_online), output) in paths.iter().zip(&outputs) {
+        let page = parse_output(output);
+        assert_eq!(
+            page["backend"] == "Parallel",
+            *is_read_online,
+            "{path}: {page}"
+        );
+        assert_eq!(page["text"] == "words", *is_read_online, "{path}: {page}");
+    }
+    let refused = parse_output(&outputs[3]);
+    assert_eq!(
+        refused["note"], "read through Parallel, because the site answered with HTTP 403",
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_private_address_is_never_sent_to_a_free_service() {
+    let fixture = TestFixture::new("private-page");
+    let web = MockWebBackendServer::start(|request| {
+        answer_of_a_site(&request.path).unwrap_or_else(|| free_reader(request, 0))
+    });
+    enable_page_reading(&fixture, &web);
+    let addresses = [
+        format!("{}/refused", web.base_url()),
+        "http://127.0.0.1:1/page".to_owned(),
+        "http://wiki.internal:1/page".to_owned(),
+        "http://name:word@example.invalid/page".to_owned(),
+    ];
+    let calls: Vec<_> = addresses
+        .iter()
+        .map(|url| ("web_fetch", json!({ "url": url })))
+        .collect();
+    let outputs = call_tools(&fixture, &calls);
+    assert_eq!(parse_output(&outputs[0])["status"], 403, "{outputs:?}");
+    assert!(
+        outputs[1..]
+            .iter()
+            .all(|output| output.contains("fetch transport error")),
+        "{outputs:?}"
+    );
+    assert_eq!(web.requests_to("POST", "/parallel").len(), 0, "{outputs:?}");
 }
 
 #[test]
@@ -337,7 +436,6 @@ fn every_search_that_is_switched_on_is_offered() {
     fixture.suppress_official_extensions();
     enable_backend(&fixture, "web_search", &[]);
     enable_backend(&fixture, "web_fetch", &[]);
-    enable_backend(&fixture, "web_read", &[]);
     for name in [
         "search_tavily",
         "search_deepseek",
@@ -362,7 +460,6 @@ fn every_search_that_is_switched_on_is_offered() {
     for name in [
         "web_search",
         "web_fetch",
-        "web_read",
         "tavily_search",
         "deepseek_search",
         "deepseek_fetch",
