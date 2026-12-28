@@ -3,7 +3,7 @@ use std::{fs, path::Path};
 use lh_e2e::fixtures::{MockWebBackendServer, TestFixture, WebReply};
 use serde_json::json;
 
-use super::backend_support::{call_tools, enable_backend, parse_output};
+use crate::extensions::backend_support::{call_tools, enable_backend, parse_output};
 
 #[test]
 fn opt_in_searxng_and_firecrawl_route_to_mock_backends() {

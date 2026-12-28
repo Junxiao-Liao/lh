@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use lh_e2e::fixtures::{MockWebBackendServer, TestFixture, WebReply, WebRequest};
 use serde_json::{Value, json};
 
-use super::backend_support::{call_tools, enable_backend, offered_tools, parse_output};
+use crate::extensions::backend_support::{call_tools, enable_backend, offered_tools, parse_output};
 
 fn event_stream(message: &Value) -> WebReply {
     let log = json!({
@@ -265,7 +265,7 @@ fn searcrawl_searches_through_its_rest_api_and_offers_no_fetch_tool() {
         parse_output(&outputs[1]),
         json!({ "backend": "searcrawl", "results": [] })
     );
-    let tools = offered_tools(&fixture);
+    let tools = offered_tools(&fixture, &[]);
     assert!(
         tools.contains(&"searxncrawl_search".to_owned()),
         "{tools:?}"

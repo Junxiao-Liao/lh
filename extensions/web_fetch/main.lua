@@ -1,4 +1,4 @@
-local ENTITY_MAP = {
+local NAMED_CHARACTERS = {
     amp = "&",
     lt = "<",
     gt = ">",
@@ -18,33 +18,54 @@ local ENTITY_MAP = {
     reg = "(r)",
     middot = ".",
     bull = "*",
+    shy = "",
+    zwnj = "",
 }
 
+local OTHER_NAMED_CHARACTERS = [[
+euro=€ pound=£ yen=¥ cent=¢ sect=§ para=¶ deg=° plusmn=± times=× divide=÷ micro=µ trade=™
+larr=← rarr=→ uarr=↑ darr=↓ harr=↔ rArr=⇒ hArr=⇔ le=≤ ge=≥ ne=≠ asymp=≈ minus=− infin=∞ sum=∑ radic=√
+frac12=½ frac14=¼ frac34=¾ sup1=¹ sup2=² sup3=³ iexcl=¡ iquest=¿ check=✓
+alpha=α beta=β gamma=γ delta=δ epsilon=ε lambda=λ mu=μ pi=π sigma=σ omega=ω Delta=Δ Sigma=Σ Omega=Ω
+agrave=à aacute=á acirc=â atilde=ã auml=ä aring=å aelig=æ ccedil=ç egrave=è eacute=é ecirc=ê euml=ë
+igrave=ì iacute=í icirc=î iuml=ï ntilde=ñ ograve=ò oacute=ó ocirc=ô otilde=õ ouml=ö oslash=ø oelig=œ
+ugrave=ù uacute=ú ucirc=û uuml=ü yacute=ý szlig=ß
+Agrave=À Aacute=Á Acirc=Â Atilde=Ã Auml=Ä Aring=Å AElig=Æ Ccedil=Ç Egrave=È Eacute=É Ecirc=Ê Euml=Ë
+Iacute=Í Icirc=Î Ntilde=Ñ Oacute=Ó Ocirc=Ô Otilde=Õ Ouml=Ö Oslash=Ø OElig=Œ Uacute=Ú Ucirc=Û Uuml=Ü
+]]
+for name, character in OTHER_NAMED_CHARACTERS:gmatch("(%w+)=(%S+)") do
+    NAMED_CHARACTERS[name] = character
+end
+
+local function names(list)
+    local set = {}
+    for name in list:gmatch("%S+") do
+        set[name] = true
+    end
+    return set
+end
+
+local TEXT_ONLY = names("script style title textarea")
+local SKIPPED = names("head script style noscript template title svg nav aside")
+local SKIPPED_OUTSIDE_THE_CONTENT = names("header footer")
+local BLOCKS = names([[
+address article blockquote body dd details div dl dt fieldset figcaption figure footer form header
+main ol p section summary table tbody td th thead tr ul
+]])
+local MARKS = { strong = "**", b = "**", em = "*", i = "*" }
+local CELL_ENDS = names("td th tr tbody thead tfoot")
+local SHORTEST_CONTENT = 200
+
 local function decode_entities(text)
-    local out = text:gsub("&#[xX](%x+);", function(hex)
-        local code = tonumber(hex, 16)
-        if code and code >= 32 and code <= 0x10FFFF then
-            local ok, ch = pcall(utf8.char, code)
-            if ok then
-                return ch
-            end
+    return (text:gsub("&(#?%w+);", function(name)
+        local digits = name:match("^#[xX](%x+)$")
+        local code = digits and tonumber(digits, 16) or tonumber(name:match("^#(%d+)$") or "", 10)
+        if code then
+            local is_text = code >= 32 or code == 9 or code == 10 or code == 13
+            return is_text and code <= 0x10FFFF and utf8.char(code) or " "
         end
-        return " "
-    end)
-    out = out:gsub("&#(%d+);", function(dec)
-        local code = tonumber(dec, 10)
-        if code and code >= 32 and code <= 0x10FFFF then
-            local ok, ch = pcall(utf8.char, code)
-            if ok then
-                return ch
-            end
-        end
-        return " "
-    end)
-    out = out:gsub("&([%a]+);", function(name)
-        return ENTITY_MAP[name:lower()] or ("&" .. name .. ";")
-    end)
-    return out
+        return NAMED_CHARACTERS[name] or NAMED_CHARACTERS[name:lower()]
+    end))
 end
 
 local function trim(text)
@@ -55,222 +76,332 @@ local function collapse_ws(text)
     return trim((text:gsub("%s+", " ")))
 end
 
-local function extract_title(html)
-    local title = html:match("<[Tt][Ii][Tt][Ll][Ee][^>]*>(.-)</[Tt][Ii][Tt][Ll][Ee]>")
-    if not title then
-        return nil
-    end
-    title = collapse_ws(decode_entities(title:gsub("<[^>]+>", " ")))
-    if title == "" then
-        return nil
-    end
-    return title
-end
-
-local function strip_tag_block(text, tag)
-    local pat = "<" .. tag .. "%f[%s>][^>]*>.-</" .. tag .. "%s*>"
-    local lower = text:lower()
-    local parts = {}
-    local pos = 1
+local function end_of_tag(html, start)
+    local position = start
     while true do
-        local s, e = lower:find(pat, pos)
-        if not s then
-            parts[#parts + 1] = text:sub(pos)
-            break
+        local found = html:find("[>\"']", position)
+        if not found then
+            return html:find(">", start, true)
         end
-        parts[#parts + 1] = text:sub(pos, s - 1)
-        parts[#parts + 1] = "\n"
-        pos = e + 1
+        local character = html:sub(found, found)
+        if character == ">" then
+            return found
+        end
+        local is_value = html:sub(start, found - 1):match("=%s*$") ~= nil
+        local closing = is_value and html:find(character, found + 1, true) or found
+        if not closing then
+            return html:find(">", start, true)
+        end
+        position = closing + 1
     end
-    return table.concat(parts)
 end
 
-local function extract_main_region(html)
+local function read_parts(html)
     local lower = html:lower()
-    for _, tag in ipairs({ "article", "main" }) do
-        local open_s, open_e = lower:find("<" .. tag .. "%f[%s>][^>]*>")
-        if open_s then
-            local close_s = lower:find("</" .. tag .. "%s*>", open_e + 1)
-            if close_s and (close_s - open_e) > 200 then
-                return html:sub(open_e + 1, close_s - 1)
-            end
-        end
-    end
-    local body_s, body_e = lower:find("<body%f[%s>][^>]*>")
-    if body_s then
-        local body_close = lower:find("</body%s*>", body_e + 1)
-        if body_close then
-            return html:sub(body_e + 1, body_close - 1)
-        end
-    end
-    return html
-end
+    local parts = {}
+    local open = {}
+    local position = 1
 
-local function convert_table(fragment)
-    local rows = {}
-    local lower = fragment:lower()
-    local pos = 1
+    local function add_text(first, last)
+        if last >= first then
+            parts[#parts + 1] = { text = html:sub(first, last), at = first }
+        end
+    end
+
+    local function add_tag(name, is_closing, first, last)
+        local index = #parts + 1
+        local same = open[name] or {}
+        open[name] = same
+        parts[index] = { name = name, is_closing = is_closing, at = first, after = last + 1 }
+        if is_closing then
+            local opening = table.remove(same)
+            if opening then
+                parts[opening].closing = index
+            end
+        elseif name ~= "svg" or html:sub(last - 1, last - 1) ~= "/" then
+            same[#same + 1] = index
+        end
+    end
+
     while true do
-        local tr_s, tr_e = lower:find("<tr%f[%s>][^>]*>", pos)
-        if not tr_s then
-            break
+        local start = html:find("<[%a/!?]", position)
+        if not start then
+            add_text(position, #html)
+            return parts
         end
-        local tr_cs, tr_ce = lower:find("</tr>", tr_e + 1)
-        if not tr_cs then
-            break
-        end
-        local row_html = fragment:sub(tr_e + 1, tr_cs - 1)
-        local row_lower = row_html:lower()
-        local cells = {}
-        local cpos = 1
-        while true do
-            local cs, ce, tag = row_lower:find("<(t[dh])%f[%s>][^>]*>", cpos)
-            if not cs then
-                break
+        add_text(position, start - 1)
+        if html:sub(start, start + 3) == "<!--" then
+            local _, last = html:find("-->", start + 4, true)
+            position = (last or #html) + 1
+        else
+            local slash, name = lower:match("^<(/?)(%a[%w:-]*)", start)
+            local last = end_of_tag(html, start + 1)
+            if not last then
+                return parts
             end
-            local ccs, cce = row_lower:find("</" .. tag .. ">", ce + 1)
-            if not ccs then
-                break
-            end
-            local cell = collapse_ws(decode_entities(row_html:sub(ce + 1, ccs - 1):gsub("<[^>]+>", " ")))
-            cells[#cells + 1] = cell:gsub("|", "\\|")
-            cpos = cce + 1
-        end
-        if #cells > 0 then
-            rows[#rows + 1] = "| " .. table.concat(cells, " | ") .. " |"
-            if #rows == 1 then
-                local sep = {}
-                for _ = 1, #cells do
-                    sep[#sep + 1] = "---"
+            position = last + 1
+            if name then
+                add_tag(name, slash == "/", start, last)
+                if slash == "" and TEXT_ONLY[name] then
+                    local closing = lower:find("</" .. name, position, true)
+                    if closing then
+                        add_text(position, closing - 1)
+                        position = closing
+                    end
                 end
-                rows[#rows + 1] = "| " .. table.concat(sep, " | ") .. " |"
             end
         end
-        pos = tr_ce + 1
     end
-    if #rows == 0 then
-        return "\n"
-    end
-    return "\n\n" .. table.concat(rows, "\n") .. "\n\n"
 end
 
-local function html_to_markdown(html)
-    local text = html:gsub("<!%-%-.-%-%->", " ")
-    text = extract_main_region(text)
-    for _, tag in ipairs({ "script", "style", "noscript", "svg", "nav", "header", "footer", "aside" }) do
-        text = strip_tag_block(text, tag)
+local function text_between(parts, first, last)
+    local texts = {}
+    for index = first, last do
+        local part = parts[index]
+        if part.text then
+            texts[#texts + 1] = part.text
+        elseif part.name == "br" then
+            texts[#texts + 1] = "\n"
+        end
     end
+    return decode_entities(table.concat(texts))
+end
 
+local function extract_title(parts)
+    local index = 1
+    while index <= #parts do
+        local part = parts[index]
+        if part.name == "title" and part.closing then
+            local title = collapse_ws(text_between(parts, index, part.closing))
+            return title ~= "" and title or nil
+        end
+        index = (part.name == "svg" and part.closing or index) + 1
+    end
+    return nil
+end
+
+local function content_range(parts)
+    local found = { article = {}, main = {}, body = {} }
+    local ends = { article = 0, main = 0, body = 0 }
+    for index, part in ipairs(parts) do
+        local ranges = found[part.name]
+        if ranges and part.closing and index > ends[part.name] then
+            ends[part.name] = part.closing
+            local length = parts[part.closing].at - part.after
+            if part.name == "body" or length > SHORTEST_CONTENT then
+                ranges[#ranges + 1] = { index, part.closing }
+            end
+        end
+    end
+    local only_article = #found.article == 1 and found.article[1] or nil
+    local range = only_article or found.main[1] or found.article[1] or found.body[1] or { 1, #parts }
+    return range[1], range[2]
+end
+
+local function fence_for(code)
+    local longest = 2
+    for run in code:gmatch("`+") do
+        longest = math.max(longest, #run)
+    end
+    return string.rep("`", longest + 1)
+end
+
+local function inline_code(text)
+    local code = collapse_ws(text)
+    if code == "" then
+        return ""
+    end
+    if code:find("`", 1, true) then
+        return "`` " .. code .. " ``"
+    end
+    return "`" .. code .. "`"
+end
+
+local function link(html, part, label)
+    local tag = html:sub(part.at, part.after - 1)
+    local href = tag:match("%s[Hh][Rr][Ee][Ff]%s*=%s*\"([^\"]*)\"")
+        or tag:match("%s[Hh][Rr][Ee][Ff]%s*=%s*'([^']*)'")
+        or tag:match("%s[Hh][Rr][Ee][Ff]%s*=%s*([^%s\"'>]+)")
+    href = href and trim(decode_entities(href)) or ""
+    if label == "" then
+        return href:match("^https?://") and href or ""
+    end
+    return href:match("^https?://") and "[" .. label .. "](" .. href .. ")" or label
+end
+
+local function html_to_markdown(html, parts)
     local code_blocks = {}
-    text = text:gsub("<[Pp][Rr][Ee][^>]*>%s*<[Cc][Oo][Dd][Ee][^>]*>(.-)</[Cc][Oo][Dd][Ee]>%s*</[Pp][Rr][Ee]>", function(code)
-        local idx = #code_blocks + 1
-        local decoded = decode_entities(code:gsub("<[^>]+>", ""))
-        code_blocks[idx] = "\n\n```\n" .. trim(decoded) .. "\n```\n\n"
-        return "\0CODEBLOCK" .. tostring(idx) .. "\0"
-    end)
-    text = text:gsub("<[Pp][Rr][Ee][^>]*>(.-)</[Pp][Rr][Ee]>", function(code)
-        local idx = #code_blocks + 1
-        local decoded = decode_entities(code:gsub("<[^>]+>", ""))
-        code_blocks[idx] = "\n\n```\n" .. trim(decoded) .. "\n```\n\n"
-        return "\0CODEBLOCK" .. tostring(idx) .. "\0"
-    end)
+    local render
 
-    local tables = {}
-    text = text:gsub("<[Tt][Aa][Bb][Ll][Ee][^>]*>(.-)</[Tt][Aa][Bb][Ll][Ee]>", function(tbl)
-        local idx = #tables + 1
-        tables[idx] = convert_table(tbl)
-        return "\0TABLEBLOCK" .. tostring(idx) .. "\0"
-    end)
-
-    for level = 1, 6 do
-        local prefix = string.rep("#", level) .. " "
-        local open_pat = "<[Hh]" .. level .. "%f[%s>][^>]*>"
-        local close_pat = "</[Hh]" .. level .. "%s*>"
-        text = text:gsub(open_pat .. "(.-)" .. close_pat, function(inner)
-            return "\n\n" .. prefix .. collapse_ws(inner:gsub("<[^>]+>", " ")) .. "\n\n"
-        end)
+    local function inline(first, last)
+        return collapse_ws(render(first, last, true))
     end
 
-    text = text:gsub("<[Aa][^>]*[Hh][Rr][Ee][Ff]%s*=%s*\"([^\"]+)\"[^>]*>(.-)</[Aa]>", function(href, label)
-        local clean_label = collapse_ws(label:gsub("<[^>]+>", " "))
-        if clean_label == "" then
-            return href
-        end
-        if href:match("^https?://") then
-            return "[" .. clean_label .. "](" .. href .. ")"
-        end
-        return clean_label
-    end)
-    text = text:gsub("<[Aa][^>]*[Hh][Rr][Ee][Ff]%s*=%s*'([^']+)'[^>]*>(.-)</[Aa]>", function(href, label)
-        local clean_label = collapse_ws(label:gsub("<[^>]+>", " "))
-        if clean_label == "" then
-            return href
-        end
-        if href:match("^https?://") then
-            return "[" .. clean_label .. "](" .. href .. ")"
-        end
-        return clean_label
-    end)
+    local function code_block(first, last)
+        local code = text_between(parts, first, last):gsub("^[ \t]*\r?\n", ""):gsub("%s+$", "")
+        local fence = fence_for(code)
+        code_blocks[#code_blocks + 1] = fence .. "\n" .. code .. "\n" .. fence
+        return "\n\n\0" .. #code_blocks .. "\0\n\n"
+    end
 
-    text = text:gsub("<[Cc][Oo][Dd][Ee][^>]*>(.-)</[Cc][Oo][Dd][Ee]>", function(inner)
-        local clean = collapse_ws(inner:gsub("<[^>]+>", ""))
-        if clean == "" then
-            return ""
+    local function table_rows(first, last)
+        local rows = {}
+        local row
+        local index = first
+        while index <= last do
+            local part = parts[index]
+            local following = index + 1
+            if part.name == "tr" and not part.is_closing then
+                row = {}
+                rows[#rows + 1] = row
+            elseif (part.name == "td" or part.name == "th") and not part.is_closing then
+                if not row then
+                    row = {}
+                    rows[#rows + 1] = row
+                end
+                while following <= last and not CELL_ENDS[parts[following].name] do
+                    local inner = parts[following]
+                    following = (inner.name == "table" and inner.closing or following) + 1
+                end
+                row[#row + 1] = inline(index + 1, math.min(following, last + 1) - 1):gsub("|", "\\|")
+            elseif part.name == "table" and part.closing then
+                following = part.closing + 1
+            end
+            index = following
         end
-        return "`" .. clean .. "`"
-    end)
-    text = text:gsub("<[Ss][Tt][Rr][Oo][Nn][Gg][^>]*>(.-)</[Ss][Tt][Rr][Oo][Nn][Gg]>", "**%1**")
-    text = text:gsub("<[Bb]%f[%s>][^>]*>(.-)</[Bb]>", "**%1**")
-    text = text:gsub("<[Ee][Mm]%f[%s>][^>]*>(.-)</[Ee][Mm]>", "*%1*")
-    text = text:gsub("<[Ii]%f[%s>][^>]*>(.-)</[Ii]>", "*%1*")
-    text = text:gsub("<[Hh][Rr]%s*/?>", "\n\n---\n\n")
-    text = text:gsub("<[Bb][Ll][Oo][Cc][Kk][Qq][Uu][Oo][Tt][Ee][^>]*>", "\n\n> ")
-    text = text:gsub("</[Bb][Ll][Oo][Cc][Kk][Qq][Uu][Oo][Tt][Ee]>", "\n\n")
-    text = text:gsub("<[Ll][Ii][^>]*>", "\n- ")
-    text = text:gsub("<[Bb][Rr]%s*/?>", "\n")
-    text = text:gsub("</[Pp]>", "\n\n")
-    text = text:gsub("</[Dd][Ii][Vv]>", "\n")
-    text = text:gsub("</[Ss][Ee][Cc][Tt][Ii][Oo][Nn]>", "\n\n")
-    text = text:gsub("</[Aa][Rr][Tt][Ii][Cc][Ll][Ee]>", "\n\n")
-    text = text:gsub("</[Uu][Ll]>", "\n")
-    text = text:gsub("</[Oo][Ll]>", "\n")
-    text = text:gsub("<[^>]+>", "")
-    text = decode_entities(text)
+        return rows
+    end
 
-    text = text:gsub("\0CODEBLOCK(%d+)\0", function(idx)
-        return code_blocks[tonumber(idx)] or ""
-    end)
-    text = text:gsub("\0TABLEBLOCK(%d+)\0", function(idx)
-        return tables[tonumber(idx)] or ""
-    end)
+    local function is_layout(first, last)
+        for index = first, last do
+            if parts[index].name == "table" then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function markdown_table(first, last)
+        local lines = {}
+        for _, row in ipairs(table_rows(first, last)) do
+            if #row > 0 then
+                lines[#lines + 1] = "| " .. table.concat(row, " | ") .. " |"
+                if #lines == 1 then
+                    lines[2] = "|" .. string.rep(" --- |", #row)
+                end
+            end
+        end
+        return "\n\n" .. table.concat(lines, "\n") .. "\n\n"
+    end
+
+    function render(first, last, is_inline)
+        local out = {}
+        local lists = {}
+        local content_ends = first
+        local header_ends = first
+        local index = first
+
+        local function add_break(text)
+            if out[#out] ~= "- " and not (out[#out] or ""):match("^%d+%. $") then
+                out[#out + 1] = text
+            end
+        end
+
+        while index <= last do
+            local part = parts[index]
+            local name = part.name
+            local closing = part.closing
+            if closing and closing > last then
+                closing = nil
+            end
+            local following = index + 1
+            if part.text then
+                local text = decode_entities(part.text)
+                if text:match("%S") or (out[#out] ~= "- " and text ~= "") then
+                    out[#out + 1] = (text:gsub("%s+", " "))
+                end
+            elseif part.is_closing then
+                if name == "ul" or name == "ol" then
+                    table.remove(lists)
+                end
+                if BLOCKS[name] then
+                    add_break(name == "p" and "\n\n" or "\n")
+                end
+            elseif closing and SKIPPED[name] then
+                following = closing + 1
+            elseif closing and SKIPPED_OUTSIDE_THE_CONTENT[name] and index > content_ends then
+                following = closing + 1
+            elseif closing and name == "ul" and index < header_ends then
+                following = closing + 1
+            elseif closing and name:match("^h[1-6]$") then
+                local heading = inline(index + 1, closing - 1)
+                if heading ~= "" then
+                    local mark = string.rep("#", tonumber(name:sub(2))) .. " "
+                    out[#out + 1] = is_inline and " " .. heading .. " " or "\n\n" .. mark .. heading .. "\n\n"
+                end
+                following = closing + 1
+            elseif closing and name == "pre" and not is_inline then
+                out[#out + 1] = code_block(index + 1, closing - 1)
+                following = closing + 1
+            elseif closing and (name == "code" or name == "pre") then
+                out[#out + 1] = inline_code(text_between(parts, index + 1, closing - 1))
+                following = closing + 1
+            elseif closing and name == "a" then
+                out[#out + 1] = link(html, part, inline(index + 1, closing - 1))
+                following = closing + 1
+            elseif closing and MARKS[name] then
+                local inner = render(index + 1, closing - 1, true)
+                local text = trim(inner)
+                if text ~= "" then
+                    out[#out + 1] = (inner:match("^%s") and " " or "") .. MARKS[name] .. text .. MARKS[name]
+                    out[#out + 1] = inner:match("%s$") and " " or nil
+                end
+                following = closing + 1
+            elseif closing and name == "table" and not is_inline and not is_layout(index + 1, closing - 1) then
+                out[#out + 1] = markdown_table(index + 1, closing - 1)
+                following = closing + 1
+            elseif name == "li" then
+                local list = lists[#lists]
+                out[#out + 1] = "\n"
+                if list and list.is_ordered then
+                    list.count = list.count + 1
+                    out[#out + 1] = list.count .. ". "
+                else
+                    out[#out + 1] = "- "
+                end
+            elseif name == "br" then
+                out[#out + 1] = "\n"
+            elseif name == "hr" then
+                out[#out + 1] = "\n\n---\n\n"
+            elseif name == "blockquote" then
+                out[#out + 1] = "\n\n> "
+            elseif BLOCKS[name] then
+                if name == "ul" or name == "ol" then
+                    lists[#lists + 1] = { is_ordered = name == "ol", count = 0 }
+                end
+                if (name == "article" or name == "main") and closing then
+                    content_ends = math.max(content_ends, closing)
+                elseif name == "header" and closing then
+                    header_ends = closing
+                end
+                add_break(name == "p" and "\n\n" or "\n")
+            end
+            index = following
+        end
+        return table.concat(out)
+    end
 
     local lines = {}
-    local blank_run = 0
-    local in_code = false
-    for line in (text .. "\n"):gmatch("([^\r\n]*)\r?\n") do
-        if line:match("^```") then
-            in_code = not in_code
-            blank_run = 0
-            lines[#lines + 1] = line
-        elseif in_code then
-            lines[#lines + 1] = line
-        else
-            local normalized = trim((line:gsub("[ \t]+", " ")))
-            if normalized == "" then
-                blank_run = blank_run + 1
-                if blank_run <= 1 and #lines > 0 then
-                    lines[#lines + 1] = ""
-                end
-            else
-                blank_run = 0
-                lines[#lines + 1] = normalized
-            end
+    for line in (render(content_range(parts)) .. "\n"):gmatch("([^\n]*)\n") do
+        local normalized = collapse_ws(line)
+        if normalized ~= "" or (#lines > 0 and lines[#lines] ~= "") then
+            lines[#lines + 1] = normalized
         end
     end
-    while #lines > 0 and lines[#lines] == "" do
-        lines[#lines] = nil
-    end
-    return table.concat(lines, "\n")
+    local text = trim(table.concat(lines, "\n"))
+    return (text:gsub("\0(%d+)\0", function(number)
+        return code_blocks[tonumber(number)]
+    end))
 end
 
 local function resolve_max_bytes(requested)
@@ -312,11 +443,6 @@ register_tool(
             user_agent = "lh/0.7"
         end
 
-        local extract_md = get_config("extract_markdown")
-        if extract_md == nil then
-            extract_md = true
-        end
-
         local response = fetch(url, {
             method = "GET",
             headers = {
@@ -333,9 +459,11 @@ register_tool(
         local title = nil
         local text = raw_body
         if is_html then
-            title = extract_title(raw_body)
-            if extract_md then
-                text = html_to_markdown(raw_body)
+            local html = raw_body:gsub("%z", "")
+            local parts = read_parts(html)
+            title = extract_title(parts)
+            if tostring(get_config("extract_markdown")) ~= "false" then
+                text = html_to_markdown(html, parts)
             end
         end
 

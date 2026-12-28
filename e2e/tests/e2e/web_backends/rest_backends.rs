@@ -1,7 +1,7 @@
 use lh_e2e::fixtures::{MockWebBackendServer, TestFixture, WebReply, WebRequest};
 use serde_json::{Value, json};
 
-use super::backend_support::{call_tools, enable_backend, parse_output};
+use crate::extensions::backend_support::{call_tools, enable_backend, parse_output};
 
 const LONG_ARTICLE_CHARACTERS: usize = 45_000;
 const SEARCHARVESTER_PAGE_CHARACTERS: usize = 25_000;
