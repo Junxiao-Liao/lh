@@ -69,7 +69,6 @@ fn open_extension_rows(fixture: &TestFixture) -> Pty {
         "extensions body",
     );
     pty.write("\x1b[B").unwrap();
-    pty.write("\x1b[B").unwrap();
     pty
 }
 

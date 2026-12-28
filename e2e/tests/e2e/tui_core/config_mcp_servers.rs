@@ -45,7 +45,7 @@ fn open_mcp_settings_from_transcript(pty: &mut Pty) -> String {
     wait_for(pty, "› config");
     press(pty, "\t\t\t");
     wait_for(pty, "Add your own extension");
-    press(pty, END);
+    press(pty, "\x1b[H\x1b[B");
     wait_for_screen(
         pty,
         |s| line_containing(s, "▶ mcp").is_some(),

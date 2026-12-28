@@ -27,14 +27,7 @@ fn config_extensions_are_inline_and_diagnostics_only_show_orphans_when_present()
         pty.write("\x1b[B").unwrap();
     }
     let extensions = wait_for(&mut pty, "Add your own extension");
-    for needle in [
-        "openai",
-        "anthropic",
-        "openrouter",
-        "gemini",
-        "web_fetch",
-        "web_search",
-    ] {
+    for needle in ["web_fetch", "web_search"] {
         assert!(
             extensions.contains(needle),
             "missing {needle}: {extensions:?}"
@@ -46,9 +39,7 @@ fn config_extensions_are_inline_and_diagnostics_only_show_orphans_when_present()
         |s| focused_pane_column(s).is_some_and(|x| x > 20),
         "extensions body",
     );
-    for _ in 0..6 {
-        pty.write("\x1b[B").unwrap();
-    }
+    pty.write("\x1b[B").unwrap();
     pty.write("\r").unwrap();
     let drawer = wait_for(&mut pty, "User-Agent");
     assert!(drawer.contains("web_fetch"));
@@ -128,7 +119,7 @@ fn config_extensions_single_page_with_inline_keys_and_callout() {
     }
     let page = wait_for_screen(
         &mut pty,
-        |s| s.contains("Core & Providers") && s.contains("mockconf"),
+        |s| s.contains("Model providers") && s.contains("mockconf"),
         "extensions page",
     );
     assert!(page.contains("mockprov"));
@@ -138,7 +129,7 @@ fn config_extensions_single_page_with_inline_keys_and_callout() {
         |s| focused_pane_column(s).is_some_and(|x| x > 20),
         "extensions body",
     );
-    pty.write("\x1b[B").unwrap();
+    pty.write("\x1b[F").unwrap();
     assert!(
         wait_for_screen(
             &mut pty,
@@ -147,7 +138,7 @@ fn config_extensions_single_page_with_inline_keys_and_callout() {
         )
         .contains("mockprov")
     );
-    pty.write("\x1b[B\r").unwrap();
+    pty.write("\x1b[H\x1b[B\r").unwrap();
     let drawer = wait_for_screen(
         &mut pty,
         |s| s.contains("flag") && s.contains("endpoint"),
@@ -183,7 +174,7 @@ fn an_invalid_value_is_not_saved_and_leaves_the_extension_on() {
     wait_for(&mut pty, "› config");
     pty.write("\t\t\t").unwrap();
     wait_for(&mut pty, "Add your own extension");
-    pty.write("\x1b[F\r").unwrap();
+    pty.write("\x1b[H\x1b[B\r").unwrap();
     wait_for(&mut pty, "Max bytes");
 
     pty.write("\x1b[B\x1b[B\r").unwrap();
@@ -237,7 +228,7 @@ fn clicking_a_scope_decides_where_the_open_extension_settings_are_saved() {
     wait_for(&mut pty, "› config");
     pty.write("\t\t\t").unwrap();
     wait_for(&mut pty, "Add your own extension");
-    pty.write("\x1b[F\r").unwrap();
+    pty.write("\x1b[H\x1b[B\r").unwrap();
     let settings = wait_for(&mut pty, "Timeout (s)");
 
     let (x, y) = text_position(&settings, " global ").unwrap();
@@ -278,7 +269,7 @@ fn turning_on_a_config_key_adds_the_tool_that_depends_on_it() {
         pty.write("\t").unwrap();
     }
     wait_for(&mut pty, "switchable");
-    pty.write("\x1b[C\x1b[F").unwrap();
+    pty.write("\x1b[C\x1b[H\x1b[B").unwrap();
     let before = wait_for(&mut pty, "steady_tool");
     assert!(
         before.contains("tools: steady_tool") && !before.contains("extra_tool"),
@@ -290,7 +281,7 @@ fn turning_on_a_config_key_adds_the_tool_that_depends_on_it() {
     wait_for(&mut pty, "▶ extra");
     pty.write("\r\x1b").unwrap();
     wait_for(&mut pty, "applied switchable (project)");
-    pty.write("\x1b[F").unwrap();
+    pty.write("\x1b[H\x1b[B").unwrap();
     wait_for_screen(
         &mut pty,
         |screen| screen.contains("tools: steady_tool, extra_tool"),

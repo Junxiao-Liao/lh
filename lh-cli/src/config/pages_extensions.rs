@@ -13,32 +13,35 @@ use crate::ui::{tr, tr_replace};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ExtensionSection {
-    CoreProviders,
+    WebTools,
     Mcp,
     Search,
     FetchScrape,
     AllInOne,
     Custom,
+    ModelProviders,
 }
 
 impl ExtensionSection {
     const ALL: &'static [Self] = &[
-        Self::CoreProviders,
+        Self::WebTools,
         Self::Mcp,
         Self::Search,
         Self::FetchScrape,
         Self::AllInOne,
         Self::Custom,
+        Self::ModelProviders,
     ];
 
     fn title_key(self) -> &'static str {
         match self {
-            Self::CoreProviders => strings::SECTION_CORE_PROVIDERS,
+            Self::WebTools => strings::SECTION_WEB_TOOLS,
             Self::Mcp => strings::SECTION_MCP,
             Self::Search => strings::SECTION_SEARCH,
             Self::FetchScrape => strings::SECTION_FETCH_SCRAPE,
             Self::AllInOne => strings::SECTION_ALL_IN_ONE,
             Self::Custom => strings::SECTION_CUSTOM,
+            Self::ModelProviders => strings::SECTION_MODEL_PROVIDERS,
         }
     }
 }
@@ -47,10 +50,11 @@ fn classify_extension(ext: &ExtensionSummary) -> ExtensionSection {
     if ext.name == "mcp" {
         return ExtensionSection::Mcp;
     }
-    if ext.provider_id.is_some()
-        || (ext.is_official && matches!(ext.name.as_str(), "web_fetch" | "web_search"))
-    {
-        return ExtensionSection::CoreProviders;
+    if ext.provider_id.is_some() {
+        return ExtensionSection::ModelProviders;
+    }
+    if ext.is_official && matches!(ext.name.as_str(), "web_fetch" | "web_search") {
+        return ExtensionSection::WebTools;
     }
     if ext.is_official {
         if ext.name.starts_with("search_") {

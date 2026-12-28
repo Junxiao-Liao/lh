@@ -24,9 +24,9 @@ fn open_extensions_page(pty: &mut Pty) {
     wait_for(pty, "Add your own extension");
 }
 
-fn turn_off_last_extension(pty: &mut Pty) -> String {
+fn turn_off_the_first_extension(pty: &mut Pty) -> String {
     open_extensions_page(pty);
-    pty.write("\x1b[C\x1b[F ").unwrap();
+    pty.write("\x1b[C\x1b[H\x1b[B ").unwrap();
     wait_for_screen(
         pty,
         |s| {
@@ -70,7 +70,7 @@ fn switching_an_extension_off_during_a_turn_waits_for_the_turn_to_finish() {
     pty.write("FIRST_PROMPT\r").unwrap();
     wait_for(&mut pty, "FIRST_REPLY");
 
-    let page = turn_off_last_extension(&mut pty);
+    let page = turn_off_the_first_extension(&mut pty);
     close_config(&mut pty);
     wait_for_screen(
         &mut pty,
@@ -129,7 +129,7 @@ fn a_background_command_survives_extension_changes_and_reload() {
         "the command runs in the background",
     );
 
-    let page = turn_off_last_extension(&mut pty);
+    let page = turn_off_the_first_extension(&mut pty);
     close_config(&mut pty);
     wait_for(&mut pty, "COMMAND_STARTED");
     pty.write("/reload\r").unwrap();
@@ -213,7 +213,7 @@ fn an_extension_change_does_not_cancel_a_compaction() {
     pty.write("/compact keep the prompt\r").unwrap();
     server.wait_for_requests(2, Duration::from_secs(5));
 
-    let page = turn_off_last_extension(&mut pty);
+    let page = turn_off_the_first_extension(&mut pty);
     assert!(page.contains(WAITS_FOR_WORK), "{page}");
     close_config(&mut pty);
     let compacted = wait_for(&mut pty, "compacted");
