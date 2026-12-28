@@ -122,7 +122,10 @@ pub(crate) fn assert_no_live_line(screen: &str) {
 pub(crate) fn current_asset_name() -> String {
     let variant = lh_e2e::current_variant();
     if cfg!(target_os = "linux") {
-        format!("lh-{variant}-x86_64-unknown-linux-gnu.tar.gz")
+        format!(
+            "lh-{variant}-{}-unknown-linux-gnu.tar.gz",
+            std::env::consts::ARCH
+        )
     } else if cfg!(target_os = "macos") {
         format!("lh-{variant}-aarch64-apple-darwin.tar.gz")
     } else if cfg!(target_os = "windows") {

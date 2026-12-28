@@ -51,6 +51,7 @@ fn answer_release_request(mut stream: TcpStream) {
             .flat_map(|name| {
                 [
                     "x86_64-unknown-linux-gnu.tar.gz",
+                    "aarch64-unknown-linux-gnu.tar.gz",
                     "aarch64-apple-darwin.tar.gz",
                     "x86_64-pc-windows-msvc.zip",
                 ]

@@ -23,7 +23,7 @@ Usage:
 
 Options:
   --variant <bundled|slim>  bundled runs commands in a Linux microVM, slim directly on
-                            this computer (macOS: slim only)
+                            this computer (macOS and ARM: slim only)
   --version <tag>           Release to install, for example 0.0.1-rc1 [default: latest]
   --dir <path>              Where to put lh [default: ~/.local/bin]
   --modify-path             Add that directory to PATH in your shell profile
@@ -307,12 +307,16 @@ detect_platform() {
       PLATFORM_OS="linux"
       TARGET="x86_64-unknown-linux-gnu"
       ;;
+    Linux:aarch64|Linux:arm64)
+      PLATFORM_OS="linux"
+      TARGET="aarch64-unknown-linux-gnu"
+      ;;
     Darwin:arm64|Darwin:aarch64)
       PLATFORM_OS="macos"
       TARGET="aarch64-apple-darwin"
       ;;
     *)
-      fail "unsupported platform $os/$arch (supported: Linux x86_64, macOS arm64)"
+      fail "unsupported platform $os/$arch (supported: Linux x86_64 and arm64, macOS arm64)"
       ;;
   esac
 }
@@ -340,9 +344,9 @@ sanitize_tty_input() {
 }
 
 choose_variant() {
-  if [ "$PLATFORM_OS" = "macos" ]; then
+  if [ "$TARGET" != "x86_64-unknown-linux-gnu" ]; then
     if [ -n "$VARIANT" ] && [ "$VARIANT" != "slim" ]; then
-      fail "macOS supports only the slim variant (got $VARIANT)"
+      fail "$os/$arch supports only the slim variant (got $VARIANT)"
     fi
     VARIANT="slim"
     return

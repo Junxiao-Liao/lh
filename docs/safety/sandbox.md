@@ -1,6 +1,6 @@
 # Sandbox
 
-The sandbox runs shell commands in a small virtual machine instead of on your computer. It is part of the `bundled` variant for Linux and needs KVM. It uses [microsandbox](https://github.com/microsandbox/microsandbox).
+The sandbox runs shell commands in a small virtual machine instead of on your computer. It is part of the `bundled` variant for Linux on x64 and needs KVM. It uses [microsandbox](https://github.com/microsandbox/microsandbox).
 
 ## What a command sees
 

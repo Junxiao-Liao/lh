@@ -88,6 +88,11 @@ pub(super) fn platform_target(os: &str, arch: &str) -> Result<PlatformTarget, Up
             format: ArchiveFormat::TarGz,
             binary_name: "lh",
         }),
+        ("linux", "aarch64") => Ok(PlatformTarget {
+            triple: "aarch64-unknown-linux-gnu",
+            format: ArchiveFormat::TarGz,
+            binary_name: "lh",
+        }),
         ("macos", "aarch64") => Ok(PlatformTarget {
             triple: "aarch64-apple-darwin",
             format: ArchiveFormat::TarGz,

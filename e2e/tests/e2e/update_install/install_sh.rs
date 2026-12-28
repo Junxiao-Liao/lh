@@ -179,11 +179,12 @@ fn verify_installer_path_modifications(
 fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
     let fixture = UpdateFixture::new("install-sh");
     let state_files = fixture.seed_user_state();
-    let asset = if cfg!(target_os = "linux") {
-        "lh-slim-x86_64-unknown-linux-gnu.tar.gz"
+    let system = if cfg!(target_os = "linux") {
+        "unknown-linux-gnu"
     } else {
-        "lh-slim-aarch64-apple-darwin.tar.gz"
+        "apple-darwin"
     };
+    let asset = &format!("lh-slim-{}-{system}.tar.gz", std::env::consts::ARCH);
     let v1_payload = b"#!/bin/sh\necho lh-v1\n";
     let v2_payload = b"#!/bin/sh\necho lh-v2\n";
     let routes = build_installer_routes(&fixture.base, asset, v1_payload, v2_payload);
@@ -272,6 +273,12 @@ fn shell_installer_names_the_state_directory_of_the_platform_it_runs_on() {
             ".local/share/lh",
         ),
         (
+            "Linux",
+            "aarch64",
+            "lh-slim-aarch64-unknown-linux-gnu.tar.gz",
+            ".local/share/lh",
+        ),
+        (
             "Darwin",
             "arm64",
             "lh-slim-aarch64-apple-darwin.tar.gz",
@@ -316,4 +323,37 @@ fn shell_installer_names_the_state_directory_of_the_platform_it_runs_on() {
             "expected {expected:?} on {system}: {stdout}"
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn shell_installer_takes_slim_by_itself_and_refuses_bundled_on_arm() {
+    let fixture = UpdateFixture::new("install-arm");
+    let payload = b"#!/bin/sh\necho lh\n";
+    let server = lh_e2e::mock_llm::StaticReleaseServer::start(build_installer_routes(
+        &fixture.base,
+        "lh-slim-aarch64-unknown-linux-gnu.tar.gz",
+        payload,
+        payload,
+    ));
+    let mut runner = InstallerRunner::new(&server);
+    runner.search_path = pretend_platform(&fixture.base.join("platform"), "Linux", "aarch64");
+    let directory = fixture.bin_dir.to_str().unwrap();
+    let choices = ["--version", "0.0.1-rc1", "--dir", directory, "--yes"];
+
+    let refused = runner.run(
+        &fixture.home,
+        &[&choices[..], &["--variant", "bundled"]].concat(),
+        None,
+    );
+    let reason = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(
+        reason.contains("supports only the slim variant"),
+        "{reason}"
+    );
+
+    let installed = runner.run(&fixture.home, &choices, None);
+    assert!(installed.status.success(), "{installed:?}");
+    assert_eq!(fs::read(fixture.bin_dir.join("lh")).unwrap(), payload);
 }

@@ -20,7 +20,7 @@ irm https://github.com/Junxiao-Liao/lh/releases/latest/download/install.ps1 | ie
 
 | Variant | Systems | Commands run |
 |---|---|---|
-| `slim` | Linux (x64), macOS (Apple silicon), Windows (x64) | On your computer |
+| `slim` | Linux (x64 and ARM), macOS (Apple silicon), Windows (x64) | On your computer |
 | `bundled` | Linux (x64) | In a [sandbox](../safety/sandbox.md) |
 
 `lh --version` shows which one you have.

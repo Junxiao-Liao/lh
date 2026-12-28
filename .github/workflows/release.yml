@@ -111,6 +111,11 @@ jobs:
             target: x86_64-unknown-linux-gnu
             variant: bundled
             archive: tar.gz
+          - name: Build (Linux ARM slim)
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            variant: slim
+            archive: tar.gz
           - name: Build (macOS slim)
             runner: macos-latest
             target: aarch64-apple-darwin
@@ -163,6 +168,13 @@ jobs:
           echo "LH_RELEASE_VERSION=$tag" >> "$GITHUB_ENV"
       - name: Build release binary
         run: cargo build --locked --release -p lh-cli --no-default-features --features ${{ matrix.variant }}
+      - name: Check the built version
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$(target/release/lh --version)"
+          echo "$output"
+          [ "$output" = "lh $LH_RELEASE_VERSION (${{ matrix.variant }})" ]
       - name: Package tar.gz
         if: matrix.archive == 'tar.gz'
         shell: bash
