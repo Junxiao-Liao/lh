@@ -17,7 +17,7 @@ pub(crate) struct Responses;
 
 impl WireFormat for Responses {
     fn name(&self) -> &'static str {
-        "responses"
+        super::RESPONSES
     }
 
     fn endpoint(&self, base_url: &str) -> String {
@@ -146,7 +146,7 @@ fn item_json(message: &ModelMessage, capabilities: &ModelCapabilities) -> Vec<Va
         }
         ModelMessage::AssistantReasoning { blocks } => blocks
             .iter()
-            .filter(|block| block.format == "responses")
+            .filter(|block| block.format == super::RESPONSES)
             .filter_map(replay_reasoning_item)
             .collect(),
         ModelMessage::AssistantToolCall { call } => vec![json!({

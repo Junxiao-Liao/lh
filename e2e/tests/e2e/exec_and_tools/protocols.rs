@@ -1,7 +1,7 @@
 use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[test]
 fn exec_per_model_format_override_dispatches_to_responses_endpoint() {
@@ -137,4 +137,58 @@ fn exec_persisted_wire_protocol_config_and_per_model_override_dispatch() {
     assert!(paths[0].ends_with("/responses"));
     assert!(paths[1].ends_with("/chat/completions"));
     assert!(paths[2].ends_with("/responses"));
+}
+
+fn refusal(status: u16, message: &str) -> MockTurnReply {
+    MockTurnReply::Status {
+        status,
+        content_type: "application/json",
+        body: json!({ "error": { "message": message } }).to_string(),
+    }
+}
+
+fn paths_and_answer(name: &str, replies: Vec<MockTurnReply>) -> (Vec<String>, Value) {
+    let fixture = TestFixture::new(name);
+    fixture.suppress_official_extensions();
+    let server = MockLlmServer::start(replies, "allow");
+    fixture.install_provider(
+        "mockdefault",
+        "mock",
+        &server.base_url(),
+        "[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\n[[provider.format_rules]]\npattern = \"*\"\nformat = \"responses\"\n",
+        None,
+    );
+    fixture.configure_model_blocking("mock/m1");
+    let output = fixture.run_lh(&["exec", "--json", "Look around"]);
+    let answer = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    let paths = server.captured_paths();
+    let format_of = |path: &String| path.rsplit('/').next().unwrap_or_default().to_owned();
+    (paths.iter().map(format_of).collect(), answer)
+}
+
+#[test]
+fn a_model_without_responses_goes_on_with_chat_completions() {
+    for (name, refused) in [
+        ("no-responses-endpoint", refusal(404, "page not found")),
+        ("no-responses-model", refusal(400, "use chat completions")),
+    ] {
+        let look = MockTurnReply::ToolCall {
+            call_id: "look".to_owned(),
+            name: "find".to_owned(),
+            args: json!({ "pattern": "*" }),
+        };
+        let done = MockTurnReply::Text {
+            text: "looked around".to_owned(),
+            delay_ms: 0,
+        };
+        let (paths, answer) = paths_and_answer(name, vec![refused, look, done]);
+        assert_eq!(paths, ["responses", "completions", "completions"]);
+        assert_eq!(answer["final_text"], "looked around");
+    }
+}
+
+#[test]
+fn a_refused_key_is_not_tried_with_another_format() {
+    let (paths, _) = paths_and_answer("refused-key", vec![refusal(401, "wrong key")]);
+    assert_eq!(paths, ["responses"]);
 }

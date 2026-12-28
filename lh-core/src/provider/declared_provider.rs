@@ -1,9 +1,5 @@
 use rust_i18n::t;
-use std::{
-    borrow::Borrow,
-    collections::HashMap,
-    sync::{Arc, Mutex, PoisonError},
-};
+use std::{borrow::Borrow, sync::Arc};
 
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc::UnboundedSender;
@@ -20,6 +16,7 @@ use crate::{
         credentials::{Credential, CredentialStore, LoginTokens, resolve_credential},
         formats::{self, WireFormat, lower_output_limit},
         http::{self, HttpClient},
+        learned_models::LearnedModels,
         login::{LoginFlow, LoginRegistry},
         resilience::Retries,
         resolve_effective_format_name,
@@ -48,7 +45,7 @@ pub struct DeclaredProvider {
     login_flow: Option<Arc<dyn LoginFlow>>,
     configuration: Option<SharedConfiguration>,
     protocols: Option<ModelProtocolStore>,
-    output_limits: Mutex<HashMap<String, u64>>,
+    learned: LearnedModels,
 }
 
 impl DeclaredProvider {
@@ -93,7 +90,7 @@ impl DeclaredProvider {
             login_flow,
             configuration: None,
             protocols: None,
-            output_limits: Mutex::default(),
+            learned: LearnedModels::default(),
         })
     }
 
@@ -265,7 +262,7 @@ impl DeclaredProvider {
         let (wire_model, mut capabilities, format_override) = self
             .resolve_wire_model_and_capabilities(&request.model, catalog_headers, now, control)
             .await?;
-        if let Some(limit) = self.accepted_output_limit(&wire_model) {
+        if let Some(limit) = self.learned.output_limit(&wire_model) {
             capabilities.output_limit = Some(limit);
         }
         let (model_protocol, global_protocol) = self
@@ -278,13 +275,59 @@ impl DeclaredProvider {
             model_protocol,
             global_protocol,
         );
+        let is_chosen_by_user = [model_protocol, Some(global_protocol)]
+            .into_iter()
+            .flatten()
+            .any(|protocol| protocol.explicit_format_name().is_some());
+        let mut wire_request = request.clone();
+        wire_request.model = wire_model;
+        let attempt = |format_name| {
+            self.run_with_format(
+                format_name,
+                &wire_request,
+                &capabilities,
+                credential,
+                control,
+            )
+        };
+        if is_chosen_by_user || format_name != formats::RESPONSES {
+            return attempt(format_name).await;
+        }
+        let model = &wire_request.model;
+        if let Some(known) = self.learned.format(model) {
+            return attempt(known).await;
+        }
+        let first = attempt(formats::RESPONSES).await;
+        let (used, result) = match first {
+            Err(error) if error.may_be_unsupported_format() => (
+                formats::CHAT_COMPLETIONS,
+                attempt(formats::CHAT_COMPLETIONS).await,
+            ),
+            other => (formats::RESPONSES, other),
+        };
+        if result.is_ok() {
+            self.learned.remember_format(model, used);
+        }
+        result
+    }
+
+    async fn run_with_format(
+        &self,
+        format_name: &str,
+        request: &ModelRequest,
+        capabilities: &ModelCapabilities,
+        credential: &Credential,
+        control: &RequestControl<'_>,
+    ) -> Result<ModelResponse, ProviderError> {
         let format = self.resolve_format(format_name)?;
         let endpoint = self.declaration.base_url.trim_end_matches('/');
         let endpoint_hash = Sha256::digest(endpoint.as_bytes());
-        let source_model = format!("{endpoint_hash:x}:{}/{}", self.declaration.id, wire_model);
+        let source_model = format!(
+            "{endpoint_hash:x}:{}/{}",
+            self.declaration.id, request.model
+        );
         let mut wire_request = request.clone();
-        wire_request.model = wire_model;
-        let thinking_level = formats::selected_level(format_name, &wire_request, &capabilities)
+        let thinking_level = formats::selected_level(format_name, &wire_request, capabilities)
             .ok()
             .flatten();
         filter_reasoning_messages(&mut wire_request, format.name(), &source_model);
@@ -294,7 +337,7 @@ impl DeclaredProvider {
             headers: &auth_headers_for_format(&self.declaration, credential, format_name),
         };
         let mut response = self
-            .send_within_output_limit(&call, capabilities, control)
+            .send_within_output_limit(&call, capabilities.clone(), control)
             .await
             .map_err(|error| error.with_request_metadata(format_name, thinking_level.clone()))?;
         for block in &mut response.reasoning {
@@ -324,21 +367,11 @@ impl DeclaredProvider {
                 return Err(error);
             };
             if error.kind == ProviderErrorKind::InvalidRequest {
-                self.output_limits
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .insert(call.request.model.clone(), limit);
+                self.learned
+                    .remember_output_limit(&call.request.model, limit);
             }
             capabilities.output_limit = Some(limit);
         }
-    }
-
-    fn accepted_output_limit(&self, wire_model: &str) -> Option<u64> {
-        self.output_limits
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(wire_model)
-            .copied()
     }
 
     async fn send(

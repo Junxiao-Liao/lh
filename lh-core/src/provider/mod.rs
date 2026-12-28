@@ -13,6 +13,7 @@ mod format_resolution;
 pub(crate) mod formats;
 pub(crate) mod http;
 pub(crate) mod keys;
+mod learned_models;
 pub(crate) mod login;
 pub(crate) mod protocol;
 mod resilience;

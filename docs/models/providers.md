@@ -55,10 +55,12 @@ Any service with a compatible API works, also a local one. In `/login`, choose `
 | Field | Example |
 |---|---|
 | Provider ID | `ollama` |
-| API format | Chat Completions, Responses, Messages or Gemini |
+| API format | Responses, Chat Completions, Messages or Gemini |
 | Base URL | `http://127.0.0.1:11434/v1` |
 | Authentication | API key or none |
 | Models | Model IDs separated by commas; empty for all the service lists |
+
+Providers in the style of OpenAI are asked through the Responses API. If a model does not support it, `lh` sends the request again as Chat Completions and stays with that for the model. An API format that you set for a model in `/config` is always kept.
 
 ## Disconnect
 

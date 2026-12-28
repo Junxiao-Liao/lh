@@ -149,6 +149,15 @@ impl ProviderError {
         self.retry_after.as_deref().copied()
     }
 
+    pub(super) fn may_be_unsupported_format(&self) -> bool {
+        matches!(
+            self.kind,
+            ProviderErrorKind::Unsupported
+                | ProviderErrorKind::ModelNotFound
+                | ProviderErrorKind::InvalidRequest
+        )
+    }
+
     pub fn is_retryable(&self) -> bool {
         match self.kind {
             ProviderErrorKind::RateLimited
