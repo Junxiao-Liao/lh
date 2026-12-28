@@ -44,6 +44,7 @@ jobs:
           - { name: Lint (macOS), task: lint, runner: macos-latest, variant: slim }
           - { name: Lint (Windows), task: lint, runner: windows-latest, variant: slim }
           - { name: Test (Linux), task: test, runner: ubuntu-latest, variant: slim, part: 1/1 }
+          - { name: Test (Linux ARM), task: test, runner: ubuntu-24.04-arm, variant: slim, part: 1/1 }
           - { name: Test (macOS 1/2), task: test, runner: macos-latest, variant: slim, part: 1/2 }
           - { name: Test (macOS 2/2), task: test, runner: macos-latest, variant: slim, part: 2/2 }
           - { name: Test (Windows 1/3), task: test, runner: windows-latest, variant: slim, part: 1/3 }
