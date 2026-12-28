@@ -1,3 +1,4 @@
+mod announced_providers;
 mod capabilities;
 mod commands;
 mod config_options;

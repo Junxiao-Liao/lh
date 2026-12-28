@@ -2,6 +2,7 @@ use agent_client_protocol::{v1, v2};
 
 use lh_core::api::session::NativeDelegation;
 
+use super::announced_providers::{PROVIDERS_META, announced_providers};
 use super::commands::available_commands;
 use super::runtime::NATIVE_DELEGATION_META;
 
@@ -21,6 +22,7 @@ fn supported_extensions() -> serde_json::Map<String, serde_json::Value> {
     ["acpc/midTurnInput", NATIVE_DELEGATION_META]
         .into_iter()
         .map(|name| (name.to_owned(), serde_json::Value::Bool(true)))
+        .chain([(PROVIDERS_META.to_owned(), announced_providers())])
         .collect()
 }
 

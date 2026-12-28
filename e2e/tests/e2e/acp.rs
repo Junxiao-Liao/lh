@@ -1,3 +1,4 @@
+mod built_in_providers;
 mod claude_messages;
 #[cfg(unix)]
 mod close_and_resume;
