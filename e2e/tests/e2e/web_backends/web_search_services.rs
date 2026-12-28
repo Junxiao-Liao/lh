@@ -414,6 +414,10 @@ fn a_private_address_is_never_sent_to_a_free_service() {
         "http://127.0.0.1:1/page".to_owned(),
         "http://wiki.internal:1/page".to_owned(),
         "http://name:word@example.invalid/page".to_owned(),
+        "http://0177.0.0.1:1/page".to_owned(),
+        "http://0x7f.0x0.0x0.0x1:1/page".to_owned(),
+        "https://example.invalid/page?access_token=abc".to_owned(),
+        "https://example.invalid/page?X-Amz-Signature=abc".to_owned(),
     ];
     let calls: Vec<_> = addresses
         .iter()

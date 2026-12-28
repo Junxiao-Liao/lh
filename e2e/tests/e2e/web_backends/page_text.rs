@@ -31,14 +31,17 @@ fn an_article_keeps_its_title_and_date_but_not_the_frame_of_the_site() {
         r#"<html><head><!-- <title>Comment</title> --><title>Page &amp; title</title>
         <script type="application/ld+json">{{"text": "<article>{filler}</article>"}}</script></head>
         <body><header>Site name</header><nav><nav>Inner menu</nav>Outer menu</nav>
-        <svg/><article><header><h1>Head<span>line</span></h1><time>1 May</time><ul><li>Other menu</li></ul></header>
+        <svg/><article><header><h1>Head<span>line</span></h1><time>1 May</time><ul><li><a href="/x">Other menu</a></li></ul><ul><li>In short</li></ul></header>
         <svg><title>Icon</title><svg></svg>drawing</svg><p>{filler}</p></article>
         <footer>Imprint</footer></body></html>"#
     );
     let page = read_page(&html, &[]);
     assert_eq!(page["title"], "Page & title", "{page}");
     let text = page["text"].as_str().unwrap();
-    assert!(text.starts_with("# Headline\n\n1 May"), "{text}");
+    assert!(
+        text.starts_with("# Headline\n\n1 May\n\n- In short"),
+        "{text}"
+    );
     assert!(text.ends_with(FILLER.trim()), "{text}");
     for hidden in ["Site name", "menu", "Imprint", "Icon", "drawing", "ld+json"] {
         assert!(!text.contains(hidden), "{hidden}: {text}");
@@ -63,11 +66,11 @@ fn tags_are_told_apart_and_words_stay_whole() {
         r#"<link itemprop="url" href="https://example.invalid/hidden"><abbr data-href="https://example.invalid/no">HTML</abbr>
         <p><b>Go</b>lang and <code>fmt</code>.<code>Println</code>, 5 &lt; 6 &amp;lt; &euro;7 &#8364;8 &unknown;
         <a title="a > b" data-href="x" href='https://example.invalid/a?b=1&amp;c=2'>the <i>link</i></a></p>
-        <ul><li><p>one</p></li><li>two</ul><ol><li>first<li>second</ol>"#,
+        <ul><li><p>one</p></li><li>two</ul><ol><li> <p>first</p><li>second</ol>"#,
     );
     assert_eq!(
         text,
-        "HTML\n\n**Go**lang and `fmt`.`Println`, 5 < 6 &lt; €7 €8 &unknown; [the *link*](https://example.invalid/a?b=1&c=2)\n\n- one\n\n- two\n\n1. first\n2. second"
+        "HTML\n\n**Go**lang and `fmt`.`Println`, 5 < 6 &lt; €7 €8 &unknown; [the *link*](https://example.invalid/a?b=1&c=2)\n\n- one\n\n- two\n\n1. first\n\n2. second"
     );
 }
 
@@ -81,6 +84,17 @@ fn code_and_tables_keep_their_shape() {
     assert_eq!(
         text,
         "````\nif x:\n\tgo()\n    end\n\n\n```\nfence\n```\n````\n\na b\n\n| Name | Page |\n| --- | --- |\n| x\\|y | [p](https://example.invalid/p) |\n\nafter\n\nframe\n\n| 1 | 2 |\n| --- | --- |"
+    );
+}
+
+#[test]
+fn quotes_keep_their_mark_on_every_line() {
+    let text = text_of(
+        "<blockquote><p>one</p><p>two</p><pre>a\n  b</pre><blockquote>inner</blockquote></blockquote><p><code>a `` b</code></p>",
+    );
+    assert_eq!(
+        text,
+        "> one\n>\n> two\n>\n> ```\n> a\n>   b\n> ```\n>\n> > inner\n\n``` a `` b ```"
     );
 }
 

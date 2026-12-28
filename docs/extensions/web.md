@@ -11,7 +11,7 @@ Connections follow the [approval mode](../safety/approval-modes.md).
 
 The model sees every tool that is switched on, and can use several searches and readers for one question, also in deep research.
 
-Parallel, Exa and Jina are free up to a limit. They see what is searched for and the addresses of the pages they read. Addresses such as `localhost`, `192.168.1.5` or `wiki.internal` are never sent to them.
+Parallel, Exa and Jina are free up to a limit. They see what is searched for and the addresses of the pages they read. Addresses such as `localhost`, `192.168.1.5` or `wiki.internal`, and those with a token or key in them, are never sent to them.
 
 ## With your own key
 

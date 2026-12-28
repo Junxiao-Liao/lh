@@ -31,7 +31,7 @@ agrave=à aacute=á acirc=â atilde=ã auml=ä aring=å aelig=æ ccedil=ç egrav
 igrave=ì iacute=í icirc=î iuml=ï ntilde=ñ ograve=ò oacute=ó ocirc=ô otilde=õ ouml=ö oslash=ø oelig=œ
 ugrave=ù uacute=ú ucirc=û uuml=ü yacute=ý szlig=ß
 Agrave=À Aacute=Á Acirc=Â Atilde=Ã Auml=Ä Aring=Å AElig=Æ Ccedil=Ç Egrave=È Eacute=É Ecirc=Ê Euml=Ë
-Iacute=Í Icirc=Î Ntilde=Ñ Oacute=Ó Ocirc=Ô Otilde=Õ Ouml=Ö Oslash=Ø OElig=Œ Uacute=Ú Ucirc=Û Uuml=Ü
+Igrave=Ì Iacute=Í Icirc=Î Iuml=Ï Ntilde=Ñ Ograve=Ò Oacute=Ó Ocirc=Ô Otilde=Õ Ouml=Ö Oslash=Ø OElig=Œ Ugrave=Ù Uacute=Ú Ucirc=Û Uuml=Ü
 ]]
 for name, character in OTHER_NAMED_CHARACTERS:gmatch("(%w+)=(%S+)") do
     NAMED_CHARACTERS[name] = character
@@ -62,7 +62,8 @@ local function decode_entities(text)
         local code = digits and tonumber(digits, 16) or tonumber(name:match("^#(%d+)$") or "", 10)
         if code then
             local is_text = code >= 32 or code == 9 or code == 10 or code == 13
-            return is_text and code <= 0x10FFFF and utf8.char(code) or " "
+            local is_character = code <= 0x10FFFF and (code < 0xD800 or code > 0xDFFF)
+            return is_text and is_character and utf8.char(code) or " "
         end
         return NAMED_CHARACTERS[name] or NAMED_CHARACTERS[name:lower()]
     end))
@@ -143,7 +144,7 @@ local function read_parts(html)
             if name then
                 add_tag(name, slash == "/", start, last)
                 if slash == "" and TEXT_ONLY[name] then
-                    local closing = lower:find("</" .. name, position, true)
+                    local closing = lower:find("</" .. name .. "%f[%s/>]", position)
                     if closing then
                         add_text(position, closing - 1)
                         position = closing
@@ -175,7 +176,7 @@ local function extract_title(parts)
             local title = collapse_ws(text_between(parts, index, part.closing))
             return title ~= "" and title or nil
         end
-        index = (part.name == "svg" and part.closing or index) + 1
+        index = (SKIPPED[part.name] and part.name ~= "head" and part.closing or index) + 1
     end
     return nil
 end
@@ -198,8 +199,8 @@ local function content_range(parts)
     return range[1], range[2]
 end
 
-local function fence_for(code)
-    local longest = 2
+local function fence_for(code, shortest)
+    local longest = shortest - 1
     for run in code:gmatch("`+") do
         longest = math.max(longest, #run)
     end
@@ -212,7 +213,8 @@ local function inline_code(text)
         return ""
     end
     if code:find("`", 1, true) then
-        return "`` " .. code .. " ``"
+        local fence = fence_for(code, 2)
+        return fence .. " " .. code .. " " .. fence
     end
     return "`" .. code .. "`"
 end
@@ -229,6 +231,29 @@ local function link(html, part, label)
     return href:match("^https?://") and "[" .. label .. "](" .. href .. ")" or label
 end
 
+local function tidy_lines(text)
+    local lines = {}
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+        local normalized = collapse_ws(line)
+        if normalized ~= "" or (#lines > 0 and lines[#lines] ~= "") then
+            lines[#lines + 1] = normalized
+        end
+    end
+    return trim(table.concat(lines, "\n"))
+end
+
+local function is_menu(parts, first, last)
+    local index = first
+    while index <= last do
+        local part = parts[index]
+        if part.text and part.text:match("%S") then
+            return false
+        end
+        index = (part.name == "a" and part.closing or index) + 1
+    end
+    return true
+end
+
 local function html_to_markdown(html, parts)
     local code_blocks = {}
     local render
@@ -239,7 +264,7 @@ local function html_to_markdown(html, parts)
 
     local function code_block(first, last)
         local code = text_between(parts, first, last):gsub("^[ \t]*\r?\n", ""):gsub("%s+$", "")
-        local fence = fence_for(code)
+        local fence = fence_for(code, 3)
         code_blocks[#code_blocks + 1] = fence .. "\n" .. code .. "\n" .. fence
         return "\n\n\0" .. #code_blocks .. "\0\n\n"
     end
@@ -301,8 +326,13 @@ local function html_to_markdown(html, parts)
         local header_ends = first
         local index = first
 
+        local function is_after_list_mark()
+            local before = out[#out] or ""
+            return before == "- " or before:match("^%d+%. $") ~= nil
+        end
+
         local function add_break(text)
-            if out[#out] ~= "- " and not (out[#out] or ""):match("^%d+%. $") then
+            if not is_after_list_mark() then
                 out[#out + 1] = text
             end
         end
@@ -317,7 +347,7 @@ local function html_to_markdown(html, parts)
             local following = index + 1
             if part.text then
                 local text = decode_entities(part.text)
-                if text:match("%S") or (out[#out] ~= "- " and text ~= "") then
+                if text:match("%S") or (text ~= "" and not is_after_list_mark()) then
                     out[#out + 1] = (text:gsub("%s+", " "))
                 end
             elseif part.is_closing then
@@ -331,7 +361,7 @@ local function html_to_markdown(html, parts)
                 following = closing + 1
             elseif closing and SKIPPED_OUTSIDE_THE_CONTENT[name] and index > content_ends then
                 following = closing + 1
-            elseif closing and name == "ul" and index < header_ends then
+            elseif closing and name == "ul" and index < header_ends and is_menu(parts, index + 1, closing - 1) then
                 following = closing + 1
             elseif closing and name:match("^h[1-6]$") then
                 local heading = inline(index + 1, closing - 1)
@@ -373,8 +403,12 @@ local function html_to_markdown(html, parts)
                 out[#out + 1] = "\n"
             elseif name == "hr" then
                 out[#out + 1] = "\n\n---\n\n"
-            elseif name == "blockquote" then
-                out[#out + 1] = "\n\n> "
+            elseif closing and name == "blockquote" and not is_inline then
+                local quote = tidy_lines(render(index + 1, closing - 1))
+                if quote ~= "" then
+                    out[#out + 1] = "\n\n> " .. quote:gsub("\n", "\n> ") .. "\n\n"
+                end
+                following = closing + 1
             elseif BLOCKS[name] then
                 if name == "ul" or name == "ol" then
                     lists[#lists + 1] = { is_ordered = name == "ol", count = 0 }
@@ -382,7 +416,7 @@ local function html_to_markdown(html, parts)
                 if (name == "article" or name == "main") and closing then
                     content_ends = math.max(content_ends, closing)
                 elseif name == "header" and closing then
-                    header_ends = closing
+                    header_ends = math.max(header_ends, closing)
                 end
                 add_break(name == "p" and "\n\n" or "\n")
             end
@@ -391,16 +425,9 @@ local function html_to_markdown(html, parts)
         return table.concat(out)
     end
 
-    local lines = {}
-    for line in (render(content_range(parts)) .. "\n"):gmatch("([^\n]*)\n") do
-        local normalized = collapse_ws(line)
-        if normalized ~= "" or (#lines > 0 and lines[#lines] ~= "") then
-            lines[#lines + 1] = normalized
-        end
-    end
-    local text = trim(table.concat(lines, "\n"))
-    return (text:gsub("\0(%d+)\0", function(number)
-        return code_blocks[tonumber(number)]
+    local text = tidy_lines(render(content_range(parts)))
+    return (text:gsub("([> ]*)\0(%d+)\0", function(quotes, number)
+        return quotes .. code_blocks[tonumber(number)]:gsub("\n", "\n" .. quotes)
     end))
 end
 
@@ -426,13 +453,17 @@ local function page_from_parallel(url)
     }))
     local page = type(answer.results) == "table" and answer.results[1] or {}
     local excerpts = type(page.excerpts) == "table" and table.concat(page.excerpts, "\n") or nil
-    return page_of(page.title, type(page.full_content) == "string" and page.full_content or excerpts)
+    local whole = type(page.full_content) == "string" and page.full_content:match("%S") and page.full_content
+    return page_of(page.title, whole or excerpts)
 end
 
 local function page_from_exa(url)
     local text = call(get_config("exa_url"), "web_fetch_exa", { urls = { url }, maxCharacters = 40000 })
     local title, content = text:match("^# ([^\n]*)\nURL: [^\n]*\n(.*)$")
-    return page_of(title, content)
+    if not content and text:match("^%s*Error") then
+        error(text:sub(1, 300))
+    end
+    return page_of(title, content or text)
 end
 
 local function page_from_jina(url)
@@ -453,16 +484,30 @@ end
 local CONNECTION_FAILURES = { "fetch transport error", "fetch read error", "nothing arrived for" }
 local REFUSED_TO_PROGRAMS = { [403] = true, [405] = true, [406] = true, [429] = true }
 local PRIVATE_NAMES = names("local localhost internal intranet lan home corp test arpa")
+local SECRETS_IN_ADDRESSES = { "token", "key", "secret", "signature", "sig", "password", "passwd", "auth", "session", "code" }
 local SHORTEST_PAGE = 200
+
+local function carries_a_secret(url)
+    for name in (url:match("[?#](.*)") or ""):lower():gmatch("([^&;=?#]+)=") do
+        for word in name:gmatch("%a+") do
+            for _, secret in ipairs(SECRETS_IN_ADDRESSES) do
+                if word == secret or (#secret > 4 and word:find(secret, 1, true)) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
 
 local function is_public(url)
     local host = url:lower():match("^https?://([^/?#]*)")
-    if not host or host:find("[@%[]") then
+    if not host or host:find("[@%[%%]") or carries_a_secret(url) then
         return false
     end
     host = host:gsub(":%d*$", ""):gsub("%.$", "")
     local first, second = host:match("^(%d+)%.(%d+)%.%d+%.%d+$")
-    if first then
+    if first and not ("." .. host):find("%.0%d") then
         first, second = tonumber(first), tonumber(second)
         return not (
             first == 0
@@ -476,7 +521,7 @@ local function is_public(url)
         )
     end
     local ending = host:match("%.([%w-]+)$")
-    return ending ~= nil and ending:find("%a") ~= nil and not PRIVATE_NAMES[ending]
+    return ending ~= nil and ending:find("^%a") ~= nil and not PRIVATE_NAMES[ending]
 end
 
 local function read_online(url, reason)
@@ -590,6 +635,7 @@ register_tool(
             error("web_fetch requires a non-empty url string")
         end
 
+        url = trim(url)
         local answered, page, html = pcall(read_page, url, args.max_bytes)
         if not answered then
             local failure = connection_failure(tostring(page))
@@ -601,7 +647,7 @@ register_tool(
         local reason = is_public(url) and reason_to_read_online(page, html)
         if reason then
             local is_read, online = pcall(read_online, url, reason)
-            if is_read then
+            if is_read and (page.status ~= 200 or not html or #online.text > #page.text) then
                 return online
             end
         end
