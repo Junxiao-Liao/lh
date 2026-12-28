@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownChild;
 use std::{
     collections::BTreeSet,
     fs,
@@ -91,7 +92,7 @@ async fn the_daily_cleanup_keeps_the_expired_session_that_exec_resumes() {
         !workspace_metadata(&fixture)["last_gc_ms"].is_null()
     });
     server.release_holds();
-    let output = resumed.wait_with_output().unwrap();
+    let output = resumed.shown_wait_with_output().unwrap();
 
     assert!(
         output.status.success(),

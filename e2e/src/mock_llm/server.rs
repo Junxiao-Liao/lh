@@ -16,6 +16,8 @@ use axum::{
 use serde_json::{Value, json};
 use tokio::sync::{oneshot, watch};
 
+use crate::failure_details::show;
+
 use super::responses::{
     chat_text_reply, gated_stream_reply, json_response, responses_text_reply, sse_chat_delta,
     sse_chat_finish, text_response, tool_reply,
@@ -252,6 +254,7 @@ async fn mock_llm_handler(
         .path_and_query()
         .map_or_else(|| uri.path().to_owned(), |value| value.as_str().to_owned());
     let body_text = String::from_utf8_lossy(&body).into_owned();
+    show(&format!("model asked {method} {target}"), &body_text);
     record_captured_request(&state, &method, &target, &body_text);
     if method == Method::GET
         && target.starts_with("/catalog")

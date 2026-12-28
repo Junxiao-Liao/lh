@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownCommand;
 use std::{fs, path::Path, process::Command};
 
 use lh_e2e::fixtures::{OFFICIAL_EXTENSION_NAMES, OPT_IN_OFFICIAL, TestFixture};
@@ -25,7 +26,7 @@ fn init_git_extension(dir: &Path, name: &str, version: &str) -> String {
         let out = Command::new("git")
             .current_dir(dir)
             .args(args)
-            .output()
+            .shown_output()
             .unwrap();
         assert!(
             out.status.success(),
@@ -267,7 +268,7 @@ fn git_install_copy_sync_diff_revert_and_fork_work_end_to_end() {
         let out = Command::new("git")
             .current_dir(&repo)
             .args(args)
-            .output()
+            .shown_output()
             .unwrap();
         assert!(out.status.success());
     }

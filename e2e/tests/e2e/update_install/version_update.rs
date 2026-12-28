@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownCommand;
 use std::{
     collections::HashMap,
     fs,
@@ -13,7 +14,7 @@ fn version_flag_reports_semver_and_variant() {
     for flag in ["--version", "-V"] {
         let out = std::process::Command::new(lh_e2e::lh_bin())
             .arg(flag)
-            .output()
+            .shown_output()
             .unwrap();
         assert!(out.status.success());
         let stdout = String::from_utf8_lossy(&out.stdout);
@@ -140,7 +141,7 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
             .env("LH_RELEASE_API_URL", &api_url)
             .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
             .env("LH_UPDATE_TARGET_BIN", &target_bin)
-            .output()
+            .shown_output()
             .unwrap()
     };
 
@@ -178,7 +179,7 @@ fn a_failed_check_names_the_address_once_and_the_reason() {
     let failed = fixture
         .command(&["update", "--check"])
         .env("LH_RELEASE_API_URL", api_url)
-        .output()
+        .shown_output()
         .unwrap();
     let message = String::from_utf8_lossy(&failed.stderr);
     assert!(!failed.status.success());

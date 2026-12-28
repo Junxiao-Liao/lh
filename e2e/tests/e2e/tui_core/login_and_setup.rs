@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownChild;
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::pty::{Pty, line_containing, wait_for, wait_for_screen};
 use std::{
@@ -64,7 +65,7 @@ fn only_the_answer_to_this_sign_in_ends_it() {
         &format!("/auth/callback?error=access_denied&state={state}"),
     );
     assert!(refused.contains("denied: access_denied"), "{refused}");
-    let ended = login.wait_with_output().unwrap();
+    let ended = login.shown_wait_with_output().unwrap();
     assert!(!ended.status.success());
     let errors = String::from_utf8_lossy(&ended.stderr);
     assert!(errors.contains("denied: access_denied"), "{errors}");

@@ -10,6 +10,8 @@ use std::{
 
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 
+use crate::failure_details::show;
+
 use super::windows_conpty::{
     CursorQueryScanner, escape_raw_tail, format_cursor_position_reply,
     write_like_a_windows_terminal,
@@ -102,6 +104,7 @@ impl Pty {
         let mut command = CommandBuilder::new(program);
         command.args(args);
         command.cwd(cwd);
+        show("start in a terminal", &format!("{program} {args:?}"));
         for key in &options.remove_envs {
             command.env_remove(key);
         }
@@ -153,6 +156,7 @@ impl Pty {
     }
 
     pub fn write(&mut self, data: &str) -> io::Result<()> {
+        show("typed", &format!("{data:?}"));
         if cfg!(windows) {
             return write_like_a_windows_terminal(&mut self.writer, data);
         }
@@ -170,12 +174,14 @@ impl Pty {
         description: &str,
         timeout: Duration,
     ) -> io::Result<String> {
+        show("wait for screen", description);
         let deadline = Instant::now() + timeout;
         let mut output = Vec::new();
         loop {
             output.extend(self.pump_pending());
             if predicate(&self.screen_text()) {
                 self.finish_frame_on_windows(&predicate);
+                show("screen", &self.screen_text());
                 return Ok(String::from_utf8_lossy(&output).into_owned());
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -474,6 +480,13 @@ impl Pty {
     }
 
     fn wait_timeout(&mut self, description: &str) -> io::Error {
+        io::Error::new(
+            io::ErrorKind::TimedOut,
+            format!("timed out waiting for {description:?}\n{}", self.report()),
+        )
+    }
+
+    fn report(&mut self) -> String {
         let (rows, cols) = self.parser.screen().size();
         let (cursor_row, cursor_col) = self.parser.screen().cursor_position();
         let elapsed = self.started_at.elapsed();
@@ -501,17 +514,17 @@ impl Pty {
                     .collect();
                 format!("\ncrash_log_tail:\n{tail}")
             });
-        io::Error::new(
-            io::ErrorKind::TimedOut,
-            format!(
-                "timed out waiting for {description:?}\nsize: {rows}x{cols}, cursor: ({cursor_row}, {cursor_col}), elapsed: {elapsed:?}, exit: {exit_status:?}\nscreen:\n{numbered_screen}\nraw_tail_2k:\n{raw_escaped}{crash_tail}"
-            ),
+        format!(
+            "size: {rows}x{cols}, cursor: ({cursor_row}, {cursor_col}), elapsed: {elapsed:?}, exit: {exit_status:?}\nscreen:\n{numbered_screen}\nraw_tail_2k:\n{raw_escaped}{crash_tail}"
         )
     }
 }
 
 impl Drop for Pty {
     fn drop(&mut self) {
+        self.pump_pending();
+        let report = self.report();
+        show("terminal at the end", &report);
         self.kill();
     }
 }

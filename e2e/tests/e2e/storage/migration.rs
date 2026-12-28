@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownAsyncCommand;
 use std::{path::Path, process::Stdio};
 
 use lh_e2e::fixtures::{
@@ -18,8 +19,8 @@ async fn seed_mock_auth_credential(fixture: &TestFixture) {
     cmd.args(["login", "mock"])
         .current_dir(&fixture.root)
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
     apply_isolated_env_tokio(&mut cmd, &fixture.home);
     let mut child = cmd.spawn().unwrap();
     if let Some(mut stdin) = child.stdin.take() {
@@ -77,7 +78,7 @@ async fn run_session_exec(
     .current_dir(&fixture.root)
     .stdin(Stdio::null());
     apply_isolated_env_tokio(&mut cmd, &fixture.home);
-    cmd.output().await.unwrap()
+    cmd.shown_output().await.unwrap()
 }
 
 async fn assert_conflicting_migration_is_refused(
@@ -184,7 +185,7 @@ async fn exec_future_schema_version_is_refused() {
         .current_dir(&fixture.root)
         .stdin(Stdio::null());
     apply_isolated_env_tokio(&mut cmd, &fixture.home);
-    let output = cmd.output().await.unwrap();
+    let output = cmd.shown_output().await.unwrap();
     assert_ne!(output.status.code(), Some(0));
     let output_text = format!(
         "{}{}",

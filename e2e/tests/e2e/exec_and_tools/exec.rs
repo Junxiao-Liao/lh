@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownChild;
 use std::fs;
 
 use lh_e2e::fixtures::{TestFixture, execute_statements, query_count};
@@ -320,7 +321,7 @@ fn exec_interrupt_and_secret_redaction_work_cleanly() {
         nix::sys::signal::Signal::SIGINT,
     )
     .unwrap();
-    let output = child.wait_with_output().unwrap();
+    let output = child.shown_wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(4));
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);

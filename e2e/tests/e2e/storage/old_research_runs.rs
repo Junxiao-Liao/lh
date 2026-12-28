@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownCommand;
 use std::{
     collections::BTreeMap,
     fs::{self, File},
@@ -180,7 +181,7 @@ async fn old_deep_research_runs_stay_until_the_person_asks_for_their_removal() {
     let pruned = fixture
         .command(&["storage", "prune", "--deep-research", "--all-projects"])
         .current_dir(&elsewhere)
-        .output()
+        .shown_output()
         .unwrap();
     let pruned = String::from_utf8_lossy(&pruned.stdout).into_owned();
     assert!(pruned.contains("deep research runs 1"), "{pruned}");

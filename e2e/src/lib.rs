@@ -1,6 +1,7 @@
 #![allow(clippy::panic, clippy::indexing_slicing)]
 
 pub mod acp_client;
+pub mod failure_details;
 pub mod fixtures;
 pub mod mock_llm;
 pub mod process;

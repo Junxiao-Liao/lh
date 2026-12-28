@@ -18,8 +18,8 @@ fn opening_a_database_respects_a_lock_file_that_was_replaced() {
     let mut command = fixture.command(&["ext", "list"]);
     command
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
     let mut lh = ChildGuard::spawn(command).unwrap();
     thread::sleep(Duration::from_millis(500));
     assert!(

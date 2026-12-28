@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownCommand;
 use std::{
     collections::BTreeMap,
     fs,
@@ -80,7 +81,7 @@ fn old_files(fixture: &TestFixture) -> BTreeMap<PathBuf, Vec<u8>> {
 fn run_with_old_settings(fixture: &TestFixture) -> Output {
     fixture
         .command(&["exec", "--json", "use the old project settings"])
-        .output()
+        .shown_output()
         .unwrap()
 }
 

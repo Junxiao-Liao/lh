@@ -86,7 +86,7 @@ jobs:
         run: cargo build --locked --profile ci -p lh-cli --no-default-features --features ${{ matrix.variant }}
       - name: lh-e2e nextest tests
         if: matrix.task == 'test'
-        run: cargo nextest run --locked --cargo-profile ci --profile ci -p lh-e2e --no-default-features --features ${{ matrix.variant }} --partition slice:${{ matrix.part }} --test-threads ${{ runner.os == 'Windows' && 4 || 8 }} --no-fail-fast --failure-output immediate-final --status-level fail
+        run: cargo nextest run --locked --cargo-profile ci --profile ci -p lh-e2e --no-default-features --features ${{ matrix.variant }} --partition slice:${{ matrix.part }} --test-threads ${{ runner.os == 'Windows' && 4 || 8 }} --no-fail-fast
       - name: Upload nextest JUnit XML on failure
         if: failure() && matrix.task == 'test'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

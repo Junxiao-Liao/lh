@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownCommand;
 use std::{collections::BTreeSet, process::Stdio, time::Duration};
 
 use lh_core::api::session::EntryKind;
@@ -31,8 +32,8 @@ fn sigkill_mid_stream_checkpoints_partial_assistant_entry() {
     let mut command = fixture.command(&["exec", "--json", "stream then crash"]);
     command
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
     let mut child = ChildGuard::spawn(command).unwrap();
     server.wait_for_request(Duration::from_secs(8));
     let session_id = wait_for_new_session_id(&fixture, &BTreeSet::new());
@@ -109,7 +110,7 @@ fn checkpointed_draft_survives_when_the_final_answer_cannot_be_stored() {
             "second question",
         ])
         .stdin(Stdio::null())
-        .output()
+        .shown_output()
         .unwrap();
     assert!(!failed.status.success(), "{failed:?}");
     let kinds = runtime.block_on(query_strings(

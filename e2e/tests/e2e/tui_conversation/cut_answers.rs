@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownCommand;
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use lh_e2e::pty::wait_for;
 use serde_json::json;
@@ -45,7 +46,10 @@ fn an_answer_that_never_completes_fails_the_run() {
             .collect(),
     );
     let fixture = fixture_with("cut-answers", &server);
-    let output = fixture.command(&["exec", "question"]).output().unwrap();
+    let output = fixture
+        .command(&["exec", "question"])
+        .shown_output()
+        .unwrap();
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{errors}");
     assert!(

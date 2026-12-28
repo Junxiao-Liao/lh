@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownCommand;
 use std::{collections::HashMap, fs, path::Path};
 
 use super::{UpdateFixture, build_archive, current_asset_name, sha256_hex, target_binary_name};
@@ -58,7 +59,7 @@ fn verify_current_version_refresh_respects_edits_and_removals() {
         .env("LH_RELEASE_API_URL", &api_url)
         .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
         .env("LH_UPDATE_TARGET_BIN", &target_bin)
-        .output()
+        .shown_output()
         .unwrap();
     assert!(
         check.status.success(),
@@ -76,7 +77,7 @@ fn verify_current_version_refresh_respects_edits_and_removals() {
         .env("LH_RELEASE_API_URL", &api_url)
         .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
         .env("LH_UPDATE_TARGET_BIN", &target_bin)
-        .output()
+        .shown_output()
         .unwrap();
     assert!(
         current_update.status.success(),
@@ -149,7 +150,7 @@ fn verify_upgrade_refreshes_official_extensions() {
             format!("{}/dl", server.base_url()),
         )
         .env("LH_UPDATE_TARGET_BIN", &target_bin)
-        .output()
+        .shown_output()
         .unwrap();
     assert!(
         upgrade.status.success(),

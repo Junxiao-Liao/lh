@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownCommand;
 use std::{fs, path::Path, process::Output};
 
 use super::{UpdateFixture, sha256_hex};
@@ -22,7 +23,7 @@ fn run(fixture: &UpdateFixture, arguments: &[&str]) -> Output {
         .current_dir(&fixture.base)
         .env("GIT_ASKPASS", "")
         .env("SSH_ASKPASS", "")
-        .output()
+        .shown_output()
         .unwrap()
 }
 

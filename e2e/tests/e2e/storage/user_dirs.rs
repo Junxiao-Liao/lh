@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownCommand;
 use std::fs;
 
 use lh_core::api::config::WriteScope;
@@ -39,7 +40,7 @@ fn separate_workspaces_isolate_project_state_under_projects_key() {
     );
     let mut cmd_b = fixture_a.command(&["exec", "--json", "--model", "mock/m1", "hello from b"]);
     cmd_b.current_dir(&ws_b);
-    let run_b = cmd_b.output().unwrap();
+    let run_b = cmd_b.shown_output().unwrap();
     assert_eq!(
         run_b.status.code(),
         Some(0),

@@ -1,4 +1,5 @@
 #[cfg(unix)]
+use lh_e2e::failure_details::ShownCommand;
 use std::{
     collections::HashMap,
     fs,
@@ -47,7 +48,7 @@ impl InstallerRunner {
             .env("LH_NON_INTERACTIVE", "1")
             .env("LH_RELEASE_API_URL", api_override.unwrap_or(&self.api_url))
             .env("LH_RELEASE_DOWNLOAD_URL", &self.dl_url)
-            .output()
+            .shown_output()
             .unwrap()
     }
 }
@@ -162,7 +163,7 @@ fn verify_installer_path_modifications(
         .env_clear()
         .env("PATH", MINIMAL_PATH)
         .env("HOME", &quoted_home)
-        .output()
+        .shown_output()
         .unwrap();
     assert!(sourced.status.success());
     assert_eq!(

@@ -2,6 +2,7 @@ mod concurrency;
 mod leaks;
 mod signals;
 
+use lh_e2e::failure_details::ShownCommand;
 use std::process::{Command, Output, Stdio};
 
 use lh_e2e::fixtures::TestFixture;
@@ -19,7 +20,7 @@ pub(crate) fn exec_command(fixture: &TestFixture, prompt: &str) -> Command {
 
 pub(crate) fn run_exec_command(mut command: Command) -> Output {
     command
-        .output()
+        .shown_output()
         .unwrap_or_else(|error| panic!("failed to run lh exec: {error}"))
 }
 

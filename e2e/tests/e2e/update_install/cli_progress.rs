@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownCommand;
 use std::collections::HashMap;
 use std::fs;
 use std::time::Duration;
@@ -81,7 +82,7 @@ fn cli_progress_respects_no_color_and_pipe_fallbacks_and_completes_cleanly_in_pt
             format!("{}/dl", server.base_url()),
         )
         .env("LH_UPDATE_TARGET_BIN", &target_bin)
-        .output()
+        .shown_output()
         .unwrap();
     assert!(
         no_color.status.success(),
@@ -102,7 +103,7 @@ fn cli_progress_respects_no_color_and_pipe_fallbacks_and_completes_cleanly_in_pt
     let sandbox_out = fixture
         .command(&["sandbox", "setup"])
         .env("NO_COLOR", "1")
-        .output()
+        .shown_output()
         .unwrap();
     assert!(sandbox_out.status.success() || cfg!(feature = "bundled"));
 
@@ -195,7 +196,7 @@ fn piped_uninstall_prints_one_plain_line_for_every_stage() {
             "LH_UPDATE_TARGET_BIN",
             fixture.bin_dir.join(target_binary_name()),
         )
-        .output()
+        .shown_output()
         .unwrap();
     let error_output = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{error_output}");

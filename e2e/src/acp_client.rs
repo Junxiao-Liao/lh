@@ -3,7 +3,10 @@ use std::{path::Path, process::Stdio, time::Duration};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-use crate::fixtures::apply_isolated_env_tokio;
+use crate::{
+    failure_details::{follow_async, show},
+    fixtures::apply_isolated_env_tokio,
+};
 
 pub struct AcpClient {
     pub child: tokio::process::Child,
@@ -29,30 +32,25 @@ impl AcpClient {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        show("start", &format!("{:?}", command.as_std()));
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(error) => panic!("failed to spawn lh acp: {error}"),
         };
         let stdin = child.stdin.take();
         let stdout = child.stdout.take();
-        let lines = match stdout {
-            Some(stdout) => BufReader::new(stdout).lines(),
-            None => panic!("lh acp stdout was not piped"),
-        };
-        Self {
-            child,
-            stdin,
-            lines,
-            next_id: 0,
-            notifications: Vec::new(),
+        match (stdin, stdout) {
+            (Some(stdin), Some(stdout)) => Self::from_child(child, stdin, stdout),
+            _ => panic!("lh acp streams were not piped"),
         }
     }
 
     pub fn from_child(
-        child: tokio::process::Child,
+        mut child: tokio::process::Child,
         stdin: tokio::process::ChildStdin,
         stdout: tokio::process::ChildStdout,
     ) -> Self {
+        tokio::spawn(follow_async("acp stderr".to_owned(), child.stderr.take()));
         Self {
             child,
             stdin: Some(stdin),
@@ -69,6 +67,7 @@ impl AcpClient {
     pub async fn send_raw(&mut self, msg: &Value) {
         let line = serde_json::to_string(msg)
             .unwrap_or_else(|error| panic!("failed to serialize ACP message: {error}"));
+        show("acp sent", &line);
         let Some(stdin) = self.stdin.as_mut() else {
             panic!("cannot write to closed ACP stdin");
         };
@@ -121,6 +120,7 @@ impl AcpClient {
             Ok(Err(error)) => panic!("failed to read ACP stdout: {error}"),
             Err(_) => panic!("timed out waiting for ACP output"),
         };
+        show("acp received", &line);
         assert!(!line.contains('\x1b'), "ANSI leak on ACP stdout: {line}");
         serde_json::from_str(&line)
             .unwrap_or_else(|error| panic!("invalid JSON on ACP stdout {line:?}: {error}"))
@@ -180,6 +180,7 @@ impl AcpClient {
                 Ok(Err(error)) => panic!("failed to read ACP stdout: {error}"),
                 Err(_) => panic!("timed out waiting for ACP output"),
             };
+            show("acp received", &line);
             let msg: Value = serde_json::from_str(&line)
                 .unwrap_or_else(|error| panic!("invalid JSON on ACP stdout {line:?}: {error}"));
             if msg.get("id").and_then(Value::as_u64) == Some(id) && msg.get("method").is_none() {

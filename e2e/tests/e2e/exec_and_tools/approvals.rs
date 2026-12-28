@@ -1,3 +1,4 @@
+use lh_e2e::failure_details::ShownCommand;
 use std::{fs, process::Stdio};
 
 use lh_e2e::fixtures::{TestFixture, query_strings};
@@ -144,7 +145,7 @@ fn exec_core_tools_edit_bash_skill_subagent_extension_and_debug_log() {
         .command(&["exec", "--json", "--allow-mutations", "Run core tools"])
         .current_dir(&nested)
         .stdin(Stdio::null())
-        .output()
+        .shown_output()
         .unwrap();
     assert_eq!(
         output.status.code(),

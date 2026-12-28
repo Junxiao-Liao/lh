@@ -73,8 +73,8 @@ fn next_start_stops_commands_left_behind_by_a_killed_process() {
     let mut command = fixture.command(&["exec", "--json", "--allow-mutations", "spawn sleep tool"]);
     command
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
     let mut child = ChildGuard::spawn(command).unwrap();
     let sleeper = sleeper_pid(&fixture);
     wait_for_a_record(&fixture);

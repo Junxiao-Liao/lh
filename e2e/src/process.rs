@@ -9,12 +9,15 @@ use std::{
 
 use process_wrap::std::{ChildWrapper, CommandWrap};
 
+use crate::failure_details::show;
+
 pub struct ChildGuard {
     child: Box<dyn ChildWrapper>,
 }
 
 impl ChildGuard {
     pub fn spawn(command: Command) -> io::Result<Self> {
+        show("start", &format!("{command:?}"));
         let mut wrapped = CommandWrap::from(command);
         apply_process_tree_wrappers(&mut wrapped);
         let child = wrapped.spawn()?;

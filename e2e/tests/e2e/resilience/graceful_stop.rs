@@ -34,8 +34,8 @@ fn interrupt_running_command(fixture: &TestFixture, server: &MockLlmServer) -> D
     let mut command = fixture.command(&["exec", "--json", "--allow-mutations", "run it"]);
     command
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
     let mut lh = ChildGuard::spawn(command).unwrap();
     let pid = wait_for_pid_file(&fixture.root.join("command.pid"), Duration::from_secs(10));
     let interrupted = Instant::now();

@@ -39,8 +39,8 @@ fn log_in_to_mock(fixture: &TestFixture) {
     let mut login = fixture
         .command(&["login", "mock"])
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
         .spawn()
         .unwrap();
     login

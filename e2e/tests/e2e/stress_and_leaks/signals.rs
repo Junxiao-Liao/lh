@@ -43,8 +43,8 @@ fn assert_nested_cancel_reaps_process_tree(
     let mut command = fixture.command(&["exec", "--json", "--allow-mutations", "run nested sleep"]);
     command
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
     let mut child = ChildGuard::spawn(command).unwrap();
     let root_pid = child.id();
     let sleeper = wait_for_pid_file(&fixture.root.join("sleeper.pid"), Duration::from_secs(8));

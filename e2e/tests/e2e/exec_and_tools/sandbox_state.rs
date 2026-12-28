@@ -125,8 +125,8 @@ async fn pruning_caches_keeps_the_runtime_of_a_running_guest() {
     let mut running = fixture
         .command(&["exec", "--json", "--allow-mutations", "keep a guest open"])
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
         .spawn()
         .unwrap();
     let turn_review_and_next_turn = 3;

@@ -1,3 +1,4 @@
+use crate::failure_details::{ShownChild, ShownCommand};
 use std::{
     fs,
     io::Write,
@@ -263,7 +264,7 @@ impl TestFixture {
 
     pub fn run_lh(&self, args: &[&str]) -> Output {
         self.command(args)
-            .output()
+            .shown_output()
             .unwrap_or_else(|error| panic!("failed to run lh {args:?}: {error}"))
     }
 
@@ -278,7 +279,7 @@ impl TestFixture {
             if let Some(mut stdin) = child.stdin.take() {
                 stdin.write_all(input.as_bytes())?;
             }
-            child.wait_with_output()
+            child.shown_wait_with_output()
         };
         send_input_and_wait().unwrap_or_else(|error| panic!("failed to run lh {args:?}: {error}"))
     }
@@ -292,7 +293,7 @@ impl TestFixture {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let output = command
-            .output()
+            .shown_output()
             .unwrap_or_else(|error| panic!("failed to run lh exec {args:?}: {error}"));
         assert!(
             output.status.success(),
@@ -332,7 +333,7 @@ impl TestFixture {
                 .unwrap_or_else(|error| panic!("failed to write exec stdin: {error}"));
         }
         child
-            .wait_with_output()
+            .shown_wait_with_output()
             .unwrap_or_else(|error| panic!("failed to wait for lh exec: {error}"))
     }
 
