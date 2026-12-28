@@ -61,8 +61,11 @@ pub async fn load_all_models(
         set.spawn(async move {
             let id = declaration.id.clone();
             let credential = saved_credential(&declaration, &credentials).await;
-            let result = fetch_models(&fetcher, &declaration, credential.as_ref(), now).await;
-            (index, id, credential.is_some(), result)
+            let result = match &credential {
+                Some(known) => fetch_models(&fetcher, &declaration, Some(known), now).await,
+                None => Ok(declaration.models),
+            };
+            (index, id, result)
         });
     }
 
@@ -76,14 +79,14 @@ pub async fn load_all_models(
 
     let mut entries = Vec::new();
     let mut warnings = Vec::new();
-    for (_, provider_id, is_connected, result) in ordered {
+    for (_, provider_id, result) in ordered {
         match result {
             Ok(models) => {
                 for model in models {
                     entries.push((provider_id.clone(), model));
                 }
             }
-            Err(error) if is_connected => {
+            Err(error) => {
                 warnings.push(
                     t!(
                         super::strings::CATALOG_WARNING,
@@ -93,7 +96,6 @@ pub async fn load_all_models(
                     .to_string(),
                 );
             }
-            Err(_) => {}
         }
     }
 
