@@ -54,8 +54,11 @@ pub fn draw_login_screen(
     let body = screen.body_area;
     let input = match &flow.stage {
         LoginStage::ChooseProvider => draw_providers(frame, body, spec, theme, hit_map),
-        LoginStage::EnterCredential { editor, .. } => {
-            draw_credential(frame, body, flow, editor, theme, hit_map)
+        LoginStage::EnterCredential {
+            editor, key_page, ..
+        } => {
+            let rest = draw_key_page(frame, body, key_page.as_deref(), theme, hit_map);
+            draw_credential(frame, rest, flow, editor, theme, hit_map)
         }
         LoginStage::Subscription { url, .. } => {
             let rest = draw_notice(frame, body, notice(flow), theme, hit_map);
@@ -155,6 +158,28 @@ fn provider_row(
     }
 }
 
+fn draw_key_page(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    key_page: Option<&str>,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) -> Rect {
+    let Some(address) = key_page else {
+        return area;
+    };
+    let link = link_style(theme);
+    let lines: Vec<_> = wrap_line(address, usize::from(area.width).max(1))
+        .into_iter()
+        .map(|part| Line::from(Span::styled(part, link)))
+        .collect();
+    let height = u16::try_from(lines.len() + 1).unwrap_or(u16::MAX);
+    let (link_area, rest) = split_top(area, height);
+    frame.render_widget(Paragraph::new(lines), link_area);
+    hit_map.push_selection_region(link_area);
+    rest
+}
+
 fn draw_credential(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -180,11 +205,15 @@ fn draw_credential(
     )
 }
 
+fn link_style(theme: &Theme) -> Style {
+    Style::default()
+        .fg(theme.accent)
+        .add_modifier(Modifier::UNDERLINED)
+}
+
 fn draw_subscription(frame: &mut Frame<'_>, area: Rect, url: &str, tick: usize, theme: &Theme) {
     let muted = Style::default().fg(theme.text_muted);
-    let link = Style::default()
-        .fg(theme.accent)
-        .add_modifier(Modifier::UNDERLINED);
+    let link = link_style(theme);
     let spinner = SPINNER.get(tick % SPINNER.len()).copied().unwrap_or("⠋");
     let waiting = Line::from(Span::styled(
         format!("{spinner} {}", tr(strings::SUBSCRIPTION_WAITING)),

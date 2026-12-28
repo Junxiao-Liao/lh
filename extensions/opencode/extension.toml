@@ -1,0 +1,18 @@
+name = "opencode"
+version = "0.1.0"
+description = "OpenCode Zen provider extension with live model catalog"
+primitives = []
+kinds = []
+
+[provider]
+id = "opencode"
+display_name = "OpenCode Zen"
+base_url = "https://opencode.ai/inference/openai/v1"
+format = "chat-completions"
+catalog_url = "https://opencode.ai/inference/openai/v1/models"
+catalog_reader = "openai-list"
+key_page = "https://opencode.ai/auth"
+
+[provider.auth]
+kind = "api-key"
+env_var = "OPENCODE_API_KEY"

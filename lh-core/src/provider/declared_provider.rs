@@ -222,7 +222,10 @@ impl DeclaredProvider {
             },
             _ => (raw_model, find(raw_model)),
         };
-        let capabilities = entry.as_ref().map_or_default(ModelEntry::capabilities);
+        let capabilities = ModelCapabilities {
+            expects_reasoning_text: self.declaration.expects_reasoning_text,
+            ..entry.as_ref().map_or_default(ModelEntry::capabilities)
+        };
         let format = entry.and_then(|entry| entry.format);
         Ok((wire_model.to_owned(), capabilities, format))
     }

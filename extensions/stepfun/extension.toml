@@ -1,0 +1,72 @@
+name = "stepfun"
+version = "0.1.0"
+description = "StepFun provider extension with live model catalog"
+primitives = []
+kinds = []
+
+[provider]
+id = "stepfun"
+display_name = "StepFun"
+base_url = "https://api.stepfun.ai/v1"
+format = "chat-completions"
+catalog_url = "https://api.stepfun.ai/v1/models"
+catalog_reader = "openai-list"
+key_page = "https://platform.stepfun.ai/interface-key"
+
+[provider.auth]
+kind = "api-key"
+env_var = "STEPFUN_API_KEY"
+
+[[provider.model_facts]]
+id = "deepseek-v4.1-flash"
+display_name = "DeepSeek V4.1 Flash"
+context_window = 1000000
+output_limit = 384000
+thinking_levels = ["low", "high", "max"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "step-3.5-flash"
+display_name = "Step 3.5 Flash"
+context_window = 256000
+output_limit = 256000
+thinking_levels = ["low", "high"]
+thinking_style = "effort"
+input_image = false
+
+[[provider.model_facts]]
+id = "step-3.5-flash-2603"
+display_name = "Step 3.5 Flash 2603"
+context_window = 256000
+output_limit = 256000
+thinking_levels = ["low", "high"]
+thinking_style = "effort"
+input_image = false
+
+[[provider.model_facts]]
+id = "step-3.7-flash"
+display_name = "Step 3.7 Flash"
+context_window = 256000
+output_limit = 256000
+thinking_levels = ["low", "medium", "high"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "step-5"
+display_name = "Step 5"
+context_window = 1000000
+output_limit = 65536
+thinking_levels = ["low", "medium", "high", "xhigh", "max"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "step-5-preview"
+display_name = "Step 5 Preview"
+context_window = 1000000
+output_limit = 65536
+thinking_levels = ["low", "medium", "high"]
+thinking_style = "effort"
+input_image = true

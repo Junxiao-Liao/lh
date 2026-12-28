@@ -3,7 +3,8 @@ use serde_json::{Map, Value};
 use crate::provider::{ModelStreamEvent, ReasoningBlock, ToolCall};
 
 pub(super) const NAME: &str = "chat-completions";
-const TEXT_FIELDS: [&str; 3] = ["reasoning_content", "reasoning", "reasoning_text"];
+pub(super) const REASONING_TEXT: &str = "reasoning_content";
+const TEXT_FIELDS: [&str; 3] = [REASONING_TEXT, "reasoning", "reasoning_text"];
 const DETAILS: &str = "reasoning_details";
 const OPAQUE: &str = "reasoning_opaque";
 

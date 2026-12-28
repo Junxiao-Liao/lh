@@ -1,0 +1,18 @@
+name = "togetherai"
+version = "0.1.0"
+description = "Together AI provider extension with live model catalog"
+primitives = []
+kinds = []
+
+[provider]
+id = "togetherai"
+display_name = "Together AI"
+base_url = "https://api.together.ai/v1"
+format = "chat-completions"
+catalog_url = "https://api.together.ai/v1/models"
+catalog_reader = "openai-list"
+key_page = "https://api.together.ai/settings/api-keys"
+
+[provider.auth]
+kind = "api-key"
+env_var = "TOGETHER_API_KEY"

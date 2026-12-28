@@ -1,0 +1,18 @@
+name = "nvidia"
+version = "0.1.0"
+description = "NVIDIA provider extension with live model catalog"
+primitives = []
+kinds = []
+
+[provider]
+id = "nvidia"
+display_name = "NVIDIA"
+base_url = "https://integrate.api.nvidia.com/v1"
+format = "chat-completions"
+catalog_url = "https://integrate.api.nvidia.com/v1/models"
+catalog_reader = "openai-list"
+key_page = "https://build.nvidia.com/settings/api-keys"
+
+[provider.auth]
+kind = "api-key"
+env_var = "NVIDIA_API_KEY"

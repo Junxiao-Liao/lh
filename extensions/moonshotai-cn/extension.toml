@@ -1,0 +1,67 @@
+name = "moonshotai-cn"
+version = "0.1.0"
+description = "Moonshot AI (Kimi, China) provider extension with live model catalog"
+primitives = []
+kinds = []
+
+[provider]
+id = "moonshotai-cn"
+display_name = "Moonshot AI (Kimi, China)"
+base_url = "https://api.moonshot.cn/v1"
+format = "chat-completions"
+catalog_url = "https://api.moonshot.cn/v1/models"
+catalog_reader = "openai-list"
+key_page = "https://platform.kimi.com/console/api-keys"
+expects_reasoning_text = true
+
+[provider.auth]
+kind = "api-key"
+env_var = "MOONSHOT_CN_API_KEY"
+
+[[provider.model_facts]]
+id = "kimi-k2.6"
+display_name = "Kimi K2.6"
+context_window = 262144
+output_limit = 262144
+input_image = true
+
+[[provider.model_facts]]
+id = "kimi-k2.7-code"
+display_name = "Kimi K2.7 Code"
+context_window = 262144
+output_limit = 262144
+input_image = true
+
+[[provider.model_facts]]
+id = "kimi-k2.7-code-highspeed"
+display_name = "Kimi K2.7 Code HighSpeed"
+context_window = 262144
+output_limit = 262144
+input_image = true
+
+[[provider.model_facts]]
+id = "kimi-k3"
+display_name = "Kimi K3"
+context_window = 1048576
+output_limit = 1048576
+thinking_levels = ["low", "high", "max"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "kimi-k3.1-pro"
+display_name = "Kimi K3.1 Pro"
+context_window = 1048576
+output_limit = 1048576
+thinking_levels = ["low", "high", "max"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "kimi-k3.1-pro-highspeed"
+display_name = "Kimi K3.1 Pro Highspeed"
+context_window = 1048576
+output_limit = 1048576
+thinking_levels = ["low", "high", "max"]
+thinking_style = "effort"
+input_image = true

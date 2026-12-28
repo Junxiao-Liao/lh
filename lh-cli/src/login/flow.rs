@@ -29,7 +29,9 @@ pub enum ProviderConnection {
 #[derive(Clone, Debug)]
 pub struct ProviderChoice {
     pub id: String,
+    pub display_name: Option<String>,
     pub method: String,
+    pub key_page: Option<String>,
     pub is_login: bool,
     pub connection: ProviderConnection,
 }
@@ -40,6 +42,15 @@ impl ProviderChoice {
     }
 
     pub(super) fn detail(&self) -> String {
+        let needs_only_a_key = self.connection == ProviderConnection::Missing && !self.is_login;
+        match &self.display_name {
+            Some(name) if needs_only_a_key => name.clone(),
+            Some(name) => format!("{name} · {}", self.state()),
+            None => self.state(),
+        }
+    }
+
+    fn state(&self) -> String {
         match &self.connection {
             ProviderConnection::Missing if self.is_login => tr(strings::DETAIL_BROWSER_SIGN_IN),
             ProviderConnection::Missing => tr(strings::DETAIL_API_KEY),
@@ -54,8 +65,15 @@ impl ProviderChoice {
 
 pub enum LoginStage {
     ChooseProvider,
-    EnterCredential { provider_id: String, editor: Editor },
-    Subscription { provider_id: String, url: String },
+    EnterCredential {
+        provider_id: String,
+        key_page: Option<String>,
+        editor: Editor,
+    },
+    Subscription {
+        provider_id: String,
+        url: String,
+    },
     CustomProvider(Box<CustomProviderForm>),
 }
 
@@ -138,6 +156,7 @@ impl LoginFlow {
                 LoginStage::EnterCredential {
                     provider_id,
                     editor,
+                    ..
                 },
                 Key::Enter,
             ) => {
@@ -232,8 +251,10 @@ impl LoginFlow {
                 method,
             };
         }
+        let key_page = choice.key_page.clone();
         self.stage = LoginStage::EnterCredential {
             provider_id,
+            key_page,
             editor: Editor::new(),
         };
         LoginOutcome::Stay

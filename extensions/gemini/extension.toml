@@ -7,10 +7,12 @@ kinds = ["catalog-reader"]
 
 [provider]
 id = "gemini"
+display_name = "Google Gemini"
 base_url = "https://generativelanguage.googleapis.com/v1beta"
 format = "gemini"
 catalog_url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"
 catalog_reader = "gemini-list"
+key_page = "https://aistudio.google.com/apikey"
 
 [provider.auth]
 kind = "api-key"

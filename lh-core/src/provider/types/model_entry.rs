@@ -21,6 +21,7 @@ pub struct ModelCapabilities {
     pub thinking_style: Option<ThinkingStyle>,
     pub input_image: Option<bool>,
     pub output_limit: Option<u64>,
+    pub expects_reasoning_text: bool,
 }
 
 impl ModelEntry {
@@ -63,6 +64,7 @@ impl ModelEntry {
                 self.largest_output_share()
                     .map(|share| share.min(UNKNOWN_OUTPUT_LIMIT))
             }),
+            expects_reasoning_text: false,
         }
     }
 }

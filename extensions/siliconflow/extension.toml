@@ -1,0 +1,18 @@
+name = "siliconflow"
+version = "0.1.0"
+description = "SiliconFlow provider extension with live model catalog"
+primitives = []
+kinds = []
+
+[provider]
+id = "siliconflow"
+display_name = "SiliconFlow"
+base_url = "https://api.siliconflow.com/v1"
+format = "chat-completions"
+catalog_url = "https://api.siliconflow.com/v1/models"
+catalog_reader = "openai-list"
+key_page = "https://cloud.siliconflow.com/account/ak"
+
+[provider.auth]
+kind = "api-key"
+env_var = "SILICONFLOW_API_KEY"

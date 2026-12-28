@@ -128,11 +128,14 @@ fn parse_provider(raw: RawProvider) -> Result<ProviderDeclaration, ManifestError
             .to_string(),
         ));
     }
-    let models = raw
-        .models
-        .into_iter()
-        .map(parse_provider_model)
-        .collect::<Result<Vec<_>, _>>()?;
+    let parse_models = |models: Vec<RawProviderModel>| {
+        models
+            .into_iter()
+            .map(parse_provider_model)
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let models = parse_models(raw.models)?;
+    let model_facts = parse_models(raw.model_facts)?;
     let format_rules = raw
         .format_rules
         .into_iter()
@@ -140,14 +143,19 @@ fn parse_provider(raw: RawProvider) -> Result<ProviderDeclaration, ManifestError
         .collect::<Result<Vec<_>, _>>()?;
     Ok(ProviderDeclaration {
         id: raw.id,
+        display_name: raw.display_name,
         base_url: raw.base_url,
         format: raw.format,
         catalog_url: raw.catalog_url,
         catalog_reader: raw.catalog_reader,
         models,
+        model_facts,
         format_rules,
         auth,
         extra_headers,
+        key_page: raw.key_page,
+        key_check_url: raw.key_check_url,
+        expects_reasoning_text: raw.expects_reasoning_text,
     })
 }
 

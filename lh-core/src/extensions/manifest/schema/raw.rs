@@ -31,6 +31,8 @@ pub(super) struct RawManifest {
 #[derive(Deserialize)]
 pub(super) struct RawProvider {
     pub(super) id: String,
+    #[serde(default)]
+    pub(super) display_name: Option<String>,
     pub(super) base_url: String,
     pub(super) format: String,
     #[serde(default)]
@@ -40,11 +42,19 @@ pub(super) struct RawProvider {
     #[serde(default)]
     pub(super) models: Vec<RawProviderModel>,
     #[serde(default)]
+    pub(super) model_facts: Vec<RawProviderModel>,
+    #[serde(default)]
     pub(super) format_rules: Vec<RawFormatRule>,
     #[serde(default)]
     pub(super) auth: Option<RawAuth>,
     #[serde(default)]
     pub(super) extra_headers: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(super) key_page: Option<String>,
+    #[serde(default)]
+    pub(super) key_check_url: Option<String>,
+    #[serde(default)]
+    pub(super) expects_reasoning_text: bool,
 }
 
 #[derive(Deserialize)]

@@ -73,7 +73,9 @@ pub async fn resolve_provider_choices(
         };
         choices.push(crate::login::ProviderChoice {
             id: declaration.id.clone(),
+            display_name: declaration.display_name.clone(),
             method,
+            key_page: declaration.key_page.clone(),
             is_login: declaration.auth.is_login(),
             connection,
         });

@@ -21,7 +21,9 @@ impl CatalogReader for ShapeReader {
             )
             .to_string()
         })?;
-        if let Some(array) = value.get("data").and_then(Value::as_array) {
+        if let Some(array) = value.as_array() {
+            Ok(read_entries(array, "id", "display_name"))
+        } else if let Some(array) = value.get("data").and_then(Value::as_array) {
             Ok(read_entries(array, "id", "name"))
         } else if let Some(array) = value.get("models").and_then(Value::as_array) {
             Ok(read_entries(array, "slug", "display_name"))
@@ -68,10 +70,13 @@ fn read_entries(array: &[Value], id_field: &str, name_field: &str) -> CatalogRea
                 .into_iter()
                 .filter_map(|field| item.get(field).and_then(Value::as_u64))
                 .find(|window| *window > 0),
-            output_limit: item.get("max_tokens").and_then(Value::as_u64).or_else(|| {
-                item.pointer("/top_provider/max_completion_tokens")
-                    .and_then(Value::as_u64)
-            }),
+            output_limit: [
+                "/max_tokens",
+                "/max_completion_tokens",
+                "/top_provider/max_completion_tokens",
+            ]
+            .into_iter()
+            .find_map(|field| item.pointer(field).and_then(Value::as_u64)),
             thinking_levels,
             thinking_style,
             input_image: item

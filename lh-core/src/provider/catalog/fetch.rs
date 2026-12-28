@@ -84,11 +84,12 @@ impl CatalogFetcher {
                     .read(&response.body)
                     .await
                     .map_err(|detail| ProviderError::catalog(&provider, detail))?;
+                let entries = declaration.complete(read.entries);
                 self.store
-                    .write(&provider, &read.entries, &url, now)
+                    .write(&provider, &entries, &url, now)
                     .await
                     .map_err(|error| ProviderError::catalog(&provider, error.to_string()))?;
-                Ok(read.entries)
+                Ok(entries)
             }
             Err(error)
                 if matches!(

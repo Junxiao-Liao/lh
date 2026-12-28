@@ -1,0 +1,40 @@
+name = "xiaomi"
+version = "0.1.0"
+description = "Xiaomi MiMo provider extension with live model catalog"
+primitives = []
+kinds = []
+
+[provider]
+id = "xiaomi"
+display_name = "Xiaomi MiMo"
+base_url = "https://api.xiaomimimo.com/v1"
+format = "chat-completions"
+catalog_url = "https://api.xiaomimimo.com/v1/models"
+catalog_reader = "openai-list"
+key_page = "https://platform.xiaomimimo.com/"
+expects_reasoning_text = true
+
+[provider.auth]
+kind = "api-key"
+env_var = "XIAOMI_API_KEY"
+
+[[provider.model_facts]]
+id = "mimo-v2.6-flash"
+display_name = "MiMo-V2.6-Flash"
+context_window = 1048576
+output_limit = 131072
+input_image = true
+
+[[provider.model_facts]]
+id = "mimo-v2.6-pro"
+display_name = "MiMo-V2.6-Pro"
+context_window = 1048576
+output_limit = 131072
+input_image = true
+
+[[provider.model_facts]]
+id = "mimo-v2.6-pro-ultraspeed"
+display_name = "MiMo-V2.6-Pro-UltraSpeed"
+context_window = 1048576
+output_limit = 131072
+input_image = true

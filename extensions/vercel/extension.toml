@@ -1,0 +1,18 @@
+name = "vercel"
+version = "0.1.0"
+description = "Vercel AI Gateway provider extension with live model catalog"
+primitives = []
+kinds = []
+
+[provider]
+id = "vercel"
+display_name = "Vercel AI Gateway"
+base_url = "https://ai-gateway.vercel.sh/v1"
+format = "chat-completions"
+catalog_url = "https://ai-gateway.vercel.sh/v1/models"
+catalog_reader = "openai-list"
+key_page = "https://vercel.com/ai-gateway"
+
+[provider.auth]
+kind = "api-key"
+env_var = "AI_GATEWAY_API_KEY"

@@ -1,0 +1,27 @@
+name = "groq"
+version = "0.1.0"
+description = "Groq provider extension with live model catalog"
+primitives = []
+kinds = []
+
+[provider]
+id = "groq"
+display_name = "Groq"
+base_url = "https://api.groq.com/openai/v1"
+format = "chat-completions"
+catalog_url = "https://api.groq.com/openai/v1/models"
+catalog_reader = "openai-list"
+key_page = "https://console.groq.com/keys"
+
+[provider.auth]
+kind = "api-key"
+env_var = "GROQ_API_KEY"
+
+[[provider.model_facts]]
+id = "qwen/qwen3.8-27b"
+display_name = "Qwen3.8 27B"
+context_window = 131072
+output_limit = 16384
+thinking_levels = ["default", "low", "medium", "high"]
+thinking_style = "effort"
+input_image = true

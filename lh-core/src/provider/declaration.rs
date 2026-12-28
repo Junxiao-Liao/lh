@@ -3,17 +3,37 @@ use super::{CatalogStore, ModelEntry, credentials::api_key_env_var};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderDeclaration {
     pub id: String,
+    pub display_name: Option<String>,
     pub base_url: String,
     pub format: String,
     pub catalog_url: Option<String>,
     pub catalog_reader: Option<String>,
     pub models: Vec<ModelEntry>,
+    pub model_facts: Vec<ModelEntry>,
     pub format_rules: Vec<FormatRule>,
     pub auth: AuthEntry,
     pub extra_headers: Vec<(String, String)>,
+    pub key_page: Option<String>,
+    pub key_check_url: Option<String>,
+    pub expects_reasoning_text: bool,
 }
 
 impl ProviderDeclaration {
+    pub(super) fn complete(&self, fetched: Vec<ModelEntry>) -> Vec<ModelEntry> {
+        fetched
+            .into_iter()
+            .map(|entry| self.completed(entry))
+            .collect()
+    }
+
+    fn completed(&self, entry: ModelEntry) -> ModelEntry {
+        let facts = self.model_facts.iter().find(|model| model.id == entry.id);
+        match facts {
+            Some(facts) => entry.completed_by(facts.clone()),
+            None => entry,
+        }
+    }
+
     pub(super) async fn find_model(
         &self,
         catalog: &CatalogStore,
@@ -32,6 +52,7 @@ impl ProviderDeclaration {
         fetched
             .iter()
             .chain(&self.models)
+            .chain(&self.model_facts)
             .filter(|entry| entry.id == model_id)
             .cloned()
             .reduce(ModelEntry::completed_by)

@@ -6,10 +6,12 @@ kinds = []
 
 [provider]
 id = "anthropic"
+display_name = "Anthropic"
 base_url = "https://api.anthropic.com/v1"
 format = "messages"
 catalog_url = "https://api.anthropic.com/v1/models?limit=1000"
 catalog_reader = "openai-list"
+key_page = "https://platform.claude.com/settings/keys"
 
 [provider.auth]
 kind = "api-key"

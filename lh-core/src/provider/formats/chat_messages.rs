@@ -2,7 +2,7 @@ use std::{iter::Peekable, slice::Iter};
 
 use serde_json::{Map, Value, json};
 
-use super::chat_reasoning::replay_fields;
+use super::chat_reasoning::{REASONING_TEXT, replay_fields};
 use crate::provider::{ModelCapabilities, ModelMessage, ToolCall};
 
 pub(super) fn build(messages: &[ModelMessage], caps: &ModelCapabilities) -> Vec<Value> {
@@ -27,7 +27,20 @@ pub(super) fn build(messages: &[ModelMessage], caps: &ModelCapabilities) -> Vec<
             message => output.extend(message_json(message, caps)),
         }
     }
+    if caps.expects_reasoning_text {
+        output.iter_mut().for_each(add_missing_reasoning_text);
+    }
     output
+}
+
+fn add_missing_reasoning_text(message: &mut Value) {
+    if message.get("role").and_then(Value::as_str) == Some("assistant")
+        && let Some(message) = message.as_object_mut()
+    {
+        message
+            .entry(REASONING_TEXT)
+            .or_insert_with(|| Value::String(String::new()));
+    }
 }
 
 fn append_reasoning_message(

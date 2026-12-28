@@ -1,0 +1,135 @@
+name = "mistral"
+version = "0.1.0"
+description = "Mistral provider extension with live model catalog"
+primitives = []
+kinds = []
+
+[provider]
+id = "mistral"
+display_name = "Mistral"
+base_url = "https://api.mistral.ai/v1"
+format = "chat-completions"
+catalog_url = "https://api.mistral.ai/v1/models"
+catalog_reader = "openai-list"
+key_page = "https://console.mistral.ai/api-keys"
+
+[provider.auth]
+kind = "api-key"
+env_var = "MISTRAL_API_KEY"
+
+[[provider.model_facts]]
+id = "deepseek-v4-1-flash-1017"
+display_name = "DeepSeek V4.1 Flash 1017"
+context_window = 1048576
+output_limit = 128000
+thinking_levels = ["low", "high", "max"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "magistral-medium-latest"
+display_name = "Magistral Medium (latest)"
+context_window = 262144
+output_limit = 262144
+thinking_levels = ["high"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "mistral-5-flash"
+display_name = "Mistral 5 Flash"
+context_window = 1048576
+output_limit = 256000
+thinking_levels = ["low", "high", "max"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "mistral-5-nano"
+display_name = "Mistral 5 Nano"
+context_window = 1048576
+output_limit = 256000
+thinking_levels = ["low", "high", "max"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "mistral-large-4"
+display_name = "Mistral Large 4"
+context_window = 1048576
+output_limit = 262144
+thinking_levels = ["low", "medium", "high"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "mistral-large-latest"
+display_name = "Mistral Large (latest)"
+context_window = 1048576
+output_limit = 262144
+thinking_levels = ["low", "medium", "high"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "mistral-medium-2604"
+display_name = "Mistral Medium 3.5"
+context_window = 262144
+output_limit = 262144
+thinking_levels = ["high"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "mistral-medium-latest"
+display_name = "Mistral Medium (latest)"
+context_window = 262144
+output_limit = 262144
+thinking_levels = ["high"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "mistral-small-2603"
+display_name = "Mistral Small 4"
+context_window = 262144
+output_limit = 256000
+thinking_levels = ["high"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "mistral-small-latest"
+display_name = "Mistral Small (latest)"
+context_window = 262144
+output_limit = 256000
+thinking_levels = ["high"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "zai-glm-5-3"
+display_name = "GLM-5.3"
+context_window = 1048576
+output_limit = 131072
+thinking_levels = ["low", "high", "max"]
+thinking_style = "effort"
+input_image = false
+
+[[provider.model_facts]]
+id = "zai-glm-5-3-flash"
+display_name = "GLM-5.3-Flash"
+context_window = 1048576
+output_limit = 131072
+thinking_levels = ["low", "high", "max"]
+thinking_style = "effort"
+input_image = true
+
+[[provider.model_facts]]
+id = "zai-glm-5-4"
+display_name = "GLM-5.4"
+context_window = 1048576
+output_limit = 128000
+thinking_levels = ["low", "high", "max"]
+thinking_style = "effort"
+input_image = true

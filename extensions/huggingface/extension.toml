@@ -1,0 +1,19 @@
+name = "huggingface"
+version = "0.1.0"
+description = "Hugging Face provider extension with live model catalog"
+primitives = []
+kinds = []
+
+[provider]
+id = "huggingface"
+display_name = "Hugging Face"
+base_url = "https://router.huggingface.co/v1"
+format = "chat-completions"
+catalog_url = "https://router.huggingface.co/v1/models"
+catalog_reader = "openai-list"
+key_page = "https://huggingface.co/settings/tokens"
+key_check_url = "https://huggingface.co/api/whoami-v2"
+
+[provider.auth]
+kind = "api-key"
+env_var = "HF_TOKEN"
