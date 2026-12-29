@@ -143,6 +143,44 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
     );
 }
 
+fn verify_batch_tab_switching_and_checkmark(pty: &mut lh_e2e::pty::Pty) {
+    pty.write("\t").unwrap();
+    wait_for(pty, "Which checks to enable?");
+    pty.write("\x1b[Z").unwrap();
+    wait_for(pty, "Which auth method?");
+    pty.write("\x1b[C").unwrap();
+    wait_for(pty, "Which checks to enable?");
+    pty.write("\x1b[D").unwrap();
+    wait_for(pty, "Which auth method?");
+    pty.write("n").unwrap();
+    wait_for(pty, "Note ━");
+    pty.write("\tprefer PKCE").unwrap();
+    wait_for_screen(
+        pty,
+        |text| text.contains("Note ━") && text.contains("prefer PKCE"),
+        "Tab keeps note editor active",
+    );
+    pty.write("\r").unwrap();
+    wait_for(pty, "Note: prefer PKCE");
+    pty.write("\r").unwrap();
+    assert!(wait_for(pty, "Which checks to enable?").contains("✓ Auth"));
+    pty.write("\x1b[D").unwrap();
+    wait_for_screen(
+        pty,
+        |text| text.contains("Which auth method?") && text.contains("✓ [1] OAuth 2.0"),
+        "going left back to Q1 shows persistent checkmark",
+    );
+    pty.write("\x1b[B").unwrap();
+    let q1_unfocused = wait_for_screen(
+        pty,
+        |text| text.contains("▶   [2] API keys") && text.contains("✓ [1] OAuth 2.0"),
+        "chosen single-select option keeps checkmark when unfocused",
+    );
+    assert!(!q1_unfocused.contains('○'), "{q1_unfocused}");
+    pty.write("\x1b[C").unwrap();
+    wait_for(pty, "Which checks to enable?");
+}
+
 #[test]
 fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
     let fixture = TestFixture::new("question-multi-batch");
@@ -187,22 +225,8 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
         "multi-question dock renders tab bar",
     );
     assert!(q1.contains("□ Auth   □ Checks   Submit"), "{q1}");
-    pty.write("\t").unwrap();
-    wait_for(&mut pty, "Which checks to enable?");
-    pty.write("\x1b[Z").unwrap();
-    wait_for(&mut pty, "Which auth method?");
-    pty.write("\x1b[Cn").unwrap();
-    wait_for(&mut pty, "Note ━");
-    pty.write("\tprefer PKCE").unwrap();
-    wait_for_screen(
-        &mut pty,
-        |text| text.contains("Note ━") && text.contains("prefer PKCE"),
-        "Tab keeps note editor active",
-    );
-    pty.write("\r").unwrap();
-    wait_for(&mut pty, "Note: prefer PKCE");
-    pty.write("\r").unwrap();
-    assert!(wait_for(&mut pty, "Which checks to enable?").contains("✓ Auth"));
+    assert!(q1.contains("←→ questions"), "{q1}");
+    verify_batch_tab_switching_and_checkmark(&mut pty);
     pty.write("\r").unwrap();
     wait_for(&mut pty, "1 selected");
     pty.write("\x1b[B ").unwrap();

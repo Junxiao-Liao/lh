@@ -62,6 +62,14 @@ pub fn handle_question_key(
         Key::Left | Key::Right if view.is_in_review() => {
             view.select_row(usize::from(key == Key::Right));
         }
+        Key::Left if view.can_switch_question() && matches!(view.focus, QuestionFocus::Options) => {
+            view.prev_tab();
+        }
+        Key::Right
+            if view.can_switch_question() && matches!(view.focus, QuestionFocus::Options) =>
+        {
+            view.next_tab();
+        }
         Key::Home => view.focus_boundary(false),
         Key::End => view.focus_boundary(true),
         Key::PageUp => view.scroll_up(PAGE_ROWS),

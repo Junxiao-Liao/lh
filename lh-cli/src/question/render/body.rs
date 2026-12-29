@@ -63,6 +63,7 @@ pub(super) fn render_scrollable_body(
                     marked: matches!(view.focus, QuestionFocus::Options),
                     filled: ready,
                 },
+                !view.hide_submit_tab(),
                 lines.len(),
                 inner,
                 theme,
@@ -88,7 +89,7 @@ pub(super) fn question_lines(view: &QuestionView, width: usize) -> Vec<String> {
 
 pub(super) fn question_style(theme: &Theme) -> Style {
     Style::default()
-        .fg(theme.accent)
+        .fg(theme.title)
         .add_modifier(Modifier::BOLD)
 }
 
@@ -177,7 +178,9 @@ fn render_review_body(view: &QuestionView, inner: usize, theme: &Theme) -> Vec<L
             let prefix = if idx == 0 { "• " } else { "  " };
             summary_lines.push(Line::from(Span::styled(
                 format!("{prefix}{segment}"),
-                Style::default().fg(theme.text_strong),
+                Style::default()
+                    .fg(theme.text_strong)
+                    .add_modifier(Modifier::BOLD),
             )));
         }
         let selected = entry.selected_answer_items();

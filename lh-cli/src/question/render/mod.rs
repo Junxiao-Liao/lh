@@ -118,7 +118,7 @@ fn options_hints(view: &QuestionView, entry: &QuestionEntryState) -> Vec<(String
     let confirm = (!entry.item.allow_multiple).then(|| hint("enter", HINT_CONFIRM));
     let questions = view
         .can_switch_question()
-        .then(|| hint("tab", HINT_QUESTIONS));
+        .then(|| hint("←→", HINT_QUESTIONS));
     [choose, hint("n", note)]
         .into_iter()
         .chain(confirm)

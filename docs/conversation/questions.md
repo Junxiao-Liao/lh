@@ -12,7 +12,7 @@ When the model needs a decision, it asks. Several questions can come at once, ea
 | `↑` `↓`, or the number | Choose an answer |
 | `Space` | Mark an answer when several are allowed |
 | `n` | Add a note to your answer |
-| `Tab` | Next question |
+| `Tab` or `←` `→` | Move between questions |
 | `Enter` | Confirm |
 | `Esc` | Cancel; the model is told that you did not answer |
 

@@ -13,7 +13,7 @@ use crate::{
     transcript::{display_width, wrap_line},
     ui::{
         filled_style,
-        glyphs::{EMPTY_GUTTER, FOCUS_GUTTER},
+        glyphs::{EMPTY_GUTTER, FOCUS_GUTTER, ON},
     },
 };
 
@@ -27,9 +27,16 @@ struct OptionLineSpec<'a> {
     index: usize,
     label: &'a str,
     description: Option<&'a str>,
-    checkbox: Option<bool>,
+    selection: Selection,
     focus: RowFocus,
     inner: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Selection {
+    None,
+    Single(bool),
+    Multiple(bool),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -58,6 +65,7 @@ impl OptionsFocus {
 pub(super) fn render_options(
     entry: &QuestionEntryState,
     focus: OptionsFocus,
+    show_single_mark: bool,
     first_line: usize,
     inner: usize,
     theme: &Theme,
@@ -78,16 +86,20 @@ pub(super) fn render_options(
     });
     for (index, (label, description)) in options.chain(other).enumerate() {
         let start_line = first_line + lines.len();
+        let selection = if entry.item.allow_multiple {
+            Selection::Multiple(entry.is_option_checked(index))
+        } else if show_single_mark {
+            Selection::Single(entry.chosen_single == Some(index))
+        } else {
+            Selection::None
+        };
         push_option_lines(
             &mut lines,
             &OptionLineSpec {
                 index,
                 label: &label,
                 description,
-                checkbox: entry
-                    .item
-                    .allow_multiple
-                    .then(|| entry.is_option_checked(index)),
+                selection,
                 focus: focus.of(entry, index),
                 inner,
             },
@@ -130,17 +142,13 @@ fn next_button_line(focus: RowFocus, theme: &Theme) -> Line<'static> {
 
 fn push_option_lines(out: &mut Vec<Line<'static>>, spec: &OptionLineSpec<'_>, theme: &Theme) {
     let number_prefix = format!("[{}] ", spec.index + 1);
-    let checkbox_prefix = match spec.checkbox {
-        Some(true) => "[x] ",
-        Some(false) => "[ ] ",
-        None => "",
-    };
+    let selection_prefix = selection_text(spec.selection);
     let marker = if spec.focus == RowFocus::Elsewhere {
         EMPTY_GUTTER
     } else {
         FOCUS_GUTTER
     };
-    let first_prefix = format!("{marker}{checkbox_prefix}{number_prefix}");
+    let first_prefix = format!("{marker}{selection_prefix}{number_prefix}");
     let prefix_width = display_width(&first_prefix);
     let label_budget = spec.inner.saturating_sub(prefix_width).max(1);
     let indent = " ".repeat(prefix_width);
@@ -154,35 +162,27 @@ fn push_option_lines(out: &mut Vec<Line<'static>>, spec: &OptionLineSpec<'_>, th
             out.push(Line::from(Span::styled(text, filled_style(theme))));
         } else if line_idx == 0 {
             let mut spans = vec![Span::raw(marker.to_owned())];
-            if let Some(checked) = spec.checkbox {
-                let check_style = if checked {
-                    Style::default()
-                        .fg(theme.success)
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(theme.border)
-                };
-                spans.push(Span::styled(checkbox_prefix.to_owned(), check_style));
+            if let Some(span) = selection_span(spec.selection, theme) {
+                spans.push(span);
             }
             spans.push(Span::styled(
                 number_prefix.clone(),
                 Style::default().fg(theme.border),
             ));
-            spans.push(Span::styled(
-                segment,
-                Style::default().fg(theme.text_strong),
-            ));
+            spans.push(Span::styled(segment, label_style(spec.focus, theme)));
             out.push(Line::from(spans));
         } else {
             out.push(Line::from(vec![
                 Span::raw(indent.clone()),
-                Span::styled(segment, Style::default().fg(theme.text_strong)),
+                Span::styled(segment, label_style(spec.focus, theme)),
             ]));
         }
     }
     if let Some(description) = spec.description {
         let desc_budget = spec.inner.saturating_sub(prefix_width).max(1);
-        let desc_style = Style::default().fg(theme.text_muted);
+        let desc_style = Style::default()
+            .fg(theme.text_muted)
+            .add_modifier(Modifier::ITALIC);
         for raw in description.lines() {
             for segment in wrap_line(raw, desc_budget) {
                 out.push(Line::from(vec![
@@ -191,5 +191,39 @@ fn push_option_lines(out: &mut Vec<Line<'static>>, spec: &OptionLineSpec<'_>, th
                 ]));
             }
         }
+    }
+}
+
+fn selection_text(selection: Selection) -> String {
+    match selection {
+        Selection::None => String::new(),
+        Selection::Single(true) => format!("{ON} "),
+        Selection::Single(false) => "  ".to_owned(),
+        Selection::Multiple(true) => "[x] ".to_owned(),
+        Selection::Multiple(false) => "[ ] ".to_owned(),
+    }
+}
+
+fn selection_span(selection: Selection, theme: &Theme) -> Option<Span<'static>> {
+    let text = selection_text(selection);
+    match selection {
+        Selection::None => None,
+        Selection::Single(true) | Selection::Multiple(true) => Some(Span::styled(
+            text,
+            Style::default()
+                .fg(theme.success)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Selection::Single(false) => Some(Span::raw(text)),
+        Selection::Multiple(false) => Some(Span::styled(text, Style::default().fg(theme.border))),
+    }
+}
+
+fn label_style(focus: RowFocus, theme: &Theme) -> Style {
+    match focus {
+        RowFocus::Elsewhere => Style::default().fg(theme.text),
+        RowFocus::Marked | RowFocus::Filled => Style::default()
+            .fg(theme.text_strong)
+            .add_modifier(Modifier::BOLD),
     }
 }
