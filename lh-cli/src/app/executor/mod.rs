@@ -4,7 +4,7 @@ mod extension_effects;
 mod session_effects;
 mod workflow_effects;
 
-pub(super) use extension_effects::run_pending_extension_reload;
+pub(super) use extension_effects::{finish_extension_reload, run_pending_extension_reload};
 
 use super::{
     background,
@@ -28,6 +28,7 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         | Effect::NewSession
         | Effect::ForkSession { .. }
         | Effect::CopyStoppedSession { .. }
+        | Effect::ShowCopiedSession { .. }
         | Effect::Rewind { .. }
         | Effect::WritePlan { .. }
         | Effect::SideRequest { .. }

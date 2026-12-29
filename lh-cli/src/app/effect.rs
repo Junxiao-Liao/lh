@@ -73,6 +73,9 @@ pub enum Effect {
     ForkSession {
         session: String,
     },
+    ShowCopiedSession {
+        id: String,
+    },
     CopyStoppedSession {
         session: String,
     },

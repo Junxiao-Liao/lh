@@ -20,7 +20,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         | EngineMessage::SessionsLoaded(_)
         | EngineMessage::ReadOnlyLoaded(_)
         | EngineMessage::SessionOpened(_)
+        | EngineMessage::ExtensionsReloaded(_)
         | EngineMessage::StoppedToFork { .. }
+        | EngineMessage::SessionCopied { .. }
         | EngineMessage::ExportFinished(_)
         | EngineMessage::TreeLoaded(_)
         | EngineMessage::Rewound { .. }

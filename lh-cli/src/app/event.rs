@@ -167,8 +167,14 @@ pub enum EngineMessage {
         answer: oneshot::Sender<bool>,
     },
     SessionOpened(Box<SessionOpened>),
+    ExtensionsReloaded(Box<ExtensionsReloaded>),
     StoppedToFork {
         session: String,
+    },
+    SessionCopied {
+        source: String,
+        may_leave_work: bool,
+        result: Result<String, String>,
     },
     SubmitFailed {
         session: String,
@@ -176,6 +182,11 @@ pub enum EngineMessage {
         error: String,
     },
     ExportFinished(Result<std::path::PathBuf, String>),
+}
+
+pub struct ExtensionsReloaded {
+    pub result: Result<crate::startup::LoadedRuntime, String>,
+    pub applied: Option<(String, super::state::ToastKind)>,
 }
 
 pub struct ReadOnlySession {

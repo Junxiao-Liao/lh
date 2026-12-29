@@ -28,10 +28,9 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
         }
         Effect::OpenSession { id } => Box::pin(open_session(id, state, handles)).await,
         Effect::NewSession => new_session(state, handles),
-        Effect::ForkSession { session } => Box::pin(fork_session(session, state, handles)).await,
-        Effect::CopyStoppedSession { session } => {
-            Box::pin(copy_session(session, state, handles)).await;
-        }
+        Effect::ForkSession { session } => fork_session(session, state, handles),
+        Effect::CopyStoppedSession { session } => copy_session(session, true, handles),
+        Effect::ShowCopiedSession { id } => Box::pin(show_session(id, state, handles)).await,
         Effect::Rewind {
             session,
             ordinal,
@@ -215,7 +214,7 @@ fn new_session(state: &mut AppState, handles: &mut Handles) {
     state.clear_overlays();
 }
 
-async fn fork_session(session: String, state: &mut AppState, handles: &mut Handles) {
+fn fork_session(session: String, state: &mut AppState, handles: &mut Handles) {
     let has_running_work = state.running_work().is_some();
     if !state.may_leave_running_work("fork") {
         return;
@@ -224,7 +223,7 @@ async fn fork_session(session: String, state: &mut AppState, handles: &mut Handl
         .then(|| handles.bridges.remove(&session))
         .flatten();
     let Some(bridge) = running else {
-        return Box::pin(copy_session(session, state, handles)).await;
+        return copy_session(session, has_running_work, handles);
     };
     state.set_sticky_toast(t!("app.interrupting"), ToastKind::Info);
     let tx = handles.engine_tx.clone();
@@ -235,23 +234,23 @@ async fn fork_session(session: String, state: &mut AppState, handles: &mut Handl
     });
 }
 
-async fn copy_session(session: String, state: &mut AppState, handles: &mut Handles) {
+fn copy_session(source: String, may_leave_work: bool, handles: &Handles) {
     let workspace_root = handles.workspace_root().to_path_buf();
-    let copied = lh_core::api::storage::SessionId::new(session).map_err(|error| error.to_string());
-    let result = match copied {
-        Ok(id) => lh_core::bootstrap::fork_session(&workspace_root, &id, now_ms())
-            .await
-            .map_err(|error| error.to_string()),
-        Err(error) => Err(error),
-    };
-    match result {
-        Ok(id) => {
-            let id = id.as_str().to_owned();
-            state.set_toast(t!("app.session_copied"), ToastKind::Success);
-            Box::pin(show_session(id, state, handles)).await;
-        }
-        Err(error) => state.set_toast(error, ToastKind::Error),
-    }
+    let tx = handles.engine_tx.clone();
+    tokio::spawn(async move {
+        let result = match lh_core::api::storage::SessionId::new(source.clone()) {
+            Ok(id) => lh_core::bootstrap::fork_session(&workspace_root, &id, now_ms())
+                .await
+                .map(|copy| copy.as_str().to_owned())
+                .map_err(|error| error.to_string()),
+            Err(error) => Err(error.to_string()),
+        };
+        let _ = tx.send(EngineMessage::SessionCopied {
+            source,
+            may_leave_work,
+            result,
+        });
+    });
 }
 
 fn rewind(

@@ -183,8 +183,56 @@ fn a_reload_waits_for_a_side_question_that_outlives_the_turn() {
         "the side question is answered",
     );
     pty.write("\x1b").unwrap();
-    let transcript = wait_for(&mut pty, "FIRST_REPLY");
-    assert!(transcript.contains("reloaded"), "{transcript}");
+    wait_for_screen(
+        &mut pty,
+        |s| s.contains("FIRST_REPLY") && s.contains("reloaded"),
+        "the reload after the side question",
+    );
+}
+
+#[test]
+fn typing_goes_on_while_a_slow_extension_is_reloaded() {
+    let fixture = TestFixture::new("config-reload-slow");
+    let server = MockLlmServer::start_texts(vec![MockTurnReply::Text {
+        text: "FIRST_REPLY".to_owned(),
+        delay_ms: 0,
+    }]);
+    fixture.configured_mock_server(&server.base_url());
+    let source = fixture.write_extension(
+        "slow-ext",
+        "name = \"slow\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n",
+        "return {}\n",
+    );
+    fixture.install_extension(&source, None);
+    let mut pty = fixture.spawn_tui(120, 34);
+    wait_for(&mut pty, "Quick Start");
+    let installed = fixture
+        .roots()
+        .global_extensions_dir()
+        .join("slow/main.lua");
+    std::fs::write(
+        &installed,
+        "local sum = 0\nfor step = 1, 100000000 do sum = sum + step % 7 end\nreturn {}\n",
+    )
+    .unwrap();
+    pty.write("/reload\r").unwrap();
+    wait_for(&mut pty, "reloading extensions");
+    pty.write("TYPED_MEANWHILE").unwrap();
+    let typed = wait_for(&mut pty, "TYPED_MEANWHILE");
+    assert!(
+        typed.contains("reloading extensions") && !typed.contains("reloaded:"),
+        "{typed}"
+    );
+    pty.write("\r").unwrap();
+    pty.wait_for_condition(
+        |pty| {
+            let screen = pty.screen_text();
+            screen.contains("FIRST_REPLY") && screen.contains("reloaded:")
+        },
+        "the answer and then the reload",
+        Duration::from_secs(40),
+    )
+    .unwrap();
 }
 
 #[test]

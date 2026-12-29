@@ -7,45 +7,36 @@ use crate::{
         config_sync::refresh_config_state,
         effect::Effect,
         engine_reply::show_config_message,
-        session_open::spawn_session_open,
-        state::{AppState, Overlay, PendingSessionAction, ToastKind},
+        event::ExtensionsReloaded,
+        session_open::spawn_session_open_after,
+        state::{AppState, EngineMessage, Overlay, PendingSessionAction, ToastKind},
     },
     config::{ExtensionConfigApply, McpServerChange},
     engine::{SessionBridge, now_ms},
-    startup::{Handles, ReloadReport},
+    startup::{Handles, LoadedRuntime, ReloadReport},
 };
+
+type ShownResult = (String, ToastKind);
 
 pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut Handles) {
     match effect {
         Effect::ApplyExtensionConfig(apply) => {
-            let has_warning = apply.validation_warning.is_some();
-            let result = Box::pin(apply_extension_config(apply, state, handles)).await;
-            let (message, kind) = match result {
-                Ok(message) if has_warning => (message, ToastKind::Warning),
-                Ok(message) => (message, ToastKind::Success),
-                Err(error) => (error, ToastKind::Error),
-            };
-            show_config_message(state, message, kind);
+            Box::pin(apply_extension_config(apply, state, handles)).await;
             background::spawn_load_config(handles, state, None);
         }
-        Effect::ReloadExtensions if session_work_is_running(state, handles) => {
-            handles.extension_reload_pending = true;
-            state.set_toast(t!("app.reload_waits_for_work"), ToastKind::Info);
-        }
-        Effect::ReloadExtensions => Box::pin(reload_and_report(state, handles)).await,
+        Effect::ReloadExtensions => reload_when_idle(None, state, handles),
         _ => {}
     }
 }
 
-pub(in crate::app) async fn run_pending_extension_reload(
-    state: &mut AppState,
-    handles: &mut Handles,
-) {
-    if !handles.extension_reload_pending || session_work_is_running(state, handles) {
-        return;
+pub(in crate::app) fn run_pending_extension_reload(state: &mut AppState, handles: &mut Handles) {
+    if handles.extension_reload_pending && !must_wait_to_reload(state, handles) {
+        start_reload(None, state, handles);
     }
-    Box::pin(reload_and_report(state, handles)).await;
-    background::spawn_load_config(handles, state, None);
+}
+
+fn must_wait_to_reload(state: &AppState, handles: &Handles) -> bool {
+    handles.extension_reload_running || session_work_is_running(state, handles)
 }
 
 fn session_work_is_running(state: &AppState, handles: &Handles) -> bool {
@@ -66,46 +57,145 @@ async fn apply_extension_config(
     apply: ExtensionConfigApply,
     state: &mut AppState,
     handles: &mut Handles,
-) -> Result<String, String> {
+) {
     let name = apply.name.as_str();
     let scope = apply.scope.as_str();
     let has_changes = apply.has_changes();
-    save_extension_changes(&apply, handles)
-        .await
-        .map_err(|detail| {
-            t!(
-                "config.ext_apply_failed",
-                name = name,
-                detail = detail.as_str()
-            )
-            .to_string()
-        })?;
-    let waits_for_work = has_changes && session_work_is_running(state, handles);
-    if waits_for_work {
-        handles.extension_reload_pending = true;
-        handles.refresh_saved_activation(name).await;
-        refresh_config_state(state, handles);
-    } else if has_changes {
-        let reloaded = Box::pin(reload_extensions(state, handles)).await;
-        refresh_config_state(state, handles);
-        reloaded?;
+    if let Err(detail) = save_extension_changes(&apply, handles).await {
+        let message = t!(
+            "config.ext_apply_failed",
+            name = name,
+            detail = detail.as_str()
+        );
+        show_config_message(state, message.to_string(), ToastKind::Error);
+        return;
     }
-    let outcome = if waits_for_work {
+    let waits = has_changes && must_wait_to_reload(state, handles);
+    let outcome = if waits {
         t!("config.ext_saved_until_idle", name = name, scope = scope)
     } else {
         t!("config.ext_applied", name = name, scope = scope)
     }
     .to_string();
-    Ok(match apply.validation_warning {
-        Some(warning) if !has_changes => warning,
-        Some(warning) => t!(
-            "config.ext_applied_with_warning",
-            outcome = outcome.as_str(),
-            warning = warning.as_str()
-        )
-        .to_string(),
-        None => outcome,
-    })
+    let shown = match apply.validation_warning {
+        Some(warning) if !has_changes => (warning, ToastKind::Warning),
+        Some(warning) => {
+            let both = t!(
+                "config.ext_applied_with_warning",
+                outcome = outcome.as_str(),
+                warning = warning.as_str()
+            );
+            (both.to_string(), ToastKind::Warning)
+        }
+        None => (outcome, ToastKind::Success),
+    };
+    if !has_changes {
+        show_config_message(state, shown.0, shown.1);
+        return;
+    }
+    handles.refresh_saved_activation(name).await;
+    refresh_config_state(state, handles);
+    reload_when_idle(Some(shown), state, handles);
+}
+
+fn reload_when_idle(applied: Option<ShownResult>, state: &mut AppState, handles: &mut Handles) {
+    if must_wait_to_reload(state, handles) {
+        handles.extension_reload_pending = true;
+        let (message, kind) = applied.unwrap_or_else(reload_waits_message);
+        show_config_message(state, message, kind);
+    } else {
+        start_reload(applied, state, handles);
+    }
+}
+
+fn reload_waits_message() -> ShownResult {
+    (
+        t!("app.reload_waits_for_work").into_owned(),
+        ToastKind::Info,
+    )
+}
+
+fn start_reload(applied: Option<ShownResult>, state: &mut AppState, handles: &mut Handles) {
+    handles.extension_reload_pending = false;
+    handles.extension_reload_running = true;
+    background::spawn_refresh_skills(handles);
+    show_config_message(state, t!("app.reloading").into_owned(), ToastKind::Info);
+    let loading = handles.load_runtime_again();
+    let tx = handles.engine_tx.clone();
+    tokio::spawn(async move {
+        let result = loading.await;
+        let reloaded = Box::new(ExtensionsReloaded { result, applied });
+        let _ = tx.send(EngineMessage::ExtensionsReloaded(reloaded));
+    });
+}
+
+pub(in crate::app) fn finish_extension_reload(
+    reloaded: ExtensionsReloaded,
+    state: &mut AppState,
+    handles: &mut Handles,
+) {
+    handles.extension_reload_running = false;
+    if handles.extension_reload_pending || session_work_is_running(state, handles) {
+        handles.extension_reload_pending = true;
+        if session_work_is_running(state, handles) {
+            let (message, kind) = reload_waits_message();
+            show_config_message(state, message, kind);
+        }
+        return;
+    }
+    let ExtensionsReloaded { result, applied } = reloaded;
+    let (message, kind) = match result.and_then(|loaded| use_loaded(loaded, state, handles)) {
+        Ok(reloaded) => applied.unwrap_or((reloaded, ToastKind::Success)),
+        Err(error) => (
+            t!("app.reload_failed", detail = error.as_str()).into_owned(),
+            ToastKind::Error,
+        ),
+    };
+    refresh_config_state(state, handles);
+    show_config_message(state, message, kind);
+    background::spawn_load_config(handles, state, None);
+}
+
+fn use_loaded(
+    loaded: LoadedRuntime,
+    state: &mut AppState,
+    handles: &mut Handles,
+) -> Result<String, String> {
+    let root_id = state.root_session_id().to_owned();
+    let reopens_session = handles.bridges.contains_key(&root_id)
+        && state
+            .sessions
+            .get(&root_id)
+            .is_some_and(|session| !session.read_only);
+    let ReloadReport {
+        extension_count,
+        errors,
+        provider_choices,
+    } = handles.use_runtime(loaded);
+    let message = t!(
+        "app.reloaded",
+        extensions = extension_count,
+        providers = provider_choices.len()
+    )
+    .into_owned();
+    state.providers = provider_choices;
+    if let Some(session) = state.sessions.get_mut(&root_id) {
+        for error in errors {
+            session.transcript.push_error(error);
+        }
+    }
+    let bridges = std::mem::take(&mut handles.bridges);
+    let closing = async move {
+        for bridge in bridges.into_values() {
+            bridge.close().await;
+        }
+    };
+    if reopens_session {
+        spawn_session_open_after(closing, &root_id, PendingSessionAction::Reloaded, handles)?;
+    } else {
+        tokio::spawn(closing);
+    }
+    Ok(message)
 }
 
 async fn save_extension_changes(
@@ -167,47 +257,4 @@ async fn save_extension_changes(
             .map_err(|error| error.to_string())?;
     }
     Ok(())
-}
-
-async fn reload_extensions(
-    state: &mut AppState,
-    handles: &mut Handles,
-) -> Result<ReloadReport, String> {
-    let root_id = state.root_session_id().to_owned();
-    let reopens_session = handles.bridges.contains_key(&root_id)
-        && state
-            .sessions
-            .get(&root_id)
-            .is_some_and(|session| !session.read_only);
-    let report = Box::pin(handles.reload_extensions()).await?;
-    state.providers.clone_from(&report.provider_choices);
-    state.extensions.clone_from(&handles.loaded_extensions);
-    if let Some(session) = state.sessions.get_mut(&root_id) {
-        for error in &report.errors {
-            session.transcript.push_error(error.clone());
-        }
-    }
-    if reopens_session {
-        spawn_session_open(&root_id, PendingSessionAction::Reloaded, handles)?;
-    }
-    Ok(report)
-}
-
-async fn reload_and_report(state: &mut AppState, handles: &mut Handles) {
-    background::spawn_refresh_skills(handles);
-    let (text, kind) = match Box::pin(reload_extensions(state, handles)).await {
-        Ok(report) => (
-            t!(
-                "app.reloaded",
-                extensions = report.extension_count,
-                providers = report.provider_count
-            ),
-            ToastKind::Success,
-        ),
-        Err(error) => (
-            t!("app.reload_failed", detail = error.as_str()),
-            ToastKind::Error,
-        ),
-    };
-    show_config_message(state, text.to_string(), kind);
 }

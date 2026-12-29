@@ -106,6 +106,15 @@ pub(super) fn spawn_session_open(
     after: PendingSessionAction,
     handles: &mut Handles,
 ) -> Result<(), String> {
+    spawn_session_open_after(std::future::ready(()), id, after, handles)
+}
+
+pub(super) fn spawn_session_open_after(
+    earlier: impl Future<Output = ()> + Send + 'static,
+    id: &str,
+    after: PendingSessionAction,
+    handles: &mut Handles,
+) -> Result<(), String> {
     if let Some(actions) = handles.actions_after_open.get_mut(id) {
         actions.push(after);
         return Ok(());
@@ -114,6 +123,7 @@ pub(super) fn spawn_session_open(
     let id = id.to_owned();
     handles.actions_after_open.insert(id.clone(), vec![after]);
     tokio::spawn(async move {
+        earlier.await;
         let result = crate::engine::SessionBridge::open(
             &pending.workspace_root,
             pending.project,

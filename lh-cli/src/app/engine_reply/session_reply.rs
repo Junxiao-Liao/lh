@@ -46,10 +46,15 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             state.set_toast(error, ToastKind::Error);
             Vec::new()
         }
-        EngineMessage::SessionOpened(_) => Vec::new(),
+        EngineMessage::SessionOpened(_) | EngineMessage::ExtensionsReloaded(_) => Vec::new(),
         EngineMessage::StoppedToFork { session } => {
             vec![Effect::CopyStoppedSession { session }]
         }
+        EngineMessage::SessionCopied {
+            source,
+            may_leave_work,
+            result,
+        } => session_copied(state, &source, may_leave_work, result),
         EngineMessage::ExportFinished(result) => export_finished(state, result),
         EngineMessage::TreeLoaded(tree) => tree_loaded(state, tree),
         EngineMessage::Rewound {
@@ -102,6 +107,30 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             files,
         } => files_loaded(state, request_id, &session, &prefix, files),
         _ => Vec::new(),
+    }
+}
+
+fn session_copied(
+    state: &mut AppState,
+    source: &str,
+    may_leave_work: bool,
+    result: Result<String, String>,
+) -> Vec<Effect> {
+    let is_still_shown = state.active_id == source || state.root_session_id() == source;
+    let may_leave = may_leave_work || state.running_work().is_none();
+    match result {
+        Ok(id) if is_still_shown && may_leave => {
+            state.set_toast(t!("app.session_copied"), ToastKind::Success);
+            vec![Effect::ShowCopiedSession { id }]
+        }
+        Ok(_) => {
+            state.set_toast(t!("app.session_copied_elsewhere"), ToastKind::Success);
+            Vec::new()
+        }
+        Err(error) => {
+            state.set_toast(error, ToastKind::Error);
+            Vec::new()
+        }
     }
 }
 

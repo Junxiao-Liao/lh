@@ -10,8 +10,8 @@ use std::{
 use lh_core::api::config::{ConfigurationWriter, KeyEntry, SharedConfiguration};
 use lh_core::api::extensions::FailClosedTrust;
 use lh_core::api::models::{
-    CredentialStore, ModelKey, ModelProtocolStore, ModelReference, OpenAiLogin, ProviderSet,
-    ThinkingKey,
+    CredentialStore, ModelKey, ModelProtocolStore, ModelReference, OpenAiLogin,
+    ProviderDeclaration, ProviderSet, ThinkingKey,
 };
 use lh_core::api::session::{EventSink as _, SessionCapabilities, SessionEvent};
 use lh_core::api::storage::SessionId;
@@ -43,9 +43,13 @@ pub struct PendingSessionOpen {
     pub engine_tx: mpsc::UnboundedSender<EngineMessage>,
 }
 
+pub struct LoadedRuntime {
+    runtime: bootstrap::WorkspaceRuntime,
+    provider_choices: Vec<crate::login::ProviderChoice>,
+}
+
 pub struct ReloadReport {
     pub extension_count: usize,
-    pub provider_count: usize,
     pub errors: Vec<String>,
     pub provider_choices: Vec<crate::login::ProviderChoice>,
 }
@@ -64,6 +68,7 @@ pub struct Handles {
     pub open_sign_in: Option<tokio_util::sync::DropGuard>,
     pub storage_cleanup_started: bool,
     pub extension_reload_pending: bool,
+    pub extension_reload_running: bool,
     pub actions_after_open: HashMap<String, Vec<PendingSessionAction>>,
 }
 
@@ -89,6 +94,7 @@ impl Handles {
     }
 
     pub fn writer_mut(&mut self) -> &mut ConfigurationWriter {
+        self.extension_reload_pending |= self.extension_reload_running;
         self.runtime.configuration_mut()
     }
 
@@ -182,54 +188,46 @@ impl Handles {
         }
     }
 
-    pub async fn reload_extensions(&mut self) -> Result<ReloadReport, String> {
-        self.extension_reload_pending = false;
-        let runtime = bootstrap::WorkspaceRuntime::open(bootstrap::WorkspaceRuntimeConfig {
-            workspace_root: self.workspace_root().to_path_buf(),
-            home: self.home().to_path_buf(),
-            explicit_extensions: &self.explicit_extensions,
-            frontend_keys: frontend_config_keys(),
-            trust: &FailClosedTrust,
-            interrupt: Arc::new(AtomicBool::new(false)),
-            now: now_ms(),
-        })
-        .await
-        .map_err(|error| error.to_string())?;
+    pub fn load_runtime_again(
+        &self,
+    ) -> impl Future<Output = Result<LoadedRuntime, String>> + Send + 'static {
+        let workspace_root = self.workspace_root().to_path_buf();
+        let home = self.home().to_path_buf();
+        let explicit_extensions = self.explicit_extensions.clone();
+        async move {
+            let runtime = open_runtime(workspace_root, home, &explicit_extensions).await?;
+            let declarations: Vec<ProviderDeclaration> =
+                runtime.providers().declarations().cloned().collect();
+            let provider_choices =
+                resolve_provider_choices(&declarations, runtime.credentials()).await;
+            Ok(LoadedRuntime {
+                runtime,
+                provider_choices,
+            })
+        }
+    }
 
-        let extension_count = runtime.extensions().extensions.len();
-        let mut errors: Vec<String> = runtime
-            .extensions()
+    pub fn use_runtime(&mut self, loaded: LoadedRuntime) -> ReloadReport {
+        let LoadedRuntime {
+            runtime,
+            provider_choices,
+        } = loaded;
+        let extensions = runtime.extensions();
+        let errors = extensions
             .errors
             .iter()
             .map(ToString::to_string)
+            .chain(runtime.provider_errors().iter().map(ToString::to_string))
             .collect();
-        errors.extend(runtime.provider_errors().iter().map(ToString::to_string));
-
-        let extension_config_keys: Vec<String> =
-            bootstrap::extension_config_keys(runtime.extensions())
-                .iter()
-                .map(|entry| entry.name().to_owned())
-                .collect();
-        let loaded_extensions = summarize_extensions(runtime.extensions(), self.home());
-
+        let extension_count = extensions.extensions.len();
+        self.extension_config_keys = extension_config_keys(&runtime);
+        self.loaded_extensions = summarize_extensions(extensions, runtime.home());
         self.runtime = runtime;
-        self.extension_config_keys = extension_config_keys;
-        self.loaded_extensions = loaded_extensions;
-
-        for (_, bridge) in self.bridges.drain() {
-            Box::pin(bridge.close()).await;
-        }
-
-        let declarations: Vec<lh_core::api::models::ProviderDeclaration> =
-            self.providers().declarations().cloned().collect();
-        let provider_count = declarations.len();
-        let provider_choices = resolve_provider_choices(&declarations, self.credentials()).await;
-        Ok(ReloadReport {
+        ReloadReport {
             extension_count,
-            provider_count,
             errors,
             provider_choices,
-        })
+        }
     }
 
     fn capabilities(
@@ -295,28 +293,14 @@ pub async fn initialize(
     let home = paths::home();
     let official_sync = crate::ext::ensure_auto_installed(&home).ok();
 
-    let runtime = bootstrap::WorkspaceRuntime::open(bootstrap::WorkspaceRuntimeConfig {
-        workspace_root: workspace_root.clone(),
-        home: home.clone(),
-        explicit_extensions: &explicit_extensions,
-        frontend_keys: frontend_config_keys(),
-        trust: &FailClosedTrust,
-        interrupt: Arc::new(AtomicBool::new(false)),
-        now: now_ms(),
-    })
-    .await
-    .map_err(|error| error.to_string())?;
-
-    let extension_config_keys: Vec<String> = bootstrap::extension_config_keys(runtime.extensions())
-        .iter()
-        .map(|entry| entry.name().to_owned())
-        .collect();
+    let runtime = open_runtime(workspace_root.clone(), home.clone(), &explicit_extensions).await?;
+    let extension_config_keys = extension_config_keys(&runtime);
     let configuration = runtime.configuration().configuration();
     let loaded_extensions = summarize_extensions(runtime.extensions(), &home);
     let default_model =
         ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());
     let thinking = ThinkingKey::resolve(configuration).as_f64();
-    let declarations: Vec<lh_core::api::models::ProviderDeclaration> =
+    let declarations: Vec<ProviderDeclaration> =
         runtime.providers().declarations().cloned().collect();
     let providers_choices = resolve_provider_choices(&declarations, runtime.credentials()).await;
     let state = build_initial_state(
@@ -348,9 +332,35 @@ pub async fn initialize(
         open_sign_in: None,
         storage_cleanup_started: false,
         extension_reload_pending: false,
+        extension_reload_running: false,
         actions_after_open: HashMap::new(),
     };
     Ok((state, handles))
+}
+
+async fn open_runtime(
+    workspace_root: PathBuf,
+    home: PathBuf,
+    explicit_extensions: &[PathBuf],
+) -> Result<bootstrap::WorkspaceRuntime, String> {
+    bootstrap::WorkspaceRuntime::open(bootstrap::WorkspaceRuntimeConfig {
+        workspace_root,
+        home,
+        explicit_extensions,
+        frontend_keys: frontend_config_keys(),
+        trust: &FailClosedTrust,
+        interrupt: Arc::new(AtomicBool::new(false)),
+        now: now_ms(),
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+fn extension_config_keys(runtime: &bootstrap::WorkspaceRuntime) -> Vec<String> {
+    bootstrap::extension_config_keys(runtime.extensions())
+        .iter()
+        .map(|entry| entry.name().to_owned())
+        .collect()
 }
 
 pub(crate) fn frontend_config_keys() -> Vec<KeyEntry> {
