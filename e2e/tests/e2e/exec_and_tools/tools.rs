@@ -289,3 +289,40 @@ fn advertised_tool_schemas_use_integer_types_strict_keys_and_descriptions() {
         }
     }
 }
+
+#[test]
+fn an_array_sent_as_text_is_read_or_named_as_the_problem() {
+    let fixture = TestFixture::new("array-as-text");
+    fs::write(fixture.root.join("note.txt"), "alpha\n").unwrap();
+    let mut whole_call_as_text = exact_edit("note.txt", "alpha", "beta");
+    whole_call_as_text["files"] = json!(whole_call_as_text["files"].to_string());
+    let mut edits_as_text = exact_edit("note.txt", "beta", "gamma");
+    edits_as_text["files"][0]["edits"] = json!(edits_as_text["files"][0]["edits"].to_string());
+    let broken =
+        json!({ "files": "[{\"path\": \"note.txt\", \"edits\": [{\"old_text\": \"a\nb\"" });
+    let run = run_tool_calls(
+        &fixture,
+        vec![
+            ("read_first", "read", json!({ "path": "note.txt" })),
+            ("files", "edit", whole_call_as_text),
+            ("edits", "edit", edits_as_text),
+            ("broken", "edit", broken),
+            ("plan", "plan", json!({ "entries": "one, two" })),
+        ],
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("note.txt")).unwrap(),
+        "gamma\n",
+        "{} {}",
+        tool_output(&run.server, "files"),
+        tool_output(&run.server, "edits")
+    );
+    for (call_id, message) in [
+        ("broken", "files is a string; send a JSON array"),
+        ("plan", "entries is a string; send a JSON array"),
+    ] {
+        let answer = tool_output(&run.server, call_id);
+        assert!(answer.contains(message), "{answer}");
+        assert_rejected_without_effect(&fixture, &run, call_id);
+    }
+}

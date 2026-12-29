@@ -23,6 +23,7 @@
 "tools.unknown_tool" = "unknown tool %{tool_name}"
 "tools.lost_result" = "result lost when owning process stopped; command may have run"
 "tools.start_failed" = "the command could not be started: %{source}"
+"tools.text_instead_of_array" = "%{name} is a string; send a JSON array"
 "tools.bash.arguments_object" = "arguments must be a JSON object"
 "tools.bash.command_string" = "command must be a non-empty string"
 "tools.bash.timeout_seconds" = "timeout must be a positive number of seconds"

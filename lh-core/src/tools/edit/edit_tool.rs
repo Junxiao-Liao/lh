@@ -9,6 +9,7 @@ use crate::{
     session_debug_log::SessionDebugLog,
     tools::{
         ExecutionLocation, Tool, ToolCallContext,
+        array_argument::array_argument,
         edit::{
             edit_arguments, edit_result,
             hashline::EditSnapshots,
@@ -150,8 +151,8 @@ fn extract_paths(mode: EditMode, arguments: &str) -> Vec<String> {
     };
     match mode {
         EditMode::Exact | EditMode::SearchReplace | EditMode::Lazy => value
-            .get("files")
-            .and_then(serde_json::Value::as_array)
+            .as_object()
+            .and_then(|object| array_argument(object, "files").ok().flatten())
             .map_or_default(|files| {
                 files
                     .iter()

@@ -1,6 +1,9 @@
+use std::borrow::Cow;
+
 use rust_i18n::t;
 use serde_json::Value;
 
+use super::super::array_argument::{TextInsteadOfArray, array_argument};
 use super::{
     exact::Replacement,
     mode::EditMode,
@@ -50,6 +53,13 @@ pub(super) enum ArgumentError {
     InputString,
     SkeletonString,
     UnknownKey(String),
+    TextInsteadOfArray(TextInsteadOfArray),
+}
+
+impl From<TextInsteadOfArray> for ArgumentError {
+    fn from(problem: TextInsteadOfArray) -> Self {
+        Self::TextInsteadOfArray(problem)
+    }
 }
 
 impl ArgumentError {
@@ -68,6 +78,7 @@ impl ArgumentError {
             Self::InputString => t!(EDIT_INPUT_STRING),
             Self::SkeletonString => t!(EDIT_SKELETON_STRING),
             Self::UnknownKey(key) => t!(EDIT_UNKNOWN_KEY, key = key.as_str()),
+            Self::TextInsteadOfArray(problem) => problem.message().into(),
         }
         .to_string()
     }
@@ -112,19 +123,17 @@ fn parse_exact_files(
 ) -> Result<Vec<FileEdits>, ArgumentError> {
     let files = file_entries(object)?;
     let mut parsed = Vec::new();
-    for entry in files {
+    for entry in files.iter() {
         let Value::Object(entry) = entry else {
             return Err(ArgumentError::FileObject);
         };
         let path = path_of(entry)?;
         reject_unknown(entry, &["path", "edits"])?;
-        let edits = entry
-            .get("edits")
-            .and_then(Value::as_array)
+        let edits = array_argument(entry, "edits")?
             .filter(|edits| !edits.is_empty())
             .ok_or(ArgumentError::EditsArray)?;
         let mut replacements = Vec::new();
-        for edit in edits {
+        for edit in edits.iter() {
             let Value::Object(edit) = edit else {
                 return Err(ArgumentError::EditObject);
             };
@@ -156,7 +165,7 @@ fn parse_search_replace_files(
 ) -> Result<Vec<FileBlocks>, ArgumentError> {
     let files = file_entries(object)?;
     let mut parsed = Vec::new();
-    for entry in files {
+    for entry in files.iter() {
         let Value::Object(entry) = entry else {
             return Err(ArgumentError::FileObject);
         };
@@ -180,7 +189,7 @@ fn parse_lazy_files(
 ) -> Result<Vec<FileSkeleton>, ArgumentError> {
     let files = file_entries(object)?;
     let mut parsed = Vec::new();
-    for entry in files {
+    for entry in files.iter() {
         let Value::Object(entry) = entry else {
             return Err(ArgumentError::FileObject);
         };
@@ -199,11 +208,11 @@ fn parse_lazy_files(
     Ok(parsed)
 }
 
-fn file_entries(object: &serde_json::Map<String, Value>) -> Result<&Vec<Value>, ArgumentError> {
+fn file_entries(
+    object: &serde_json::Map<String, Value>,
+) -> Result<Cow<'_, [Value]>, ArgumentError> {
     reject_unknown(object, &["files"])?;
-    object
-        .get("files")
-        .and_then(Value::as_array)
+    array_argument(object, "files")?
         .filter(|files| !files.is_empty())
         .ok_or(ArgumentError::FilesArray)
 }

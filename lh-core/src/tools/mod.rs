@@ -13,6 +13,7 @@ pub(crate) mod skill;
 pub(crate) mod tasks;
 pub(crate) mod write;
 
+mod array_argument;
 mod strings;
 mod tool;
 

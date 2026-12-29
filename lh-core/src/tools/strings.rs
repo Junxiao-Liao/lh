@@ -9,6 +9,7 @@ pub(super) const PATH_FAILED: &str = "tools.files.path_failed";
 pub(super) const IS_DIRECTORY: &str = "tools.files.is_directory";
 pub(super) const SPECIAL_FILE: &str = "tools.files.special_file";
 
+pub(super) const TEXT_INSTEAD_OF_ARRAY: &str = "tools.text_instead_of_array";
 pub(super) const BASH_ARGUMENTS_OBJECT: &str = "tools.bash.arguments_object";
 pub(super) const BASH_COMMAND_STRING: &str = "tools.bash.command_string";
 pub(super) const BASH_TIMEOUT_SECONDS: &str = "tools.bash.timeout_seconds";

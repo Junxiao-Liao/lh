@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use rust_i18n::t;
 
+use super::super::array_argument::{TextInsteadOfArray, array_argument};
 use super::super::strings::{
     ASK_ALLOW_FREEFORM_BOOL, ASK_ALLOW_MULTIPLE_BOOL, ASK_ARGUMENTS_OBJECT, ASK_DUPLICATE_OPTION,
     ASK_DUPLICATE_QUESTION, ASK_EMPTY_SELECTION, ASK_HEADER_STRING, ASK_MULTIPLE_REQUIRES_OPTIONS,
@@ -25,6 +26,14 @@ impl AskArgumentError {
     }
 }
 
+impl From<TextInsteadOfArray> for AskArgumentError {
+    fn from(problem: TextInsteadOfArray) -> Self {
+        Self {
+            message: problem.message(),
+        }
+    }
+}
+
 pub(super) fn parse_arguments(raw: &str) -> Result<AskArguments, AskArgumentError> {
     let value: serde_json::Value = serde_json::from_str(raw).map_err(|_| AskArgumentError {
         message: t!(ASK_ARGUMENTS_OBJECT).to_string(),
@@ -41,16 +50,14 @@ pub(super) fn parse_arguments(raw: &str) -> Result<AskArguments, AskArgumentErro
             });
         }
     }
-    let items = object
-        .get("questions")
-        .and_then(serde_json::Value::as_array)
+    let items = array_argument(object, "questions")?
         .filter(|items| !items.is_empty())
         .ok_or_else(|| AskArgumentError {
             message: t!(ASK_QUESTIONS_ARRAY).to_string(),
         })?;
     let mut questions = Vec::with_capacity(items.len());
     let mut seen_questions = HashSet::new();
-    for item in items {
+    for item in items.iter() {
         let Some(item_object) = item.as_object() else {
             return Err(AskArgumentError {
                 message: t!(ASK_QUESTIONS_ARRAY).to_string(),
@@ -104,13 +111,13 @@ fn parse_question_object(
     };
     let mut options = Vec::new();
     let mut seen_labels = HashSet::new();
-    if let Some(raw_options) = object.get("options") {
-        let Some(items) = raw_options.as_array().filter(|items| !items.is_empty()) else {
-            return Err(AskArgumentError {
+    if object.contains_key("options") {
+        let items = array_argument(object, "options")?
+            .filter(|items| !items.is_empty())
+            .ok_or_else(|| AskArgumentError {
                 message: t!(ASK_OPTIONS_ARRAY).to_string(),
-            });
-        };
-        for item in items {
+            })?;
+        for item in items.iter() {
             let parsed = parse_option(item)?;
             if !seen_labels.insert(parsed.label.clone()) {
                 return Err(AskArgumentError {

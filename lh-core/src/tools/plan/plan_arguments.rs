@@ -3,6 +3,7 @@ use serde_json::Value;
 
 use crate::session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus};
 
+use super::super::array_argument::{TextInsteadOfArray, array_argument};
 use super::super::strings::{
     PLAN_ARGUMENTS_OBJECT, PLAN_CONTENT_STRING, PLAN_ENTRIES_ARRAY, PLAN_ENTRY_OBJECT,
     PLAN_PRIORITY_VALUE, PLAN_STATUS_VALUE, PLAN_UNKNOWN_KEY,
@@ -17,6 +18,13 @@ pub(super) enum ArgumentError {
     InvalidStatus,
     InvalidPriority,
     UnknownKey { key: String },
+    TextInsteadOfArray(TextInsteadOfArray),
+}
+
+impl From<TextInsteadOfArray> for ArgumentError {
+    fn from(problem: TextInsteadOfArray) -> Self {
+        Self::TextInsteadOfArray(problem)
+    }
 }
 
 impl ArgumentError {
@@ -29,6 +37,7 @@ impl ArgumentError {
             Self::InvalidStatus => t!(PLAN_STATUS_VALUE),
             Self::InvalidPriority => t!(PLAN_PRIORITY_VALUE),
             Self::UnknownKey { key } => t!(PLAN_UNKNOWN_KEY, key = key.as_str()),
+            Self::TextInsteadOfArray(problem) => problem.message().into(),
         }
         .to_string()
     }
@@ -43,9 +52,7 @@ pub(super) fn parse_arguments(arguments: &str) -> Result<Vec<PlanEntry>, Argumen
             return Err(ArgumentError::UnknownKey { key: key.clone() });
         }
     }
-    let Some(Value::Array(entries)) = object.get("entries") else {
-        return Err(ArgumentError::MissingEntries);
-    };
+    let entries = array_argument(&object, "entries")?.ok_or(ArgumentError::MissingEntries)?;
     entries.iter().map(parse_entry).collect()
 }
 
