@@ -186,6 +186,8 @@ fn redraw<B: Backend>(
         })
         .map_err(|error| error.to_string())?;
     let metrics = metrics_slot.unwrap_or_default();
+    state.width = metrics.screen_area.width;
+    state.height = metrics.screen_area.height;
     if let Some(session) = state.active_session_mut() {
         session
             .transcript

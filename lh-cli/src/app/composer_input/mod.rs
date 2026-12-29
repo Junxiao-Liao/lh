@@ -101,7 +101,7 @@ pub(crate) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         && let Some(session) = state.active_session()
         && session.menu.is_none()
         && session.composer.is_empty()
-        && session.composer.at_last_line()
+        && session.composer.is_on_last_row(usize::from(state.width))
         && footer_count(session) > 0
     {
         let count = footer_count(session);
@@ -127,8 +127,9 @@ pub(crate) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         }
         return sync_inline_menu(state);
     }
+    let width = usize::from(state.width);
     if let Some(session) = state.active_session_mut() {
-        apply_editor_action(session, action);
+        apply_editor_action(session, action, width);
     }
     sync_inline_menu(state)
 }
@@ -307,7 +308,7 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
     Vec::new()
 }
 
-fn apply_editor_action(session: &mut SessionState, action: Option<Action>) {
+fn apply_editor_action(session: &mut SessionState, action: Option<Action>, width: usize) {
     let Some(action) = action else {
         return;
     };
@@ -320,17 +321,13 @@ fn apply_editor_action(session: &mut SessionState, action: Option<Action>) {
         Action::CursorLeft => editor.move_left(),
         Action::CursorRight => editor.move_right(),
         Action::CursorUp => {
-            if editor.at_first_line() {
+            if !editor.move_up(width) {
                 editor.history_previous();
-            } else {
-                editor.move_up();
             }
         }
         Action::CursorDown => {
-            if editor.at_last_line() {
+            if !editor.move_down(width) {
                 editor.history_next();
-            } else {
-                editor.move_down();
             }
         }
         Action::CursorWordLeft => editor.move_word_left(),

@@ -1,4 +1,6 @@
 mod completion;
+mod cursor;
+mod drawn_rows;
 mod editor;
 mod editor_motion;
 mod file_completion;

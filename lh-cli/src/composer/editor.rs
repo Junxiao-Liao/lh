@@ -1,4 +1,5 @@
 use super::{
+    cursor::Cursor,
     editor_motion::{word_boundary_left, word_boundary_right},
     paste_pills::PastePills,
 };
@@ -12,7 +13,7 @@ struct Snapshot {
 #[derive(Clone, Debug)]
 pub struct Editor {
     lines: Vec<String>,
-    cursor: (usize, usize),
+    pub(super) cursor: Cursor,
     pub(super) history: Vec<String>,
     pub(super) history_index: Option<usize>,
     pub(super) draft: Option<String>,
@@ -32,7 +33,7 @@ impl Editor {
     pub fn new() -> Self {
         Self {
             lines: vec![String::new()],
-            cursor: (0, 0),
+            cursor: Cursor::default(),
             history: Vec::new(),
             history_index: None,
             draft: None,
@@ -48,7 +49,7 @@ impl Editor {
     }
 
     pub fn cursor(&self) -> (usize, usize) {
-        self.cursor
+        self.cursor.position
     }
 
     pub fn set_cursor(&mut self, line: usize, offset: usize) {
@@ -57,8 +58,12 @@ impl Editor {
             .lines
             .get(clamped_line)
             .map_or(0, |text| text.chars().count());
-        self.cursor = (clamped_line, offset.min(max_offset));
+        self.place_cursor(clamped_line, offset.min(max_offset));
         self.whole_text_selected = false;
+    }
+
+    fn place_cursor(&mut self, line: usize, offset: usize) {
+        self.cursor = (line, offset).into();
     }
 
     pub fn select_whole_text(&mut self) {
@@ -104,7 +109,7 @@ impl Editor {
         } else {
             text.split('\n').map(str::to_owned).collect()
         };
-        self.cursor = (
+        self.place_cursor(
             self.lines.len() - 1,
             self.lines.last().map_or(0, |l| l.chars().count()),
         );
@@ -114,7 +119,7 @@ impl Editor {
     pub fn clear(&mut self) {
         self.whole_text_selected = false;
         self.lines = vec![String::new()];
-        self.cursor = (0, 0);
+        self.place_cursor(0, 0);
         self.history_index = None;
         self.draft = None;
         self.pills.clear();
@@ -126,7 +131,7 @@ impl Editor {
         }
         self.snapshot();
         self.lines = vec![String::new()];
-        self.cursor = (0, 0);
+        self.place_cursor(0, 0);
         self.history_index = None;
         self.draft = None;
     }
@@ -201,14 +206,14 @@ impl Editor {
         if let Some(slot) = self.lines.get_mut(line_index) {
             *slot = updated;
         }
-        self.cursor = (line_index, new_offset);
+        self.place_cursor(line_index, new_offset);
     }
 
     pub fn backspace(&mut self) {
         if self.remove_selected_text() {
             return;
         }
-        let (line, offset) = self.cursor;
+        let (line, offset) = self.cursor.position;
         if offset == 0 && line == 0 {
             return;
         }
@@ -217,7 +222,7 @@ impl Editor {
     }
 
     pub fn delete_forward(&mut self) {
-        let (line, offset) = self.cursor;
+        let (line, offset) = self.cursor.position;
         let Some(current) = self.lines.get(line) else {
             return;
         };
@@ -241,7 +246,7 @@ impl Editor {
     }
 
     pub fn delete_word_backward(&mut self) {
-        let (line, offset) = self.cursor;
+        let (line, offset) = self.cursor.position;
         if offset == 0 && line == 0 {
             return;
         }
@@ -265,11 +270,11 @@ impl Editor {
         if let Some(slot) = self.lines.get_mut(line) {
             *slot = kept;
         }
-        self.cursor.1 = start;
+        self.place_cursor(line, start);
     }
 
     pub fn delete_word_forward(&mut self) {
-        let (line, offset) = self.cursor;
+        let (line, offset) = self.cursor.position;
         let Some(current) = self.lines.get(line) else {
             return;
         };
@@ -298,52 +303,30 @@ impl Editor {
     }
 
     pub fn move_left(&mut self) {
-        let (line, offset) = self.cursor;
+        let (line, offset) = self.cursor.position;
         if offset > 0 {
-            self.cursor.1 -= 1;
+            self.place_cursor(line, offset - 1);
         } else if line > 0 {
             let prev_len = self
                 .lines
                 .get(line - 1)
                 .map_or(0, |text| text.chars().count());
-            self.cursor = (line - 1, prev_len);
+            self.place_cursor(line - 1, prev_len);
         }
     }
 
     pub fn move_right(&mut self) {
-        let (line, offset) = self.cursor;
+        let (line, offset) = self.cursor.position;
         let line_len = self.lines.get(line).map_or(0, |text| text.chars().count());
         if offset < line_len {
-            self.cursor.1 += 1;
+            self.place_cursor(line, offset + 1);
         } else if line + 1 < self.lines.len() {
-            self.cursor = (line + 1, 0);
-        }
-    }
-
-    pub fn move_up(&mut self) {
-        let (line, offset) = self.cursor;
-        if line > 0 {
-            let prev_len = self
-                .lines
-                .get(line - 1)
-                .map_or(0, |text| text.chars().count());
-            self.cursor = (line - 1, offset.min(prev_len));
-        }
-    }
-
-    pub fn move_down(&mut self) {
-        let (line, offset) = self.cursor;
-        if line + 1 < self.lines.len() {
-            let next_len = self
-                .lines
-                .get(line + 1)
-                .map_or(0, |text| text.chars().count());
-            self.cursor = (line + 1, offset.min(next_len));
+            self.place_cursor(line + 1, 0);
         }
     }
 
     pub fn move_word_left(&mut self) {
-        let (line, offset) = self.cursor;
+        let (line, offset) = self.cursor.position;
         if offset == 0 {
             self.move_left();
             return;
@@ -352,11 +335,14 @@ impl Editor {
             return;
         };
         let characters: Vec<char> = current.chars().collect();
-        self.cursor.1 = word_boundary_left(&characters, offset.min(characters.len()));
+        self.place_cursor(
+            line,
+            word_boundary_left(&characters, offset.min(characters.len())),
+        );
     }
 
     pub fn move_word_right(&mut self) {
-        let (line, offset) = self.cursor;
+        let (line, offset) = self.cursor.position;
         let Some(current) = self.lines.get(line) else {
             return;
         };
@@ -365,40 +351,27 @@ impl Editor {
             self.move_right();
             return;
         }
-        self.cursor.1 = word_boundary_right(&characters, offset);
+        self.place_cursor(line, word_boundary_right(&characters, offset));
     }
 
     pub fn move_home(&mut self) {
-        self.cursor.1 = 0;
+        self.place_cursor(self.cursor.position.0, 0);
     }
 
     pub fn move_end(&mut self) {
-        self.cursor.1 = self
-            .lines
-            .get(self.cursor.0)
-            .map_or(0, |text| text.chars().count());
+        let line = self.cursor.position.0;
+        let length = self.lines.get(line).map_or(0, |text| text.chars().count());
+        self.place_cursor(line, length);
     }
 
     pub fn move_buffer_start(&mut self) {
-        self.cursor = (0, 0);
+        self.place_cursor(0, 0);
     }
 
     pub fn move_buffer_end(&mut self) {
         let last = self.lines.len().saturating_sub(1);
         let last_len = self.lines.get(last).map_or(0, |text| text.chars().count());
-        self.cursor = (last, last_len);
-    }
-
-    pub fn at_first_line(&self) -> bool {
-        self.cursor.0 == 0
-    }
-
-    pub fn at_last_line(&self) -> bool {
-        self.cursor.0 == self.lines.len() - 1
-    }
-
-    pub fn is_single_line(&self) -> bool {
-        self.lines.len() == 1
+        self.place_cursor(last, last_len);
     }
 
     pub fn undo(&mut self) {
@@ -416,7 +389,7 @@ impl Editor {
     }
 
     fn insert_char_inner(&mut self, character: char) {
-        let (line, offset) = self.cursor;
+        let (line, offset) = self.cursor.position;
         let Some(slot) = self.lines.get_mut(line) else {
             return;
         };
@@ -424,11 +397,11 @@ impl Editor {
         let insert_at = offset.min(characters.len());
         characters.insert(insert_at, character);
         *slot = characters.into_iter().collect();
-        self.cursor.1 = insert_at + 1;
+        self.place_cursor(line, insert_at + 1);
     }
 
     fn newline_inner(&mut self) {
-        let (line, offset) = self.cursor;
+        let (line, offset) = self.cursor.position;
         let Some(current) = self.lines.get(line) else {
             return;
         };
@@ -448,11 +421,11 @@ impl Editor {
             *slot = before;
         }
         self.lines.insert(line + 1, after);
-        self.cursor = (line + 1, 0);
+        self.place_cursor(line + 1, 0);
     }
 
     fn backspace_inner(&mut self) {
-        let (line, offset) = self.cursor;
+        let (line, offset) = self.cursor.position;
         if offset > 0 {
             if let Some(slot) = self.lines.get_mut(line) {
                 let mut characters: Vec<char> = slot.chars().collect();
@@ -461,18 +434,19 @@ impl Editor {
                     *slot = characters.into_iter().collect();
                 }
             }
-            self.cursor.1 -= 1;
+            self.place_cursor(line, offset - 1);
         } else if line > 0 && line < self.lines.len() {
             let current = self.lines.remove(line);
             if let Some(prev) = self.lines.get_mut(line - 1) {
                 let previous_len = prev.chars().count();
                 prev.push_str(&current);
-                self.cursor = (line - 1, previous_len);
+                self.place_cursor(line - 1, previous_len);
             }
         }
     }
 
     fn snapshot(&mut self) {
+        self.cursor.wanted_column = None;
         self.undo.push(self.snapshot_value());
         self.redo.clear();
         if self.undo.len() > 200 {
@@ -483,12 +457,12 @@ impl Editor {
     fn snapshot_value(&self) -> Snapshot {
         Snapshot {
             lines: self.lines.clone(),
-            cursor: self.cursor,
+            cursor: self.cursor.position,
         }
     }
 
     fn restore(&mut self, snapshot: Snapshot) {
         self.lines = snapshot.lines;
-        self.cursor = snapshot.cursor;
+        self.cursor = snapshot.cursor.into();
     }
 }

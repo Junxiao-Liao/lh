@@ -3,7 +3,7 @@ use std::time::Duration;
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::pty::{status_line, wait_for, wait_for_screen, wait_for_visible};
 
-use super::{configured_fixture, dismiss_setup};
+use super::{configured_fixture, dismiss_setup, spawn_reply_session};
 
 fn composer_case(
     fixture: &TestFixture,
@@ -152,6 +152,96 @@ fn composer_undo_redo_work_and_ctrl_u_is_unbound() {
     wait_for(&mut pty, "alpha");
     pty.write("\x15X").unwrap();
     assert!(wait_for(&mut pty, "alphaX").contains("alphaX"));
+}
+
+fn typed_mark_lands_at(pty: &mut lh_e2e::pty::Pty, keys: &str, expected: &str) {
+    pty.write(keys).unwrap();
+    pty.write("X").unwrap();
+    wait_for(pty, expected);
+    pty.write("\x1a").unwrap();
+    wait_for_screen(pty, |screen| !screen.contains(expected), "undo the mark");
+}
+
+fn replace_draft(pty: &mut lh_e2e::pty::Pty, draft: &str, last_drawn: &str) {
+    pty.write(TEXT_END).unwrap();
+    pty.write(&"\x7f".repeat(130)).unwrap();
+    pty.write(draft).unwrap();
+    wait_for(pty, last_drawn);
+}
+
+const TEXT_START: &str = "\x1b[1;5H";
+const TEXT_END: &str = "\x1b[1;5F";
+const UP: &str = "\x1b[A";
+const DOWN: &str = "\x1b[B";
+const LEFT: &str = "\x1b[D";
+const RIGHT: &str = "\x1b[C";
+
+#[test]
+fn up_and_down_follow_the_drawn_rows() {
+    let (_fixture, _server, mut pty) = spawn_reply_session("drawn-rows", "FIRST_ANSWER", 40, 32);
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("FIRST_ANSWER") && !status_line(screen).contains("running"),
+        "first answer",
+    );
+    let split = |letter: &str, before: usize, after: usize| {
+        format!("{}X{}", letter.repeat(before), letter.repeat(after))
+    };
+    let three_rows = format!("{}{}{}", "k".repeat(38), "l".repeat(38), "m".repeat(10));
+    let last_row = format!("  {}", "m".repeat(10));
+
+    replace_draft(&mut pty, &three_rows, &last_row);
+    typed_mark_lands_at(&mut pty, UP, &split("l", 10, 27));
+    typed_mark_lands_at(&mut pty, UP, &split("k", 10, 27));
+    typed_mark_lands_at(&mut pty, DOWN, &split("l", 10, 27));
+    let second_row_start = format!("{TEXT_START}{}", RIGHT.repeat(38));
+    typed_mark_lands_at(&mut pty, &second_row_start, &split("l", 0, 37));
+    typed_mark_lands_at(&mut pty, UP, &split("k", 0, 37));
+    typed_mark_lands_at(&mut pty, &DOWN.repeat(2), &split("m", 0, 10));
+
+    pty.write(TEXT_END).unwrap();
+    pty.write(&UP.repeat(2)).unwrap();
+    pty.read_for(Duration::from_millis(200));
+    let screen = pty.screen_text();
+    assert!(
+        screen.contains(&last_row),
+        "a message replaced the draft before its first row: {screen}"
+    );
+    pty.write(UP).unwrap();
+    wait_for(&mut pty, "▶ show the copy fixture");
+    pty.write(DOWN).unwrap();
+    wait_for(&mut pty, &last_row);
+
+    let full_rows = ["k", "l", "m"].map(|letter| letter.repeat(38)).concat();
+    replace_draft(&mut pty, &full_rows, &"m".repeat(38));
+    typed_mark_lands_at(&mut pty, &UP.repeat(2), &split("k", 37, 0));
+
+    let short_middle = format!("{}sss\x1b\r{}", "p".repeat(38), "r".repeat(20));
+    replace_draft(&mut pty, &short_middle, &"r".repeat(20));
+    typed_mark_lands_at(
+        &mut pty,
+        &format!("{}{}", LEFT.repeat(5), UP.repeat(2)),
+        &split("p", 15, 22),
+    );
+    typed_mark_lands_at(&mut pty, &DOWN.repeat(2), &split("r", 15, 5));
+
+    let wide = format!("{}{}vwxyz", "漢".repeat(19), "字".repeat(19));
+    replace_draft(&mut pty, &wide, "vwxyz");
+    typed_mark_lands_at(&mut pty, UP, "  字字字X字");
+
+    let pasted = ["pasted"; 12].join("\n");
+    let around_paste = format!(
+        "zz\x1b[200~{pasted}\x1b[201~{}{}",
+        "y".repeat(19),
+        "w".repeat(15)
+    );
+    replace_draft(&mut pty, &around_paste, &"w".repeat(15));
+    typed_mark_lands_at(&mut pty, UP, "zz[Pasted 12 lines]Xyyy");
+
+    replace_draft(&mut pty, &three_rows, &last_row);
+    pty.resize(60, 32).unwrap();
+    wait_for(&mut pty, &format!("{}{}", "k".repeat(38), "l".repeat(20)));
+    typed_mark_lands_at(&mut pty, UP, &split("k", 28, 10));
 }
 
 fn clear_form_field(pty: &mut lh_e2e::pty::Pty) {

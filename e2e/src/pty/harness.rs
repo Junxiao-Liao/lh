@@ -40,7 +40,7 @@ impl Default for SpawnOptions {
 }
 
 pub struct Pty {
-    _master: Box<dyn MasterPty + Send>,
+    master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     child: Box<dyn portable_pty::Child + Send>,
     incoming: Receiver<Vec<u8>>,
@@ -136,7 +136,7 @@ impl Pty {
         let rows = NonZeroU16::new(options.rows).unwrap_or(vt100::Parser::DEFAULT_ROWS);
         let cols = NonZeroU16::new(options.cols).unwrap_or(vt100::Parser::DEFAULT_COLS);
         Ok(Pty {
-            _master: pair.master,
+            master: pair.master,
             writer,
             child,
             incoming,
@@ -162,6 +162,22 @@ impl Pty {
         }
         self.writer.write_all(data.as_bytes())?;
         self.writer.flush()
+    }
+
+    pub fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
+        show("resize the terminal", &format!("{cols}x{rows}"));
+        self.parser.set_size(
+            NonZeroU16::new(rows).unwrap_or(vt100::Parser::DEFAULT_ROWS),
+            NonZeroU16::new(cols).unwrap_or(vt100::Parser::DEFAULT_COLS),
+        );
+        self.master
+            .resize(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(io::Error::other)
     }
 
     pub fn read_until(&mut self, needle: &str, timeout: Duration) -> io::Result<String> {

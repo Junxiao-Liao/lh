@@ -6,7 +6,7 @@ Type a task at the bottom of the screen and press `Enter`.
 |---|---|
 | `Enter` | Send |
 | `Shift+Enter`, `Alt+Enter` | New line |
-| `↑` on the first line, `↓` on the last | Messages you sent earlier in this session |
+| `↑` on the first row, `↓` on the last | Messages you sent earlier in this session |
 | `Ctrl+C` | Stop the turn, or clear the input; twice to quit |
 
 ## Naming a file
