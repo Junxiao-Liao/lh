@@ -40,12 +40,17 @@ pub(crate) fn encode_v1_update(
         DomainUpdate::ToolCall {
             call_id,
             tool_name,
+            title,
             kind,
             status,
             raw_input,
             ..
-        } => vec![encode_v1_tool_call(
-            call_id, tool_name, kind, status, raw_input,
+        } => vec![v1::schema::SessionUpdate::ToolCall(
+            v1::schema::ToolCall::new(call_id, title)
+                .name(tool_name)
+                .kind(v1_tool_kind(kind))
+                .status(v1_tool_status(status))
+                .raw_input(raw_input),
         )],
         DomainUpdate::ToolProgress {
             call_id,
@@ -133,23 +138,6 @@ fn encode_v1_notice(severity: NoticeSeverityIr, message: String) -> v1::schema::
         NoticeSeverityIr::Error => v1::schema::NoticeSeverity::Error,
     };
     v1::schema::SessionUpdate::Notice(v1::schema::Notice::new(sev, message))
-}
-
-fn encode_v1_tool_call(
-    call_id: String,
-    tool_name: String,
-    kind: ToolKindIr,
-    status: ToolStatusIr,
-    raw_input: Option<serde_json::Value>,
-) -> v1::schema::SessionUpdate {
-    let mut tool_call = v1::schema::ToolCall::new(call_id, tool_name.clone())
-        .name(tool_name)
-        .kind(v1_tool_kind(kind))
-        .status(v1_tool_status(status));
-    if let Some(raw) = raw_input {
-        tool_call = tool_call.raw_input(raw);
-    }
-    v1::schema::SessionUpdate::ToolCall(tool_call)
 }
 
 fn encode_v1_tool_finished(

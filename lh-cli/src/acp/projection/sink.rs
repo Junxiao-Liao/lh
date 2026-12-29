@@ -13,7 +13,7 @@ use lh_core::api::{
 };
 use tokio::sync::mpsc;
 
-use crate::engine::request_pause_text;
+use crate::{engine::request_pause_text, transcript::summarize_tool};
 
 use crate::acp::domain::{
     DomainUpdate, NoticeSeverityIr, PlanItemIr, PlanPriorityIr, PlanStatusIr, ToolKindIr,
@@ -46,13 +46,13 @@ pub(crate) async fn project_entries(
                 });
             }
             EntryPayload::ToolCall(call) => {
-                let raw_input = serde_json::from_str::<serde_json::Value>(&call.arguments).ok();
                 updates.push(DomainUpdate::ToolCall {
+                    title: summarize_tool(&call.tool_name, &call.arguments),
+                    raw_input: raw_input(&call.arguments),
                     call_id: call.call_id,
                     kind: classify_tool_kind(&call.tool_name, runner.tool_role(&call.tool_name)),
                     tool_name: call.tool_name,
                     status: ToolStatusIr::Pending,
-                    raw_input,
                     terminal_command: None,
                 });
             }
@@ -209,13 +209,19 @@ impl EventSink for DomainEventSink {
                 operation,
                 ..
             } => {
-                let terminal_command = (tool_name == "bash").then(|| operation.clone());
+                let raw_input = raw_input(&operation);
+                let terminal_command = raw_input
+                    .get("command")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|_| tool_name == "bash")
+                    .map(str::to_owned);
                 self.send(DomainUpdate::ToolCall {
                     call_id,
+                    title: summarize_tool(&tool_name, &operation),
                     kind: classify_tool_kind(&tool_name, role),
                     tool_name,
                     status: ToolStatusIr::InProgress,
-                    raw_input: Some(serde_json::json!({ "operation": operation })),
+                    raw_input,
                     terminal_command,
                 });
             }
@@ -276,6 +282,13 @@ impl EventSink for DomainEventSink {
             _ => {}
         }
     }
+}
+
+fn raw_input(operation: &str) -> serde_json::Value {
+    serde_json::from_str(operation)
+        .ok()
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({ "operation": operation }))
 }
 
 fn classify_tool_kind(name: &str, role: ToolRole) -> ToolKindIr {

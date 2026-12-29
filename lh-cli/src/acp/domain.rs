@@ -117,9 +117,10 @@ pub(super) enum DomainUpdate {
     ToolCall {
         call_id: String,
         tool_name: String,
+        title: String,
         kind: ToolKindIr,
         status: ToolStatusIr,
-        raw_input: Option<serde_json::Value>,
+        raw_input: serde_json::Value,
         terminal_command: Option<String>,
     },
     ToolProgress {

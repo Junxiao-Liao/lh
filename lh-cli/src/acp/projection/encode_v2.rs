@@ -40,16 +40,18 @@ pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionU
         DomainUpdate::ToolCall {
             call_id,
             tool_name,
+            title,
             kind,
             status,
             raw_input,
             terminal_command,
-        } => encode_v2_tool_call(
-            call_id,
-            tool_name,
-            kind,
-            status,
-            raw_input,
+        } => with_terminal(
+            v2::schema::ToolCallUpdate::new(call_id)
+                .name(tool_name)
+                .title(title)
+                .kind(v2_tool_kind(kind))
+                .status(v2_tool_status(status))
+                .raw_input(raw_input),
             terminal_command,
         ),
         DomainUpdate::ToolProgress {
@@ -147,36 +149,23 @@ fn encode_v2_notice(severity: NoticeSeverityIr, message: String) -> v2::schema::
     v2::schema::SessionUpdate::Notice(v2::schema::Notice::new(sev, message))
 }
 
-fn encode_v2_tool_call(
-    call_id: String,
-    tool_name: String,
-    kind: ToolKindIr,
-    status: ToolStatusIr,
-    raw_input: Option<serde_json::Value>,
-    terminal_command: Option<String>,
+fn with_terminal(
+    tool_call: v2::schema::ToolCallUpdate,
+    command: Option<String>,
 ) -> Vec<v2::schema::SessionUpdate> {
-    let mut tool_update = v2::schema::ToolCallUpdate::new(call_id.clone())
-        .name(tool_name.clone())
-        .title(tool_name)
-        .kind(v2_tool_kind(kind))
-        .status(v2_tool_status(status));
-    if let Some(raw) = raw_input {
-        tool_update = tool_update.raw_input(raw);
-    }
-    if let Some(command) = terminal_command {
-        let terminal_id = v2::schema::TerminalId::new(call_id);
-        tool_update = tool_update.content(vec![v2::schema::ToolCallContent::Terminal(
-            v2::schema::Terminal::new(terminal_id.clone()),
-        )]);
-        vec![
-            v2::schema::SessionUpdate::ToolCallUpdate(tool_update),
-            v2::schema::SessionUpdate::TerminalUpdate(
-                v2::schema::TerminalUpdate::new(terminal_id).command(command),
-            ),
-        ]
-    } else {
-        vec![v2::schema::SessionUpdate::ToolCallUpdate(tool_update)]
-    }
+    let Some(command) = command else {
+        return vec![v2::schema::SessionUpdate::ToolCallUpdate(tool_call)];
+    };
+    let terminal_id = v2::schema::TerminalId::new(tool_call.tool_call_id.to_string());
+    let shown_terminal = v2::schema::Terminal::new(terminal_id.clone());
+    vec![
+        v2::schema::SessionUpdate::ToolCallUpdate(
+            tool_call.content(vec![v2::schema::ToolCallContent::Terminal(shown_terminal)]),
+        ),
+        v2::schema::SessionUpdate::TerminalUpdate(
+            v2::schema::TerminalUpdate::new(terminal_id).command(command),
+        ),
+    ]
 }
 
 fn encode_v2_tool_finished(
