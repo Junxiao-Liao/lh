@@ -120,7 +120,7 @@ fn start_reload(applied: Option<ShownResult>, state: &mut AppState, handles: &mu
     handles.extension_reload_running = true;
     background::spawn_refresh_skills(handles);
     show_config_message(state, t!("app.reloading").into_owned(), ToastKind::Info);
-    let loading = handles.load_runtime_again();
+    let loading = Box::pin(handles.load_runtime_again());
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
         let result = loading.await;
