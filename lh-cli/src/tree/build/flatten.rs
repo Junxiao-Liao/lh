@@ -11,13 +11,6 @@ use crate::tree::{
     types::{FlatTreeRow, TreeFilterMode, TreeNode, TreeRowKind},
 };
 
-struct EmitContext<'a> {
-    nodes: &'a [TreeNode],
-    vis_children: &'a [Vec<usize>],
-    active_path: &'a BTreeSet<i64>,
-    folded: &'a BTreeSet<EntryOrdinal>,
-}
-
 pub fn flatten_visible(
     nodes: &[TreeNode],
     roots: &[usize],
@@ -33,17 +26,12 @@ pub fn flatten_visible(
     let active_path = collect_active_path(nodes, active_leaf);
     let query_lower = search_query.trim().to_lowercase();
 
-    let mut vis_children = vec![Vec::new(); nodes.len()];
-    let mut vis_roots = Vec::new();
-    for &root in roots {
-        vis_roots.extend(collect_visible_subtree(
-            nodes,
-            root,
-            filter_mode,
-            &query_lower,
-            &mut vis_children,
-        ));
-    }
+    let VisibleTree {
+        roots: mut vis_roots,
+        children: mut vis_children,
+    } = visible_tree(nodes, roots, |node| {
+        is_node_visible(node, filter_mode, &query_lower)
+    });
 
     vis_roots.sort_by_key(|&idx| {
         nodes
@@ -58,101 +46,144 @@ pub fn flatten_visible(
         });
     }
 
-    let ctx = EmitContext {
-        nodes,
-        vis_children: &vis_children,
-        active_path: &active_path,
-        folded,
-    };
-    let mut out = Vec::new();
-    emit_siblings(&ctx, &vis_roots, 0, &[], &mut out);
-    out
+    rows_in_order(&vis_roots, |node_index| {
+        let node = nodes.get(node_index)?;
+        let children = vis_children.get(node_index)?.as_slice();
+        let on_active_path = active_path.contains(&node.ordinal.0);
+        let is_folded = !children.is_empty() && folded.contains(&node.ordinal);
+        let continues_below = !is_folded
+            && children.iter().any(|&child| {
+                nodes
+                    .get(child)
+                    .is_some_and(|child| active_path.contains(&child.ordinal.0))
+            });
+        Some(RowState {
+            children,
+            is_folded,
+            on_active_path,
+            is_active_leaf: on_active_path && !continues_below,
+        })
+    })
 }
 
-fn emit_siblings(
-    ctx: &EmitContext<'_>,
+struct VisibleTree {
+    roots: Vec<usize>,
+    children: Vec<Vec<usize>>,
+}
+
+struct RowState<'a> {
+    children: &'a [usize],
+    is_folded: bool,
+    on_active_path: bool,
+    is_active_leaf: bool,
+}
+
+struct WaitingRow {
+    node_index: usize,
+    indent: usize,
+    show_connector: bool,
+    is_last: bool,
+    gutters: Vec<(usize, bool)>,
+}
+
+fn siblings_from_last(
     siblings: &[usize],
     indent: usize,
     gutters: &[(usize, bool)],
-    out: &mut Vec<FlatTreeRow>,
-) {
+) -> impl Iterator<Item = WaitingRow> {
     let show_connector = siblings.len() > 1;
-    let total = siblings.len();
-
-    for (pos, &node_index) in siblings.iter().enumerate() {
-        let is_last = pos + 1 == total;
-        let Some(node) = ctx.nodes.get(node_index) else {
-            continue;
-        };
-        let children = ctx
-            .vis_children
-            .get(node_index)
-            .map_or(&[][..], Vec::as_slice);
-        let foldable = !children.is_empty();
-        let is_folded = foldable && ctx.folded.contains(&node.ordinal);
-        let on_active_path = ctx.active_path.contains(&node.ordinal.0);
-        let continues_below = !is_folded
-            && children.iter().any(|&child| {
-                ctx.nodes
-                    .get(child)
-                    .is_some_and(|child| ctx.active_path.contains(&child.ordinal.0))
-            });
-        let is_active_leaf = on_active_path && !continues_below;
-
-        out.push(FlatTreeRow {
+    siblings
+        .iter()
+        .rev()
+        .enumerate()
+        .map(move |(from_last, &node_index)| WaitingRow {
             node_index,
             indent,
             show_connector,
-            is_last,
+            is_last: from_last == 0,
             gutters: gutters.to_vec(),
-            on_active_path,
-            is_active_leaf,
-            foldable,
-            folded: is_folded,
-        });
+        })
+}
 
-        if !is_folded && !children.is_empty() {
-            let (next_indent, next_gutters) = if show_connector {
-                let mut next = gutters.to_vec();
-                next.push((indent, !is_last));
-                (indent + 1, next)
-            } else {
-                (indent, gutters.to_vec())
-            };
-            emit_siblings(ctx, children, next_indent, &next_gutters, out);
+fn rows_in_order<'a>(
+    roots: &[usize],
+    state_of: impl Fn(usize) -> Option<RowState<'a>>,
+) -> Vec<FlatTreeRow> {
+    let mut rows = Vec::new();
+    let mut waiting: Vec<WaitingRow> = siblings_from_last(roots, 0, &[]).collect();
+    while let Some(row) = waiting.pop() {
+        let Some(state) = state_of(row.node_index) else {
+            continue;
+        };
+        if !state.is_folded {
+            let own_gutter = row.show_connector.then_some((row.indent, !row.is_last));
+            let gutters: Vec<_> = row.gutters.iter().copied().chain(own_gutter).collect();
+            let indent = row.indent + usize::from(row.show_connector);
+            waiting.extend(siblings_from_last(state.children, indent, &gutters));
         }
+        rows.push(FlatTreeRow {
+            node_index: row.node_index,
+            indent: row.indent,
+            show_connector: row.show_connector,
+            is_last: row.is_last,
+            gutters: row.gutters,
+            on_active_path: state.on_active_path,
+            is_active_leaf: state.is_active_leaf,
+            foldable: !state.children.is_empty(),
+            folded: state.is_folded,
+        });
+    }
+    rows
+}
+
+fn visible_tree(
+    nodes: &[TreeNode],
+    roots: &[usize],
+    is_visible: impl Fn(&TreeNode) -> bool,
+) -> VisibleTree {
+    let mut shown_for = vec![Vec::new(); nodes.len()];
+    let mut children = vec![Vec::new(); nodes.len()];
+    for index in parents_first(nodes, roots).into_iter().rev() {
+        let Some(node) = nodes.get(index) else {
+            continue;
+        };
+        let below = take_shown(&mut shown_for, &node.children);
+        let shown = if is_visible(node) {
+            if let Some(slot) = children.get_mut(index) {
+                *slot = below;
+            }
+            vec![index]
+        } else {
+            below
+        };
+        if let Some(slot) = shown_for.get_mut(index) {
+            *slot = shown;
+        }
+    }
+    VisibleTree {
+        roots: take_shown(&mut shown_for, roots),
+        children,
     }
 }
 
-fn collect_visible_subtree(
-    nodes: &[TreeNode],
-    idx: usize,
-    filter_mode: TreeFilterMode,
-    query_lower: &str,
-    vis_children: &mut [Vec<usize>],
-) -> Vec<usize> {
-    let Some(node) = nodes.get(idx) else {
-        return Vec::new();
-    };
-    let mut promoted = Vec::new();
-    for &child in &node.children {
-        promoted.extend(collect_visible_subtree(
-            nodes,
-            child,
-            filter_mode,
-            query_lower,
-            vis_children,
-        ));
-    }
+fn take_shown(shown_for: &mut [Vec<usize>], indexes: &[usize]) -> Vec<usize> {
+    indexes
+        .iter()
+        .filter_map(|&index| shown_for.get_mut(index).map(std::mem::take))
+        .flatten()
+        .collect()
+}
 
-    if is_node_visible(node, filter_mode, query_lower) {
-        if let Some(slot) = vis_children.get_mut(idx) {
-            *slot = promoted;
+fn parents_first(nodes: &[TreeNode], roots: &[usize]) -> Vec<usize> {
+    let mut order = Vec::new();
+    let mut waiting = roots.to_vec();
+    while let Some(index) = waiting.pop() {
+        order.push(index);
+        if let Some(node) = nodes.get(index) {
+            waiting.extend(&node.children);
         }
-        vec![idx]
-    } else {
-        promoted
     }
+    order
 }
 
 fn collect_active_path(nodes: &[TreeNode], active_leaf: Option<EntryOrdinal>) -> BTreeSet<i64> {

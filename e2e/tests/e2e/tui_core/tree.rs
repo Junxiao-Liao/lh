@@ -1,4 +1,7 @@
-use lh_e2e::fixtures::TestFixture;
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+use lh_e2e::fixtures::{TestFixture, execute_statements, wait_for_new_session_id};
 use lh_e2e::mock_llm::MockChatServer;
 use lh_e2e::pty::{line_containing, status_line, wait_for, wait_for_screen};
 
@@ -94,4 +97,47 @@ fn tree_rewind_shrinks_rendered_transcript_measures_ctx_and_exports_active_branc
     );
     assert!(!at_start.contains("Quick Start") && at_start.contains("FIRST_PROMPT"));
     assert!(!status_line(&at_start).contains("ctx"), "{at_start}");
+}
+
+#[tokio::test]
+async fn the_tree_of_a_very_long_conversation_opens() {
+    let fixture = TestFixture::new("tree-very-long");
+    let server = MockChatServer::start(vec!["ALPHA_REPLY"]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_tui(100, 30);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("FIRST_PROMPT\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("ALPHA_REPLY") && !status_line(screen).contains("running"),
+        "the first turn",
+    );
+    let id = wait_for_new_session_id(&fixture, &BTreeSet::new());
+    execute_statements(
+        &fixture.session_db(&id),
+        &[
+            "WITH RECURSIVE step(number, parent) AS (
+                SELECT max(ordinal) + 1, max(ordinal) FROM message_entry
+                UNION ALL
+                SELECT number + 1, number FROM step LIMIT 60000
+            )
+            INSERT INTO message_entry (ordinal, parent_ordinal, kind, payload, created_at_ms)
+            SELECT number, parent, 'assistant_message', '\"STEP_' || number || '\"', 1 FROM step",
+            "INSERT INTO message_entry (ordinal, parent_ordinal, kind, payload, created_at_ms)
+            SELECT max(ordinal) + 1, max(ordinal), 'assistant_message', '\"LAST_STEP\"', 1
+            FROM message_entry",
+            "UPDATE transcript_branch SET active_leaf = (SELECT max(ordinal) FROM message_entry)",
+        ],
+    )
+    .await;
+    pty.write("/tree\r").unwrap();
+    pty.wait_for_condition(
+        |pty| {
+            let screen = pty.screen_text();
+            screen.contains("lh › tree") && screen.contains("LAST_STEP")
+        },
+        "the tree with its newest entry",
+        Duration::from_secs(40),
+    )
+    .unwrap();
 }
