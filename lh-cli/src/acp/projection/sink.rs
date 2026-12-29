@@ -208,29 +208,15 @@ impl EventSink for DomainEventSink {
                 role,
                 operation,
                 ..
-            } => {
-                let raw_input = raw_input(&operation);
-                let terminal_command = raw_input
-                    .get("command")
-                    .and_then(serde_json::Value::as_str)
-                    .filter(|_| tool_name == "bash")
-                    .map(str::to_owned);
-                self.send(DomainUpdate::ToolCall {
-                    call_id,
-                    title: summarize_tool(&tool_name, &operation),
-                    kind: classify_tool_kind(&tool_name, role),
-                    tool_name,
-                    status: ToolStatusIr::InProgress,
-                    raw_input,
-                    terminal_command,
-                });
-            }
+            } => self.send(started_tool_call(call_id, tool_name, role, &operation)),
             SessionEvent::ToolProgress {
                 call_id,
+                tool_name,
                 output_tail,
             } => {
                 self.send(DomainUpdate::ToolProgress {
                     call_id,
+                    tool_name,
                     output_tail,
                 });
             }
@@ -281,6 +267,29 @@ impl EventSink for DomainEventSink {
             }
             _ => {}
         }
+    }
+}
+
+fn started_tool_call(
+    call_id: String,
+    tool_name: String,
+    role: ToolRole,
+    operation: &str,
+) -> DomainUpdate {
+    let raw_input = raw_input(operation);
+    let terminal_command = raw_input
+        .get("command")
+        .and_then(serde_json::Value::as_str)
+        .filter(|_| tool_name == "bash")
+        .map(str::to_owned);
+    DomainUpdate::ToolCall {
+        call_id,
+        title: summarize_tool(&tool_name, operation),
+        kind: classify_tool_kind(&tool_name, role),
+        tool_name,
+        status: ToolStatusIr::InProgress,
+        raw_input,
+        terminal_command,
     }
 }
 

@@ -110,7 +110,11 @@ async fn dispatch_tool_call(
     if let Some(reason) = before_denial {
         return ToolResult::rejected(call, reason);
     }
-    let progress = ToolProgress::new(Arc::clone(&engine.events), call.call_id.clone());
+    let progress = ToolProgress::new(
+        Arc::clone(&engine.events),
+        call.call_id.clone(),
+        call.tool_name.clone(),
+    );
     let context = ToolCallContext {
         call_entry,
         now: now(),

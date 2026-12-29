@@ -56,10 +56,9 @@ pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionU
         ),
         DomainUpdate::ToolProgress {
             call_id,
+            tool_name,
             output_tail,
-        } => vec![v2::schema::SessionUpdate::ToolCallContentChunk(
-            v2::schema::ToolCallContentChunk::new(call_id, text_block(output_tail)),
-        )],
+        } => vec![encode_v2_tool_progress(call_id, &tool_name, &output_tail)],
         DomainUpdate::ToolFinished {
             call_id,
             tool_name,
@@ -113,6 +112,20 @@ pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionU
                 v2::schema::UsageUpdate::new(used, size),
             )]
         }
+    }
+}
+
+fn encode_v2_tool_progress(
+    call_id: String,
+    tool_name: &str,
+    output_tail: &str,
+) -> v2::schema::SessionUpdate {
+    if tool_name == "bash" {
+        v2::schema::SessionUpdate::TerminalUpdate(terminal_showing(&call_id, output_tail))
+    } else {
+        v2::schema::SessionUpdate::ToolCallUpdate(
+            v2::schema::ToolCallUpdate::new(call_id).content(tool_content(Some(output_tail), &[])),
+        )
     }
 }
 
@@ -192,17 +205,22 @@ fn encode_v2_tool_finished(
     v2::schema::SessionUpdate::ToolCallUpdate(tool_update)
 }
 
+fn terminal_showing(call_id: &str, output: &str) -> v2::schema::TerminalUpdate {
+    let encoded = base64::engine::general_purpose::STANDARD.encode(output);
+    v2::schema::TerminalUpdate::new(call_id.to_owned())
+        .output(v2::schema::TerminalOutput::new(encoded))
+}
+
 fn encode_v2_terminal_finished(
     call_id: &str,
     status: ToolStatusIr,
     exit_code: Option<i32>,
     bounded_output: Option<&str>,
 ) -> v2::schema::SessionUpdate {
-    let mut terminal_update = v2::schema::TerminalUpdate::new(call_id.to_owned());
-    if let Some(text) = bounded_output {
-        let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
-        terminal_update = terminal_update.output(v2::schema::TerminalOutput::new(encoded));
-    }
+    let mut terminal_update = bounded_output.map_or_else(
+        || v2::schema::TerminalUpdate::new(call_id.to_owned()),
+        |text| terminal_showing(call_id, text),
+    );
     if matches!(status, ToolStatusIr::Completed | ToolStatusIr::Failed) {
         terminal_update = terminal_update
             .exit_status(v2::schema::TerminalExitStatus::new().exit_code(exit_code.map(i64::from)));

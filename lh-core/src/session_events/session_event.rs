@@ -60,6 +60,7 @@ pub enum SessionEvent {
     },
     ToolProgress {
         call_id: String,
+        tool_name: String,
         output_tail: String,
     },
     ToolResultStored {

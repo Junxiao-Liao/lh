@@ -55,6 +55,7 @@ pub(crate) fn encode_v1_update(
         DomainUpdate::ToolProgress {
             call_id,
             output_tail,
+            ..
         } => vec![v1::schema::SessionUpdate::ToolCallUpdate(
             v1::schema::ToolCallUpdate::new(
                 call_id,

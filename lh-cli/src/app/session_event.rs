@@ -137,6 +137,7 @@ fn apply_tool_event(session_state: &mut SessionState, event: SessionEvent) {
         SessionEvent::ToolProgress {
             call_id,
             output_tail,
+            ..
         } => {
             session_state
                 .transcript
