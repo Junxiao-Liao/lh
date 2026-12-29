@@ -64,11 +64,7 @@ pub fn render_panel(
         block = block.style(Style::default().bg(fill));
     }
     if let Some(title) = spec.title.filter(|title| !title.is_empty()) {
-        let color = if spec.focused {
-            tone_color(spec.tone, theme).unwrap_or(theme.title)
-        } else {
-            tone_color(spec.tone, theme).unwrap_or(theme.text_muted)
-        };
+        let color = tone_color(spec.tone, theme).unwrap_or(theme.title);
         block = block.title(Line::from(Span::styled(
             format!(" {title} "),
             Style::default().fg(color).add_modifier(Modifier::BOLD),
@@ -260,11 +256,7 @@ pub fn box_lines(
         )));
         return output;
     }
-    let title_color = tone_color(tone, theme).unwrap_or(if focused {
-        theme.title
-    } else {
-        theme.text_muted
-    });
+    let title_color = tone_color(tone, theme).unwrap_or(theme.title);
     let top_line = build_box_top_line(
         title,
         badge,

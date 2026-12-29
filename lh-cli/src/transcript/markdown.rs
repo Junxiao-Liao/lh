@@ -332,7 +332,11 @@ fn try_render_inline_token(
         && let Some(end) = after.find("**")
         && end > 0
     {
-        let style = base.add_modifier(Modifier::BOLD);
+        let style = if base.fg == Some(theme.text) {
+            base.fg(theme.text_strong).add_modifier(Modifier::BOLD)
+        } else {
+            base.add_modifier(Modifier::BOLD)
+        };
         push_mapped_span(spans, col_map, after.get(..end)?, style, src_pos + 2);
         return Some(end + 4);
     }

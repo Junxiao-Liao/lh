@@ -11,7 +11,7 @@ use super::{
     ScrollbarZone, StatusBannerTone, display_width, draw_inline_field, fill_focused_row, glyphs,
     render_section_box, render_status_banner, strings, tr, truncate_ellipsis,
     viewport::{LineWindow, LineWindowView, ViewportHit, draw_line_window},
-    wrap_line,
+    wrap_line, wrap_metadata,
 };
 use crate::{composer::Editor, theme::Theme};
 
@@ -167,7 +167,7 @@ impl PickColumns {
             .into_iter()
             .chain(cut_detail)
             .chain((!row.about.is_empty()).then_some(&row.about))
-            .flat_map(|text| wrap_line(text, width.max(1)))
+            .flat_map(|text| wrap_metadata(text, width.max(1)))
             .collect()
     }
 

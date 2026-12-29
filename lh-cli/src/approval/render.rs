@@ -21,7 +21,7 @@ use crate::{
     ui::{
         HitMap, HitTarget, KeyHint, PinnedDockFrame, ScrollZone, ScrollbarZone, display_width,
         filled_style, glyphs::EMPTY_GUTTER, register_action_bar_keys, render_action_bar_with_hits,
-        render_dock_with_pinned, wrap_line,
+        render_dock_with_pinned, wrap_line, wrap_metadata,
     },
     user_requests::{RequestFocus, focus_hints, position_label},
 };
@@ -189,7 +189,7 @@ fn title_and_body(
     }
     if let Some(remark) = &view.remark {
         body.extend(
-            wrap_line(remark, text_width)
+            wrap_metadata(remark, text_width)
                 .into_iter()
                 .map(|segment| indented(segment, Style::default().fg(theme.text_muted))),
         );

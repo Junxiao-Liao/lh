@@ -47,7 +47,12 @@ pub fn render_status_banner(
                 marker_text,
                 Style::default().fg(color).add_modifier(Modifier::BOLD),
             ),
-            Span::styled(segment, Style::default().fg(theme.text)),
+            Span::styled(
+                segment,
+                Style::default()
+                    .fg(theme.text_muted)
+                    .add_modifier(Modifier::ITALIC),
+            ),
         ]));
     }
     lines

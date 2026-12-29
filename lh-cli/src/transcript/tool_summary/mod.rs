@@ -25,7 +25,7 @@ use crate::{
     },
     ui::{
         glyphs::{self, CONTENT_GUTTER, EMPTY_GUTTER},
-        text::wrap_spans,
+        text::{spans_display_width, wrap_line, wrap_spans},
     },
 };
 
@@ -245,15 +245,19 @@ fn render_tool_header(spec: &ToolHeaderSpec<'_>, theme: &Theme) -> Vec<RenderedL
             Style::default().fg(theme.text_muted),
         ));
     }
-    if !spec.detail_text.is_empty() {
-        body_spans.push(Span::styled(
-            spec.detail_text.to_owned(),
-            Style::default().fg(theme.text_faint),
-        ));
-    }
     let body_width = spec.available.saturating_sub(spec.prefix_width).max(1);
     let cont_prefix = " ".repeat(spec.prefix_width);
-    wrap_spans(&body_spans, body_width)
+    let mut lines = wrap_spans(&body_spans, body_width);
+    if !spec.detail_text.is_empty() {
+        let detail = spec.detail_text.strip_prefix(" · ").unwrap_or(spec.detail_text);
+        append_metadata_lines(
+            &mut lines,
+            detail,
+            body_width,
+            Style::default().fg(theme.text_faint),
+        );
+    }
+    lines
         .into_iter()
         .enumerate()
         .map(|(index, segment_spans)| {
@@ -277,6 +281,30 @@ fn render_tool_header(spec: &ToolHeaderSpec<'_>, theme: &Theme) -> Vec<RenderedL
             RenderedLine::plain(Line::from(row_spans), source, spec.prefix_width, join)
         })
         .collect()
+}
+
+fn append_metadata_lines(
+    lines: &mut Vec<Vec<Span<'static>>>,
+    detail: &str,
+    width: usize,
+    style: Style,
+) {
+    const SEP: &str = " · ";
+    let sep_width = display_width(SEP);
+    for part in detail.split(SEP).filter(|part| !part.is_empty()) {
+        let part_width = display_width(part);
+        let fits_last = lines.last().is_some_and(|last| {
+            !last.is_empty() && spans_display_width(last) + sep_width + part_width <= width
+        });
+        if fits_last && let Some(last) = lines.last_mut() {
+            last.push(Span::styled(SEP, style));
+            last.push(Span::styled(part.to_owned(), style));
+            continue;
+        }
+        for wrapped in wrap_line(part, width) {
+            lines.push(vec![Span::styled(wrapped, style)]);
+        }
+    }
 }
 
 fn push_wrapped_gutter_lines(

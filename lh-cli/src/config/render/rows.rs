@@ -14,7 +14,7 @@ use crate::{
         HitTarget, display_width, fill_focused_row, glyphs, render_input_line,
         render_section_header_wide, truncate_ellipsis,
         viewport::{LineWindow, ViewportCursor, ViewportHit},
-        wrap_line,
+        wrap_metadata,
     },
 };
 
@@ -88,7 +88,7 @@ impl RowColumns {
         .flatten()
         .filter(|text| !text.is_empty())
         .flat_map(str::lines)
-        .flat_map(|text| wrap_line(text, self.width.saturating_sub(GUTTER_WIDTH).max(1)))
+        .flat_map(|text| wrap_metadata(text, self.width.saturating_sub(GUTTER_WIDTH).max(1)))
         .collect()
     }
 }

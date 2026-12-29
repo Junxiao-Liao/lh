@@ -1,6 +1,6 @@
 use lh_core::api::session::SessionNotice;
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
 };
 
@@ -20,7 +20,7 @@ use crate::{
             BACKGROUND, CALLOUT_BAR, COLLAPSED, CONTENT_GUTTER, EMPTY_GUTTER, ERROR_GUTTER,
             EXPANDED, FOCUS_GUTTER, HAIRLINE, INTERRUPTED,
         },
-        text::{display_width, truncate_ellipsis, wrap_with_joins},
+        text::{display_width, truncate_ellipsis, wrap_metadata_with_joins, wrap_with_joins},
     },
 };
 
@@ -240,10 +240,17 @@ fn render_notice(
         lines.push(RenderedLine::plain(
             Line::from(vec![
                 Span::styled(fold, Style::default().fg(theme.text_faint)),
-                Span::styled(mark, Style::default().fg(theme.text_muted)),
+                Span::styled(
+                    mark,
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(
                     row.clone(),
-                    Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+                    Style::default()
+                        .fg(theme.title)
+                        .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(size.clone(), Style::default().fg(theme.text_faint)),
             ]),
@@ -267,8 +274,10 @@ fn render_notice(
         &GutteredText {
             gutter: CONTENT_GUTTER,
             continued_gutter: CONTENT_GUTTER,
-            gutter_color: theme.text_faint,
-            style: Style::default().fg(theme.text_muted),
+            gutter_style: Style::default().fg(theme.text_faint),
+            style: Style::default()
+                .fg(theme.text_muted)
+                .add_modifier(Modifier::ITALIC),
         },
         width,
     );
@@ -282,14 +291,16 @@ fn render_message(text: &str, is_error: bool, width: usize, theme: &Theme) -> Ve
         GutteredText {
             gutter: ERROR_GUTTER,
             continued_gutter: EMPTY_GUTTER,
-            gutter_color: theme.error,
+            gutter_style: Style::default()
+                .fg(theme.error)
+                .add_modifier(Modifier::BOLD),
             style: Style::default().fg(theme.error),
         }
     } else {
         GutteredText {
             gutter: CALLOUT_BAR,
             continued_gutter: CALLOUT_BAR,
-            gutter_color: theme.border,
+            gutter_style: Style::default().fg(theme.border),
             style: Style::default()
                 .fg(theme.text_muted)
                 .add_modifier(Modifier::ITALIC),
@@ -303,7 +314,7 @@ fn render_message(text: &str, is_error: bool, width: usize, theme: &Theme) -> Ve
 struct GutteredText {
     gutter: &'static str,
     continued_gutter: &'static str,
-    gutter_color: Color,
+    gutter_style: Style,
     style: Style,
 }
 
@@ -325,7 +336,7 @@ fn push_guttered_text(
         };
         lines.push(RenderedLine::plain(
             Line::from(vec![
-                Span::styled(gutter, Style::default().fg(look.gutter_color)),
+                Span::styled(gutter, look.gutter_style),
                 Span::styled(segment.clone(), look.style),
             ]),
             segment,
@@ -442,7 +453,7 @@ fn render_plan(
     for entry in entries {
         let style = Style::default().fg(crate::plans::status_color(entry.status, theme));
         let entry_text = crate::plans::entry_line(entry);
-        for (position, (wrapped, join)) in wrap_with_joins(&entry_text, entry_width)
+        for (position, (wrapped, join)) in wrap_metadata_with_joins(&entry_text, entry_width)
             .into_iter()
             .enumerate()
         {

@@ -13,7 +13,7 @@ use crate::{
     theme::Theme,
     ui::{
         display_width, fill_focused_row, format_tokens, glyphs, render_input_line,
-        strings::NO_MATCH, tr, truncate_ellipsis, wrap_line,
+        strings::NO_MATCH, tr, truncate_ellipsis, wrap_line, wrap_metadata,
     },
 };
 
@@ -262,7 +262,7 @@ impl ColumnWidths {
             .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
             .join(" · ");
-        wrap_line(&text, self.text_width().max(1))
+        wrap_metadata(&text, self.text_width().max(1))
             .into_iter()
             .map(|line| format!("{indent}{line}"))
             .collect()

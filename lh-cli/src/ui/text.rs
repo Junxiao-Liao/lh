@@ -221,6 +221,70 @@ pub fn wrap_line(text: &str, width: usize) -> Vec<String> {
         .collect()
 }
 
+pub fn wrap_metadata(text: &str, width: usize) -> Vec<String> {
+    wrap_metadata_with_joins(text, width)
+        .into_iter()
+        .map(|(segment, _)| segment)
+        .collect()
+}
+
+pub fn wrap_metadata_with_joins(text: &str, width: usize) -> Vec<(String, Option<&'static str>)> {
+    const SEP: &str = " · ";
+    if width == 0 || !text.contains(SEP) {
+        return wrap_with_joins(text, width);
+    }
+    let sep_width = display_width(SEP);
+    let mut lines: Vec<(String, Option<&'static str>)> = Vec::new();
+    let mut current = String::new();
+    let mut current_width = 0usize;
+    let mut current_join: Option<&'static str> = None;
+    let mut pending_join: Option<&'static str> = None;
+    for part in text.split(SEP) {
+        if part.is_empty() {
+            continue;
+        }
+        let part_width = display_width(part);
+        let fits_inline = !part.contains('\n')
+            && !current.is_empty()
+            && current_width + sep_width + part_width <= width;
+        if fits_inline {
+            current.push_str(SEP);
+            current.push_str(part);
+            current_width += sep_width + part_width;
+            continue;
+        }
+        if !current.is_empty() {
+            lines.push((std::mem::take(&mut current), current_join));
+            pending_join = Some(SEP);
+            current_width = 0;
+        }
+        let mut wrapped = wrap_with_joins(part, width);
+        if let Some((last, last_join)) = wrapped.pop() {
+            let mut is_first = true;
+            for (seg, seg_join) in wrapped {
+                let join = if is_first {
+                    is_first = false;
+                    pending_join.take().or(seg_join)
+                } else {
+                    seg_join
+                };
+                lines.push((seg, join));
+            }
+            current_join = if is_first {
+                pending_join.take().or(last_join)
+            } else {
+                last_join
+            };
+            current_width = display_width(&last);
+            current = last;
+        }
+    }
+    if !current.is_empty() || lines.is_empty() {
+        lines.push((current, current_join));
+    }
+    lines
+}
+
 pub fn wrap_with_joins(text: &str, width: usize) -> Vec<(String, Option<&'static str>)> {
     if width == 0 {
         return vec![(String::new(), None)];
