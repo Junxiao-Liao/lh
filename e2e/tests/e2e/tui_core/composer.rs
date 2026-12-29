@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use lh_e2e::fixtures::TestFixture;
-use lh_e2e::pty::{status_line, wait_for, wait_for_screen, wait_for_visible};
+use lh_e2e::pty::{mouse_click, status_line, wait_for, wait_for_screen, wait_for_visible};
 
 use super::{configured_fixture, dismiss_setup, spawn_reply_session};
 
@@ -415,4 +415,35 @@ fn typing_brief_mode_and_setup_removal_contracts_hold() {
     let mut auto = unconfigured.spawn_tui(100, 32);
     assert!(wait_for(&mut auto, "Start chatting").contains("needs a model"));
     dismiss_setup(&mut auto);
+}
+
+#[test]
+fn a_long_message_wraps_between_words() {
+    let (_fixture, _server, mut pty) = spawn_reply_session("word-wrap", "FIRST_ANSWER", 40, 32);
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("FIRST_ANSWER") && !status_line(screen).contains("running"),
+        "first answer",
+    );
+    let first_row = "k".repeat(30);
+    let word = "abcdefghijklmn";
+    let last_row = format!("  {word} end");
+    replace_draft(&mut pty, &format!("{first_row} {word} end"), &last_row);
+    typed_mark_lands_at(
+        &mut pty,
+        UP,
+        &format!("{}X{}", "k".repeat(18), "k".repeat(12)),
+    );
+    typed_mark_lands_at(&mut pty, DOWN, &format!("{last_row}X"));
+    let first_letter = format!("{TEXT_START}{}", RIGHT.repeat(31));
+    typed_mark_lands_at(&mut pty, &first_letter, &format!("  X{word}"));
+    typed_mark_lands_at(&mut pty, LEFT, &format!("{first_row}X"));
+
+    let row = pty
+        .screen_text()
+        .lines()
+        .position(|line| line.contains(&last_row))
+        .unwrap_or_else(|| panic!("no row {last_row:?} in {}", pty.screen_text()));
+    mouse_click(&mut pty, 6, row + 1);
+    typed_mark_lands_at(&mut pty, "", "  abcXdefghijklmn end");
 }

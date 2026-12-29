@@ -11,11 +11,8 @@ pub(super) struct DrawnRow {
 impl DrawnRow {
     pub(super) fn column_of(&self, position: (usize, usize), pills: &PastePills) -> usize {
         let before = position.1.saturating_sub(self.start.1);
-        self.characters
-            .iter()
-            .take(before)
-            .map(|character| pills.width_of(*character))
-            .sum()
+        let before = before.min(self.characters.len());
+        width_of_all(self.characters.get(..before).unwrap_or_default(), pills)
     }
 
     pub(super) fn position_nearest_to(&self, column: usize, pills: &PastePills) -> (usize, usize) {
@@ -60,6 +57,31 @@ pub(super) fn offset_nearest_to(characters: &[char], column: usize, pills: &Past
         .unwrap_or(characters.len())
 }
 
+fn width_of_all(characters: &[char], pills: &PastePills) -> usize {
+    characters
+        .iter()
+        .map(|character| pills.width_of(*character))
+        .sum()
+}
+
+fn split_before_word(
+    characters: &mut Vec<char>,
+    next: char,
+    limit: usize,
+    pills: &PastePills,
+) -> Vec<char> {
+    let word_start = characters
+        .iter()
+        .rposition(|character| *character == ' ')
+        .map(|space| space + 1)
+        .filter(|start| {
+            let word = characters.get(*start..).unwrap_or_default();
+            width_of_all(word, pills) + pills.width_of(next) <= limit
+        })
+        .unwrap_or(characters.len());
+    characters.split_off(word_start)
+}
+
 fn rows_of_line(line: usize, text: &str, text_width: usize, pills: &PastePills) -> Vec<DrawnRow> {
     let mut rows = Vec::new();
     let mut row = DrawnRow {
@@ -70,14 +92,16 @@ fn rows_of_line(line: usize, text: &str, text_width: usize, pills: &PastePills) 
     let mut used = 0;
     for (offset, character) in text.chars().enumerate() {
         let width = pills.width_of(character);
-        if used + width > text_width && !row.characters.is_empty() && width > 0 {
+        let is_too_wide = used + width > text_width && !row.characters.is_empty() && width > 0;
+        if is_too_wide && character != ' ' {
+            let word = split_before_word(&mut row.characters, character, text_width, pills);
+            used = width_of_all(&word, pills);
             let next = DrawnRow {
-                start: (line, offset),
-                characters: Vec::new(),
+                start: (line, offset - word.len()),
+                characters: word,
                 ends_line: false,
             };
             rows.push(std::mem::replace(&mut row, next));
-            used = 0;
         }
         row.characters.push(character);
         used += width;
