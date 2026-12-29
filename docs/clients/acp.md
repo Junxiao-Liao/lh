@@ -26,6 +26,7 @@ Add this to the settings of Zed:
 |---|---|
 | Commands | Most slash commands work |
 | Goals | All turns of a `/goal` run inside the message that started it. `/goal pause`, `/goal status` and `/goal clear` work meanwhile |
+| Long commands | Stopped after 5 minutes, see [Background commands](../work/background-commands.md#moving-one-there) |
 | Pictures | Pictures from tools are sent to the client, at most four and 8 MiB per result |
 | Mode, model, effort | A change counts for this session and is not saved |
 | MCP servers | Those of the client are not used; add them [in `lh`](../extensions/mcp.md) |

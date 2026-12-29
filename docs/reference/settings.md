@@ -9,7 +9,7 @@
 
 | Page | What is there |
 |---|---|
-| Models | [Models](../models/model.md) and effort for each kind of work, the [context window](../models/context-window.md) if unknown, limits of [goals](../work/goals.md), API format |
+| Models | [Models](../models/model.md) and effort for each kind of work, the [context window](../models/context-window.md) if unknown, limits of [goals](../work/goals.md) and of [commands](../work/background-commands.md) in clients and scripts, API format |
 | Approvals | [Approval mode](../safety/approval-modes.md) and saved permissions |
 | Editing | [Editing mode](editing-mode.md) |
 | Extensions | [Extensions](../extensions/extensions.md), their settings and keys, and [MCP servers](../extensions/mcp.md) |

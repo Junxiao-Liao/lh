@@ -29,7 +29,7 @@ use super::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LongCommands {
-    StayInForeground,
+    StopAtLimit,
     MoveToBackgroundAfter(Duration),
 }
 
@@ -62,11 +62,23 @@ impl BashTool {
 
     fn runs_too_long_for_foreground(&self, arguments: &BashArguments, started: Instant) -> bool {
         match self.long_commands {
-            LongCommands::StayInForeground => false,
+            LongCommands::StopAtLimit => false,
             LongCommands::MoveToBackgroundAfter(patience) => {
                 arguments.timeout_seconds.is_none() && started.elapsed() >= patience
             }
         }
+    }
+
+    fn time_limit(&self, arguments: &BashArguments) -> Option<Duration> {
+        let limit_of_mode = || {
+            let is_limited = self.long_commands == LongCommands::StopAtLimit
+                && arguments.disposition == RunDisposition::Foreground;
+            is_limited.then(|| self.registry.foreground_limit())
+        };
+        arguments
+            .timeout_seconds
+            .map(Duration::from_secs)
+            .or_else(limit_of_mode)
     }
 
     fn task_id(&self, context: &ToolCallContext<'_>) -> TaskId {
@@ -183,7 +195,7 @@ impl BashTool {
         let request = OwnedBashRequest {
             command: arguments.command.clone(),
             working_directory: self.workspace_root.clone(),
-            timeout: arguments.timeout_seconds.map(Duration::from_secs),
+            timeout: self.time_limit(arguments),
             interrupt: Arc::clone(&context.interrupt),
             cancel: context.cancel.clone(),
             spool_path: PathBuf::new(),

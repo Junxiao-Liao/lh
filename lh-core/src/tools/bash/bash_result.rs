@@ -10,7 +10,7 @@ use crate::{
             BoundedOutput, EffectOutcome, ExecutionOutcome, OutputFileReference, TaskReport,
             Termination, ToolResult,
         },
-        strings::START_FAILED,
+        strings::{BASH_LIMIT_HINT, START_FAILED},
     },
 };
 
@@ -69,6 +69,14 @@ pub(super) fn from_run(
         RawExit::SpawnFailed { source } => {
             Some(t!(START_FAILED, source = source.to_string().as_str()).to_string())
         }
+        RawExit::TimedOut { .. } if arguments.timeout_seconds.is_none() => Some(
+            bounded
+                .text
+                .into_iter()
+                .chain([t!(BASH_LIMIT_HINT).into_owned()])
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
         _ => bounded.text,
     };
     ToolResult {

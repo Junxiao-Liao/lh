@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::{MockWebBackendServer, TestFixture, WebReply};
-use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
+use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, tool_output};
 use serde_json::{Value, json};
 
 fn text(reply: &str) -> MockTurnReply {
@@ -140,5 +140,54 @@ async fn a_pause_of_the_provider_is_told_and_ends_with_a_cancel() {
             |_, _| json!({}),
         )
         .await;
+    let _ = client.child.kill().await;
+}
+
+fn bash(call_id: &str, args: Value) -> MockTurnReply {
+    MockTurnReply::ToolCall {
+        call_id: call_id.to_owned(),
+        name: "bash".to_owned(),
+        args,
+    }
+}
+
+#[tokio::test]
+async fn a_command_without_a_time_limit_is_stopped_and_keeps_its_output() {
+    let server = MockLlmServer::start_texts(vec![
+        bash("endless", json!({ "command": "echo early; sleep 60" })),
+        bash(
+            "limited",
+            json!({ "command": "sleep 2; echo late", "timeout": 30 }),
+        ),
+        text("done"),
+    ]);
+    let fixture = fixture_with("acp-stopped-command", &server).await;
+    fixture
+        .configure_scoped_async("bash.foreground.stop_seconds", "1", WriteScope::Project)
+        .await;
+    let mut client = fixture.spawn_acp().await;
+    client.initialize_v2().await;
+    let session_id = client.new_session(&fixture.root).await;
+    client
+        .call(
+            "session/prompt",
+            json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "run it" }] }),
+            |_, _| json!({}),
+        )
+        .await;
+    client.wait_v2_turn_end().await;
+    let stopped = tool_output(&server, "endless");
+    for part in [
+        "early",
+        "timed out after 1s",
+        "to run longer, set timeout or use background",
+    ] {
+        assert!(stopped.contains(part), "{stopped}");
+    }
+    let finished = tool_output(&server, "limited");
+    assert!(
+        finished.contains("late") && !finished.contains("timed out"),
+        "{finished}"
+    );
     let _ = client.child.kill().await;
 }

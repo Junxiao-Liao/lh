@@ -4,7 +4,7 @@ Run a shell command from workspace root (cd for subdirs); returns bounded output
 
 [params]
 command = "Command to run (action run/omitted)."
-timeout = "Stop after N seconds. If omitted, foreground commands may auto-background after 120s."
+timeout = "Stop after N seconds. Without it, foreground commands that run for minutes are stopped or moved to background."
 disposition = "foreground (default, blocks), background (returns task ID, notifies), or monitor (long-lived watcher, no stall notice)."
 description = "Label for background/monitor task."
 action = "run (default) or query."

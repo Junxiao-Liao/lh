@@ -7,6 +7,7 @@ const SIZE_UNITS: [(&str, u64); 4] = [("GB", 1 << 30), ("MB", 1 << 20), ("KB", 1
 enum NumberUnit {
     Count,
     Days,
+    Seconds,
     Bytes,
 }
 
@@ -21,6 +22,7 @@ impl NumberSetting {
         let (smallest, unit) = match key {
             "compaction.fallback_context_window" => (4096, NumberUnit::Count),
             "debug_log.max_files" => (0, NumberUnit::Count),
+            "bash.foreground.stop_seconds" => (1, NumberUnit::Seconds),
             "goal.max_turns"
             | "goal.max_turns_without_progress"
             | "storage.max_sessions_per_project" => (1, NumberUnit::Count),
@@ -29,6 +31,7 @@ impl NumberSetting {
             _ => return None,
         };
         let largest = match key {
+            "bash.foreground.stop_seconds" => 86_400,
             "goal.max_turns" => 500,
             "goal.max_turns_without_progress" => 20,
             _ => u64::MAX,
@@ -43,7 +46,9 @@ impl NumberSetting {
     pub(super) fn parse(&self, text: &str) -> Option<u64> {
         let number = match self.unit {
             NumberUnit::Bytes => parse_size(text),
-            NumberUnit::Count | NumberUnit::Days => text.trim().parse::<u64>().ok(),
+            NumberUnit::Count | NumberUnit::Days | NumberUnit::Seconds => {
+                text.trim().parse::<u64>().ok()
+            }
         };
         number.filter(|number| (self.smallest..=self.largest).contains(number))
     }
@@ -51,7 +56,7 @@ impl NumberSetting {
     pub(super) fn editable(&self, stored: &str) -> String {
         match self.unit {
             NumberUnit::Bytes => self.shown(stored),
-            NumberUnit::Count | NumberUnit::Days => stored.trim().to_owned(),
+            NumberUnit::Count | NumberUnit::Days | NumberUnit::Seconds => stored.trim().to_owned(),
         }
     }
 
@@ -62,6 +67,7 @@ impl NumberSetting {
             (NumberUnit::Days, Ok(days)) => {
                 tr_replace(strings::FORMAT_DAYS, &[("{count}", &days.to_string())])
             }
+            (NumberUnit::Seconds, Ok(seconds)) => format!("{seconds}s"),
             _ => stored.trim().to_owned(),
         }
     }
@@ -69,14 +75,18 @@ impl NumberSetting {
     pub(super) fn expected(&self) -> String {
         match self.unit {
             NumberUnit::Bytes => tr(strings::MESSAGE_EXPECTED_SIZE),
-            NumberUnit::Count | NumberUnit::Days if self.largest < u64::MAX => tr_replace(
-                strings::MESSAGE_EXPECTED_NUMBER_WITHIN,
-                &[
-                    ("{smallest}", &self.smallest.to_string()),
-                    ("{largest}", &self.largest.to_string()),
-                ],
-            ),
-            NumberUnit::Count | NumberUnit::Days => tr_replace(
+            NumberUnit::Count | NumberUnit::Days | NumberUnit::Seconds
+                if self.largest < u64::MAX =>
+            {
+                tr_replace(
+                    strings::MESSAGE_EXPECTED_NUMBER_WITHIN,
+                    &[
+                        ("{smallest}", &self.smallest.to_string()),
+                        ("{largest}", &self.largest.to_string()),
+                    ],
+                )
+            }
+            NumberUnit::Count | NumberUnit::Days | NumberUnit::Seconds => tr_replace(
                 strings::MESSAGE_EXPECTED_NUMBER,
                 &[("{smallest}", &self.smallest.to_string())],
             ),

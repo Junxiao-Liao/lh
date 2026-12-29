@@ -26,8 +26,12 @@ use crate::{
 };
 
 use super::{
-    completion, error::BackgroundTaskError, keys::BackgroundStallSecondsKey, notification, stall,
-    store::TaskStore, watchdog,
+    completion,
+    error::BackgroundTaskError,
+    keys::{BackgroundStallSecondsKey, ForegroundStopSecondsKey},
+    notification, stall,
+    store::TaskStore,
+    watchdog,
 };
 
 pub(crate) fn current_timestamp() -> TimestampMs {
@@ -177,6 +181,15 @@ impl TaskRegistry {
             .resolved_text(BackgroundStallSecondsKey::NAME)
             .and_then(BackgroundStallSecondsKey::parse)
             .unwrap_or(super::keys::DEFAULT_STALL_SECONDS);
+        Duration::from_secs(u64::from(seconds))
+    }
+
+    pub fn foreground_limit(&self) -> Duration {
+        let configuration = self.configuration.get();
+        let seconds = configuration
+            .resolved_text(ForegroundStopSecondsKey::NAME)
+            .and_then(ForegroundStopSecondsKey::parse)
+            .unwrap_or(super::keys::DEFAULT_FOREGROUND_STOP_SECONDS);
         Duration::from_secs(u64::from(seconds))
     }
 

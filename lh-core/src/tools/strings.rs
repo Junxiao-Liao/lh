@@ -15,6 +15,7 @@ pub(super) const BASH_TIMEOUT_SECONDS: &str = "tools.bash.timeout_seconds";
 pub(super) const BASH_DISPOSITION_VALUE: &str = "tools.bash.disposition_value";
 pub(super) const BASH_ACTION_VALUE: &str = "tools.bash.action_value";
 pub(super) const BASH_DESCRIPTION_STRING: &str = "tools.bash.description_string";
+pub(super) const BASH_LIMIT_HINT: &str = "tools.bash.limit_hint";
 pub(super) const BASH_TASK_ID_STRING: &str = "tools.bash.task_id_string";
 pub(super) const BASH_CURSOR_NUMBER: &str = "tools.bash.cursor_number";
 pub(super) const BASH_UNKNOWN_KEYS: &str = "tools.bash.unknown_keys";

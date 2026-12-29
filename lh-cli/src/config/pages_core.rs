@@ -121,6 +121,14 @@ fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             tr(strings::LABEL_ADD_API_FORMAT),
             ConfigItemAction::AddModelProtocolOverride,
         )])
+        .chain([
+            ConfigItem::heading(tr(strings::SECTION_CLIENTS_AND_SCRIPTS)),
+            number_item(
+                snapshot,
+                "bash.foreground.stop_seconds",
+                &tr(strings::LABEL_COMMANDS_STOP_AFTER),
+            ),
+        ])
         .collect()
 }
 

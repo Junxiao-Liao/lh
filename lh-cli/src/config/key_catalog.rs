@@ -27,6 +27,7 @@ const CORE_CONFIG_KEYS: &[&str] = &[
     "subagents.general.enabled",
     "dynamic_workflows.default_model",
     "dynamic_workflows.default_effort",
+    "bash.foreground.stop_seconds",
     "goal.max_turns",
     "goal.max_turns_without_progress",
     "debug_log.max_bytes",

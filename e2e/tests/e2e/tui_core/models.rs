@@ -183,7 +183,7 @@ fn config_model_protocol_override_steps_and_picks_inline() {
         |s| focused_pane_column(s).is_some_and(|x| x > 20),
         "models body",
     );
-    pty.write("\x1b[F\x1b[A").unwrap();
+    pty.write("\x1b[F\x1b[A\x1b[A").unwrap();
     assert!(wait_for(&mut pty, "‹ chat-completions ▾ ›").contains("mock/m1"));
     pty.write("\x1b[C").unwrap();
     wait_for(&mut pty, "‹ responses ▾ ›");

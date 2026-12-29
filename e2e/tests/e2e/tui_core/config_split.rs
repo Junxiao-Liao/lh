@@ -105,7 +105,7 @@ fn config_split_rail_focus_preview_and_home_end_navigation() {
     pty.write("\x1b[C").unwrap();
     wait_for(&mut pty, "▶ Primary");
     pty.write("\x1b[F").unwrap();
-    wait_for(&mut pty, "▶ + Set for one model");
+    wait_for(&mut pty, "▶ Commands stop after");
     pty.write("\x1b[H").unwrap();
     wait_for(&mut pty, "▶ Primary");
 }

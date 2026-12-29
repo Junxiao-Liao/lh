@@ -13,6 +13,10 @@ Piped text is added to the prompt.
 
 `lh exec` never asks. What would need an approval is denied, so by default it only reads. With `--allow-mutations` it may change files, run commands and call MCP tools in the project, if the reviewer model agrees.
 
+## Long commands
+
+A command is stopped after 5 minutes unless the model gives it more time, see [Background commands](../work/background-commands.md#moving-one-there).
+
 ## Options
 
 | Option | What it does |

@@ -284,7 +284,7 @@ pub(super) fn build_session_control_parts(
             apply_model,
             provider_factory: Some(runtime.provider_factory().clone()),
             native_delegation: NativeDelegation::Enabled,
-            long_commands: LongCommands::StayInForeground,
+            long_commands: LongCommands::StopAtLimit,
         },
         reviewer: side_models.reviewer,
         reviewer_follows_main: side_models.reviewer_follows_main,

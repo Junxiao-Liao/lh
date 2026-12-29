@@ -10,6 +10,7 @@ pub(super) const INVALID_STATE: &str = "tasks.invalid_state";
 pub(super) const INVALID_DISPOSITION: &str = "tasks.invalid_disposition";
 
 pub(super) const INVALID_CONCURRENCY: &str = "tasks.invalid_concurrency";
+pub(super) const INVALID_FOREGROUND_LIMIT: &str = "tasks.invalid_foreground_limit";
 pub(super) const INVALID_STALL: &str = "tasks.invalid_stall";
 
 pub(super) const NOTIFICATION_BACKGROUND: &str = "tasks.notification.background";

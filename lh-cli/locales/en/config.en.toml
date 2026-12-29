@@ -30,6 +30,8 @@
 "config.section_goal" = "/goal pauses after"
 "config.label_goal_turns" = "Turns"
 "config.label_goal_idle_turns" = "Turns without progress"
+"config.section_clients_and_scripts" = "Clients and scripts"
+"config.label_commands_stop_after" = "Commands stop after"
 "config.section_context_window" = "Context window"
 "config.label_fallback_window" = "If unknown"
 "config.section_saved_permissions" = "Saved permissions"
