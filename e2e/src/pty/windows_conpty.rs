@@ -9,7 +9,8 @@ const PASTE_START: &str = "\x1b[200~";
 const PASTE_END: &str = "\x1b[201~";
 const PAUSE_BETWEEN_KEYS: Duration = Duration::from_millis(70);
 const PAUSE_AFTER_A_PASTE: Duration = Duration::from_millis(400);
-const KEYS_IN_THE_WINDOWS_FORMAT: [(&str, &str); 3] = [
+const KEYS_IN_THE_WINDOWS_FORMAT: [(&str, &str); 4] = [
+    ("\x1b\r", "\x1b[13;28;13;1;2;1_\x1b[13;28;13;0;2;1_"),
     ("\x1b[127;5u", "\x1b[8;14;127;1;8;1_\x1b[8;14;127;0;8;1_"),
     ("\x1b[127;3u", "\x1b[8;14;8;1;2;1_\x1b[8;14;8;0;2;1_"),
     ("\x1b[122;6u", "\x1b[90;44;26;1;24;1_\x1b[90;44;26;0;24;1_"),
@@ -18,6 +19,11 @@ const KEYS_IN_THE_WINDOWS_FORMAT: [(&str, &str); 3] = [
 pub(super) fn write_like_a_windows_terminal(writer: &mut impl Write, data: &str) -> io::Result<()> {
     for part in data.split_inclusive(PASTE_END) {
         let (typed, pasted) = part.split_once(PASTE_START).unwrap_or((part, ""));
+        let typed = KEYS_IN_THE_WINDOWS_FORMAT
+            .iter()
+            .fold(typed.to_owned(), |typed, (key, windows)| {
+                typed.replace(key, windows)
+            });
         for key_run in typed.split_inclusive(['\r', '\t']) {
             let text = key_run.trim_end_matches(['\r', '\t']);
             write_at_once(writer, text)?;
@@ -35,11 +41,6 @@ fn write_at_once(writer: &mut impl Write, keys: &str) -> io::Result<()> {
     if keys.is_empty() {
         return Ok(());
     }
-    let keys = KEYS_IN_THE_WINDOWS_FORMAT
-        .iter()
-        .fold(keys.to_owned(), |keys, (key, windows)| {
-            keys.replace(key, windows)
-        });
     writer.write_all(keys.as_bytes())?;
     writer.flush()?;
     thread::sleep(PAUSE_BETWEEN_KEYS);
