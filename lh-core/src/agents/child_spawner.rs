@@ -64,11 +64,16 @@ pub struct ChildInspection {
     pub model: String,
     pub attempt: u32,
     pub resumable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_reason: Option<String>,
     pub created_at_ms: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ended_at_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recent_tool_calls: Vec<ChildToolCallSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub output_spool_path: Option<String>,
     #[serde(skip)]
     pub last_output: Option<String>,

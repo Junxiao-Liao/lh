@@ -1,13 +1,11 @@
 description = """
-Search cached MCP tool catalogs across configured servers and return exact JSON input schemas
-for the top matches, and only the names of the other matches. Provide server and tool (or names)
-to inspect specific tools directly.
+Search cached MCP tool catalogs; returns schemas for top matches and names for the rest. Pass server+tool or names to inspect directly.
 """
 
 [params]
-query = "Search text matched against MCP tool names and descriptions."
-server = "Optional MCP server name filter."
-tool = "Optional exact MCP tool name when inspecting a single tool."
-names = "Optional list of exact tool names (tool or server.tool) to inspect."
-limit = "Maximum number of tool schemas to return for a query (default 5)."
-refresh = "Optional boolean to connect lazily and refresh tool catalogs before searching."
+query = "Match against tool names/descriptions."
+server = "Server filter."
+tool = "Exact tool name."
+names = "Exact names (tool or server.tool)."
+limit = "Max schemas (default 5)."
+refresh = "Lazy-connect and refresh catalogs first."

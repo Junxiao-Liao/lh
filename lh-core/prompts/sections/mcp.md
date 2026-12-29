@@ -1,1 +1,1 @@
-MCP tools (discover schemas with mcp_search, invoke with mcp_call, batch/filter with mcp_run):
+MCP tools (mcp_search, mcp_call, mcp_run):

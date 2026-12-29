@@ -54,7 +54,7 @@ fn an_unreachable_server_does_not_hide_the_tools_of_the_others() {
 
     let all = tool_output(&server, "search-all");
     assert!(
-        all.contains("\"tool\": \"forecast\""),
+        all.contains("\"tool\":\"forecast\""),
         "the healthy server is missing: {all}"
     );
     assert!(

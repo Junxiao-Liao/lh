@@ -1,19 +1,12 @@
 description = """
-Run a shell command in the workspace and return its bounded output. Commands always start
-in the workspace root; cd inside the command to work in a subdirectory. disposition
-foreground (default) blocks until exit; background returns a task ID immediately and
-notifies on completion; monitor is a long-lived watcher shown by description and exempt
-from stall notices. Use background for work needed later (builds, tests) and monitor for
-watchers (dev servers, log tails) instead of a trailing &: a process started that way is
-not a task and can keep running after lh has ended. Read a task with action query, task_id
-and an optional byte cursor; do not poll in a loop.
+Run a shell command from workspace root (cd for subdirs); returns bounded output. Avoid trailing & (not tracked as a task). Use background for builds/tests, monitor for watchers, and query with task_id/cursor instead of polling.
 """
 
 [params]
-command = "Shell command to run when action is run or omitted; it starts in the workspace root."
-timeout = "Seconds after which the command is stopped. Left out, nothing stops it; a foreground command may then be moved to the background after 120 seconds, and its result says so."
-disposition = "foreground blocks until exit (default), background returns a task ID and notifies on completion, monitor is a long-lived watcher."
-description = "Short label identifying a background or monitor task."
-action = "Run a command (default) or query an existing task."
-task_id = "Task ID required for action query."
-cursor = "Byte offset for continuing a task's output, from the cursor returned by the previous query."
+command = "Command to run (action run/omitted)."
+timeout = "Stop after N seconds. If omitted, foreground commands may auto-background after 120s."
+disposition = "foreground (default, blocks), background (returns task ID, notifies), or monitor (long-lived watcher, no stall notice)."
+description = "Label for background/monitor task."
+action = "run (default) or query."
+task_id = "Task ID for query."
+cursor = "Byte offset from previous query."

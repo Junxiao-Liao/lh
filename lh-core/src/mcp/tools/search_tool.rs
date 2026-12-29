@@ -140,7 +140,7 @@ fn describe(results: &McpSearchResults) -> String {
     let matches = if results.tools.is_empty() {
         t!(TOOL_LIST_EMPTY).to_string()
     } else {
-        serde_json::to_string_pretty(&results.tools).unwrap_or_else(|_| "[]".to_owned())
+        serde_json::to_string(&results.tools).unwrap_or_else(|_| "[]".to_owned())
     };
     more.into_iter()
         .chain(unavailable)

@@ -1,5 +1,5 @@
-Original file {{path}}:
+Original {{path}}:
 {{original}}
 
-Skeleton to merge:
+Skeleton:
 {{skeleton}}

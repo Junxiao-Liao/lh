@@ -137,7 +137,7 @@ fn a_write_call_lost_in_a_crash_is_reported_instead_of_repeated() {
     assert_eq!(crashing.logged("call"), 1, "the write was sent twice");
     let output = tool_output(&server, "write");
     assert!(
-        output.contains("notes.save_note may already have taken effect"),
+        output.contains("notes.save_note may have run, not retried"),
         "the model is not warned: {output}"
     );
 }
@@ -156,7 +156,7 @@ fn a_crash_is_noticed_while_a_helper_of_the_server_keeps_its_output_open() {
     assert_eq!((crashing.logged("start"), crashing.logged("call")), (2, 2));
     let lost = tool_output(&server, "write");
     assert!(
-        lost.contains("notes.save_note may already have taken effect"),
+        lost.contains("notes.save_note may have run, not retried"),
         "output: {lost}"
     );
     let next = tool_output(&server, "next");
@@ -185,11 +185,11 @@ fn a_write_call_lost_over_http_is_reported_instead_of_repeated() {
         assert_eq!(remote.tool_call_count(), 1, "the write was sent twice");
         let output = tool_output(&server, "write");
         assert!(
-            output.contains("notes.save_note may already have taken effect"),
+            output.contains("notes.save_note may have run, not retried"),
             "the model is not warned: {output}"
         );
         assert!(
-            output.contains("The reason: error "),
+            output.contains("Check before retrying: error "),
             "the reason is missing: {output}"
         );
     }

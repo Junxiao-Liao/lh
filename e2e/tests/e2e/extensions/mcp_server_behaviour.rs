@@ -188,7 +188,7 @@ fn a_script_that_fails_keeps_what_it_printed() {
 
     assert_eq!(log.count("called"), 3, "{}", tool_output(&server, "run"));
     let output = tool_output(&server, "run");
-    assert!(output.contains("has made its 3 MCP calls"), "{output}");
+    assert!(output.contains("mcp_run reached 3 MCP calls"), "{output}");
     assert!(output.contains("1\t1000\tdone"), "{output}");
     let session = serde_json::from_slice::<Value>(&run.stdout).unwrap()["session_id"]
         .as_str()
@@ -311,7 +311,7 @@ fn a_tool_list_of_many_pages_is_read_and_one_without_an_end_is_named() {
     fixture.run_exec(&["--json", "--allow-mutations", "use the server"]);
 
     let found = tool_output(&server, "find");
-    assert_eq!(found.matches("\"tool\": \"work_30\"").count(), 2, "{found}");
+    assert_eq!(found.matches("\"tool\":\"work_30\"").count(), 2, "{found}");
     assert!(
         found.contains("- endless: its list of tools does not end; the first 30 were searched")
             && !found.contains("- finite"),
@@ -360,7 +360,7 @@ fn tools_that_a_running_server_adds_are_found_and_can_be_called() {
     assert!(called.contains("done"), "{called}");
     let missing = tool_output(&server, "missing");
     assert!(
-        missing.contains("shell.missing_work was not found"),
+        missing.contains("MCP tool shell.missing_work not found"),
         "{missing}"
     );
     assert_eq!((log.count("started"), log.count("called")), (1, 2));

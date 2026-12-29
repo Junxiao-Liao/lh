@@ -1,5 +1,5 @@
 use rust_i18n::t;
-use serde_json::{Value as Json, json};
+use serde_json::{Map, Value as Json, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -300,26 +300,32 @@ impl SubagentTool {
                 let entries: Vec<Json> = children
                     .into_iter()
                     .map(|record| {
-                        json!({
-                            "child_id": record.child_id.as_str(),
-                            "agent": record.agent,
-                            "label": record.label,
-                            "disposition": record.disposition.as_str(),
-                            "state": record.state.as_str(),
-                            "attempt": record.attempt,
-                            "model": record.model,
-                            "started_at_ms": record.started_at.map(|ts| ts.0),
-                            "ended_at_ms": record.ended_at.map(|ts| ts.0),
-                            "resumable": record.resumable,
-                            "failure_reason": record.failure_reason,
-                        })
+                        let mut map = Map::new();
+                        map.insert("child_id".to_owned(), json!(record.child_id.as_str()));
+                        map.insert("agent".to_owned(), json!(record.agent));
+                        map.insert("label".to_owned(), json!(record.label));
+                        map.insert("disposition".to_owned(), json!(record.disposition.as_str()));
+                        map.insert("state".to_owned(), json!(record.state.as_str()));
+                        map.insert("attempt".to_owned(), json!(record.attempt));
+                        map.insert("model".to_owned(), json!(record.model));
+                        if let Some(ts) = record.started_at {
+                            map.insert("started_at_ms".to_owned(), json!(ts.0));
+                        }
+                        if let Some(ts) = record.ended_at {
+                            map.insert("ended_at_ms".to_owned(), json!(ts.0));
+                        }
+                        map.insert("resumable".to_owned(), json!(record.resumable));
+                        if let Some(reason) = record.failure_reason {
+                            map.insert("failure_reason".to_owned(), json!(reason));
+                        }
+                        Json::Object(map)
                     })
                     .collect();
-                serde_json::to_string_pretty(&entries).unwrap_or_default()
+                serde_json::to_string(&entries).unwrap_or_default()
             }
             Some(child_id) => match self.spawner.inspect_child(&child_id).await {
                 Ok(inspection) => {
-                    let details = serde_json::to_string_pretty(&inspection).unwrap_or_default();
+                    let details = serde_json::to_string(&inspection).unwrap_or_default();
                     match &inspection.last_output {
                         Some(output) => {
                             format!("{details}\n\n{}\n{output}", t!(SUBAGENT_LAST_OUTPUT))

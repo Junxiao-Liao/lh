@@ -1,1 +1,1 @@
-Session plan when this context began (a later plan tool call replaces it; direction, not evidence):
+Initial session plan (replaced by plan calls; direction, not evidence):

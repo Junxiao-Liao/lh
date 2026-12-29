@@ -1,1 +1,1 @@
-Tool output masked to bound context; full output at {{path}}.
+Tool output masked; full output at {{path}}.

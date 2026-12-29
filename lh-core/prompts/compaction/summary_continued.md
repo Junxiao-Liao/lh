@@ -1,7 +1,5 @@
-These records continue a longer conversation. Summary of the records before them:
-
+Merge prior summary with the next records into one summary.
+Prior:
 {{summary}}
-
-Write one summary that covers both. The next records:
-
+Next:
 {{records}}

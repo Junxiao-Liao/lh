@@ -1,1 +1,1 @@
-Safe to run without asking the user.
+Safe without asking.

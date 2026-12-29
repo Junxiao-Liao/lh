@@ -1,13 +1,6 @@
 description = """
-Execute a restricted Lua 5.4 script in an ephemeral sandbox to batch, filter, paginate, or join
-multiple MCP calls in a single round-trip. Globals exposed: print, json.encode, json.decode,
-mcp.servers(), mcp.search(query, opts), mcp.call(server, tool, args). The output is everything
-printed, followed by the returned value. What was printed is kept when the script fails, so print
-the results of calls that must not be repeated as soon as you have them. mcp.search returns the
-matching tools, the servers it could not search with the reasons, and the names of further
-matches. Every nested mcp.call passes through the approval gate. No filesystem, process, network,
-io, os, or require access.
+Run sandboxed Lua 5.4 (no fs/process/network/io/os/require) to batch/filter/join MCP calls. Globals: print, json.encode, json.decode, mcp.servers(), mcp.search(query,opts), mcp.call(server,tool,args). Returns printed output then return value; prints survive errors, so print non-repeatable results immediately. Nested calls go through approval.
 """
 
 [params]
-script = "Lua 5.4 script that prints its results or returns a JSON-serializable value."
+script = "Lua 5.4 script printing or returning JSON-serializable data."

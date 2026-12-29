@@ -1,17 +1,12 @@
 description = """
-Manage native lh child subagents. Use action="spawn" (default) to delegate a self-contained
-brief (goal, paths, constraints, expected output); children do not see parent history.
-Use action="resume" to continue a completed, failed, or interrupted child from its durable
-entry tree without re-running completed tool calls. Use action="cancel" to stop a running
-background child. Use action="inspect" to list all children of this session or inspect one
-child's status, last output or error, recent tool calls, and report spool.
+Manage native child subagents (no parent history). Actions: spawn (default, self-contained brief), resume (continue without re-running completed calls), cancel (stop background child), inspect (list all or inspect one).
 """
 
 [params]
-action = "Lifecycle action: spawn (default), resume, cancel, or inspect."
-agent = "Subagent profile. Required for spawn; optional for resume (must match the child's existing agent if provided)."
-task = "Full brief for spawn, or optional follow-up/recovery instruction for resume. Children see none of the parent conversation."
-description = "Short label identifying this subagent run."
-model = "Optional provider/model override for spawn or resume."
-background = "Run concurrently and report by notification instead of blocking this call (spawn or resume)."
-child_id = "Target child session id for resume, cancel, or single-child inspect."
+action = "spawn (default), resume, cancel, inspect."
+agent = "Profile; required for spawn, optional for resume (must match child)."
+task = "Full brief (spawn) or follow-up (resume)."
+description = "Short run label."
+model = "Optional provider/model."
+background = "Run async and notify on completion."
+child_id = "Child ID (resume, cancel, single inspect)."

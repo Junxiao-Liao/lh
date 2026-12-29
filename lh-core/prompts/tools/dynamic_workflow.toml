@@ -1,14 +1,10 @@
 description = """
-Run a scripted workflow that orchestrates child sessions. Primitives: agent{prompt, agent,
-label, phase, model, schema}, parallel(thunks), pipeline(items, stages), phase(name),
-log(line), budget(). agent returns the report of the child, or, when the child was refused or
-did not finish, a table with failure = true, status and report (the reason). Scripts are pure
-functions of args and child reports. Use resume with a run id after interruption.
+Run a Lua 5.4 workflow over child sessions. Primitives: agent{prompt,agent,label,phase,model,schema}, parallel(thunks), pipeline(items,stages), phase(name), log(line), budget(). On refusal/failure agent returns {failure=true,status,report}. Keep scripts pure over args and child reports.
 """
 
 [params]
-script = "Workflow script (Lua 5.4 syntax) using the primitives above; required unless resuming."
-name = "Short descriptive name for this workflow run."
-arguments = "The args table the script receives."
-budget_tokens = "Optional run-wide token budget the script reads through budget()."
-resume = "A stored run id to resume instead of running a new script."
+script = "Lua 5.4 script (required unless resuming)."
+name = "Short run name."
+arguments = "args table."
+budget_tokens = "Optional token budget for budget()."
+resume = "Stored run ID to resume."

@@ -88,7 +88,7 @@ fn mcp_run_lua_sandbox_batches_calls_and_enforces_limits() {
     assert!(mem_out.contains("ran out of memory"), "mem: {mem_out}");
     let budget_out = tool_output(&server, "lua-budget");
     assert!(
-        budget_out.contains("compute without an end"),
+        budget_out.contains("mcp_run stopped (step limit)"),
         "budget: {budget_out}"
     );
     let many_calls_out = tool_output(&server, "lua-many-calls");

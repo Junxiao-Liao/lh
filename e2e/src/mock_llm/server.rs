@@ -380,7 +380,8 @@ fn render_text_reply(target: &str, body_json: &Value, text: &str) -> Response {
 }
 
 fn is_reviewer_body(body: &str) -> bool {
-    body.contains("command approval reviewer")
+    body.to_ascii_lowercase()
+        .contains("command approval reviewer")
 }
 
 fn body_request_count(entries: &[CapturedRequest]) -> usize {

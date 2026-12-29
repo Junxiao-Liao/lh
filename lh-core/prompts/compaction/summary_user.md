@@ -1,1 +1,1 @@
-Additional user instructions for this summary: {{instructions}}
+Extra instructions: {{instructions}}

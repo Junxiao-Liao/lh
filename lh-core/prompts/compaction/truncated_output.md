@@ -1,1 +1,1 @@
-[... cut for the summary call; the record keeps the full text]
+[... truncated for summary; full text kept in record]

@@ -1,15 +1,13 @@
 description = """
-Ask the user for decisions or missing information you cannot infer. Always pass questions,
-with one decision per item. Omit options for free text, do not add Other, and place any
-recommended choice first marked '(Recommended)'.
+Ask the user for decisions/info you cannot infer. One decision per item; omit options for free text; never add Other; put recommended first with '(Recommended)'.
 """
 
 [params]
-questions = "Independent questions, asked together; few are best."
-"questions.question" = "One standalone question the user can answer without reading the other items."
-"questions.header" = "Optional short label for the question tab."
-"questions.options" = "Optional choices; omit for free text."
-"questions.options.label" = "Short choice label."
-"questions.options.description" = "Brief consequence or trade-off for this choice."
-"questions.allow_freeform" = "Whether the user can type a custom answer instead of selecting a choice."
-"questions.allow_multiple" = "Whether more than one choice can be selected. Only use this with options."
+questions = "Independent questions."
+"questions.question" = "Standalone question."
+"questions.header" = "Optional short tab label."
+"questions.options" = "Choices; omit for free text."
+"questions.options.label" = "Choice label."
+"questions.options.description" = "Trade-off/consequence."
+"questions.allow_freeform" = "Allow custom typed answer."
+"questions.allow_multiple" = "Multi-select (requires options)."

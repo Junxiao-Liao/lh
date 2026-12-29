@@ -1,1 +1,1 @@
-Ask the user before running.
+Ask user first.

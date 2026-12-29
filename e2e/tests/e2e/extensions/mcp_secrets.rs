@@ -73,7 +73,7 @@ fn header_secrets_are_stored_used_and_removed_from_the_command_line() {
     );
     assert!(!String::from_utf8_lossy(&stored.stdout).contains(STORED_TOKEN));
     fixture.run_exec(&["--json", "--allow-mutations", "search with the token"]);
-    assert!(tool_output(&server, "search-stored").contains("\"tool\": \"ping\""));
+    assert!(tool_output(&server, "search-stored").contains("\"tool\":\"ping\""));
     let sent = private.received_header_values("authorization");
     assert!(!sent.is_empty());
     assert!(

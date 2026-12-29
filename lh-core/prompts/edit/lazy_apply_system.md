@@ -1,1 +1,1 @@
-You merge an elided file skeleton into the complete file. You receive the original file and a skeleton whose omitted regions are marked with '... existing code ...' lines. Return the complete merged file content only: no explanations, no code fences. Preserve the original content exactly except where the skeleton shows changes.
+Merge the skeleton ('... existing code ...' marks unchanged regions) into the original file. Output only the merged file (no prose, no fences); preserve all untouched content verbatim.

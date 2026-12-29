@@ -82,7 +82,11 @@ impl McpCallTool {
             ExecutionOutcome::Completed
         };
         let received = ReceivedImages::store(&outcome.content, &self.0, context).await;
-        let text = [vec![outcome.text], received.problems].concat().join("\n");
+        let text = std::iter::once(outcome.text)
+            .chain(received.problems)
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
         let result = ToolResult {
             images: received.stored,
             ..ToolResult::new(call, execution_outcome, EffectOutcome::Possible)

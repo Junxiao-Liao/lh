@@ -48,11 +48,18 @@ impl Tool for GetGoalTool {
 }
 
 fn shown(goal: &Goal) -> serde_json::Value {
-    json!({
-        "objective": goal.objective,
-        "status": goal.status.as_str(),
-        "criteria": goal.criteria,
-        "progress_note": goal.progress_note,
-        "turns_left": (goal.limits.turns - goal.turns).max(0),
-    })
+    let mut map = serde_json::Map::new();
+    map.insert("objective".to_owned(), json!(goal.objective));
+    map.insert("status".to_owned(), json!(goal.status.as_str()));
+    if !goal.criteria.is_empty() {
+        map.insert("criteria".to_owned(), json!(goal.criteria));
+    }
+    if !goal.progress_note.is_empty() {
+        map.insert("progress_note".to_owned(), json!(goal.progress_note));
+    }
+    map.insert(
+        "turns_left".to_owned(),
+        json!((goal.limits.turns - goal.turns).max(0)),
+    );
+    serde_json::Value::Object(map)
 }
