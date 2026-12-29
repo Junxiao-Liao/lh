@@ -249,7 +249,10 @@ fn render_tool_header(spec: &ToolHeaderSpec<'_>, theme: &Theme) -> Vec<RenderedL
     let cont_prefix = " ".repeat(spec.prefix_width);
     let mut lines = wrap_spans(&body_spans, body_width);
     if !spec.detail_text.is_empty() {
-        let detail = spec.detail_text.strip_prefix(" · ").unwrap_or(spec.detail_text);
+        let detail = spec
+            .detail_text
+            .strip_prefix(" · ")
+            .unwrap_or(spec.detail_text);
         append_metadata_lines(
             &mut lines,
             detail,

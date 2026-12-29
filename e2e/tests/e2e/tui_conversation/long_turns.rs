@@ -230,7 +230,9 @@ fn a_conversation_larger_than_one_summary_request_is_summarized_in_parts() {
         .map(|number| format!("REMARK_{number}\n\n"))
         .collect();
     let server = MockWebBackendServer::start(move |request| {
-        let is_summary = request.body.contains("Summarize the conversation records");
+        let is_summary = request
+            .body
+            .contains("Summarize so work resumes from this alone.");
         let words = match (is_summary, request.body.len() > LARGEST_REQUEST) {
             (true, true) => {
                 return WebReply::json(

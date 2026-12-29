@@ -24,9 +24,7 @@ pub fn render_callout(callout: &Callout<'_>, width: usize, theme: &Theme) -> Vec
         CalloutTone::Info => (theme.accent, theme.title),
         CalloutTone::Warning => (theme.warning, theme.warning),
     };
-    let bar_style = Style::default()
-        .fg(bar_color)
-        .add_modifier(Modifier::BOLD);
+    let bar_style = Style::default().fg(bar_color).add_modifier(Modifier::BOLD);
     let wrap_width = width.saturating_sub(4).max(16);
     let mut lines = Vec::new();
 
