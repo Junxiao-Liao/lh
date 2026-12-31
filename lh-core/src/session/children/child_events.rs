@@ -3,14 +3,25 @@ use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
+    agents::ChildSpawnRequest,
     provider::Usage,
     session_events::{EventSink, RequestKind, SessionEvent},
 };
 
 pub(super) struct ChildEventSink {
-    pub(super) parent: Arc<dyn EventSink>,
-    pub(super) parent_waits: bool,
-    pub(super) response_usages: Option<UnboundedSender<Usage>>,
+    parent: Arc<dyn EventSink>,
+    parent_waits: bool,
+    response_usages: Option<UnboundedSender<Usage>>,
+}
+
+impl ChildEventSink {
+    pub(super) fn new(parent: &Arc<dyn EventSink>, request: &ChildSpawnRequest) -> Self {
+        Self {
+            parent: Arc::clone(parent),
+            parent_waits: !request.background,
+            response_usages: request.response_usages.clone(),
+        }
+    }
 }
 
 impl EventSink for ChildEventSink {

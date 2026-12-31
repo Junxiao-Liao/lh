@@ -230,11 +230,7 @@ async fn prepare_child_session(
         provider: resolved.provider,
         full_model,
         thinking,
-        events: Arc::new(ChildEventSink {
-            parent: Arc::clone(&assembly.events),
-            parent_waits: !request.background,
-            response_usages: request.response_usages.clone(),
-        }),
+        events: Arc::new(ChildEventSink::new(&assembly.events, request)),
     })
 }
 
