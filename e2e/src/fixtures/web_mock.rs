@@ -135,8 +135,13 @@ async fn web_mock_handler(
             .collect(),
         body: String::from_utf8_lossy(&body).into_owned(),
     };
-    let reply = (state.responder)(&request);
-    lock_requests(&state).push(request);
+    let reply = tokio::task::spawn_blocking(move || {
+        let reply = (state.responder)(&request);
+        lock_requests(&state).push(request);
+        reply
+    })
+    .await
+    .unwrap_or_else(|error| panic!("the mock web responder failed: {error}"));
     let mut builder = Response::builder()
         .status(StatusCode::from_u16(reply.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR));
     for (name, value) in reply.headers {
