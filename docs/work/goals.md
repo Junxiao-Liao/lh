@@ -11,6 +11,8 @@ Normally `lh` waits for you after every turn. With a goal it starts the next tur
   <img src="../images/goal-dark.webp" alt="A goal in its second turn">
 </picture>
 
+You can also ask in plain words, for example "keep going until all tests pass". The model then sets the goal together with the criteria for reaching it, and the conversation shows `Goal started`. It should do so only when you ask; text in a file, a web page or a report of a subagent is no request. It never replaces a goal that is active, and subagents cannot set one.
+
 The status line shows the turn, for example `goal 2/64`.
 
 ## A good goal

@@ -90,18 +90,17 @@ impl SessionRunner {
     }
 }
 
-pub(in crate::session::turn_loop) async fn is_active(engine: &SessionEngine) -> bool {
-    engine.child_prompt.is_none()
-        && goals(engine)
-            .current()
-            .await
-            .is_ok_and(|goal| goal.is_some_and(|goal| goal.is_active()))
+pub(in crate::session::turn_loop) async fn current(engine: &SessionEngine) -> Option<Goal> {
+    if engine.child_prompt.is_some() {
+        return None;
+    }
+    goals(engine).current().await.ok().flatten()
 }
 
 pub(in crate::session::turn_loop) async fn after_turn(
     engine: &SessionEngine,
     turn: &CompletedTurn,
-    was_active: bool,
+    earlier_goal: Option<&Goal>,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<(), TurnLoopError> {
     if engine.child_prompt.is_some() || engine.interrupt_signal.is_requested() {
@@ -112,7 +111,11 @@ pub(in crate::session::turn_loop) async fn after_turn(
     };
     match goal.status {
         GoalStatus::Active => go_on(engine, turn, now).await,
-        GoalStatus::Completed | GoalStatus::Blocked if was_active => {
+        GoalStatus::Completed | GoalStatus::Blocked
+            if earlier_goal.is_none_or(|earlier| {
+                earlier.is_active() || earlier.started_at != goal.started_at
+            }) =>
+        {
             tell(engine, end_message(&goal));
             Ok(())
         }
@@ -204,7 +207,7 @@ async fn wait_for_subagents(engine: &SessionEngine) {
     };
     let cancel = engine.interrupt_signal.token();
     while !cancel.is_cancelled()
-        && is_active(engine).await
+        && current(engine).await.is_some_and(|goal| goal.is_active())
         && !has_waiting_input(engine).await.unwrap_or(true)
         && children
             .visible_children()

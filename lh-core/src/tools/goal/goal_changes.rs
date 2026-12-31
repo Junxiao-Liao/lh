@@ -1,10 +1,37 @@
 use rust_i18n::t;
 use serde_json::{Map, Value};
 
-use super::strings::{ARGUMENTS_OBJECT, NOTE_MISSING, STATUS_VALUE, TEXT_VALUE, UNKNOWN_KEY};
-use crate::session_goal::{Goal, GoalStatus};
+use super::strings::{
+    ARGUMENTS_OBJECT, CRITERIA_MISSING, NOTE_MISSING, OBJECTIVE_EMPTY, START_STATUS, STATUS_VALUE,
+    TEXT_VALUE, UNKNOWN_KEY,
+};
+use crate::{
+    session_goal::{Goal, GoalLimits, GoalStatus},
+    store::TimestampMs,
+};
 
-const KEYS: [&str; 3] = ["status", "criteria", "progress_note"];
+const KEYS: [&str; 4] = ["status", "objective", "criteria", "progress_note"];
+
+pub(super) enum GoalRequest {
+    Start(NewGoal),
+    Update(GoalChanges),
+}
+
+pub(super) struct NewGoal {
+    pub(super) objective: String,
+    criteria: String,
+    progress_note: String,
+}
+
+impl NewGoal {
+    pub(super) fn started(&self, limits: GoalLimits, now: TimestampMs) -> Goal {
+        Goal {
+            criteria: self.criteria.clone(),
+            progress_note: self.progress_note.clone(),
+            ..Goal::new(&self.objective, limits, now)
+        }
+    }
+}
 
 pub(super) struct GoalChanges {
     pub(super) status: GoalStatus,
@@ -12,7 +39,7 @@ pub(super) struct GoalChanges {
     progress_note: Option<String>,
 }
 
-impl GoalChanges {
+impl GoalRequest {
     pub(super) fn parse(arguments: &str) -> Result<Self, String> {
         let Value::Object(object) = serde_json::from_str(arguments).unwrap_or(Value::Null) else {
             return Err(t!(ARGUMENTS_OBJECT).to_string());
@@ -28,16 +55,32 @@ impl GoalChanges {
         };
         let criteria = text_of(&object, "criteria")?;
         let progress_note = text_of(&object, "progress_note")?;
+        if object
+            .get("objective")
+            .is_some_and(|value| !value.is_null())
+        {
+            if status != GoalStatus::Active {
+                return Err(t!(START_STATUS).to_string());
+            }
+            return Ok(Self::Start(NewGoal {
+                objective: text_of(&object, "objective")?
+                    .ok_or_else(|| t!(OBJECTIVE_EMPTY).to_string())?,
+                criteria: criteria.ok_or_else(|| t!(CRITERIA_MISSING).to_string())?,
+                progress_note: progress_note.unwrap_or_default(),
+            }));
+        }
         if status != GoalStatus::Active && progress_note.is_none() {
             return Err(t!(NOTE_MISSING).to_string());
         }
-        Ok(Self {
+        Ok(Self::Update(GoalChanges {
             status,
             criteria,
             progress_note,
-        })
+        }))
     }
+}
 
+impl GoalChanges {
     pub(super) fn applied_to(self, goal: Goal) -> Goal {
         Goal {
             status: self.status,

@@ -34,6 +34,7 @@ pub(in crate::session::turn_loop) struct PrimaryToolsRequest<'a> {
     pub database: &'a SessionDatabase,
     pub plan_writer: &'a Arc<dyn PlanWriter>,
     pub asker: &'a Arc<dyn QuestionAsker>,
+    pub configuration: &'a SharedConfiguration,
     pub events: &'a Arc<dyn EventSink>,
 }
 
@@ -48,12 +49,17 @@ pub(in crate::session::turn_loop) fn register_primary_tools(
         database,
         plan_writer,
         asker,
+        configuration,
         events,
     } = *request;
     tools.register(Arc::new(PlanTool::new(Arc::clone(plan_writer))));
     let goals = SessionGoals::new(database);
     tools.register(Arc::new(GetGoalTool::new(goals.clone())));
-    tools.register(Arc::new(UpdateGoalTool::new(goals, Arc::clone(events))));
+    tools.register(Arc::new(UpdateGoalTool::new(
+        goals,
+        configuration.clone(),
+        Arc::clone(events),
+    )));
     if asker.supports_questions() {
         tools.register(Arc::new(AskTool::new(Arc::clone(asker))));
     }
@@ -309,6 +315,7 @@ pub(in crate::session::turn_loop) fn wire_tools(
                 database: ctx.database,
                 plan_writer: ctx.plan_writer,
                 asker: ctx.asker,
+                configuration: ctx.configuration,
                 events: ctx.events,
             },
         );

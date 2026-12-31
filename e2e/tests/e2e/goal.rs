@@ -1,6 +1,7 @@
 mod acp_commands;
 mod endings;
 mod pausing;
+mod plain_request;
 
 use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::{TestFixture, query_strings};
