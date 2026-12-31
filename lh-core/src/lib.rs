@@ -116,14 +116,15 @@ pub mod api {
 
     pub mod project_state {
         pub use crate::project_state::{
-            ProjectStatePaths, StagingDirectory, StateError, UserStateRoots, ensure_state_tree,
-            global_themes_directory, is_read_only_project_path, migrate_user_state_if_needed,
-            move_file_or_copy, project_extensions_directory, project_state_paths,
-            project_themes_directory, read_only_project_themes_directory, resolve_user_state_roots,
-            resolve_workspace_root, sandbox_cache_directory, session_directory,
-            session_output_directory, sessions_directory, user_crash_log_path, user_data_directory,
-            user_exports_directory, user_extensions_directory, user_staging_directory,
-            user_state_roots, workspace_key, write_atomic,
+            ProjectStatePaths, StagingDirectory, StateError, UserStateRoots,
+            delete_saved_project_memory, ensure_state_tree, global_themes_directory,
+            is_read_only_project_path, migrate_user_state_if_needed, move_file_or_copy,
+            project_extensions_directory, project_state_paths, project_themes_directory,
+            read_only_project_themes_directory, resolve_user_state_roots, resolve_workspace_root,
+            sandbox_cache_directory, session_directory, session_output_directory,
+            sessions_directory, user_crash_log_path, user_data_directory, user_exports_directory,
+            user_extensions_directory, user_staging_directory, user_state_roots, workspace_key,
+            write_atomic,
         };
     }
 

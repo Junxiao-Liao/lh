@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use rust_i18n::t;
 
 use super::strings::{
-    CREATE_DIRECTORY, IMPORT_PROJECT_STATE, INSPECT_PATH, LOCK_UPGRADE, MOVE_USER_STATE,
-    NOT_A_DIRECTORY, RESOLVE_START,
+    CREATE_DIRECTORY, DELETE_SAVED_MEMORY, IMPORT_PROJECT_STATE, INSPECT_PATH, LOCK_UPGRADE,
+    MOVE_USER_STATE, NOT_A_DIRECTORY, RESOLVE_START,
 };
 
 #[derive(Debug)]
@@ -39,6 +39,10 @@ pub enum StateError {
     ImportProjectState {
         from: PathBuf,
         to: PathBuf,
+        source: io::Error,
+    },
+    DeleteSavedMemory {
+        path: PathBuf,
         source: io::Error,
     },
 }
@@ -96,6 +100,11 @@ impl fmt::Display for StateError {
                     source = source
                 )
             ),
+            Self::DeleteSavedMemory { path, source } => write!(
+                f,
+                "{}",
+                t!(DELETE_SAVED_MEMORY, path = path.display(), source = source)
+            ),
         }
     }
 }
@@ -108,7 +117,8 @@ impl Error for StateError {
             | Self::CreateDirectory { source, .. }
             | Self::LockUpgrade { source, .. }
             | Self::MoveUserState { source, .. }
-            | Self::ImportProjectState { source, .. } => Some(source),
+            | Self::ImportProjectState { source, .. }
+            | Self::DeleteSavedMemory { source, .. } => Some(source),
             Self::NotADirectory { .. } => None,
         }
     }

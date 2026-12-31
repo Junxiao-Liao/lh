@@ -2,7 +2,7 @@ mod platform;
 
 use std::{
     ffi::OsString,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -161,6 +161,30 @@ impl UserStateRoots {
         }
     }
 
+    pub(super) fn project_directories(&self) -> io::Result<Vec<ProjectStatePaths>> {
+        let parent = self.projects_dir();
+        match fs::symlink_metadata(&parent) {
+            Ok(metadata) if metadata.is_dir() => {}
+            Ok(_) => return Ok(Vec::new()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        }
+        let mut projects = Vec::new();
+        for entry in fs::read_dir(&parent)? {
+            let entry = entry?;
+            if let Ok(key) = entry.file_name().into_string()
+                && is_workspace_key(&key)
+                && entry.file_type()?.is_dir()
+            {
+                projects.push(ProjectStatePaths {
+                    workspace_key: key,
+                    root: entry.path(),
+                });
+            }
+        }
+        Ok(projects)
+    }
+
     pub fn protected_directories(&self) -> [PathBuf; 3] {
         [
             canonicalize_deepest_existing_ancestor(&self.data_dir),
@@ -187,7 +211,7 @@ impl ProjectStatePaths {
         self.root.join(CONFIG_DATABASE)
     }
 
-    pub fn memory_directory(&self) -> PathBuf {
+    pub fn saved_memory_directory(&self) -> PathBuf {
         self.root.join("memory")
     }
 
@@ -308,6 +332,16 @@ pub fn workspace_key(workspace_root: &Path) -> String {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     format!("{slug}-{hash16}")
+}
+
+fn is_workspace_key(name: &str) -> bool {
+    name.rsplit_once('-').is_some_and(|(slug, hash)| {
+        !slug.is_empty()
+            && hash.len() == 16
+            && hash
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    })
 }
 
 pub(crate) fn ensure_project_metadata(project: &ProjectStatePaths, workspace_root: &Path) {

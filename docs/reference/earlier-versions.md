@@ -8,6 +8,12 @@ Until version 0.6 everything was in `~/.local/share/lh`. The first start of a ne
 
 Older versions kept settings and sessions in `.agents/` of the project. When you open such a project, the settings are copied. Sessions are not.
 
+## Memory
+
+`lh` no longer has a project memory. The first start of this version deletes the `memory` folder of every project in the [data directory](directories.md), and with it all saved entries. This cannot be undone. Files in `.agents/memory` of a project stay.
+
+If a folder cannot be deleted, `lh` names it and tries again at the next start. Sessions that used memory still open.
+
 ## Deep research
 
 Deep research is now part of [acpc](https://github.com/Junxiao-Liao/acpc). Old reports are kept:

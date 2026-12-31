@@ -53,7 +53,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let code = match move_old_user_state(&command) {
+    let code = match prepare_user_state(&command) {
         Ok(()) => dispatch_command(command),
         Err(error) => {
             write_stderr(&format!("lh: {error}"));
@@ -65,10 +65,18 @@ fn main() {
     }
 }
 
-fn move_old_user_state(command: &CliCommand) -> Result<(), String> {
+fn prepare_user_state(command: &CliCommand) -> Result<(), String> {
     if matches!(command, CliCommand::Help(_) | CliCommand::Version) {
         return Ok(());
     }
+    move_old_user_state(command)?;
+    for error in lh_core::api::project_state::delete_saved_project_memory(&paths::home()) {
+        write_stderr(&format!("lh: {error}"));
+    }
+    Ok(())
+}
+
+fn move_old_user_state(command: &CliCommand) -> Result<(), String> {
     let moved = lh_core::api::project_state::migrate_user_state_if_needed(&paths::home())
         .map_err(|error| error.to_string());
     match (command, moved) {

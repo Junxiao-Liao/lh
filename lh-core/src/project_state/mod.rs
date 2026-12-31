@@ -5,6 +5,7 @@ pub(crate) mod legacy_read_only;
 mod path_normalize;
 mod project_import;
 mod roots;
+mod saved_memory_removal;
 mod staging;
 mod state_error;
 mod state_paths;
@@ -64,6 +65,10 @@ use std::path::{Path, PathBuf};
 
 pub fn migrate_user_state_if_needed(home: &Path) -> Result<(), StateError> {
     user_state_upgrade::move_old_user_state(&user_state_roots(home), home)
+}
+
+pub fn delete_saved_project_memory(home: &Path) -> Vec<StateError> {
+    saved_memory_removal::delete_saved_memory(&user_state_roots(home))
 }
 
 pub fn ensure_state_tree(workspace_root: &Path) -> Result<PathBuf, StateError> {

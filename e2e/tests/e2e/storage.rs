@@ -5,6 +5,7 @@ mod migration_v4;
 mod no_agents_write;
 mod old_research_runs;
 mod project_import;
+mod removed_memory;
 mod retired_keys;
 mod ro_agents_compat;
 mod saved_theme;
