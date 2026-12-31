@@ -16,6 +16,7 @@ mod user_state_upgrade;
 mod workspace_root;
 
 pub use atomic_write::write_atomic;
+pub(crate) use atomic_write::write_new_file;
 pub(crate) use database_copy::copy_database;
 pub(crate) use database_files::{
     database_opening_lock, database_sidecars, database_use_lock, database_write_ahead_log,

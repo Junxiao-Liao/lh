@@ -1,8 +1,11 @@
-use std::path::{Path, PathBuf};
+use std::{
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 use crate::project_state::{
     global_dynamic_workflows_directory, legacy_project_dynamic_workflows_directory,
-    project_dynamic_workflows_directory,
+    project_dynamic_workflows_directory, write_new_file,
 };
 
 use super::{error::DynamicWorkflowsError, script::DynamicWorkflowOrigin};
@@ -58,4 +61,39 @@ pub fn read_source(file: &DynamicWorkflowFile) -> Result<String, DynamicWorkflow
         name: file.name.clone(),
         detail: error.to_string(),
     })
+}
+
+pub fn save_script(
+    home: &Path,
+    workspace_root: &Path,
+    name: &str,
+    script: &str,
+) -> Result<PathBuf, DynamicWorkflowsError> {
+    let is_usable = !name.is_empty()
+        && name
+            .chars()
+            .all(|character| character.is_alphanumeric() || matches!(character, '-' | '_'));
+    if !is_usable {
+        return Err(DynamicWorkflowsError::UnusableName {
+            name: name.to_owned(),
+        });
+    }
+    let name_taken = || DynamicWorkflowsError::NameTaken {
+        name: name.to_owned(),
+    };
+    let is_taken = discover(home, workspace_root)
+        .iter()
+        .any(|file| file.name.to_lowercase() == name.to_lowercase());
+    if is_taken {
+        return Err(name_taken());
+    }
+    let path = global_dynamic_workflows_directory(home).join(format!("{name}.lua"));
+    write_new_file(&path, script.as_bytes()).map_err(|error| match error.kind() {
+        ErrorKind::AlreadyExists => name_taken(),
+        _ => DynamicWorkflowsError::Save {
+            path: path.clone(),
+            detail: error.to_string(),
+        },
+    })?;
+    Ok(path)
 }

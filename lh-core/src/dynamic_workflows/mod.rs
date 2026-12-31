@@ -17,7 +17,7 @@ mod strings;
 mod trust;
 
 pub(crate) use active_runs::ActiveDynamicWorkflows;
-pub use discovery::{DynamicWorkflowFile, discover, read_source};
+pub use discovery::{DynamicWorkflowFile, discover, read_source, save_script};
 pub(crate) use dynamic_workflow_tool::DynamicWorkflowTool;
 pub(crate) use engine::run;
 pub use engine::{DynamicWorkflowOutcome, DynamicWorkflowRun};

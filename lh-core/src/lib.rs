@@ -59,6 +59,7 @@ pub mod api {
             DynamicWorkflowsError, discover as discover_dynamic_workflows,
             ensure_trusted as ensure_dynamic_workflow_trusted,
             read_source as read_dynamic_workflow_source,
+            save_script as save_dynamic_workflow_script,
         };
         pub use crate::session_events::{
             DynamicWorkflowAgentState, DynamicWorkflowAgentSummary, DynamicWorkflowRunId,
