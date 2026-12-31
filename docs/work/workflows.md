@@ -14,13 +14,15 @@ return agent({ agent = "explore", prompt = "Combine these reviews:\n" .. table.c
 
 | Function | What it does |
 |---|---|
-| `agent{...}` | Runs a subagent and returns its report. `prompt` is required; `agent`, `model`, `label` and `schema` are optional |
+| `agent{...}` | Runs a subagent and returns its report. `prompt` is required; `agent`, `model`, `label`, `phase` and `schema` are optional |
 | `parallel(list)` | Runs several functions at once and returns all results |
 | `pipeline(items, stages)` | Sends each item through several steps |
 | `phase(name)`, `log(line)` | Show progress |
 | `budget()` | Returns `total`, `spent` and `remaining` tokens of the run |
 
 `local args = ...` in the first line gives the script its arguments as a table.
+
+With `schema`, a [JSON Schema](https://json-schema.org/) of an object, the subagent is told to answer in that form and `agent` returns a table. An answer that does not match goes back to the subagent, up to 5 times.
 
 The script itself cannot read files or run commands. Only its subagents can.
 
@@ -57,7 +59,7 @@ A workflow can have a token budget: the model sets it with `budget_tokens`, and 
 
 | `status` | Meaning |
 |---|---|
-| `failed` | It could not start, had an error, or its answer did not match `schema` |
+| `failed` | It could not start, for example because an option is unknown or `schema` is not valid; it had an error; or its answer did not match `schema` |
 | `stopped` | You stopped it |
 | `budget_spent` | The budget was spent before it started |
 

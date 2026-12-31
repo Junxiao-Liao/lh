@@ -15,11 +15,9 @@ use super::{
     child_prepare::SpawnPrepared,
     error::DynamicWorkflowsError,
     primitives::RunState,
-    schema::{self, CompiledSchema},
+    schema,
     storage::AgentEndUpdate,
-    strings::{
-        CHILD_COMPLETION_LOST, SCHEMA_COMPILE_SUFFIX, SCHEMA_VALIDATION_FAILED, STOPPED_BY_USER,
-    },
+    strings::{CHILD_COMPLETION_LOST, SCHEMA_VALIDATION_FAILED, STOPPED_BY_USER},
 };
 
 const JSON_RETRY_PROMPT: &str = include_str!("../../prompts/structured_output/json_retry.md");
@@ -121,7 +119,6 @@ async fn run_child(
     prepared: &SpawnPrepared,
     stop: &CancellationToken,
 ) -> AgentEnd {
-    let compiled = prepared.schema.as_ref().map(CompiledSchema::compile);
     let mut request = ChildSpawnRequest {
         cancel: stop.clone(),
         ..prepared.request.clone()
@@ -132,21 +129,8 @@ async fn run_child(
         if attempt.state != DynamicWorkflowAgentState::Completed {
             return attempt;
         }
-        let compiled = match &compiled {
-            None => return attempt,
-            Some(Ok(compiled)) => compiled,
-            Some(Err(error)) => {
-                return AgentEnd {
-                    state: DynamicWorkflowAgentState::Failed,
-                    report: t!(
-                        SCHEMA_COMPILE_SUFFIX,
-                        output = attempt.report.as_str(),
-                        error = error.as_str()
-                    )
-                    .to_string(),
-                    ..attempt
-                };
-            }
+        let Some(compiled) = &prepared.schema else {
+            return attempt;
         };
         let checked = schema::parse_object(&attempt.report)
             .and_then(|value| compiled.validate(&value).map(|()| value));

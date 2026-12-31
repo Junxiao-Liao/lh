@@ -1,4 +1,5 @@
 mod active_runs;
+mod agent_options;
 mod agent_queue;
 mod child_execute;
 mod child_prepare;

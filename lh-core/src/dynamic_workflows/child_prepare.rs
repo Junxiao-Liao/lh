@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use rust_i18n::t;
 use serde_json::Value as Json;
 
 use crate::{
@@ -10,7 +9,7 @@ use crate::{
         resolve_with_default,
     },
     entry_tree::EntryOrdinal,
-    entry_tree::title_of_prompt,
+    prompts::{prompt_text, render_template},
     provider::{ModelReference, ThinkingValue, keys::ModelKey},
     session_events::{
         DynamicWorkflowAgentState, DynamicWorkflowAgentSummary, DynamicWorkflowRunId,
@@ -20,14 +19,15 @@ use crate::{
 };
 
 use super::{
+    agent_options::{AgentOptions, schema_of_a_new_agent},
     keys::{DynamicWorkflowsDefaultEffortKey, DynamicWorkflowsDefaultModelKey},
     primitives::RunState,
-    replay, schema,
+    replay,
+    schema::{self, CompiledSchema},
     storage::DynamicWorkflowAgentRecord,
-    strings::{
-        BACKEND_REMOVED, CHILD_AGENT_NONEMPTY, CHILD_MODEL_REFERENCE, CHILD_PROMPT_REQUIRED,
-    },
 };
+
+const JSON_SCHEMA_PROMPT: &str = include_str!("../../prompts/structured_output/json_schema.md");
 
 pub(super) struct SpawnPrepared {
     pub request: ChildSpawnRequest,
@@ -35,7 +35,7 @@ pub(super) struct SpawnPrepared {
     pub call_position: String,
     pub digest: String,
     pub start_order: i64,
-    pub schema: Option<Json>,
+    pub schema: Option<CompiledSchema>,
     pub phase: Option<String>,
 }
 
@@ -98,69 +98,6 @@ pub(super) enum NotStarted {
     Interrupted,
 }
 
-struct ParsedChildOptions<'a> {
-    requested_agent: Option<&'a str>,
-    prompt: &'a str,
-    label: String,
-    requested_model: Option<ModelReference>,
-    schema: Option<Json>,
-    phase: Option<String>,
-}
-
-fn parse_child_options<'a>(
-    state: &RunState,
-    options: &'a Json,
-) -> Result<ParsedChildOptions<'a>, NotStarted> {
-    let refused = |key: &str| NotStarted::Refused(t!(key).to_string());
-    if options.get("backend").is_some_and(|value| !value.is_null()) {
-        return Err(refused(BACKEND_REMOVED));
-    }
-    let requested_agent = options
-        .get("agent")
-        .filter(|value| !value.is_null())
-        .map(|value| {
-            value
-                .as_str()
-                .filter(|agent| !agent.is_empty())
-                .ok_or_else(|| refused(CHILD_AGENT_NONEMPTY))
-        })
-        .transpose()?;
-    let prompt = options["prompt"]
-        .as_str()
-        .filter(|prompt| !prompt.is_empty())
-        .ok_or_else(|| refused(CHILD_PROMPT_REQUIRED))?;
-    let label = options["label"]
-        .as_str()
-        .filter(|label| !label.is_empty())
-        .map_or_else(|| title_of_prompt(prompt), str::to_owned);
-    let requested_model = options
-        .get("model")
-        .filter(|value| !value.is_null())
-        .map(|value| {
-            value
-                .as_str()
-                .and_then(ModelReference::parse)
-                .ok_or_else(|| refused(CHILD_MODEL_REFERENCE))
-        })
-        .transpose()?;
-    let schema = options
-        .get("schema")
-        .filter(|value| value.is_object())
-        .cloned();
-    let phase = options["phase"]
-        .as_str()
-        .map(str::to_owned)
-        .or_else(|| state.lock().phase.clone());
-    Ok(ParsedChildOptions {
-        requested_agent,
-        prompt,
-        label,
-        requested_model,
-        schema,
-        phase,
-    })
-}
-
 pub(super) async fn prepare_child(
     state: &Arc<RunState>,
     approver: &SpawnApprover<'_>,
@@ -173,14 +110,14 @@ pub(super) async fn prepare_child(
         position,
         replays,
     } = call;
-    let ParsedChildOptions {
-        requested_agent,
+    let AgentOptions {
+        agent: requested_agent,
         prompt,
         label,
-        requested_model: requested,
+        model: requested,
         schema,
         phase,
-    } = parse_child_options(state, options)?;
+    } = AgentOptions::parse(options).map_err(NotStarted::Refused)?;
     let configuration = state.configuration.get();
     let agent = crate::agents::resolve_agent(requested_agent, Some("explore"))
         .map_err(NotStarted::Refused)?;
@@ -194,20 +131,15 @@ pub(super) async fn prepare_child(
         default_model,
     );
     let digest_with = |model: &ModelReference| {
-        replay::prompt_digest(
-            BUILTIN_BACKEND,
-            agent.name,
-            prompt,
-            model.as_str(),
-            schema.as_ref(),
-        )
+        replay::prompt_digest(BUILTIN_BACKEND, agent.name, prompt, model.as_str(), schema)
     };
     if *replays
         && let Some(model) = &resolved.model
-        && let Some(replayed) = replay_agent(state, &position, &digest_with(model), schema.as_ref())
+        && let Some(replayed) = replay_agent(state, &position, &digest_with(model), schema)
     {
         return Ok(replayed);
     }
+    let compiled_schema = schema_of_a_new_agent(options).map_err(NotStarted::Refused)?;
     let model = match &resolved.model {
         Some(model) if state.budget_is_spent() => model.clone(),
         _ => {
@@ -236,7 +168,10 @@ pub(super) async fn prepare_child(
     Ok(Prepared::Spawn(Box::new(SpawnPrepared {
         request: ChildSpawnRequest {
             agent: agent.name.to_owned(),
-            task: prompt.to_owned(),
+            task: schema.map_or_else(
+                || prompt.to_owned(),
+                |schema| task_with_schema(prompt, schema),
+            ),
             label,
             model,
             effort,
@@ -254,9 +189,16 @@ pub(super) async fn prepare_child(
         call_position: position,
         digest,
         start_order: state.take_start_order(),
-        schema,
-        phase,
+        schema: compiled_schema,
+        phase: phase.or_else(|| state.lock().phase.clone()),
     })))
+}
+
+fn task_with_schema(prompt: &str, schema: &Json) -> String {
+    render_template(
+        prompt_text(JSON_SCHEMA_PROMPT),
+        &[("task", prompt), ("schema", &schema.to_string())],
+    )
 }
 
 fn replay_agent(
