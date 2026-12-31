@@ -7,3 +7,5 @@ objective = "Sets a new goal, in one sentence; needs status active and criteria.
 status = "active, completed (reached & checked), or blocked (needs user)."
 criteria = "Completion criteria."
 progress_note = "Progress+check or blocker (required for completed/blocked)."
+max_turns = "Only if the user stated a limit of turns."
+max_tokens = "Only if the user stated a limit of tokens."

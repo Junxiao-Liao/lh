@@ -61,5 +61,11 @@ fn shown(goal: &Goal) -> serde_json::Value {
         "turns_left".to_owned(),
         json!((goal.limits.turns - goal.turns).max(0)),
     );
+    if let Some(limit) = goal.stated_limits.tokens {
+        map.insert(
+            "tokens_left".to_owned(),
+            json!((limit - goal.used_tokens).max(0)),
+        );
+    }
     serde_json::Value::Object(map)
 }

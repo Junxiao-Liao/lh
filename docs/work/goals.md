@@ -36,9 +36,13 @@ Name a result that can be checked. "All tests in `parser_tests.rs` pass" works b
 |---|---|
 | Completed | The model has reached the goal and checked it |
 | Blocked | The model needs you |
-| Paused | 64 turns, 3 turns in a row without a successful tool call, a failed turn, `Esc`, or the session was closed |
+| Paused | 64 turns, a limit you stated, 3 turns in a row without a successful tool call, a failed turn, `Esc`, or the session was closed |
 
 Both numbers can be changed in `/config`, Models, `/goal pauses after`.
+
+You can state a limit in plain words together with the goal or later, for example "stop after 20 turns" or "at most 500k tokens". `lh` then shows it, for example `Goal started · at most 20 turns`. The number in `/config` stays the upper bound for turns. Tokens are counted from when you state the limit, with everything the model reads and writes for the goal, also in subagents. The limit is checked between turns, so the turn that reaches it still finishes. `/goal` shows how much is used.
+
+`/goal resume` goes on after any pause and gives the same limits afresh.
 
 ## Permissions
 

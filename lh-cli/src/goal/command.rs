@@ -6,8 +6,10 @@ use lh_core::api::{
 };
 use rust_i18n::t;
 
+use crate::ui::format_tokens;
+
 use super::strings::{
-    CLEARED, CRITERIA, NONE, NOTE, NOTHING_TO_PAUSE, NOTHING_TO_RESUME, PAUSED, STATE,
+    CLEARED, CRITERIA, NONE, NOTE, NOTHING_TO_PAUSE, NOTHING_TO_RESUME, PAUSED, STATE, TOKENS,
     WITHOUT_PROGRESS,
 };
 
@@ -102,12 +104,22 @@ fn describe(goal: &Goal, now: TimestampMs) -> String {
     } else {
         String::new()
     };
+    let tokens = goal.stated_limits.tokens.map_or_else(String::new, |limit| {
+        let shown = |tokens: i64| format_tokens(tokens.unsigned_abs());
+        t!(
+            TOKENS,
+            used = shown(goal.used_tokens),
+            max_tokens = shown(limit)
+        )
+        .to_string()
+    });
     let state = t!(
         STATE,
         status = goal.status.as_str(),
         turn = goal.turns,
         max_turns = goal.limits.turns,
         time = crate::cli_ui::format_elapsed(elapsed),
+        tokens = tokens,
         without_progress = without_progress
     )
     .to_string();

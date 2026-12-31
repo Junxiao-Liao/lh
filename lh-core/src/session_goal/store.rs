@@ -71,6 +71,10 @@ impl SessionGoals {
                 max_turns: goal.limits.turns,
                 turns_without_progress: goal.turns_without_progress,
                 max_turns_without_progress: goal.limits.turns_without_progress,
+                stated_max_turns: goal.stated_limits.turns,
+                max_tokens: goal.stated_limits.tokens,
+                used_tokens: goal.used_tokens,
+                tokens_counted_since_ms: goal.tokens_counted_since,
                 started_at_ms: goal.started_at,
                 updated_at_ms: goal.updated_at,
             })

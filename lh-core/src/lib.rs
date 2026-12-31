@@ -170,7 +170,7 @@ pub mod api {
             SessionEvent, SessionNotice, TaskDisposition, TaskId, TaskState, TaskSummary,
             ToolOutcome, ToolProgress,
         };
-        pub use crate::session_goal::{Goal, GoalLimits, GoalStatus};
+        pub use crate::session_goal::{Goal, GoalLimits, GoalStatus, StatedGoalLimits};
         pub use crate::session_plan::{
             PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError,
         };

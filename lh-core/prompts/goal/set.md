@@ -1,1 +1,1 @@
-goal active. Continue autonomously (up to {{max_turns}} turns) until update_goal; stopping auto-starts another turn. Do not ask whether to continue. Call update_goal(completed) once reached+checked, or blocked with what is needed.
+goal active. Continue autonomously (up to {{limits}}) until update_goal; stopping auto-starts another turn. Do not ask whether to continue. Call update_goal(completed) once reached+checked, or blocked with what is needed.

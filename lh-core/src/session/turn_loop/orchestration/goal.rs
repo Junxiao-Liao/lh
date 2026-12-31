@@ -14,14 +14,14 @@ use crate::{
             runner::SessionRunner,
             strings::{
                 GOAL_BLOCKED, GOAL_COMPLETED, GOAL_PAUSED_INTERRUPTED, GOAL_PAUSED_NO_PROGRESS,
-                GOAL_PAUSED_TURN_FAILED, GOAL_PAUSED_TURN_LIMIT,
+                GOAL_PAUSED_TOKEN_LIMIT, GOAL_PAUSED_TURN_FAILED, GOAL_PAUSED_TURN_LIMIT,
             },
             submit::admit_input,
         },
     },
     session_debug_log::DebugEventKind,
-    session_events::SessionEvent,
-    session_goal::{Goal, GoalStatus, GoalStop, SessionGoals, goal_limits},
+    session_events::{RequestKind, SessionEvent},
+    session_goal::{Goal, GoalStatus, GoalStop, SessionGoals, goal_limits, limits_text},
     store::{DatabaseError, TimestampMs},
     tools::{GET_GOAL, results::payload_tool_result},
 };
@@ -70,7 +70,7 @@ impl SessionRunner {
     ) -> Result<Option<String>, TurnLoopError> {
         let limits = goal_limits(&self.engine.configuration.get());
         let (goal, is_resumed) = change(&self.engine, now, |goal| match goal {
-            Some(goal) if goal.can_be_resumed() => (Some(goal.resumed(limits)), true),
+            Some(goal) if goal.can_be_resumed() => (Some(goal.resumed(limits, now)), true),
             other => (other, false),
         })
         .await?;
@@ -110,7 +110,7 @@ pub(in crate::session::turn_loop) async fn after_turn(
         return Ok(());
     };
     match goal.status {
-        GoalStatus::Active => go_on(engine, turn, now).await,
+        GoalStatus::Active => go_on(engine, turn, &goal, now).await,
         GoalStatus::Completed | GoalStatus::Blocked
             if earlier_goal.is_none_or(|earlier| {
                 earlier.is_active() || earlier.started_at != goal.started_at
@@ -155,6 +155,7 @@ pub(in crate::session::turn_loop) async fn pause_with_notice(
 async fn go_on(
     engine: &SessionEngine,
     turn: &CompletedTurn,
+    goal: &Goal,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<(), TurnLoopError> {
     let made_progress = made_progress(engine, turn).await?;
@@ -164,9 +165,10 @@ async fn go_on(
     if engine.interrupt_signal.is_requested() || has_waiting_input(engine).await? {
         return Ok(());
     }
+    let used_tokens = used_tokens(engine, goal).await?;
     let (goal, stop) = change(engine, now(), |goal| match goal {
         Some(goal) if goal.is_active() => {
-            let (goal, stop) = goal.after_turn(made_progress);
+            let (goal, stop) = goal.after_turn(made_progress, used_tokens);
             (Some(goal), stop)
         }
         other => (other, None),
@@ -199,6 +201,22 @@ async fn made_progress(
         .filter(|entry| entry.kind == EntryKind::ToolResult)
         .filter_map(|entry| payload_tool_result(&entry.payload).ok())
         .any(|result| result.tool_name != GET_GOAL && result.outcome().succeeded()))
+}
+
+async fn used_tokens(engine: &SessionEngine, goal: &Goal) -> Result<i64, TurnLoopError> {
+    if goal.stated_limits.tokens.is_none() {
+        return Ok(0);
+    }
+    let requests = engine.usage.all().await.map_err(TurnLoopError::Session)?;
+    let tokens: u64 = requests
+        .iter()
+        .filter(|request| {
+            request.kind != RequestKind::Side && request.created_at >= goal.tokens_counted_since
+        })
+        .filter_map(|request| request.usage)
+        .map(|usage| usage.total_input() + usage.output)
+        .sum();
+    Ok(i64::try_from(tokens).unwrap_or(i64::MAX))
 }
 
 async fn wait_for_subagents(engine: &SessionEngine) {
@@ -272,6 +290,7 @@ fn goal_prompt(template: &str, goal: &Goal, note: &str) -> String {
             ("objective", goal.objective.as_str()),
             ("turn", &goal.turns.to_string()),
             ("max_turns", &goal.limits.turns.to_string()),
+            ("limits", &limits_text(goal)),
             ("note", note),
         ],
     )
@@ -282,6 +301,11 @@ fn goal_prompt(template: &str, goal: &Goal, note: &str) -> String {
 fn stop_message(stop: GoalStop, goal: &Goal) -> String {
     match stop {
         GoalStop::TurnLimit => t!(GOAL_PAUSED_TURN_LIMIT, turns = goal.turns),
+        GoalStop::TokenLimit => t!(
+            GOAL_PAUSED_TOKEN_LIMIT,
+            used = goal.used_tokens,
+            limit = goal.stated_limits.tokens.unwrap_or_default()
+        ),
         GoalStop::NoProgress => {
             t!(GOAL_PAUSED_NO_PROGRESS, turns = goal.turns_without_progress)
         }

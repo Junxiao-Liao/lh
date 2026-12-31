@@ -5,19 +5,23 @@ use serde_json::json;
 
 use super::{
     goal_changes::{GoalChanges, GoalRequest, NewGoal},
-    strings::{ALREADY_ACTIVE, NO_ACTIVE_GOAL, STARTED, STORE_FAILED, UPDATED},
+    strings::{
+        ALREADY_ACTIVE, LIMIT_TOKENS, LIMIT_TURNS, LIMITS_CHANGED, NO_ACTIVE_GOAL, STARTED,
+        STORE_FAILED, UPDATED,
+    },
 };
 use crate::{
     configuration::SharedConfiguration,
     prompts::{prompt_text, render_template},
     provider::ToolCall,
     session_events::{EventSink, SessionEvent},
-    session_goal::{Goal, SessionGoals, goal_limits},
+    session_goal::{Goal, GoalLimits, SessionGoals, StatedGoalLimits, goal_limits, limits_text},
     store::{DatabaseError, TimestampMs},
     tools::{EffectOutcome, ExecutionOutcome, Tool, ToolCallContext, results::ToolResult},
 };
 
 const SET: &str = include_str!("../../../prompts/goal/set.md");
+const CONFIGURED_TURNS: &str = include_str!("../../../prompts/goal/configured_turns.md");
 
 pub(crate) struct UpdateGoalTool {
     goals: SessionGoals,
@@ -57,7 +61,9 @@ impl Tool for UpdateGoalTool {
                 "status": { "type": "string", "enum": ["active", "completed", "blocked"], "description": definition.param("status") },
                 "objective": { "type": "string", "description": definition.param("objective") },
                 "criteria": { "type": "string", "description": definition.param("criteria") },
-                "progress_note": { "type": "string", "description": definition.param("progress_note") }
+                "progress_note": { "type": "string", "description": definition.param("progress_note") },
+                "max_turns": { "type": "integer", "description": definition.param("max_turns") },
+                "max_tokens": { "type": "integer", "description": definition.param("max_tokens") }
             },
             "required": ["status"],
             "additionalProperties": false
@@ -98,13 +104,15 @@ impl UpdateGoalTool {
         if !is_started {
             return Ok(ToolResult::rejected(call, t!(ALREADY_ACTIVE).to_string()));
         }
-        self.events.emit(SessionEvent::SystemNotice {
-            message: t!(STARTED).to_string(),
-        });
+        self.tell(&t!(STARTED), new_goal.limits, limits);
         let answer = render_template(
             prompt_text(SET),
-            &[("max_turns", &limits.turns.to_string())],
+            &[(
+                "limits",
+                &goal.as_ref().map(limits_text).unwrap_or_default(),
+            )],
         );
+        let answer = with_configured_turns(answer, new_goal.limits, limits);
         Ok(self.changed(call, goal, answer))
     }
 
@@ -115,18 +123,45 @@ impl UpdateGoalTool {
         now: TimestampMs,
     ) -> Result<ToolResult, DatabaseError> {
         let status = changes.status.as_str();
+        let stated = changes.limits;
+        let configured = goal_limits(&self.configuration.get());
         let (goal, is_updated) = self
             .goals
             .change(now, |goal| match goal {
-                Some(goal) if goal.is_active() => (Some(changes.applied_to(goal)), true),
+                Some(goal) if goal.is_active() => {
+                    (Some(changes.applied_to(goal, configured, now)), true)
+                }
                 other => (other, false),
             })
             .await?;
         Ok(if is_updated {
-            self.changed(call, goal, t!(UPDATED, status = status).to_string())
+            if stated != StatedGoalLimits::default() {
+                self.tell(&t!(LIMITS_CHANGED), stated, configured);
+            }
+            let answer = t!(UPDATED, status = status).to_string();
+            self.changed(
+                call,
+                goal,
+                with_configured_turns(answer, stated, configured),
+            )
         } else {
             ToolResult::rejected(call, t!(NO_ACTIVE_GOAL).to_string())
         })
+    }
+
+    fn tell(&self, what: &str, stated: StatedGoalLimits, configured: GoalLimits) {
+        let turns = stated
+            .turns
+            .map(|turns| t!(LIMIT_TURNS, turns = turns.min(configured.turns)).to_string());
+        let tokens = stated
+            .tokens
+            .map(|tokens| t!(LIMIT_TOKENS, tokens = tokens).to_string());
+        let message = std::iter::once(what.to_owned())
+            .chain(turns)
+            .chain(tokens)
+            .collect::<Vec<_>>()
+            .join(" · ");
+        self.events.emit(SessionEvent::SystemNotice { message });
     }
 
     fn changed(&self, call: &ToolCall, goal: Option<Goal>, answer: String) -> ToolResult {
@@ -134,4 +169,19 @@ impl UpdateGoalTool {
         ToolResult::new(call, ExecutionOutcome::Completed, EffectOutcome::Committed)
             .with_output(answer)
     }
+}
+
+fn with_configured_turns(
+    answer: String,
+    stated: StatedGoalLimits,
+    configured: GoalLimits,
+) -> String {
+    if stated.turns.is_none_or(|turns| turns <= configured.turns) {
+        return answer;
+    }
+    let note = render_template(
+        prompt_text(CONFIGURED_TURNS),
+        &[("max_turns", &configured.turns.to_string())],
+    );
+    format!("{answer} {note}")
 }

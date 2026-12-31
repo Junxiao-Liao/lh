@@ -36,6 +36,10 @@ async fn a_run_saved_by_an_older_version_can_be_read_and_resumed() {
             "UPDATE child_run SET state = 'interrupted' WHERE label = 'second'".to_owned(),
             "UPDATE dynamic_workflow_run SET state = 'interrupted', result = NULL".to_owned(),
             "ALTER TABLE dynamic_workflow_run DROP COLUMN script_changed_at_ms".to_owned(),
+            "ALTER TABLE session_goal DROP COLUMN stated_max_turns".to_owned(),
+            "ALTER TABLE session_goal DROP COLUMN max_tokens".to_owned(),
+            "ALTER TABLE session_goal DROP COLUMN used_tokens".to_owned(),
+            "ALTER TABLE session_goal DROP COLUMN tokens_counted_since_ms".to_owned(),
             "PRAGMA user_version = 5".to_owned(),
         ])
         .collect();

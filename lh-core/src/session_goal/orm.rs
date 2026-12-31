@@ -1,7 +1,7 @@
 use toasty::Model;
 use toasty::schema::Model as _;
 
-use super::goal::{Goal, GoalLimits, GoalStatus};
+use super::goal::{Goal, GoalLimits, GoalStatus, StatedGoalLimits};
 use crate::store::TimestampMs;
 
 pub(super) const ONLY_ROW: i64 = 1;
@@ -19,6 +19,10 @@ pub(super) struct SessionGoalRow {
     pub(super) max_turns: i64,
     pub(super) turns_without_progress: i64,
     pub(super) max_turns_without_progress: i64,
+    pub(super) stated_max_turns: Option<i64>,
+    pub(super) max_tokens: Option<i64>,
+    pub(super) used_tokens: i64,
+    pub(super) tokens_counted_since_ms: TimestampMs,
     pub(super) started_at_ms: TimestampMs,
     pub(super) updated_at_ms: TimestampMs,
 }
@@ -36,6 +40,12 @@ impl From<SessionGoalRow> for Goal {
                 turns: row.max_turns,
                 turns_without_progress: row.max_turns_without_progress,
             },
+            stated_limits: StatedGoalLimits {
+                turns: row.stated_max_turns,
+                tokens: row.max_tokens,
+            },
+            used_tokens: row.used_tokens,
+            tokens_counted_since: row.tokens_counted_since_ms,
             started_at: row.started_at_ms,
             updated_at: row.updated_at_ms,
         }

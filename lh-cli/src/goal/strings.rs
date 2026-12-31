@@ -7,3 +7,4 @@ pub(super) const STATE: &str = "goal.state";
 pub(super) const CRITERIA: &str = "goal.criteria";
 pub(super) const NOTE: &str = "goal.note";
 pub(super) const WITHOUT_PROGRESS: &str = "goal.without_progress";
+pub(super) const TOKENS: &str = "goal.tokens";

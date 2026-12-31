@@ -203,6 +203,17 @@ async fn apply_v6_migration(
             &["script_changed_at_ms INTEGER"],
         )
         .await?;
+        add_missing_columns(
+            tx,
+            "session_goal",
+            &[
+                "stated_max_turns INTEGER",
+                "max_tokens INTEGER",
+                "used_tokens INTEGER NOT NULL DEFAULT 0",
+                "tokens_counted_since_ms INTEGER NOT NULL DEFAULT 0",
+            ],
+        )
+        .await?;
     }
     execute(tx, "PRAGMA user_version = 7").await?;
     Ok(())
