@@ -110,6 +110,12 @@ fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
                 "dynamic_workflows.max_concurrent_agents",
                 &tr(strings::LABEL_WORKFLOW_AGENTS),
             ),
+            choice_item(
+                snapshot,
+                "dynamic_workflows.ultracode_keyword",
+                &tr(strings::LABEL_ULTRACODE_KEYWORD),
+                "",
+            ),
             ConfigItem::heading(tr(strings::SECTION_GOAL)),
             number_item(snapshot, "goal.max_turns", &tr(strings::LABEL_GOAL_TURNS)),
             number_item(

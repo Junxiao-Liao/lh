@@ -60,6 +60,7 @@ pub(super) const SECTION_CLIENTS_AND_SCRIPTS: &str = "config.section_clients_and
 pub(super) const LABEL_COMMANDS_STOP_AFTER: &str = "config.label_commands_stop_after";
 pub(super) const SECTION_DYNAMIC_WORKFLOWS: &str = "config.section_dynamic_workflows";
 pub(super) const LABEL_WORKFLOW_AGENTS: &str = "config.label_workflow_agents";
+pub(super) const LABEL_ULTRACODE_KEYWORD: &str = "config.label_ultracode_keyword";
 pub(super) const SECTION_GOAL: &str = "config.section_goal";
 pub(super) const LABEL_GOAL_TURNS: &str = "config.label_goal_turns";
 pub(super) const LABEL_GOAL_IDLE_TURNS: &str = "config.label_goal_idle_turns";

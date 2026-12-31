@@ -129,6 +129,21 @@ pub(super) fn draw_hairline(frame: &mut Frame<'_>, area: Rect, theme: &Theme, fo
     frame.render_widget(Paragraph::new(line), area);
 }
 
+pub(super) fn draw_hint_on_hairline(frame: &mut Frame<'_>, area: Rect, theme: &Theme, hint: &str) {
+    let text = format!(" {hint} ");
+    let width = display_width(&text) as u16;
+    if width + 2 > area.width {
+        return;
+    }
+    let place = Rect {
+        x: area.right() - width - 1,
+        width,
+        ..area
+    };
+    let hint = Span::styled(text, Style::default().fg(theme.text_muted));
+    frame.render_widget(Paragraph::new(hint), place);
+}
+
 fn scroll_bottom_button_label(lines_below: usize, max_width: usize) -> Option<String> {
     if max_width == 0 {
         return None;

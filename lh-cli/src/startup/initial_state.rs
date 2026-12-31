@@ -80,6 +80,9 @@ pub(super) fn build_initial_state(
         edit_mode,
         edit_apply_model,
         subagent_general_enabled,
+        ultracode_keyword: lh_core::api::dynamic_workflows::UltracodeKeywordKey::resolve(
+            configuration,
+        ),
         extensions: inputs.loaded_extensions,
         workspace_name,
         providers: inputs.providers_choices,

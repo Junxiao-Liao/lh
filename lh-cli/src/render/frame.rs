@@ -19,6 +19,7 @@ use crate::{
         HitMap, HitTarget, OverlayInputMetrics, ScrollZone, ScrollbarState, ScrollbarZone,
         render_scrollbar,
     },
+    ultracode,
     user_requests::{RequestFocus, draw_covered_notice, draw_request_dock, request_dock_height},
 };
 
@@ -406,9 +407,12 @@ fn draw_composer(
         &session.composer,
         regions.composer.width as usize,
         regions.composer.height as usize,
-        &state.theme,
-        composer_focused,
-        placeholder.as_deref(),
+        &composer::ComposerLook {
+            theme: &state.theme,
+            focused: composer_focused,
+            placeholder: placeholder.as_deref(),
+            highlighted: &ultracode::highlighted_words(&session.composer, state.ultracode_keyword),
+        },
     );
     metrics.composer_scroll_top = rendered.scroll_top;
     frame.render_widget(Paragraph::new(rendered.lines), regions.composer);
@@ -421,6 +425,12 @@ fn draw_composer(
     }
     if let Some(rule) = regions.composer_bottom_rule {
         chrome::draw_hairline(frame, rule, &state.theme, composer_focused);
+        if composer_focused
+            && let Some(hint) =
+                ultracode::word_at_cursor_hint(&session.composer, state.ultracode_keyword)
+        {
+            chrome::draw_hint_on_hairline(frame, rule, &state.theme, &hint);
+        }
     }
 }
 

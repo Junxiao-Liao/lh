@@ -317,7 +317,7 @@ pub(super) async fn run(
             database: Some(database),
         };
     }
-    if let Err(error) = runner.submit(&request.task, now).await {
+    if let Err(error) = runner.submit(request.task.as_str(), now).await {
         end_child_session(&runner, &slots).await;
         return failed(error.to_string(), Some(database), true);
     }

@@ -1,5 +1,6 @@
 mod menu;
 
+use lh_core::api::session::UserMessage;
 use rust_i18n::t;
 
 pub(crate) use menu::{accept_menu_item, sync_inline_menu};
@@ -17,7 +18,7 @@ use crate::{
     keymap::Action,
     tasks::DockItem,
     terminal::{Input, Key},
-    user_requests,
+    ultracode, user_requests,
 };
 
 const DOUBLE_ESC_WINDOW_MS: u64 = 500;
@@ -128,8 +129,15 @@ pub(crate) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         return sync_inline_menu(state);
     }
     let width = usize::from(state.width);
+    let ultracode_keyword = state.ultracode_keyword;
     if let Some(session) = state.active_session_mut() {
+        if matches!(action, Some(Action::DeleteBackward))
+            && ultracode::dismiss_at_cursor(&mut session.composer, ultracode_keyword)
+        {
+            return Vec::new();
+        }
         apply_editor_action(session, action, width);
+        ultracode::forget_dismissal_without_word(&mut session.composer);
     }
     sync_inline_menu(state)
 }
@@ -315,6 +323,7 @@ fn apply_editor_action(session: &mut SessionState, action: Option<Action>, width
 }
 
 pub fn submit_composer(state: &mut AppState) -> Vec<Effect> {
+    let ultracode_keyword = state.ultracode_keyword;
     let Some(session) = state.active_session_mut() else {
         return Vec::new();
     };
@@ -333,26 +342,30 @@ pub fn submit_composer(state: &mut AppState) -> Vec<Effect> {
         state.set_toast(t!("app.read_only_send"), ToastKind::Warning);
         return Vec::new();
     }
-    let text = session.composer.submit();
+    let message = UserMessage {
+        ultracode: ultracode::starts_ultracode(&session.composer, ultracode_keyword),
+        text: session.composer.submit(),
+    };
+    let title_text = message.text.clone();
     let session_id = state.active_id.clone();
-    queue_user_prompt_for_session(state, &session_id, text.clone(), &text)
+    queue_user_prompt_for_session(state, &session_id, message, &title_text)
 }
 
 pub(crate) fn queue_user_prompt_for_session(
     state: &mut AppState,
     session: &str,
-    text: String,
+    message: UserMessage,
     title_text: &str,
 ) -> Vec<Effect> {
     let Some(session_state) = state.sessions.get_mut(session) else {
         return Vec::new();
     };
-    session_state.send_prompt(text.clone());
+    session_state.send_prompt(message.clone());
     if session_state.title.is_empty() {
         session_state.title = crate::sessions::title_line(title_text);
     }
     vec![Effect::Submit {
         session: session.to_owned(),
-        text,
+        message,
     }]
 }

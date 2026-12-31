@@ -20,6 +20,11 @@ const EDIT_MODES: &[ChoiceValue] = &[
     ("lazy", "config.meaning_lazy"),
 ];
 
+const ULTRACODE_KEYWORD: &[ChoiceValue] = &[
+    ("on", "config.meaning_ultracode_on"),
+    ("off", "config.meaning_ultracode_off"),
+];
+
 pub fn choice_values(key: &str) -> Option<Vec<String>> {
     let names: Vec<&str> = match key {
         "approval.mode" => APPROVAL_MODES.iter().map(|(value, _)| *value).collect(),
@@ -28,6 +33,9 @@ pub fn choice_values(key: &str) -> Option<Vec<String>> {
             .iter()
             .map(|format| format.as_str())
             .collect(),
+        "dynamic_workflows.ultracode_keyword" => {
+            ULTRACODE_KEYWORD.iter().map(|(value, _)| *value).collect()
+        }
         "subagents.general.enabled" => vec!["true", "false"],
         _ => return None,
     };
@@ -39,6 +47,7 @@ pub fn value_meaning(key: &str, value: &str) -> String {
         "approval.mode" => APPROVAL_MODES,
         "edit.mode" => EDIT_MODES,
         "protocol" => &[("auto", "config.meaning_protocol_auto")],
+        "dynamic_workflows.ultracode_keyword" => ULTRACODE_KEYWORD,
         "theme" => &[("auto", "config.meaning_theme_auto")],
         _ => return String::new(),
     };

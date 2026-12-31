@@ -22,4 +22,6 @@ pub(crate) use span::{estimate_entries, step_starts, tail_start};
 pub(crate) use span_text::summarize_input;
 pub(crate) use summarize::{SummarizeRequest, summarize};
 pub(crate) use summary::CompactionSummaryPayload;
-pub(crate) use summary::{decode_summary, encode_summary, render_summary_message};
+pub(crate) use summary::{
+    asks_for_ultracode, decode_summary, encode_summary, render_summary_message,
+};

@@ -58,5 +58,6 @@ pub mod theme;
 pub mod transcript;
 pub mod tree;
 pub mod ui;
+pub mod ultracode;
 pub mod update;
 pub mod user_requests;

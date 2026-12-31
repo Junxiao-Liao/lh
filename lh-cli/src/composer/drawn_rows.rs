@@ -3,7 +3,7 @@ use super::{editor::Editor, paste_pills::PastePills};
 pub(super) const GUTTER_WIDTH: usize = 2;
 
 pub(super) struct DrawnRow {
-    start: (usize, usize),
+    pub(super) start: (usize, usize),
     pub(super) characters: Vec<char>,
     ends_line: bool,
 }

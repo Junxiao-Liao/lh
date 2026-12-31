@@ -11,7 +11,7 @@ use crate::{
     dynamic_workflows::{
         DynamicWorkflowRunDetails, DynamicWorkflowRunOverview, DynamicWorkflowStore,
     },
-    entry_tree::{EntryOrdinal, MessageEntry},
+    entry_tree::{EntryOrdinal, MessageEntry, UserMessage},
     input_admission::DurableInput,
     project_state::{ProjectStatePaths, project_state_paths},
     provider::{ModelStreamEvent, Provider},
@@ -62,18 +62,18 @@ impl SessionRunner {
 
     pub async fn submit(
         &self,
-        text: &str,
+        message: impl Into<UserMessage>,
         now: TimestampMs,
     ) -> Result<DurableInput, TurnLoopError> {
-        admit_input(&self.engine.input_admission, text, now).await
+        admit_input(&self.engine.input_admission, message, now).await
     }
 
     pub async fn submit_if_active(
         &self,
-        text: &str,
+        message: impl Into<UserMessage>,
         now: TimestampMs,
     ) -> Result<Option<DurableInput>, TurnLoopError> {
-        admit_input_if_active(&self.engine.input_admission, text, now).await
+        admit_input_if_active(&self.engine.input_admission, message, now).await
     }
 
     pub fn submit_handle(&self) -> SubmitHandle {
@@ -467,6 +467,7 @@ impl SessionRunner {
         else {
             return Ok(CompactionOutcome::NothingToCompact);
         };
-        compaction_pass::run_pass(&self.engine, leaf, Trigger::Manual(instructions), now).await
+        compaction_pass::run_pass(&self.engine, leaf, Trigger::Manual(instructions), None, now)
+            .await
     }
 }

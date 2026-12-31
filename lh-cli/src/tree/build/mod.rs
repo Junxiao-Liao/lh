@@ -6,8 +6,8 @@ use lh_core::api::agents::{payload_subtask_report, render_subtask_report};
 use lh_core::api::models::{ReasoningBlock, ToolCall};
 use lh_core::api::project_state::ProjectStatePaths;
 use lh_core::api::session::{
-    EntryKind, MessageEntry, SessionNotice, TaskState, ToolOutcome, payload_partial_assistant,
-    session_notice,
+    EntryKind, EntryPayload, MessageEntry, SessionNotice, TaskState, ToolOutcome, decode_entry,
+    payload_partial_assistant, session_notice,
 };
 use lh_core::api::tools::ToolResult;
 use rust_i18n::t;
@@ -73,7 +73,10 @@ fn build_entry_node(
 ) -> TreeNode {
     match entry.kind {
         EntryKind::UserMessage => {
-            let text = serde_json::from_str::<String>(&entry.payload).unwrap_or_default();
+            let text = match decode_entry(entry) {
+                EntryPayload::UserMessage(text) => text,
+                _ => String::new(),
+            };
             session_notice(&text).map_or_else(
                 || build_user_node(entry, &text),
                 |notice| build_notice_node(entry, notice),

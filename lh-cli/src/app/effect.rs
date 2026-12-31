@@ -8,7 +8,7 @@ use crate::{config::GrantEntry, login::CustomProviderSpec};
 pub enum Effect {
     Submit {
         session: String,
-        text: String,
+        message: lh_core::api::session::UserMessage,
     },
     Interrupt {
         session: String,

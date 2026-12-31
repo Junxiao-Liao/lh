@@ -19,4 +19,4 @@ pub use file_completion::complete_files;
 pub use hit_test::{composer_cursor_at, inline_cursor_at};
 pub use inline_view::inline_view;
 pub use menu_render::draw_menu;
-pub use render::{RenderedComposer, render_editor, visual_line_count};
+pub use render::{ComposerLook, RenderedComposer, WordInLine, render_editor, visual_line_count};

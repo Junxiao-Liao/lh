@@ -9,7 +9,9 @@ use std::{
 
 use agent_client_protocol::{Error, Result};
 use lh_core::api::{
-    session::{MessageEntry, NativeDelegation, PlanEntry, SessionRunner, TurnLoopError},
+    session::{
+        MessageEntry, NativeDelegation, PlanEntry, SessionRunner, TurnLoopError, UserMessage,
+    },
     tools::{ApprovalMode, ModelReviewer},
 };
 use lh_core::bootstrap;
@@ -187,7 +189,7 @@ impl AcpSession {
             return Ok(SteerOutcome::Answered { text });
         }
         self.runner
-            .submit_if_active(prompt, now_ms())
+            .submit_if_active(self.runner.message_typed_by_user(prompt), now_ms())
             .await
             .map_err(|error| Error::internal_error().data(error.to_string()))
             .map(|input| match input {
@@ -250,7 +252,10 @@ impl AcpSession {
         }
         if prompt.trim_start().starts_with('/') {
             return match Box::pin(try_execute_slash(prompt, self, now_ms())).await {
-                SlashDisposition::NotSlash => Box::pin(self.execute_model_turn(prompt)).await,
+                SlashDisposition::NotSlash => {
+                    let message = self.runner.message_typed_by_user(prompt);
+                    Box::pin(self.execute_model_turn(message)).await
+                }
                 SlashDisposition::Handled { output } => {
                     Ok(PromptRunOutcome::CommandOutput { text: output })
                 }
@@ -259,16 +264,16 @@ impl AcpSession {
                     Err(Error::new(Error::invalid_params().code, message.clone()).data(message))
                 }
                 SlashDisposition::ForwardPrompt { text } => {
-                    Box::pin(self.execute_model_turn(&text)).await
+                    Box::pin(self.execute_model_turn(text.into())).await
                 }
             };
         }
-        Box::pin(self.execute_model_turn(prompt)).await
+        Box::pin(self.execute_model_turn(self.runner.message_typed_by_user(prompt))).await
     }
 
-    async fn execute_model_turn(&self, prompt: &str) -> Result<PromptRunOutcome> {
+    async fn execute_model_turn(&self, message: UserMessage) -> Result<PromptRunOutcome> {
         self.runner
-            .submit(prompt, now_ms())
+            .submit(message, now_ms())
             .await
             .map_err(|error| internal_error_with_detail(error.to_string()))?;
         match Box::pin(self.runner.run_turns(&mut now_ms)).await {

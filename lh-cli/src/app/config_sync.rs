@@ -49,6 +49,8 @@ pub(super) fn refresh_config_state(state: &mut AppState, handles: &mut Handles) 
         lh_core::api::tools::ApplyModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
     state.subagent_general_enabled =
         lh_core::api::agents::SubagentsGeneralEnabledKey::resolve(&configuration);
+    state.ultracode_keyword =
+        lh_core::api::dynamic_workflows::UltracodeKeywordKey::resolve(&configuration);
     state.extensions.clone_from(&handles.loaded_extensions);
     let workspace_root = handles.workspace_root().to_path_buf();
     refresh_theme_from_config(state, &workspace_root, &configuration);

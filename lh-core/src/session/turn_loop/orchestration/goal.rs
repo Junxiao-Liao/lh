@@ -176,7 +176,7 @@ async fn go_on(
         tell(engine, stop_message(stop, &goal));
     } else if goal.is_active() && !engine.interrupt_signal.is_requested() {
         let prompt = goal_prompt(CONTINUE, &goal, "");
-        admit_input(&engine.input_admission, &prompt, now()).await?;
+        admit_input(&engine.input_admission, prompt, now()).await?;
     }
     Ok(())
 }

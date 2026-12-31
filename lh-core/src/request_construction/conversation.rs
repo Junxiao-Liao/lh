@@ -2,7 +2,10 @@ use super::{RequestConstructionError, image_parts::with_stored_images};
 use crate::{
     agents::{payload_subtask_report, subtask_report_for_model},
     compaction::{MaskPlan, decode_summary, render_summary_message},
-    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text, payload_partial_assistant},
+    entry_tree::{
+        EntryKind, EntryOrdinal, MessageEntry, entry_text, entry_text_for_model,
+        payload_partial_assistant,
+    },
     project_state::ProjectStatePaths,
     prompts::prompt_text,
     provider::{ModelMessage, ReasoningBlock},
@@ -24,7 +27,7 @@ pub(crate) async fn conversation_messages(
         let ordinal = entry.ordinal;
         let message = match entry.kind {
             EntryKind::UserMessage => ModelMessage::User {
-                text: entry_text(entry)?,
+                text: entry_text_for_model(entry)?,
             },
             EntryKind::AssistantMessage => ModelMessage::Assistant {
                 text: entry_text(entry)?,

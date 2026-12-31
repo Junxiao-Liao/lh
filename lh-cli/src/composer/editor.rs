@@ -8,6 +8,7 @@ use super::{
 struct Snapshot {
     lines: Vec<String>,
     cursor: (usize, usize),
+    keyword_dismissed: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -21,6 +22,7 @@ pub struct Editor {
     redo: Vec<Snapshot>,
     pills: PastePills,
     whole_text_selected: bool,
+    keyword_dismissed: bool,
 }
 
 impl Default for Editor {
@@ -41,6 +43,7 @@ impl Editor {
             redo: Vec::new(),
             pills: PastePills::default(),
             whole_text_selected: false,
+            keyword_dismissed: false,
         }
     }
 
@@ -95,6 +98,19 @@ impl Editor {
         self.pills.expand(&self.text())
     }
 
+    pub fn keyword_is_dismissed(&self) -> bool {
+        self.keyword_dismissed
+    }
+
+    pub fn dismiss_keyword(&mut self) {
+        self.snapshot();
+        self.keyword_dismissed = true;
+    }
+
+    pub fn forget_dismissed_keyword(&mut self) {
+        self.keyword_dismissed = false;
+    }
+
     pub(super) fn pills(&self) -> &PastePills {
         &self.pills
     }
@@ -114,10 +130,12 @@ impl Editor {
             self.lines.last().map_or(0, |l| l.chars().count()),
         );
         self.whole_text_selected = false;
+        self.keyword_dismissed = false;
     }
 
     pub fn clear(&mut self) {
         self.whole_text_selected = false;
+        self.keyword_dismissed = false;
         self.lines = vec![String::new()];
         self.place_cursor(0, 0);
         self.history_index = None;
@@ -130,6 +148,7 @@ impl Editor {
             return;
         }
         self.snapshot();
+        self.keyword_dismissed = false;
         self.lines = vec![String::new()];
         self.place_cursor(0, 0);
         self.history_index = None;
@@ -458,11 +477,13 @@ impl Editor {
         Snapshot {
             lines: self.lines.clone(),
             cursor: self.cursor.position,
+            keyword_dismissed: self.keyword_dismissed,
         }
     }
 
     fn restore(&mut self, snapshot: Snapshot) {
         self.lines = snapshot.lines;
         self.cursor = snapshot.cursor.into();
+        self.keyword_dismissed = snapshot.keyword_dismissed;
     }
 }

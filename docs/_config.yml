@@ -19,7 +19,7 @@ chapters:
   - title: Sessions
     pages: [sessions/sessions, sessions/resume, sessions/tree, sessions/fork, sessions/export]
   - title: Longer work
-    pages: [work/goals, work/subagents, work/background-commands, work/workflows]
+    pages: [work/goals, work/subagents, work/background-commands, work/workflows, work/ultracode]
   - title: Permissions
     pages: [safety/approvals, safety/approval-modes, safety/sandbox, safety/host-commands]
   - title: Adding to lh

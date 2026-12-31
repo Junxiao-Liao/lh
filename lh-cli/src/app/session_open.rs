@@ -179,7 +179,7 @@ pub(super) async fn finish_session_open(
 fn effect_after_open(id: &str, action: PendingSessionAction) -> Option<Effect> {
     let session = id.to_owned();
     match action {
-        PendingSessionAction::Submit { text } => Some(Effect::Submit { session, text }),
+        PendingSessionAction::Submit { message } => Some(Effect::Submit { session, message }),
         PendingSessionAction::OpenHistory => Some(Effect::OpenSession { id: session }),
         PendingSessionAction::SideRequest { question, cancel } => Some(Effect::SideRequest {
             session,
@@ -228,10 +228,10 @@ fn report_failed_open(
                 reply: BtwReply::Finished(Err(error)),
             });
         }
-        PendingSessionAction::Submit { text } => {
+        PendingSessionAction::Submit { message } => {
             let _ = handles.engine_tx.send(EngineMessage::SubmitFailed {
                 session,
-                text,
+                text: message.text,
                 error,
             });
         }

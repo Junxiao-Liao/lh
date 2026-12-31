@@ -1,3 +1,4 @@
+"app.ultracode_word_at_cursor" = "workflows, many tokens · backspace turns it off"
 "transcript.running" = "running"
 "transcript.background" = "background"
 "transcript.full_output" = "full output: %{path}"

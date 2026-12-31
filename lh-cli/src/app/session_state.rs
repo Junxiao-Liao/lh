@@ -1,7 +1,9 @@
 use std::{collections::HashSet, time::Duration};
 
 use lh_core::api::{
-    dynamic_workflows::DynamicWorkflowAgentState, models::RequestPause, session::TaskState,
+    dynamic_workflows::DynamicWorkflowAgentState,
+    models::RequestPause,
+    session::{TaskState, UserMessage},
     storage::TimestampMs,
 };
 
@@ -17,6 +19,7 @@ const SHORTEST_NOTICED_PAUSE: Duration = Duration::from_secs(2);
 
 pub struct UndeliveredPrompt {
     pub text: String,
+    pub ultracode: bool,
     pub is_in_transcript: bool,
 }
 
@@ -113,7 +116,8 @@ impl SessionState {
         self.forget_pauses();
     }
 
-    pub fn send_prompt(&mut self, text: String) {
+    pub fn send_prompt(&mut self, message: UserMessage) {
+        let UserMessage { text, ultracode } = message;
         let is_in_transcript =
             !self.opening && !self.running_turn && self.undelivered_prompts.is_empty();
         if is_in_transcript {
@@ -122,6 +126,7 @@ impl SessionState {
         self.transcript.scroll_to_bottom();
         self.undelivered_prompts.push(UndeliveredPrompt {
             text,
+            ultracode,
             is_in_transcript,
         });
     }
@@ -136,11 +141,13 @@ impl SessionState {
     }
 
     pub fn take_back_prompts(&mut self, texts: &[String]) {
+        let mut started_ultracode = crate::ultracode::starts_ultracode(&self.composer, true);
         for text in texts.iter().rev() {
-            if self
-                .take_undelivered(text)
-                .is_some_and(|prompt| prompt.is_in_transcript)
-            {
+            let Some(prompt) = self.take_undelivered(text) else {
+                continue;
+            };
+            started_ultracode |= prompt.ultracode;
+            if prompt.is_in_transcript {
                 self.transcript.pop_last_user_if(text);
             }
         }
@@ -150,6 +157,9 @@ impl SessionState {
         let draft = Some(self.composer.text()).filter(|draft| !draft.trim().is_empty());
         let restored: Vec<String> = texts.iter().cloned().chain(draft).collect();
         self.composer.set_text(&restored.join("\n\n"));
+        if !started_ultracode {
+            crate::ultracode::dismiss_word(&mut self.composer);
+        }
     }
 
     pub fn give_back_command(&mut self, name: &str) {

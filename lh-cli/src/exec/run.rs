@@ -46,7 +46,7 @@ pub async fn run(options: ExecOptions) -> i32 {
         execution_location: current_execution_location(),
     });
 
-    if let Err(error) = runner.submit(&prompt, now_ms()).await {
+    if let Err(error) = runner.submit(prompt, now_ms()).await {
         runner.terminate_background(now_ms()).await;
         Box::pin(runner.end_session()).await;
         runtime.close_extensions().await;

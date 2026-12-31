@@ -15,6 +15,7 @@ mod script;
 mod storage;
 mod strings;
 mod trust;
+mod ultracode;
 
 pub(crate) use active_runs::ActiveDynamicWorkflows;
 pub use discovery::{DynamicWorkflowFile, discover, read_source, save_script};
@@ -31,3 +32,4 @@ pub use storage::{
 };
 pub(crate) use storage::{DynamicWorkflowStore, register};
 pub use trust::ensure_trusted;
+pub use ultracode::{UltracodeKeywordKey, ultracode_words};

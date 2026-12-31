@@ -17,6 +17,7 @@ pub(super) const ALREADY_RUNNING: &str = "dynamic_workflows.already_running";
 pub(super) const UNUSABLE_NAME: &str = "dynamic_workflows.unusable_name";
 pub(super) const NAME_TAKEN: &str = "dynamic_workflows.name_taken";
 pub(super) const SAVE_FAILED: &str = "dynamic_workflows.save_failed";
+pub(super) const INVALID_ULTRACODE_KEYWORD: &str = "dynamic_workflows.invalid_ultracode_keyword";
 pub(super) const INVALID_CONCURRENCY: &str = "dynamic_workflows.invalid_concurrency";
 pub(super) const INVALID_MODEL: &str = "dynamic_workflows.invalid_model";
 pub(super) const INVALID_EFFORT: &str = "dynamic_workflows.invalid_effort";

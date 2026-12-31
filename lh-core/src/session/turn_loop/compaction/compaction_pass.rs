@@ -1,7 +1,8 @@
 use crate::{
     compaction::{
         CompactionError, CompactionSummaryPayload, FallbackContextWindowKey, SummarizeRequest,
-        encode_summary, room_for_input, summarize, summarize_input, validate_checkpoint,
+        asks_for_ultracode, encode_summary, room_for_input, summarize, summarize_input,
+        validate_checkpoint,
     },
     entry_tree::{EntryKind, EntryOrdinal},
     project_state::project_state_paths,
@@ -88,6 +89,7 @@ pub(crate) async fn run_pass(
     engine: &SessionEngine,
     leaf: EntryOrdinal,
     trigger: Trigger,
+    running_since: Option<EntryOrdinal>,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<CompactionOutcome, TurnLoopError> {
     let entries = context_entries(engine, leaf).await?;
@@ -151,6 +153,10 @@ pub(crate) async fn run_pass(
         covered_start: first_entry.ordinal.0,
         covered_end: planned.summarize_through.0,
         previous_summary: planned.previous_summary,
+        ultracode: running_since.is_some_and(|start| {
+            span.iter()
+                .any(|entry| entry.ordinal >= start && asks_for_ultracode(entry))
+        }),
     };
     let ordinal = commit_summary(engine, &payload, now).await?;
     Ok(CompactionOutcome::Compacted { ordinal })

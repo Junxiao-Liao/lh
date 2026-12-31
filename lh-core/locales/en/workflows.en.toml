@@ -22,6 +22,7 @@
 "dynamic_workflows.unusable_name" = "%{name} cannot be a name: use letters, digits, - and _"
 "dynamic_workflows.name_taken" = "a workflow named %{name} exists already; choose another name"
 "dynamic_workflows.save_failed" = "cannot save %{path}: %{detail}"
+"dynamic_workflows.invalid_ultracode_keyword" = "invalid dynamic_workflows.ultracode_keyword %{value}: expected on or off"
 "dynamic_workflows.invalid_concurrency" = "invalid dynamic_workflows.max_concurrent_agents %{value}: expected a whole number from 1 to 100"
 "dynamic_workflows.invalid_model" = "invalid model reference %{value}: expected provider/model"
 "dynamic_workflows.invalid_effort" = "invalid effort %{value}: expected a number from 0 to 1"

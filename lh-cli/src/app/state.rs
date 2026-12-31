@@ -134,6 +134,7 @@ pub struct AppState {
     pub edit_mode: String,
     pub edit_apply_model: Option<String>,
     pub subagent_general_enabled: bool,
+    pub ultracode_keyword: bool,
     pub extensions: Vec<ExtensionSummary>,
     pub workspace_name: String,
     pub providers: Vec<crate::login::ProviderChoice>,

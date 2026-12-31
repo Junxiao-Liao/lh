@@ -236,7 +236,7 @@ pub struct SessionOpened {
 
 pub enum PendingSessionAction {
     Submit {
-        text: String,
+        message: lh_core::api::session::UserMessage,
     },
     OpenHistory,
     SideRequest {

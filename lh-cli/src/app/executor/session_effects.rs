@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use lh_core::api::models::ModelStreamEvent;
-use lh_core::api::session::{ChildSummary, SessionEvent, SessionRunner, TurnLoopError};
+use lh_core::api::session::{
+    ChildSummary, SessionEvent, SessionRunner, TurnLoopError, UserMessage,
+};
 use rust_i18n::t;
 use tokio::sync::mpsc;
 
@@ -22,7 +24,7 @@ use crate::{
 
 pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut Handles) {
     match effect {
-        Effect::Submit { session, text } => submit(session, text, handles).await,
+        Effect::Submit { session, message } => submit(session, message, handles).await,
         Effect::Interrupt { session } => {
             interrupt(&session, state, handles);
         }
@@ -84,7 +86,7 @@ fn interrupt(session: &str, state: &mut AppState, handles: &mut Handles) {
     let texts = prompts
         .into_iter()
         .filter_map(|action| match action {
-            PendingSessionAction::Submit { text } => Some(text),
+            PendingSessionAction::Submit { message } => Some(message.text),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -92,27 +94,29 @@ fn interrupt(session: &str, state: &mut AppState, handles: &mut Handles) {
     state.clear_interrupting_toast();
 }
 
-async fn submit(session: String, text: String, handles: &mut Handles) {
+async fn submit(session: String, message: UserMessage, handles: &mut Handles) {
     if !handles.bridges.contains_key(&session) {
         if let Err(error) = spawn_session_open(
             &session,
-            PendingSessionAction::Submit { text: text.clone() },
+            PendingSessionAction::Submit {
+                message: message.clone(),
+            },
             handles,
         ) {
             let _ = handles.engine_tx.send(EngineMessage::SubmitFailed {
                 session,
-                text,
+                text: message.text,
                 error,
             });
         }
         return;
     }
     if let Some(bridge) = handles.bridges.get(&session)
-        && let Err(error) = bridge.submit(&text).await
+        && let Err(error) = bridge.submit(message.clone()).await
     {
         let _ = handles.engine_tx.send(EngineMessage::SubmitFailed {
             session,
-            text,
+            text: message.text,
             error,
         });
     }
@@ -144,7 +148,7 @@ async fn answer_goal_command(
     match answer {
         GoalAnswer::Shown(text) => Ok(Some(text)),
         GoalAnswer::Refused(reason) => Err(reason),
-        GoalAnswer::Prompt(prompt) => bridge.submit(&prompt).await.map(|()| None),
+        GoalAnswer::Prompt(prompt) => bridge.submit(prompt).await.map(|()| None),
     }
 }
 

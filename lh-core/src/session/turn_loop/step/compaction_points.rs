@@ -28,19 +28,27 @@ pub(super) async fn compact_at_boundary(
         Some(instructions) => Trigger::Manual(instructions),
         None => Trigger::TurnEnd,
     };
-    compact(engine, boundary, trigger, now).await;
+    compact(engine, boundary, trigger, None, now).await;
 }
 
 const STEPS_WITHOUT_A_TRY_AFTER_A_FAILURE: u32 = 3;
 const MOST_CUTS_FOR_ONE_REQUEST: u32 = 2;
 
-#[derive(Default)]
 pub(super) struct TurnCompaction {
+    turn_start: EntryOrdinal,
     steps_without_a_try: u32,
     cuts_for_this_request: u32,
 }
 
 impl TurnCompaction {
+    pub(super) fn of_turn_from(turn_start: EntryOrdinal) -> Self {
+        Self {
+            turn_start,
+            steps_without_a_try: 0,
+            cuts_for_this_request: 0,
+        }
+    }
+
     pub(super) fn can_recover_from(&self, error: &ProviderError) -> bool {
         error.kind == ProviderErrorKind::ContextLengthExceeded
             && self.cuts_for_this_request < MOST_CUTS_FOR_ONE_REQUEST
@@ -58,7 +66,15 @@ impl TurnCompaction {
                 _ => OverflowCut::Everything,
             };
             self.cuts_for_this_request += 1;
-            match compact(engine, leaf, Trigger::Overflow(cut), now).await {
+            match compact(
+                engine,
+                leaf,
+                Trigger::Overflow(cut),
+                Some(self.turn_start),
+                now,
+            )
+            .await
+            {
                 CompactionOutcome::Compacted { ordinal } => return Some(ordinal),
                 CompactionOutcome::Stopped => return Some(leaf),
                 CompactionOutcome::NothingToCompact => {}
@@ -79,7 +95,15 @@ impl TurnCompaction {
             self.steps_without_a_try -= 1;
             return leaf;
         }
-        match compact(engine, leaf, Trigger::WithinTurn, now).await {
+        match compact(
+            engine,
+            leaf,
+            Trigger::WithinTurn,
+            Some(self.turn_start),
+            now,
+        )
+        .await
+        {
             CompactionOutcome::Compacted { ordinal } => ordinal,
             CompactionOutcome::Failed { .. } => {
                 self.steps_without_a_try = STEPS_WITHOUT_A_TRY_AFTER_A_FAILURE;
@@ -94,11 +118,18 @@ async fn compact(
     engine: &SessionEngine,
     leaf: EntryOrdinal,
     trigger: Trigger,
+    running_since: Option<EntryOrdinal>,
     now: Clock<'_>,
 ) -> CompactionOutcome {
-    let outcome = Box::pin(compaction_pass::run_pass(engine, leaf, trigger, now))
-        .await
-        .unwrap_or_else(|error| failure(engine, leaf, &error, now()));
+    let outcome = Box::pin(compaction_pass::run_pass(
+        engine,
+        leaf,
+        trigger,
+        running_since,
+        now,
+    ))
+    .await
+    .unwrap_or_else(|error| failure(engine, leaf, &error, now()));
     if let CompactionOutcome::Failed { reason } = &outcome {
         engine.events.emit(SessionEvent::CompactionFailed {
             message: reason.clone(),

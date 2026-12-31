@@ -28,7 +28,7 @@ The script itself cannot read files or run commands. Only its subagents can.
 
 `/dynamic-workflow` lists the runs of this session and the scripts. Choose a script to start it; you can give it arguments. `/dynamic-workflow <name> <arguments>` starts it directly.
 
-The model can also write and run a workflow itself. Then you approve it first. You see its name, the phases named in the script, the arguments and the length of the script; `show script` opens the whole script. The same is shown when you trust a script of a project.
+The model can also write and run a workflow itself. With [ultracode](ultracode.md) you ask it to do so for one message. Then you approve it first. You see its name, the phases named in the script, the arguments and the length of the script; `show script` opens the whole script. The same is shown when you trust a script of a project.
 
 ## Watching a run
 

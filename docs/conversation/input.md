@@ -15,6 +15,10 @@ Type `@` and a part of its name, then choose it from the list. Hidden files and 
 
 `lh` inserts the path, not the content. The model opens the file when it needs it.
 
+## Ultracode
+
+The word `ultracode` in a message lets the model use many subagents for it, see [Ultracode](../work/ultracode.md). `lh` underlines the word; `Backspace` directly after it makes it an ordinary word.
+
 ## Commands
 
 Type `/` to see the [commands](../reference/slash-commands.md), such as `/model` or `/goal`.

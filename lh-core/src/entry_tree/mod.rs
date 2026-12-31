@@ -9,8 +9,11 @@ mod strings;
 mod types;
 
 pub use error::EntryTreeError;
-pub use payload::{PartialAssistantPayload, payload_partial_assistant};
-pub(crate) use payload::{entry_text, partial_assistant_payload, text_payload};
+pub use payload::{PartialAssistantPayload, UserMessage, payload_partial_assistant};
+pub(crate) use payload::{
+    entry_text, entry_text_for_model, is_ultracode_message, partial_assistant_payload,
+    text_payload, user_message_payload, with_ultracode_instruction,
+};
 pub(crate) use prompt_title::title_of_prompt;
 pub(crate) use store::EntryTree;
 pub use types::{EntryKind, EntryOrdinal, MessageEntry};

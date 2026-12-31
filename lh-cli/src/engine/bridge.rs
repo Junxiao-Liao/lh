@@ -6,7 +6,7 @@ use std::{
 
 use lh_core::api::models::{Provider, ProviderErrorKind, RequestPause};
 use lh_core::api::session::{
-    Interrupt, SessionCapabilities, SessionRunner, SubmitHandle, TurnLoopError,
+    Interrupt, SessionCapabilities, SessionRunner, SubmitHandle, TurnLoopError, UserMessage,
 };
 use lh_core::api::storage::{SessionId, TimestampMs};
 use lh_core::api::tools::ModelReviewer;
@@ -129,9 +129,9 @@ impl SessionBridge {
         self.start_turn();
     }
 
-    pub async fn submit(&self, text: &str) -> Result<(), String> {
+    pub async fn submit(&self, message: impl Into<UserMessage>) -> Result<(), String> {
         self.submit
-            .submit(text, now_ms())
+            .submit(message, now_ms())
             .await
             .map_err(|error| error.to_string())?;
         self.start_turn();

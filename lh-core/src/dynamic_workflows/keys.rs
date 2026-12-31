@@ -7,7 +7,10 @@ use crate::{
     provider::{ModelReference, ThinkingValue},
 };
 
-use super::strings::{INVALID_CONCURRENCY, INVALID_EFFORT, INVALID_MODEL};
+use super::{
+    strings::{INVALID_CONCURRENCY, INVALID_EFFORT, INVALID_MODEL},
+    ultracode::UltracodeKeywordKey,
+};
 
 const CONCURRENT_AGENTS: RangeInclusive<usize> = 1..=100;
 const USUAL_CONCURRENT_AGENTS: usize = 8;
@@ -94,5 +97,6 @@ pub(crate) fn config_keys() -> Vec<KeyEntry> {
         KeyEntry::of::<DynamicWorkflowsDefaultModelKey>(),
         KeyEntry::of::<DynamicWorkflowsDefaultEffortKey>(),
         KeyEntry::of::<DynamicWorkflowsMaxConcurrentAgentsKey>(),
+        KeyEntry::of::<UltracodeKeywordKey>().when_unreadable("off"),
     ]
 }

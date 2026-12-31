@@ -1,7 +1,9 @@
 use crate::{
     agents::{SubtaskReport, payload_subtask_report},
     compaction::{CompactionSummaryPayload, decode_summary},
-    entry_tree::{EntryKind, MessageEntry, PartialAssistantPayload, payload_partial_assistant},
+    entry_tree::{
+        EntryKind, MessageEntry, PartialAssistantPayload, entry_text, payload_partial_assistant,
+    },
     project_state::ProjectStatePaths,
     provider::{ReasoningBlock, ToolCall},
     tools::ToolResult,
@@ -37,8 +39,9 @@ impl EntryPayload {
 
 pub fn decode_entry(entry: &MessageEntry) -> EntryPayload {
     match entry.kind {
-        EntryKind::UserMessage => serde_json::from_str::<String>(&entry.payload)
-            .map_or_else(|_| malformed(entry), EntryPayload::UserMessage),
+        EntryKind::UserMessage => {
+            entry_text(entry).map_or_else(|_| malformed(entry), EntryPayload::UserMessage)
+        }
         EntryKind::AssistantMessage => serde_json::from_str::<String>(&entry.payload)
             .map_or_else(|_| malformed(entry), EntryPayload::AssistantMessage),
         EntryKind::AssistantReasoning => {

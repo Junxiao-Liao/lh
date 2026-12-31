@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use super::{mask::MaskPlan, summary::decode_summary};
 use crate::agents::payload_subtask_report;
 use crate::{
-    entry_tree::{EntryKind, MessageEntry, entry_text, payload_partial_assistant},
+    entry_tree::{EntryKind, MessageEntry, entry_text_for_model, payload_partial_assistant},
     provider::{
         ReasoningBlock, TOKENS_AROUND_A_MESSAGE, TOKENS_OF_AN_IMAGE, estimate_reasoning_tokens,
         estimate_text_tokens,
@@ -24,7 +24,7 @@ pub(crate) fn estimate_entries<'a>(
 fn entry_tokens(entry: &MessageEntry, mask: &MaskPlan) -> u64 {
     let content = match entry.kind {
         EntryKind::UserMessage | EntryKind::AssistantMessage => {
-            entry_text(entry).map_or(0, |text| estimate_text_tokens(&text))
+            entry_text_for_model(entry).map_or(0, |text| estimate_text_tokens(&text))
         }
         EntryKind::PartialAssistant => payload_partial_assistant(&entry.payload)
             .map_or(0, |partial| estimate_text_tokens(&partial.text)),

@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::prompts::{prompt_text, render_template};
+use crate::{
+    entry_tree::{EntryKind, MessageEntry, is_ultracode_message, with_ultracode_instruction},
+    prompts::{prompt_text, render_template},
+};
 
 const SUMMARY_SYSTEM: &str = include_str!("../../prompts/compaction/summary_system.md");
 const SUMMARY_USER: &str = include_str!("../../prompts/compaction/summary_user.md");
@@ -12,6 +15,8 @@ pub struct CompactionSummaryPayload {
     pub covered_start: i64,
     pub covered_end: i64,
     pub previous_summary: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ultracode: bool,
 }
 
 pub(crate) fn encode_summary(
@@ -25,10 +30,21 @@ pub(crate) fn decode_summary(payload: &str) -> Result<CompactionSummaryPayload, 
 }
 
 pub(crate) fn render_summary_message(payload: &CompactionSummaryPayload) -> String {
-    render_template(
+    let message = render_template(
         prompt_text(HISTORY_SUMMARY),
         &[("summary", &payload.summary)],
-    )
+    );
+    if payload.ultracode {
+        with_ultracode_instruction(&message)
+    } else {
+        message
+    }
+}
+
+pub(crate) fn asks_for_ultracode(entry: &MessageEntry) -> bool {
+    is_ultracode_message(entry)
+        || (entry.kind == EntryKind::CompactionSummary
+            && decode_summary(&entry.payload).is_ok_and(|summary| summary.ultracode))
 }
 
 pub(super) fn summary_instruction(user_instructions: Option<&str>) -> String {

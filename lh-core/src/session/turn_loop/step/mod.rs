@@ -40,7 +40,7 @@ pub(in crate::session::turn_loop) async fn run_turn(
     claimed: Vec<ClaimedInput>,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<Option<CompletedTurn>, TurnLoopError> {
-    let Some(last) = claimed.last() else {
+    let (Some(first), Some(last)) = (claimed.first(), claimed.last()) else {
         return Ok(None);
     };
     check_prefix_sources_again(engine);
@@ -53,10 +53,10 @@ pub(in crate::session::turn_loop) async fn run_turn(
     for entry in &user_entries {
         engine.context_cache.push_entry(entry.clone());
     }
+    let mut compaction = TurnCompaction::of_turn_from(first.entry.ordinal);
     let mut leaf = last.entry.ordinal;
     record_context_start(engine, leaf, now()).await?;
     ensure_session_title(engine, now()).await?;
-    let mut compaction = TurnCompaction::default();
     leaf = compaction.before_step(engine, leaf, now).await;
     loop {
         if engine.interrupt_signal.is_requested() {

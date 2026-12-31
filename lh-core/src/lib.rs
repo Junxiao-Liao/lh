@@ -56,10 +56,10 @@ pub mod api {
             DynamicWorkflowOutcome, DynamicWorkflowPhase, DynamicWorkflowRun,
             DynamicWorkflowRunDetails, DynamicWorkflowRunOverview,
             DynamicWorkflowsDefaultEffortKey, DynamicWorkflowsDefaultModelKey,
-            DynamicWorkflowsError, discover as discover_dynamic_workflows,
+            DynamicWorkflowsError, UltracodeKeywordKey, discover as discover_dynamic_workflows,
             ensure_trusted as ensure_dynamic_workflow_trusted,
             read_source as read_dynamic_workflow_source,
-            save_script as save_dynamic_workflow_script,
+            save_script as save_dynamic_workflow_script, ultracode_words,
         };
         pub use crate::session_events::{
             DynamicWorkflowAgentState, DynamicWorkflowAgentSummary, DynamicWorkflowRunId,
@@ -145,7 +145,7 @@ pub mod api {
         pub use crate::compaction::{MaskPlan, plan_branch_mask};
         pub use crate::entry_tree::{
             EntryKind, EntryOrdinal, EntryTreeError, MessageEntry, PartialAssistantPayload,
-            payload_partial_assistant,
+            UserMessage, payload_partial_assistant,
         };
         pub use crate::input_admission::InputAdmissionError;
         pub use crate::request_construction::{

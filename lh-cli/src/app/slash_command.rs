@@ -247,7 +247,7 @@ fn unknown_skill_command(
     typed: Option<&str>,
 ) -> Vec<Effect> {
     if let Some(text) = typed.filter(|_| name.contains('.')) {
-        return queue_user_prompt_for_session(state, session, text.to_owned(), text);
+        return queue_user_prompt_for_session(state, session, text.into(), text);
     }
     refuse_command(state, session, name, &commands::unknown_command(name));
     Vec::new()
@@ -308,7 +308,7 @@ pub(super) fn finish_skill_command(
             str::to_owned,
         );
     let expanded = crate::skills::expand_skill(&skill, args);
-    queue_user_prompt_for_session(state, session, expanded, &compact)
+    queue_user_prompt_for_session(state, session, expanded.into(), &compact)
 }
 
 pub(super) fn cycle_mode(state: &mut AppState) -> Vec<Effect> {
