@@ -58,6 +58,6 @@ pub fn run_text_lines(
     lines
 }
 
-fn has_arguments(arguments: &str) -> bool {
+pub fn has_arguments(arguments: &str) -> bool {
     !matches!(arguments, "" | "null" | "{}")
 }
