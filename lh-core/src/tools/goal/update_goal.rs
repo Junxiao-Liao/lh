@@ -98,13 +98,8 @@ impl UpdateGoalTool {
         if !is_started {
             return Ok(ToolResult::rejected(call, t!(ALREADY_ACTIVE).to_string()));
         }
-        let objective = new_goal
-            .objective
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
         self.events.emit(SessionEvent::SystemNotice {
-            message: t!(STARTED, objective = objective).to_string(),
+            message: t!(STARTED).to_string(),
         });
         let answer = render_template(
             prompt_text(SET),

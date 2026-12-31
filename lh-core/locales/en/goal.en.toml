@@ -2,7 +2,7 @@
 "goal.operation.change" = "change the goal"
 "goal.invalid_max_turns" = "invalid goal.max_turns %{value}: expected a whole number from 1 to 500"
 "goal.invalid_max_turns_without_progress" = "invalid goal.max_turns_without_progress %{value}: expected a whole number from 1 to 20"
-"goal.started" = "Goal started · %{objective}"
+"goal.started" = "Goal started"
 "goal.completed" = "Goal completed"
 "goal.blocked" = "Goal blocked: %{note} · /goal resume"
 "goal.paused_turn_limit" = "Goal paused after %{turns} turns · /goal resume"

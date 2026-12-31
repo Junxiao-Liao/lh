@@ -18,7 +18,7 @@ pub(super) enum GoalRequest {
 }
 
 pub(super) struct NewGoal {
-    pub(super) objective: String,
+    objective: String,
     criteria: String,
     progress_note: String,
 }

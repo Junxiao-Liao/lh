@@ -36,7 +36,7 @@ fn run(fixture: &TestFixture, prompt: &str) -> String {
 #[test]
 fn the_model_sets_a_goal_that_was_asked_for_in_plain_words() {
     let server = MockLlmServer::start_texts(vec![
-        set_goal("set", "read the notes\ntwice"),
+        set_goal("set", "read the notes twice"),
         read_notes("read-1"),
         text("FIRST_STEP"),
         MockTurnReply::GatedPartialText {
@@ -54,7 +54,7 @@ fn the_model_sets_a_goal_that_was_asked_for_in_plain_words() {
         "the second turn of the goal",
     );
     assert!(
-        screen.contains("Goal started · read the notes twice"),
+        screen.contains("update_goal read the notes twice") && screen.contains("Goal started"),
         "{screen}"
     );
     server.release_holds();
@@ -94,7 +94,7 @@ fn a_goal_set_and_reached_in_one_turn_says_that_it_is_completed() {
     ]);
     let fixture = fixture_with("goal-plain-one-turn", &server);
     let shown = run(&fixture, REQUEST);
-    assert!(shown.contains("Goal started · read the notes"), "{shown}");
+    assert!(shown.contains("Goal started"), "{shown}");
     assert!(shown.contains("Goal completed"), "{shown}");
     assert_eq!(server.request_count(), 3);
 }
@@ -133,7 +133,7 @@ fn the_model_cannot_replace_an_active_goal_or_set_one_without_criteria() {
         assert!(answer.contains(reason), "{call}: {answer}");
     }
     assert!(shown.contains("Goal paused after 2 turns"), "{shown}");
-    assert!(!shown.contains("another objective"), "{shown}");
+    assert_eq!(shown.matches("Goal started").count(), 1, "{shown}");
     let requests = server.recorded_json_requests();
     assert_eq!(requests.len(), 8);
     assert!(last_message(&requests[6]).contains("the first objective"));

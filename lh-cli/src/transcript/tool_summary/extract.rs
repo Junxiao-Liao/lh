@@ -54,6 +54,7 @@ pub(super) fn extract_tool_arguments(tool_name: &str, operation: &str) -> ToolAr
         ),
         "ask" => ask_arguments(object),
         "subagent" => subagent_arguments(object),
+        "update_goal" => goal_arguments(object),
         _ => generic_arguments(object),
     }
 }
@@ -131,6 +132,16 @@ fn subagent_arguments(object: &serde_json::Map<String, serde_json::Value>) -> To
         .collect::<Vec<_>>()
         .join("\n");
     ToolArguments::summarized(brief_single_line, full_text)
+}
+
+fn goal_arguments(object: &serde_json::Map<String, serde_json::Value>) -> ToolArguments {
+    let arguments = generic_arguments(object);
+    match str_field(object, &["objective"]) {
+        Some(objective) => {
+            ToolArguments::summarized(first_line_trimmed(objective), arguments.full_text)
+        }
+        None => arguments,
+    }
 }
 
 fn generic_arguments(object: &serde_json::Map<String, serde_json::Value>) -> ToolArguments {
