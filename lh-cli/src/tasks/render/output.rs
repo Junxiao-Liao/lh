@@ -13,7 +13,7 @@ use crate::{
     },
     theme::Theme,
     transcript::wrap_line,
-    ui::glyphs::spinner,
+    ui::{format_duration_ms, glyphs::spinner},
 };
 
 const COMMAND_PROMPT: &str = "$ ";
@@ -76,13 +76,4 @@ fn styled_lines(text: &str, style: Style, width: usize) -> Vec<Line<'static>> {
         .flat_map(|line| wrap_line(line, width))
         .map(|line| Line::styled(line, style))
         .collect()
-}
-
-fn format_duration_ms(duration_ms: u64) -> String {
-    let seconds = duration_ms / 1000;
-    if seconds < 60 {
-        format!("{seconds}s")
-    } else {
-        format!("{}m {:02}s", seconds / 60, seconds % 60)
-    }
 }

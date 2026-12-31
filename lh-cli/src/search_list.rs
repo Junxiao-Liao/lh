@@ -27,6 +27,17 @@ impl SearchList {
         self.apply_search();
     }
 
+    pub fn replace_labels(&mut self, labels: Vec<String>, selected: Option<usize>) {
+        self.selection = Selection::new(labels);
+        self.selection.set_filter(&self.search.text());
+        let position = self
+            .selection
+            .visible()
+            .iter()
+            .position(|(index, _)| Some(*index) == selected);
+        self.selection.select_position(position.unwrap_or_default());
+    }
+
     pub fn paste(&mut self, text: &str) {
         self.search.insert(text);
         self.apply_search();

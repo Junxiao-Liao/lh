@@ -44,24 +44,13 @@ pub(super) fn handle_mouse_click(
             Vec::new()
         }
         HitTarget::TaskFooterRow(index) => {
-            let session_id = state.active_id.clone();
             let count = state.active_session().map_or(0, footer_count);
             state.footer.enter(count);
             state.footer.selection = index.min(count.saturating_sub(1));
-            let effect = state.active_session().and_then(|session_state| {
-                match session_state.tasks.get(index) {
-                    Some(task) => Some(Effect::LoadTaskOutput {
-                        session: session_id.clone(),
-                        task_id: task.task_id.clone(),
-                    }),
-                    None => session_state
-                        .children
-                        .get(index.saturating_sub(session_state.tasks.len()))
-                        .map(|child| Effect::OpenChildSession {
-                            id: child.child_id.as_str().to_owned(),
-                        }),
-                }
-            });
+            let effect = state
+                .active_session()
+                .and_then(|session| session.dock_item(index))
+                .map(|item| item.open_effect(&state.active_id));
             if matches!(effect, Some(Effect::OpenChildSession { .. })) {
                 state.footer.exit();
             }

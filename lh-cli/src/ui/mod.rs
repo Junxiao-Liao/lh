@@ -40,9 +40,9 @@ pub use screen::{
 };
 pub use selected::{fill_focused_row, filled_style};
 pub use text::{
-    char_display_width, display_width, format_tokens, on_one_line, spans_display_width,
-    truncate_ellipsis, truncate_spans_ellipsis, truncate_start, wrap_line, wrap_metadata,
-    wrap_metadata_with_joins, wrap_spans, wrap_with_joins,
+    char_display_width, display_width, format_duration_ms, format_tokens, on_one_line,
+    spans_display_width, truncate_ellipsis, truncate_spans_ellipsis, truncate_start, wrap_line,
+    wrap_metadata, wrap_metadata_with_joins, wrap_spans, wrap_with_joins,
 };
 pub use text_scroll::TextScroll;
 pub use widgets::{

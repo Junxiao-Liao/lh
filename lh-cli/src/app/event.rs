@@ -1,3 +1,4 @@
+use lh_core::api::dynamic_workflows::{DynamicWorkflowRunDetails, DynamicWorkflowRunOverview};
 use lh_core::api::session::SessionEvent;
 use lh_core::api::tools::{Answer, QuestionAnswer, QuestionPrompt};
 use tokio::sync::oneshot;
@@ -142,8 +143,22 @@ pub enum EngineMessage {
     },
     DynamicWorkflowsLoaded {
         files: Vec<lh_core::api::dynamic_workflows::DynamicWorkflowFile>,
+        runs: Vec<DynamicWorkflowRunOverview>,
         direct_args: Option<String>,
     },
+    DynamicWorkflowRunsRefreshed {
+        session: String,
+        runs: Vec<DynamicWorkflowRunOverview>,
+    },
+    DynamicWorkflowRunLoaded {
+        session: String,
+        result: Result<Box<DynamicWorkflowRunDetails>, String>,
+    },
+    DynamicWorkflowRunRefreshed {
+        session: String,
+        run: Box<DynamicWorkflowRunDetails>,
+    },
+    DynamicWorkflowScriptSaved(Result<std::path::PathBuf, String>),
     SkillsLoaded(lh_core::api::skills::SkillCatalog),
     SkillLoaded {
         session: String,

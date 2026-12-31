@@ -5,6 +5,7 @@ use super::{
     engine_reply::handle_engine,
     pointer_dispatch::{handle_mouse_click, handle_mouse_scroll, handle_scrollbar_set},
     state::{AppState, Overlay},
+    workflow_event::refresh_workflow_screen,
 };
 pub use super::{
     composer_input::submit_composer, event::Event, session_event::footer_count,
@@ -65,6 +66,12 @@ fn running_view(state: &AppState) -> Option<Effect> {
                 session: state.active_id.clone(),
                 task_id: task.summary.task_id.clone(),
             });
+    }
+    if let Some(Overlay::DynamicWorkflow(flow)) = state.active_overlay() {
+        return flow
+            .shows_running_run()
+            .then(|| refresh_workflow_screen(state))
+            .flatten();
     }
     let follows_the_end = state
         .active_session()

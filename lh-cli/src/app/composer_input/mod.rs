@@ -1,6 +1,5 @@
 mod menu;
 
-use lh_core::api::session::ChildSummary;
 use rust_i18n::t;
 
 pub(crate) use menu::{accept_menu_item, sync_inline_menu};
@@ -12,10 +11,11 @@ use crate::{
         session_event::footer_count,
         slash_command::{cycle_mode, execute_command, execute_command_with_typed},
         state::{AppState, SessionState, ToastKind},
+        workflow_event::refresh_workflow_screen,
     },
     commands,
     keymap::Action,
-    tasks::{can_cancel, can_resume},
+    tasks::DockItem,
     terminal::{Input, Key},
     user_requests,
 };
@@ -149,40 +149,26 @@ fn handle_footer_key(state: &mut AppState, key: Key, count: usize) -> Option<Vec
             Some(Vec::new())
         }
         Key::Enter => {
-            let session = state.active_id.clone();
-            let selection = state.footer.selection;
-            let target = state.active_session().and_then(|session_state| {
-                match session_state.tasks.get(selection) {
-                    Some(task) => Some(Effect::LoadTaskOutput {
-                        session: session.clone(),
-                        task_id: task.task_id.clone(),
-                    }),
-                    None => session_state
-                        .children
-                        .get(selection.saturating_sub(session_state.tasks.len()))
-                        .map(|child| Effect::OpenChildSession {
-                            id: child.child_id.as_str().to_owned(),
-                        }),
-                }
-            });
+            let target = selected_dock_item(state).map(|item| item.open_effect(&state.active_id));
             if matches!(target, Some(Effect::OpenChildSession { .. })) {
                 state.footer.exit();
             }
             Some(target.into_iter().collect())
         }
         Key::Char('r') => {
-            let resume = selected_child(state)
-                .filter(|child| can_resume(child))
-                .map(|child| Effect::ResumeChild {
-                    session: state.active_id.clone(),
-                    child_id: child.child_id.clone(),
-                });
+            let resume =
+                selected_dock_item(state).and_then(|item| item.resume_effect(&state.active_id));
             if resume.is_some() {
                 state.footer.exit();
             }
             Some(resume.into_iter().collect())
         }
-        Key::Char('x') => Some(cancel_selected(state).into_iter().collect()),
+        Key::Char('x') => Some(
+            selected_dock_item(state)
+                .and_then(|item| item.stop_effect(&state.active_id))
+                .into_iter()
+                .collect(),
+        ),
         _ => {
             state.footer.exit();
             None
@@ -190,26 +176,8 @@ fn handle_footer_key(state: &mut AppState, key: Key, count: usize) -> Option<Vec
     }
 }
 
-fn cancel_selected(state: &AppState) -> Option<Effect> {
-    let session = state.active_session()?;
-    if let Some(task) = session.tasks.get(state.footer.selection) {
-        return Some(Effect::StopBackgroundCommand {
-            session: session.id.clone(),
-            task_id: task.task_id.clone(),
-        });
-    }
-    selected_child(state)
-        .filter(|child| can_cancel(child))
-        .map(|child| Effect::CancelChild {
-            session: session.id.clone(),
-            child_id: child.child_id.clone(),
-        })
-}
-
-fn selected_child(state: &AppState) -> Option<&ChildSummary> {
-    let session = state.active_session()?;
-    let index = state.footer.selection.checked_sub(session.tasks.len())?;
-    session.children.get(index)
+fn selected_dock_item(state: &AppState) -> Option<DockItem<'_>> {
+    state.active_session()?.dock_item(state.footer.selection)
 }
 
 fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
@@ -276,7 +244,8 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
         state.active_id = parent;
         state.child_view_generation = state.child_view_generation.wrapping_add(1);
         state.last_empty_esc_ms = None;
-        return Vec::new();
+        state.overlay_stack = std::mem::take(&mut state.overlays_behind_child_view);
+        return refresh_workflow_screen(state).into_iter().collect();
     }
     let running = state.active_session().is_some_and(SessionState::is_working);
     if running {

@@ -92,7 +92,11 @@ pub enum Overlay {
         scroll: TextScroll,
     },
     Subtask(crate::subtask::SubtaskFlow),
-    DynamicWorkflow(crate::dynamic_workflows::DynamicWorkflowFlow),
+    DynamicWorkflow(Box<crate::dynamic_workflows::DynamicWorkflowFlow>),
+    DynamicWorkflowText {
+        run: Box<lh_core::api::dynamic_workflows::DynamicWorkflowRunDetails>,
+        scroll: TextScroll,
+    },
 }
 
 impl Overlay {
@@ -107,6 +111,7 @@ pub struct AppState {
     pub view_stack: Vec<String>,
     pub sessions: HashMap<String, SessionState>,
     pub overlay_stack: Vec<Overlay>,
+    pub overlays_behind_child_view: Vec<Overlay>,
     pub user_requests: UserRequests,
     pub footer: crate::tasks::FooterState,
     pub theme: Theme,
@@ -244,10 +249,27 @@ impl AppState {
     pub fn is_running_child(&self, session: &str) -> bool {
         self.sessions
             .values()
-            .flat_map(|parent| &parent.children)
-            .any(|child| {
-                child.child_id.as_str() == session
-                    && child.state == lh_core::api::session::TaskState::Running
+            .any(|parent| parent.has_running_child(session))
+    }
+
+    pub fn shown_workflow_agent(
+        &self,
+        session: &str,
+    ) -> Option<&lh_core::api::dynamic_workflows::DynamicWorkflowAgent> {
+        self.overlay_stack
+            .iter()
+            .chain(&self.overlays_behind_child_view)
+            .filter_map(|overlay| match overlay {
+                Overlay::DynamicWorkflow(flow) => flow.run.as_ref(),
+                _ => None,
+            })
+            .flat_map(crate::dynamic_workflows::RunView::agents)
+            .find(|agent| {
+                agent
+                    .summary
+                    .child_session_id
+                    .as_ref()
+                    .is_some_and(|id| id.as_str() == session)
             })
     }
 
@@ -261,6 +283,7 @@ impl AppState {
 
     pub fn collapse_view_chain(&mut self, keep: &str) {
         self.child_view_generation = self.child_view_generation.wrapping_add(1);
+        self.overlays_behind_child_view.clear();
         let mut chain = std::mem::take(&mut self.view_stack);
         chain.push(self.active_id.clone());
         for id in chain {
@@ -298,7 +321,11 @@ impl AppState {
                 .find(|child| child.child_id.as_str() == self.active_id)
                 .map(|child| crate::ui::on_one_line(&child.label))
         });
-        found.or_else(|| {
+        let of_workflow = || {
+            self.shown_workflow_agent(&self.active_id)
+                .map(|agent| crate::ui::on_one_line(&agent.summary.label))
+        };
+        found.or_else(of_workflow).or_else(|| {
             let session = self.active_session()?;
             if session.title.is_empty() {
                 None

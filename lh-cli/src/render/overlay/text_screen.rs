@@ -88,6 +88,26 @@ pub(super) fn draw_task_output(
     })
 }
 
+pub(super) fn draw_workflow_text(
+    frame: &mut Frame<'_>,
+    state: &AppState,
+    run: &lh_core::api::dynamic_workflows::DynamicWorkflowRunDetails,
+    scroll: TextScroll,
+    area: Rect,
+    hit_map: &mut HitMap,
+) -> OverlayRenderResult {
+    let [title, name] = crate::dynamic_workflows::run_text_breadcrumbs(run);
+    let screen = TextScreen {
+        breadcrumbs: &[&title, &name],
+        note: None,
+        margin: PLAIN_TEXT_MARGIN,
+        scroll,
+    };
+    draw_text_screen(frame, state, area, &screen, hit_map, |width| {
+        crate::dynamic_workflows::run_text_lines(run, width, &state.theme)
+    })
+}
+
 pub(super) fn draw_btw(
     frame: &mut Frame<'_>,
     state: &AppState,

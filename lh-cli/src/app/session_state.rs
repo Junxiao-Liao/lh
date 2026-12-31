@@ -1,10 +1,15 @@
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
-use lh_core::api::{models::RequestPause, storage::TimestampMs};
+use lh_core::api::{
+    dynamic_workflows::DynamicWorkflowAgentState, models::RequestPause, session::TaskState,
+    storage::TimestampMs,
+};
 
 use crate::{
     commands::Invocation,
     composer::{Editor, Menu},
+    dynamic_workflows::RunningWorkflow,
+    tasks::DockItem,
     transcript::{Transcript, delivered_input_block},
 };
 
@@ -39,6 +44,8 @@ pub struct SessionState {
     pub has_request: bool,
     pub tasks: Vec<lh_core::api::session::TaskSummary>,
     pub children: Vec<lh_core::api::session::ChildSummary>,
+    pub running_workflows: Vec<RunningWorkflow>,
+    pub workflow_agent_sessions: HashSet<String>,
     pub sandbox_summary: Option<String>,
     pub active_goal: Option<lh_core::api::session::Goal>,
 }
@@ -74,6 +81,8 @@ impl SessionState {
             has_request: false,
             tasks: Vec::new(),
             children: Vec::new(),
+            running_workflows: Vec::new(),
+            workflow_agent_sessions: HashSet::new(),
             sandbox_summary: None,
             active_goal: None,
         }
@@ -163,6 +172,36 @@ impl SessionState {
         {
             self.composer.set_text(&command);
         }
+    }
+
+    pub fn dock_items(&self) -> Vec<DockItem<'_>> {
+        let workflows = self.running_workflows.iter().map(DockItem::Workflow);
+        let commands = self.tasks.iter().map(DockItem::Command);
+        let children = self.children.iter().map(DockItem::Subagent);
+        workflows.chain(commands).chain(children).collect()
+    }
+
+    pub fn dock_item(&self, index: usize) -> Option<DockItem<'_>> {
+        self.dock_items().get(index).copied()
+    }
+
+    pub fn has_running_child(&self, id: &str) -> bool {
+        let subagent = self
+            .children
+            .iter()
+            .any(|child| child.child_id.as_str() == id && child.state == TaskState::Running);
+        subagent
+            || self
+                .running_workflows
+                .iter()
+                .flat_map(RunningWorkflow::agents)
+                .any(|agent| {
+                    agent.state == DynamicWorkflowAgentState::Running
+                        && agent
+                            .child_session_id
+                            .as_ref()
+                            .is_some_and(|child| child.as_str() == id)
+                })
     }
 
     pub fn is_working(&self) -> bool {

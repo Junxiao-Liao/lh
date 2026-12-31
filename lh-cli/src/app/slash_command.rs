@@ -106,7 +106,10 @@ pub(super) fn execute_command_with_typed(
         }
         "dynamic-workflow" => {
             let direct_args = (!args.trim().is_empty()).then(|| args.trim().to_owned());
-            vec![Effect::LoadDynamicWorkflows { direct_args }]
+            vec![Effect::LoadDynamicWorkflows {
+                session: state.active_id.clone(),
+                direct_args,
+            }]
         }
         "reload" => vec![Effect::ReloadExtensions],
         _ => Vec::new(),

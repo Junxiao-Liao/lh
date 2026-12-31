@@ -59,6 +59,9 @@ pub(crate) fn draw_screen(
         Overlay::TaskOutput { task, scroll } => {
             text_screen::draw_task_output(frame, state, task, *scroll, area, hit_map)
         }
+        Overlay::DynamicWorkflowText { run, scroll } => {
+            text_screen::draw_workflow_text(frame, state, run, *scroll, area, hit_map)
+        }
         Overlay::Btw(btw) => text_screen::draw_btw(frame, state, btw, area, hit_map),
         other => draw_managed_screen(frame, state, other, area, hit_map),
     }
@@ -173,6 +176,7 @@ fn draw_workflow_screen(
                     flow,
                     workspace_root: &state.workspace_root,
                     home: &state.home,
+                    tick: state.tick,
                     dragging: list_dragging,
                 },
                 &state.theme,

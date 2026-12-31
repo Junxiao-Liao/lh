@@ -179,7 +179,7 @@ fn click_selection_row(state: &mut AppState, target: &HitTarget) -> bool {
         (HitTarget::LoginRow(index), Some(Overlay::Login(flow))) => flow.list.click(*index),
         (HitTarget::SubtaskRow(index), Some(Overlay::Subtask(flow))) => flow.list.click(*index),
         (HitTarget::DynamicWorkflowRow(index), Some(Overlay::DynamicWorkflow(flow))) => {
-            flow.list.click(*index)
+            flow.click(*index)
         }
         (HitTarget::SkillRow(index), Some(Overlay::Skills(view))) => view.list.click(*index),
         _ => false,

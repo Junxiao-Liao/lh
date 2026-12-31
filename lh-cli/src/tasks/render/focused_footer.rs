@@ -1,4 +1,3 @@
-use lh_core::api::session::{ChildSummary, TaskSummary};
 use ratatui::{
     style::Style,
     text::{Line, Span},
@@ -8,7 +7,7 @@ use rust_i18n::t;
 use super::footer::{FooterRenderSpec, dock_rows};
 use crate::{
     tasks::{
-        child_actions::{can_cancel, can_resume},
+        DockItem,
         strings::{HINT_BACK, HINT_INSPECT, HINT_OUTPUT, HINT_RESUME, HINT_STOP},
     },
     terminal::Key,
@@ -40,13 +39,7 @@ pub(super) fn append_focused_footer(
     shown_detail_rows: usize,
     theme: &Theme,
 ) -> Vec<FooterActionHit> {
-    let selected_task = spec.tasks.get(spec.footer.selection);
-    let selected_child = spec
-        .footer
-        .selection
-        .checked_sub(spec.tasks.len())
-        .and_then(|index| spec.children.get(index));
-    let detail = dock_rows(spec.tasks, spec.children)
+    let detail = dock_rows(spec.items)
         .nth(spec.footer.selection)
         .map_or_default(|row| row.text_the_row_cannot_show(row_width(spec.width)));
     visible.extend(
@@ -61,7 +54,7 @@ pub(super) fn append_focused_footer(
                 ])
             }),
     );
-    let actions = footer_actions(selected_task, selected_child);
+    let actions = footer_actions(spec.items.get(spec.footer.selection));
     let hints: Vec<KeyHint<'_>> = actions
         .iter()
         .map(|action| KeyHint {
@@ -84,8 +77,8 @@ pub(super) fn append_focused_footer(
         .collect()
 }
 
-pub(super) fn detail_rows(tasks: &[TaskSummary], children: &[ChildSummary], width: usize) -> usize {
-    dock_rows(tasks, children)
+pub(super) fn detail_rows(items: &[DockItem<'_>], width: usize) -> usize {
+    dock_rows(items)
         .map(|row| row.text_the_row_cannot_show(row_width(width)))
         .filter(|detail| !detail.is_empty())
         .map(|detail| {
@@ -114,17 +107,16 @@ fn fit_detail(detail: &str, width: usize, rows: usize) -> Vec<String> {
     lines
 }
 
-fn footer_actions(task: Option<&TaskSummary>, child: Option<&ChildSummary>) -> Vec<FooterAction> {
-    let enter_label = if child.is_some() {
-        t!(HINT_INSPECT)
-    } else {
-        t!(HINT_OUTPUT)
+fn footer_actions(item: Option<&DockItem<'_>>) -> Vec<FooterAction> {
+    let enter_label = match item {
+        Some(DockItem::Command(_)) => t!(HINT_OUTPUT),
+        _ => t!(HINT_INSPECT),
     };
-    let resume = child
-        .is_some_and(can_resume)
+    let resume = item
+        .is_some_and(DockItem::can_resume)
         .then(|| action(Key::Char('r'), "r", t!(HINT_RESUME).to_string()));
-    let is_running = task.is_some_and(|task| task.state.is_active());
-    let stop = (is_running || child.is_some_and(can_cancel))
+    let stop = item
+        .is_some_and(DockItem::can_stop)
         .then(|| action(Key::Char('x'), "x", t!(HINT_STOP).to_string()));
     std::iter::once(action(Key::Enter, "enter", enter_label.to_string()))
         .chain(resume)

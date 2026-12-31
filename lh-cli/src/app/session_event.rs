@@ -3,7 +3,8 @@ use rust_i18n::t;
 
 use super::{
     effect::Effect,
-    state::{AppState, SessionState, ToastKind},
+    state::{AppState, SessionState},
+    workflow_event::apply_workflow_event,
 };
 use crate::transcript::{Block, subtask_report_block};
 
@@ -91,11 +92,7 @@ pub(super) fn apply_session_event(
         SessionEvent::ChildStarted { .. }
         | SessionEvent::ChildUpdated { .. }
         | SessionEvent::ChildCompleted { .. }
-        | SessionEvent::SubtaskReportStored { .. }
-        | SessionEvent::DynamicWorkflowStarted { .. }
-        | SessionEvent::DynamicWorkflowPhaseStarted { .. }
-        | SessionEvent::DynamicWorkflowAgentUpdated { .. }
-        | SessionEvent::DynamicWorkflowCompleted { .. } => {
+        | SessionEvent::SubtaskReportStored { .. } => {
             apply_async_work_event(
                 state,
                 session,
@@ -104,6 +101,12 @@ pub(super) fn apply_session_event(
                 viewing_child,
                 &mut effects,
             );
+        }
+        SessionEvent::DynamicWorkflowStarted { .. }
+        | SessionEvent::DynamicWorkflowPhaseStarted { .. }
+        | SessionEvent::DynamicWorkflowAgentUpdated { .. }
+        | SessionEvent::DynamicWorkflowCompleted { .. } => {
+            effects.extend(apply_workflow_event(state, session, event));
         }
     }
     effects
@@ -204,6 +207,12 @@ fn apply_async_work_event(
         return;
     };
     match event {
+        SessionEvent::ChildStarted { child }
+        | SessionEvent::ChildUpdated { child }
+        | SessionEvent::ChildCompleted { child, .. }
+            if session_state
+                .workflow_agent_sessions
+                .contains(child.child_id.as_str()) => {}
         SessionEvent::ChildStarted { child } | SessionEvent::ChildUpdated { child } => {
             let finished_viewing = child.child_id.as_str() == active_id
                 && child.state != lh_core::api::session::TaskState::Running
@@ -247,26 +256,6 @@ fn apply_async_work_event(
                 .transcript
                 .push(subtask_report_block(&agent, status, report));
         }
-        SessionEvent::DynamicWorkflowStarted { dynamic_workflow }
-        | SessionEvent::DynamicWorkflowPhaseStarted { dynamic_workflow } => {
-            state.set_sticky_toast(
-                t!(
-                    "app.dynamic_workflow_progress",
-                    name = dynamic_workflow.name.as_str(),
-                    phase = dynamic_workflow.phase.as_deref().unwrap_or("")
-                ),
-                ToastKind::Info,
-            );
-        }
-        SessionEvent::DynamicWorkflowCompleted { notification, .. } => {
-            state.toast = None;
-            if !notification.is_empty() {
-                session_state.transcript.push_message(notification);
-                effects.push(Effect::EnsureTurn {
-                    session: session.to_owned(),
-                });
-            }
-        }
         _ => {}
     }
 }
@@ -286,7 +275,7 @@ fn upsert_child(
 }
 
 pub fn footer_count(session: &SessionState) -> usize {
-    session.tasks.len() + session.children.len()
+    session.running_workflows.len() + session.tasks.len() + session.children.len()
 }
 
 fn upsert_task(

@@ -1,5 +1,7 @@
 use lh_core::api::config::WriteScope;
 
+use lh_core::api::dynamic_workflows::DynamicWorkflowRunId;
+
 use crate::{config::GrantEntry, login::CustomProviderSpec};
 
 #[derive(Clone, Debug)]
@@ -147,7 +149,32 @@ pub enum Effect {
         direct_args: Option<String>,
     },
     LoadDynamicWorkflows {
+        session: String,
         direct_args: Option<String>,
+    },
+    RefreshDynamicWorkflowRuns {
+        session: String,
+    },
+    OpenDynamicWorkflowRun {
+        session: String,
+        run_id: DynamicWorkflowRunId,
+    },
+    RefreshDynamicWorkflowRun {
+        session: String,
+        run_id: DynamicWorkflowRunId,
+    },
+    StopDynamicWorkflow {
+        session: String,
+        run_id: DynamicWorkflowRunId,
+        agent: Option<i64>,
+    },
+    ResumeDynamicWorkflow {
+        session: String,
+        run_id: DynamicWorkflowRunId,
+    },
+    SaveDynamicWorkflowScript {
+        name: String,
+        script: String,
     },
     RunWaitingSubtask {
         session: String,

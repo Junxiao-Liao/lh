@@ -18,6 +18,7 @@ mod session_state;
 mod slash_command;
 pub mod state;
 pub mod update;
+mod workflow_event;
 
 pub use effect::Effect;
 pub use event::Event;

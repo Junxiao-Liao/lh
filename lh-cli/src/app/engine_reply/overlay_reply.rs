@@ -8,7 +8,6 @@ use crate::{
     },
     approval::ApprovalView,
     composer::MenuKind,
-    dynamic_workflows::DynamicWorkflowFlow,
     question::QuestionView,
     subtask::SubtaskFlow,
     user_requests::UserRequest,
@@ -42,9 +41,6 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             agents,
             direct_args,
         } => agents_loaded(state, agents, direct_args.as_deref()),
-        EngineMessage::DynamicWorkflowsLoaded { files, direct_args } => {
-            dynamic_workflows_loaded(state, files, direct_args.as_deref())
-        }
         EngineMessage::SkillsLoaded(catalog) => skills_loaded(state, catalog),
         EngineMessage::SkillLoaded {
             session,
@@ -55,9 +51,6 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         } => finish_skill_command(state, &session, &name, &args, typed.as_deref(), skill),
         EngineMessage::SubtaskFinished { session, result } => {
             subtask_finished(state, &session, result)
-        }
-        EngineMessage::DynamicWorkflowFinished { session, result } => {
-            dynamic_workflow_finished(state, &session, result)
         }
         _ => Vec::new(),
     }
@@ -105,34 +98,6 @@ fn agents_loaded(
     Vec::new()
 }
 
-fn dynamic_workflows_loaded(
-    state: &mut AppState,
-    files: Vec<lh_core::api::dynamic_workflows::DynamicWorkflowFile>,
-    direct_args: Option<&str>,
-) -> Vec<Effect> {
-    let mut flow = DynamicWorkflowFlow::new(files);
-    if let Some((name, arguments)) = direct_args.and_then(split_first_token) {
-        match flow
-            .files
-            .iter()
-            .find(|file| file.name.eq_ignore_ascii_case(name))
-        {
-            Some(file) => {
-                return vec![Effect::RunDynamicWorkflow {
-                    session: state.active_id.clone(),
-                    name: file.name.clone(),
-                    path: file.path.clone(),
-                    origin: file.origin,
-                    arguments: arguments.to_owned(),
-                }];
-            }
-            None => flow.list.search_for(name),
-        }
-    }
-    state.push_overlay(Overlay::DynamicWorkflow(flow));
-    Vec::new()
-}
-
 fn skills_loaded(state: &mut AppState, catalog: lh_core::api::skills::SkillCatalog) -> Vec<Effect> {
     state.skills = catalog;
     if let Some(Overlay::Skills(view)) = state.overlay_stack.last_mut() {
@@ -175,34 +140,4 @@ fn subtask_finished(
     vec![Effect::RunWaitingSubtask {
         session: session.to_owned(),
     }]
-}
-
-fn dynamic_workflow_finished(
-    state: &mut AppState,
-    session: &str,
-    result: Result<lh_core::api::dynamic_workflows::DynamicWorkflowOutcome, String>,
-) -> Vec<Effect> {
-    if let Some(session_state) = state.sessions.get_mut(session) {
-        session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
-        match result {
-            Ok(outcome) => {
-                session_state.transcript.push_message(
-                    t!(
-                        "app.dynamic_workflow_result",
-                        name = outcome.run_id.as_str(),
-                        state = outcome.state.as_str(),
-                        result = outcome.result.as_deref().unwrap_or("")
-                    )
-                    .to_string(),
-                );
-                state.toast = None;
-            }
-            Err(error) => {
-                session_state.transcript.push_error(error);
-                session_state.give_back_command("dynamic-workflow");
-                state.toast = None;
-            }
-        }
-    }
-    Vec::new()
 }

@@ -1,4 +1,4 @@
-use lh_core::api::session::{ChildSummary, TaskState, TaskSummary};
+use lh_core::api::session::TaskState;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     tasks::{
-        FooterState,
+        DockItem, FooterState,
         strings::{CUE, HEADER},
     },
     theme::Theme,
@@ -39,25 +39,19 @@ pub struct RenderedFooter {
 }
 
 pub struct FooterRenderSpec<'a> {
-    pub tasks: &'a [TaskSummary],
-    pub children: &'a [ChildSummary],
+    pub items: &'a [DockItem<'a>],
     pub footer: &'a FooterState,
     pub width: usize,
     pub max_height: usize,
 }
 
-pub fn footer_height(
-    tasks: &[TaskSummary],
-    children: &[ChildSummary],
-    focused: bool,
-    width: usize,
-) -> usize {
-    if tasks.is_empty() && children.is_empty() {
+pub fn footer_height(items: &[DockItem<'_>], focused: bool, width: usize) -> usize {
+    if items.is_empty() {
         return 0;
     }
-    let rows = shown_rows(tasks, children, focused).len().min(MOST_ROWS);
+    let rows = shown_rows(items, focused).len().min(MOST_ROWS);
     let below = if focused {
-        detail_rows(tasks, children, width) + 1
+        detail_rows(items, width) + 1
     } else {
         0
     };
@@ -66,15 +60,14 @@ pub fn footer_height(
 
 pub fn footer_lines(spec: &FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> RenderedFooter {
     let FooterRenderSpec {
-        tasks,
-        children,
+        items,
         footer,
         width,
         max_height,
     } = *spec;
-    let shown = shown_rows(tasks, children, footer.focused);
+    let shown = shown_rows(items, footer.focused);
     let shown_detail_rows = if footer.focused {
-        detail_rows(tasks, children, width).min(max_height.saturating_sub(MIN_FOCUSED_HEIGHT))
+        detail_rows(items, width).min(max_height.saturating_sub(MIN_FOCUSED_HEIGHT))
     } else {
         0
     };
@@ -117,25 +110,15 @@ pub fn footer_lines(spec: &FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> Re
     }
 }
 
-fn shown_rows(
-    tasks: &[TaskSummary],
-    children: &[ChildSummary],
-    focused: bool,
-) -> Vec<(usize, TaskRow)> {
-    dock_rows(tasks, children)
+fn shown_rows(items: &[DockItem<'_>], focused: bool) -> Vec<(usize, TaskRow)> {
+    dock_rows(items)
         .enumerate()
         .filter(|(_, row)| focused || row.state().is_active())
         .collect()
 }
 
-pub(super) fn dock_rows(
-    tasks: &[TaskSummary],
-    children: &[ChildSummary],
-) -> impl Iterator<Item = TaskRow> {
-    tasks
-        .iter()
-        .map(TaskRow::from)
-        .chain(children.iter().map(TaskRow::from))
+pub(super) fn dock_rows(items: &[DockItem<'_>]) -> impl Iterator<Item = TaskRow> {
+    items.iter().map(TaskRow::from)
 }
 
 fn footer_header_line(spec: &FooterRenderSpec<'_>, theme: &Theme) -> Line<'static> {
@@ -183,9 +166,7 @@ fn footer_header_line(spec: &FooterRenderSpec<'_>, theme: &Theme) -> Line<'stati
 }
 
 fn counts_by_state(spec: &FooterRenderSpec<'_>) -> Vec<(TaskState, usize)> {
-    let states: Vec<TaskState> = dock_rows(spec.tasks, spec.children)
-        .map(|row| row.state())
-        .collect();
+    let states: Vec<TaskState> = dock_rows(spec.items).map(|row| row.state()).collect();
     SHOWN_STATES
         .into_iter()
         .map(|shown| {

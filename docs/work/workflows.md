@@ -24,7 +24,22 @@ The script itself cannot read files or run commands. Only its subagents can.
 
 ## Running one
 
-`/dynamic-workflow` lists the scripts and asks for arguments. The model can also write and run one itself; then you see the script and approve it.
+`/dynamic-workflow` lists the runs of this session and the scripts. Choose a script to start it; you can give it arguments. `/dynamic-workflow <name> <arguments>` starts it directly.
+
+The model can also write and run one itself; then you see the script and approve it.
+
+## Watching a run
+
+While a workflow runs, a row under the message box shows its name, phase, finished and total subagents, tokens and time. Press `↓` in an empty message box and `Enter` to open it, or choose the run in `/dynamic-workflow`. Runs stay in that list after you reopen the session.
+
+A run shows its phases with their subagents.
+
+| Key | On a subagent | On the first row, the run |
+|---|---|---|
+| `Enter` | Opens its conversation, read-only | Shows result, arguments and script |
+| `x` | Stops this subagent; the script goes on | Stops the whole run |
+
+`r` resumes a run that was stopped or failed. `s` saves a script written by the model under a name, for every project; it never replaces an existing workflow. `Esc` goes back one step. The keys in the last line can also be clicked.
 
 ## Limits
 
@@ -44,7 +59,7 @@ A workflow can have a token budget: the model sets it with `budget_tokens`, and 
 
 ## Continuing a run
 
-Runs are saved in the session with their phases, subagents and tokens. The model can continue one that was interrupted or failed. Finished subagents are not asked again as long as their task and everything before them stayed the same. Tokens spent before count towards the budget; a new budget can be given.
+Runs are saved in the session with their phases, subagents and tokens. You (with `r`) or the model can continue one that was stopped or failed. Finished subagents are not asked again as long as their task and everything before them stayed the same. Tokens spent before count towards the budget; the model can give a new budget.
 
 ## Where scripts are
 

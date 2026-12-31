@@ -1,4 +1,5 @@
 use crate::ui::TextScroll;
+use lh_core::api::dynamic_workflows::DynamicWorkflowAgentState;
 use rust_i18n::t;
 
 use crate::{
@@ -221,21 +222,29 @@ fn task_output_refreshed(state: &mut AppState, refreshed: crate::tasks::TaskOutp
 }
 
 fn unfinished_child_note(state: &AppState, child_id: &str) -> Option<String> {
-    let child = state
+    let subagent = state
         .sessions
         .values()
         .flat_map(|session| &session.children)
-        .find(|child| child.child_id.as_str() == child_id)?;
-    let reason = child
-        .failure_reason
-        .as_deref()
-        .map(str::trim)
-        .filter(|reason| !reason.is_empty())?;
+        .find(|child| child.child_id.as_str() == child_id)
+        .map(|child| {
+            let reason = child.failure_reason.as_deref();
+            (child.agent.as_str(), child.state.as_str(), reason)
+        });
+    let workflow_agent = || {
+        let agent = state.shown_workflow_agent(child_id)?;
+        let is_unfinished = agent.summary.state != DynamicWorkflowAgentState::Completed;
+        let report = agent.report.as_deref().filter(|_| is_unfinished);
+        let state = agent.summary.state.as_str();
+        Some((agent.summary.agent.as_str(), state, report))
+    };
+    let (agent, child_state, reason) = subagent.or_else(workflow_agent)?;
+    let reason = reason.map(str::trim).filter(|reason| !reason.is_empty())?;
     Some(
         t!(
             "app.child_unfinished",
-            agent = child.agent.as_str(),
-            state = child.state.as_str(),
+            agent = agent,
+            state = child_state,
             reason = reason
         )
         .to_string(),
@@ -278,7 +287,11 @@ fn read_only_loaded(state: &mut AppState, mut load: ReadOnlySession) -> Vec<Effe
     }
     state.active_id = load.session;
     if !refreshing {
-        state.clear_overlays();
+        let covered = std::mem::take(&mut state.overlay_stack);
+        if load.as_child_view && matches!(covered.last(), Some(Overlay::DynamicWorkflow(_))) {
+            state.overlays_behind_child_view = covered;
+            state.footer.exit();
+        }
     }
     Vec::new()
 }

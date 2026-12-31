@@ -3,6 +3,7 @@ mod config_reply;
 mod model_reply;
 mod overlay_reply;
 mod session_reply;
+mod workflow_reply;
 
 pub(super) use config_reply::show_config_message;
 
@@ -40,11 +41,15 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         | EngineMessage::Question { .. }
         | EngineMessage::TrustPrompt { .. }
         | EngineMessage::AgentsLoaded { .. }
-        | EngineMessage::DynamicWorkflowsLoaded { .. }
         | EngineMessage::SkillsLoaded(_)
         | EngineMessage::SkillLoaded { .. }
-        | EngineMessage::SubtaskFinished { .. }
-        | EngineMessage::DynamicWorkflowFinished { .. } => overlay_reply::handle(state, message),
+        | EngineMessage::SubtaskFinished { .. } => overlay_reply::handle(state, message),
+        EngineMessage::DynamicWorkflowsLoaded { .. }
+        | EngineMessage::DynamicWorkflowRunsRefreshed { .. }
+        | EngineMessage::DynamicWorkflowRunLoaded { .. }
+        | EngineMessage::DynamicWorkflowRunRefreshed { .. }
+        | EngineMessage::DynamicWorkflowScriptSaved(_)
+        | EngineMessage::DynamicWorkflowFinished { .. } => workflow_reply::handle(state, message),
         EngineMessage::ModelsLoaded(_) | EngineMessage::ModelSet { .. } => {
             model_reply::handle(state, message)
         }

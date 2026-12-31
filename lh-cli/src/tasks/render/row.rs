@@ -8,6 +8,8 @@ use ratatui::{
 
 use super::status_color;
 use crate::{
+    dynamic_workflows::RunningWorkflow,
+    tasks::DockItem,
     theme::Theme,
     transcript::display_width,
     ui::{
@@ -35,6 +37,29 @@ pub(super) struct TaskRowView {
     pub(super) selected: bool,
     pub(super) width: usize,
     pub(super) tick: u64,
+}
+
+impl From<&DockItem<'_>> for TaskRow {
+    fn from(item: &DockItem<'_>) -> Self {
+        match item {
+            DockItem::Workflow(run) => Self::from(*run),
+            DockItem::Command(command) => Self::from(*command),
+            DockItem::Subagent(child) => Self::from(*child),
+        }
+    }
+}
+
+impl From<&RunningWorkflow> for TaskRow {
+    fn from(run: &RunningWorkflow) -> Self {
+        Self {
+            state: TaskState::Running,
+            state_label: run.progress().text(),
+            tag: String::new(),
+            label: run.name_and_phase(),
+            failure_reason: None,
+            background: false,
+        }
+    }
 }
 
 impl From<&TaskSummary> for TaskRow {

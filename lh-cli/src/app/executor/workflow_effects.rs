@@ -152,14 +152,6 @@ fn run_dynamic_workflow(
     let tx = handles.engine_tx.clone();
     let trust_store = handles.project_trust().clone();
     let (arguments, budget_tokens) = parse_dynamic_workflow_arguments(&arguments);
-    state.set_sticky_toast(
-        t!(
-            "app.dynamic_workflow_progress",
-            name = name.as_str(),
-            phase = ""
-        ),
-        ToastKind::Info,
-    );
     tokio::spawn(async move {
         let result = run_dynamic_workflow_task(
             runner,

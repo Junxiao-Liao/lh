@@ -7,8 +7,7 @@ use crate::{
 
 pub(super) fn tasks_height(state: &AppState, session: &SessionState, width: u16) -> u16 {
     let height = crate::tasks::footer_height(
-        &session.tasks,
-        &session.children,
+        &session.dock_items(),
         state.footer.focused,
         usize::from(width),
     );
@@ -24,8 +23,7 @@ pub(super) fn draw_tasks_footer(
 ) {
     let rendered_tasks = crate::tasks::footer_lines(
         &crate::tasks::FooterRenderSpec {
-            tasks: &session.tasks,
-            children: &session.children,
+            items: &session.dock_items(),
             footer: &state.footer,
             width: tasks_area.width as usize,
             max_height: tasks_area.height as usize,

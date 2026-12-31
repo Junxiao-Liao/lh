@@ -1,4 +1,4 @@
-pub(super) fn visible_text(text: &str) -> String {
+pub fn visible_text(text: &str) -> String {
     let mut shown = String::with_capacity(text.len());
     let mut after_ascii = true;
     for character in text.chars() {

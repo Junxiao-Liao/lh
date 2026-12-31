@@ -13,4 +13,4 @@
 "help.key_background" = "running command to the background"
 "help.key_brief" = "brief or full output"
 "help.key_scroll" = "scroll"
-"help.key_tasks" = "running commands and subagents"
+"help.key_tasks" = "running commands, subagents and workflows"

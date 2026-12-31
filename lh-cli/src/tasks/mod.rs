@@ -1,10 +1,12 @@
 mod child_actions;
+mod dock_item;
 mod footer;
 mod output;
 mod render;
 mod strings;
 
-pub(crate) use child_actions::{can_cancel, can_resume};
+use child_actions::{can_cancel, can_resume};
+pub use dock_item::DockItem;
 pub use footer::FooterState;
 pub use output::TaskOutput;
 pub use render::{

@@ -351,3 +351,12 @@ pub fn format_tokens(tokens: u64) -> String {
         _ => tokens.to_string(),
     }
 }
+
+pub fn format_duration_ms(duration_ms: u64) -> String {
+    let seconds = duration_ms / 1000;
+    match seconds {
+        3600.. => format!("{}h {:02}m", seconds / 3600, seconds % 3600 / 60),
+        60.. => format!("{}m {:02}s", seconds / 60, seconds % 60),
+        _ => format!("{seconds}s"),
+    }
+}

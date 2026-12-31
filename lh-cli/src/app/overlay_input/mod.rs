@@ -72,7 +72,7 @@ fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
         Overlay::Plan(editor) => editor.active_editor_mut(),
         Overlay::Skills(view) => Some(&mut view.list.search),
         Overlay::Subtask(flow) => Some(flow.active_editor_mut()),
-        Overlay::DynamicWorkflow(flow) => Some(flow.active_editor_mut()),
+        Overlay::DynamicWorkflow(flow) => flow.active_editor_mut(),
         _ => None,
     }
 }
@@ -90,6 +90,9 @@ pub(super) fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
         }) => flows::handle_context(state, report, totals, scroll, key, is_interrupt),
         Some(Overlay::TaskOutput { task, scroll }) => {
             flows::handle_task_output(state, task, scroll, key, is_interrupt)
+        }
+        Some(Overlay::DynamicWorkflowText { run, scroll }) => {
+            workflow_flows::handle_dynamic_workflow_text(state, run, scroll, key, is_interrupt)
         }
         Some(Overlay::Btw(overlay)) => flows::handle_btw(state, overlay, key, is_interrupt),
         Some(

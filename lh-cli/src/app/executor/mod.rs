@@ -3,6 +3,7 @@ mod config_effects;
 mod extension_effects;
 mod session_effects;
 mod workflow_effects;
+mod workflow_run_effects;
 
 pub(super) use extension_effects::{finish_extension_reload, run_pending_extension_reload};
 
@@ -61,6 +62,15 @@ pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &
         | Effect::RunWaitingSubtask { .. }
         | Effect::RunDynamicWorkflow { .. } => {
             workflow_effects::execute(effect, state, handles);
+        }
+        Effect::LoadDynamicWorkflows { .. }
+        | Effect::RefreshDynamicWorkflowRuns { .. }
+        | Effect::OpenDynamicWorkflowRun { .. }
+        | Effect::RefreshDynamicWorkflowRun { .. }
+        | Effect::StopDynamicWorkflow { .. }
+        | Effect::ResumeDynamicWorkflow { .. }
+        | Effect::SaveDynamicWorkflowScript { .. } => {
+            workflow_run_effects::execute(effect, state, handles);
         }
         Effect::EnsureTurn { session } => {
             if let Some(bridge) = handles.bridges.get(&session) {
@@ -142,18 +152,6 @@ fn execute_background_or_ui(effect: Effect, state: &mut AppState, handles: &mut 
             let _ = handles.engine_tx.send(EngineMessage::AgentsLoaded {
                 agents,
                 direct_args,
-            });
-        }
-        Effect::LoadDynamicWorkflows { direct_args } => {
-            let home = handles.home().to_path_buf();
-            let workspace_root = handles.workspace_root().to_path_buf();
-            let tx = handles.engine_tx.clone();
-            tokio::task::spawn_blocking(move || {
-                let files = lh_core::api::dynamic_workflows::discover_dynamic_workflows(
-                    &home,
-                    &workspace_root,
-                );
-                let _ = tx.send(EngineMessage::DynamicWorkflowsLoaded { files, direct_args });
             });
         }
         Effect::Quit => {

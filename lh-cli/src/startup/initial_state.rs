@@ -58,6 +58,7 @@ pub(super) fn build_initial_state(
         sessions,
         overlay_stack: Vec::new(),
         user_requests: crate::user_requests::UserRequests::default(),
+        overlays_behind_child_view: Vec::new(),
         footer: crate::tasks::FooterState::new(),
         theme,
         keymap: Keymap::defaults(),
