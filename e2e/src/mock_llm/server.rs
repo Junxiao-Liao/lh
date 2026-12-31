@@ -294,7 +294,7 @@ fn record_captured_request(state: &MockState, method: &Method, target: &str, bod
         body: body_text.to_owned(),
     });
     let count = body_request_count(&entries);
-    let _ = state.requests.ready_count.send(count);
+    state.requests.ready_count.send_replace(count);
     state.requests.ready.notify_all();
 }
 
