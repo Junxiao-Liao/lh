@@ -40,7 +40,7 @@ fn the_result_names_failed_agents_and_what_a_resume_keeps() {
         " … ",
         "model, phase, prompt, schema\n- bad 10: unknown",
         "- … 2 more\n1 reports kept; resume continues this run",
-        "the script broke",
+        "script:6: the script broke",
     ] {
         assert!(broken.contains(shown), "{shown:?} is missing: {broken}");
     }

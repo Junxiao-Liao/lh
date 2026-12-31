@@ -285,6 +285,7 @@ async fn execute(
         })?;
     let main = lua
         .load(script)
+        .set_name("=script")
         .into_function()
         .map_err(|error| DynamicWorkflowsError::Script {
             detail: error.to_string(),
