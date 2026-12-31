@@ -133,7 +133,7 @@ pub enum SessionEvent {
     },
     DynamicWorkflowAgentUpdated {
         dynamic_workflow: DynamicWorkflowSummary,
-        agent: DynamicWorkflowAgentSummary,
+        agent: Box<DynamicWorkflowAgentSummary>,
     },
     DynamicWorkflowCompleted {
         dynamic_workflow: DynamicWorkflowSummary,

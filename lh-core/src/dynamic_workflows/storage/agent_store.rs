@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::{
     orm::{DynamicWorkflowAgentStateRow, DynamicWorkflowChildRow},
     run_store::DynamicWorkflowStore,
@@ -146,6 +148,15 @@ impl DynamicWorkflowStore {
             .collect::<Result<Vec<DynamicWorkflowAgentRecord>, _>>()?;
         records.sort_by_key(|record| record.start_order);
         Ok(records)
+    }
+
+    pub(crate) async fn agent_session_ids(&self) -> Result<HashSet<String>, DynamicWorkflowsError> {
+        let mut db = self.database.db();
+        let rows = DynamicWorkflowChildRow::all()
+            .exec(&mut db)
+            .await
+            .map_err(self.failed(OPERATION_LIST_CHILDREN))?;
+        Ok(rows.into_iter().map(|row| row.child_session_id).collect())
     }
 
     pub(crate) async fn end_unfinished_agents(

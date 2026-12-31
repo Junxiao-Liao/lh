@@ -1,6 +1,9 @@
 use rust_i18n::t;
 
-use super::orm::{DynamicWorkflowOriginRow, DynamicWorkflowRunRow, DynamicWorkflowRunStateRow};
+use super::{
+    agent_store::DynamicWorkflowAgentRecord,
+    orm::{DynamicWorkflowOriginRow, DynamicWorkflowRunRow, DynamicWorkflowRunStateRow},
+};
 use crate::{
     dynamic_workflows::{
         error::DynamicWorkflowsError,
@@ -117,11 +120,13 @@ impl DynamicWorkflowStore {
         &self,
         run_id: &DynamicWorkflowRunId,
         budget_tokens: Option<u64>,
+        started_at: TimestampMs,
     ) -> Result<(), DynamicWorkflowsError> {
         let mut db = self.database.db();
         DynamicWorkflowRunRow::filter_by_run_id(run_id.as_str())
             .update()
             .state(DynamicWorkflowRunStateRow::Running)
+            .created_at_ms(started_at)
             .result(None)
             .ended_at_ms(None)
             .budget_tokens(budget_tokens.map(|value| value as i64))
@@ -130,10 +135,7 @@ impl DynamicWorkflowStore {
             .map_err(self.failed(OPERATION_UPDATE_RUN))
     }
 
-    pub(crate) async fn reconcile_interrupted(
-        &self,
-        now: TimestampMs,
-    ) -> Result<(), DynamicWorkflowsError> {
+    pub(crate) async fn reconcile_interrupted(&self) -> Result<(), DynamicWorkflowsError> {
         let running = {
             let mut db = self.database.db();
             DynamicWorkflowRunRow::filter_by_state(DynamicWorkflowRunStateRow::Running)
@@ -143,12 +145,13 @@ impl DynamicWorkflowStore {
         };
         for row in running {
             let run_id = DynamicWorkflowRunId::new(row.run_id)?;
-            self.end_unfinished_agents(&run_id, now).await?;
+            let last_seen = last_known_moment(row.created_at_ms, &self.agents(&run_id).await?);
+            self.end_unfinished_agents(&run_id, last_seen).await?;
             self.set_run_state(
                 &run_id,
                 DynamicWorkflowRunState::Interrupted,
                 None,
-                Some(now),
+                Some(last_seen),
             )
             .await?;
         }
@@ -161,6 +164,19 @@ impl DynamicWorkflowStore {
     ) -> impl FnOnce(toasty::Error) -> DynamicWorkflowsError {
         failure::<DynamicWorkflowsError>(self.database.path(), t!(operation).to_string())
     }
+}
+
+fn last_known_moment(
+    started_at: TimestampMs,
+    agents: &[DynamicWorkflowAgentRecord],
+) -> TimestampMs {
+    agents
+        .iter()
+        .flat_map(|agent| [Some(agent.created_at), agent.started_at, agent.ended_at])
+        .flatten()
+        .fold(started_at, |latest, moment| {
+            TimestampMs(latest.0.max(moment.0))
+        })
 }
 
 impl TryFrom<DynamicWorkflowRunRow> for DynamicWorkflowRunRecord {

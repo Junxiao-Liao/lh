@@ -45,6 +45,7 @@ pub struct DynamicWorkflowRun<'a> {
 
 pub struct DynamicWorkflowOutcome {
     pub run_id: DynamicWorkflowRunId,
+    pub name: String,
     pub state: DynamicWorkflowRunState,
     pub result: Option<String>,
 }
@@ -54,6 +55,7 @@ struct PreparedRun {
     script: String,
     arguments: Json,
     budget_tokens: Option<u64>,
+    started_at: TimestampMs,
     earlier_agents: Vec<DynamicWorkflowAgentRecord>,
 }
 
@@ -85,14 +87,23 @@ async fn load_run(
         }
     }
     let budget_tokens = request.budget_tokens.or(record.budget_tokens);
-    store.restart_run(run_id, budget_tokens).await?;
+    let started_at = started_at_when_resumed(&record, current_timestamp());
+    store.restart_run(run_id, budget_tokens, started_at).await?;
     Ok(PreparedRun {
         name: record.name,
         script: record.script,
         arguments: serde_json::from_str(&record.arguments).unwrap_or(Json::Null),
         budget_tokens,
+        started_at,
         earlier_agents,
     })
+}
+
+fn started_at_when_resumed(record: &DynamicWorkflowRunRecord, now: TimestampMs) -> TimestampMs {
+    let time_worked = record
+        .ended_at
+        .map_or(0, |ended_at| ended_at.0.saturating_sub(record.created_at.0));
+    TimestampMs(now.0.saturating_sub(time_worked.max(0)))
 }
 
 async fn create_run(
@@ -100,6 +111,7 @@ async fn create_run(
     request: &DynamicWorkflowRun<'_>,
     run_id: &DynamicWorkflowRunId,
 ) -> Result<PreparedRun, DynamicWorkflowsError> {
+    let started_at = current_timestamp();
     store
         .record_run(&DynamicWorkflowRunRecord {
             run_id: run_id.clone(),
@@ -111,7 +123,7 @@ async fn create_run(
             budget_tokens: request.budget_tokens,
             state: DynamicWorkflowRunState::Running,
             result: None,
-            created_at: request.now,
+            created_at: started_at,
             ended_at: None,
         })
         .await?;
@@ -120,6 +132,7 @@ async fn create_run(
         script: request.script.clone(),
         arguments: request.arguments.clone(),
         budget_tokens: request.budget_tokens,
+        started_at,
         earlier_agents: Vec::new(),
     })
 }
@@ -144,6 +157,7 @@ pub(crate) async fn run(
         script,
         arguments,
         budget_tokens,
+        started_at,
         earlier_agents,
     } = match &request.run_id {
         Some(_) => load_run(&store, &request, &run_id).await?,
@@ -151,7 +165,7 @@ pub(crate) async fn run(
     };
     let state = Arc::new(RunState {
         run_id: run_id.clone(),
-        run_name: name,
+        run_name: name.clone(),
         store: store.clone(),
         spawner: Arc::clone(&request.spawner),
         configuration: request.configuration.clone(),
@@ -159,6 +173,7 @@ pub(crate) async fn run(
         events: Arc::clone(&request.events),
         cancel: active_run.stop.child_token(),
         budget_tokens,
+        started_at,
         inner: std::sync::Mutex::new(RunInner {
             next_start_order: earlier_agents
                 .last()
@@ -191,6 +206,7 @@ pub(crate) async fn run(
     });
     Ok(DynamicWorkflowOutcome {
         run_id,
+        name,
         state: run_state,
         result,
     })

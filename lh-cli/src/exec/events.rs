@@ -106,7 +106,7 @@ impl HeadlessEventSink {
             SessionEvent::DynamicWorkflowAgentUpdated {
                 dynamic_workflow,
                 agent,
-            } => self.emit_dynamic_workflow_agent(&dynamic_workflow, agent),
+            } => self.emit_dynamic_workflow_agent(&dynamic_workflow, *agent),
             _ => {}
         }
     }

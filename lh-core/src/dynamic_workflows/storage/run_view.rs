@@ -18,7 +18,7 @@ pub struct DynamicWorkflowRunOverview {
     pub spent_tokens: u64,
     pub agents: usize,
     pub ended_agents: usize,
-    pub created_at: TimestampMs,
+    pub started_at: TimestampMs,
     pub ended_at: Option<TimestampMs>,
 }
 
@@ -93,7 +93,7 @@ fn overview(
             .iter()
             .filter(|agent| !agent.state.is_active())
             .count(),
-        created_at: run.created_at,
+        started_at: run.created_at,
         ended_at: run.ended_at,
     }
 }

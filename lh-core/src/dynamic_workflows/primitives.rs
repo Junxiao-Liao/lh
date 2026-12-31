@@ -12,7 +12,7 @@ use crate::{
         DynamicWorkflowAgentSummary, DynamicWorkflowRunId, DynamicWorkflowRunState,
         DynamicWorkflowSummary, EventSink, SessionEvent,
     },
-    store::SessionId,
+    store::{SessionId, TimestampMs},
 };
 
 use super::{
@@ -41,6 +41,7 @@ pub(super) struct RunState {
     pub events: Arc<dyn EventSink>,
     pub cancel: CancellationToken,
     pub budget_tokens: Option<u64>,
+    pub started_at: TimestampMs,
     pub inner: Mutex<RunInner>,
 }
 
@@ -60,13 +61,14 @@ impl RunState {
             phase: inner.phase.clone(),
             spent_tokens: inner.spent_tokens,
             budget_tokens: self.budget_tokens,
+            started_at: self.started_at,
         }
     }
 
     pub(super) fn announce_agent(&self, agent: DynamicWorkflowAgentSummary) {
         self.events.emit(SessionEvent::DynamicWorkflowAgentUpdated {
             dynamic_workflow: self.summary(DynamicWorkflowRunState::Running),
-            agent,
+            agent: Box::new(agent),
         });
     }
 

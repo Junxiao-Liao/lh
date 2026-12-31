@@ -13,7 +13,16 @@ use super::{
 impl SessionRunner {
     pub async fn children(&self) -> Vec<crate::session_events::ChildSummary> {
         match &self.engine.children {
-            Some(children) => children.visible_children().await,
+            Some(children) => {
+                let workflow_agents =
+                    crate::dynamic_workflows::DynamicWorkflowStore::new(&self.engine.database)
+                        .agent_session_ids()
+                        .await
+                        .unwrap_or_default();
+                let mut children = children.visible_children().await;
+                children.retain(|child| !workflow_agents.contains(child.child_id.as_str()));
+                children
+            }
             None => Vec::new(),
         }
     }
@@ -143,12 +152,9 @@ impl SessionRunner {
         reconcile_lost_results(&self.engine.entry_tree, &mut clock).await
     }
 
-    pub(crate) async fn reconcile_dynamic_workflows(
-        &self,
-        now: TimestampMs,
-    ) -> Result<(), TurnLoopError> {
+    pub(crate) async fn reconcile_dynamic_workflows(&self) -> Result<(), TurnLoopError> {
         crate::dynamic_workflows::DynamicWorkflowStore::new(&self.engine.database)
-            .reconcile_interrupted(now)
+            .reconcile_interrupted()
             .await
             .map_err(TurnLoopError::DynamicWorkflows)?;
         Ok(())

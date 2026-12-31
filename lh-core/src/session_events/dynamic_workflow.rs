@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as DeError};
 
-use crate::store::{DatabaseError, SessionId, valid_id};
+use crate::store::{DatabaseError, SessionId, TimestampMs, valid_id};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DynamicWorkflowRunId(String);
@@ -99,6 +99,7 @@ pub struct DynamicWorkflowSummary {
     pub phase: Option<String>,
     pub spent_tokens: u64,
     pub budget_tokens: Option<u64>,
+    pub started_at: TimestampMs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
