@@ -178,7 +178,7 @@ pub enum EngineMessage {
     ReadOnlyLoaded(Result<ReadOnlySession, String>),
     TrustPrompt {
         name: String,
-        summary: String,
+        details: crate::approval::ActionDetails,
         answer: oneshot::Sender<bool>,
     },
     SessionOpened(Box<SessionOpened>),

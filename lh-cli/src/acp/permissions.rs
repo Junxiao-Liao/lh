@@ -213,7 +213,7 @@ impl Answerer for AcpAnswerer {
             }),
             _ => None,
         };
-        let details = content.details.text().map(str::to_owned);
+        let details = content.details.text().map(std::borrow::Cow::into_owned);
         let description = [prompt.reason, details.as_deref().unwrap_or_default()]
             .into_iter()
             .filter(|part| !part.is_empty())

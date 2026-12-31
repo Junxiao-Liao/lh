@@ -101,6 +101,11 @@ fn approval_key(view: &mut ApprovalView, key: Key, ready: bool) -> KeyOutcome {
 }
 
 fn confirm_approval(state: &mut AppState, now: u64) {
+    if let Some(UserRequest::Approval(view)) = state.user_requests.current_mut()
+        && view.show_or_hide_script()
+    {
+        return;
+    }
     if let Some(UserRequest::Approval(view)) = state.take_request(now) {
         view.answer_selected();
     }
@@ -139,6 +144,9 @@ pub fn choose_approval(state: &mut AppState, index: usize) {
     turn_to_request(state, now);
     if let Some(UserRequest::Approval(view)) = state.user_requests.current_mut() {
         view.select(index);
+        if view.show_or_hide_script() {
+            return;
+        }
         if state.user_requests.is_answerable(now) {
             confirm_approval(state, now);
         }

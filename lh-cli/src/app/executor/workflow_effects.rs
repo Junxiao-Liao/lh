@@ -194,7 +194,11 @@ async fn run_dynamic_workflow_task(
     .map_err(|error| error.to_string())?
     .map_err(|error| error.to_string())?;
     if origin == lh_core::api::dynamic_workflows::DynamicWorkflowOrigin::Project {
-        let decider = crate::engine::InteractiveTrustDecider { engine_tx: tx };
+        let decider = crate::engine::WorkflowTrustDecider {
+            engine_tx: tx,
+            script: source.clone(),
+            arguments: arguments.to_string(),
+        };
         let trusted = lh_core::api::dynamic_workflows::ensure_dynamic_workflow_trusted(
             &trust_store,
             &decider,

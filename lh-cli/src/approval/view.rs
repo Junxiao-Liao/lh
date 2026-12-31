@@ -10,7 +10,10 @@ use super::{
     content::{ActionDetails, describe_action, describe_always},
     hidden_characters::visible_line,
     render::{lines_left_out, render_details},
-    strings::{ALLOW_ONCE, ALLOW_PROJECT, ALLOW_SESSION, ALLOW_TRUST, DENY, TRUST, TRUST_NOTICE},
+    strings::{
+        ALLOW_ONCE, ALLOW_PROJECT, ALLOW_SESSION, ALLOW_TRUST, DENY, HIDE_SCRIPT, SHOW_SCRIPT,
+        TRUST, TRUST_NOTICE,
+    },
 };
 use crate::theme::Theme;
 
@@ -21,10 +24,16 @@ pub struct ApprovalView {
     pub always: Option<String>,
     pub scroll: usize,
     details: ActionDetails,
-    choices: Vec<(String, Answer)>,
+    choices: Vec<(String, Choice)>,
+    shows_script: bool,
     selected: usize,
     reply: ApprovalReply,
     rendered: RefCell<Option<RenderedDetails>>,
+}
+
+enum Choice {
+    Answer(Answer),
+    ShowScript,
 }
 
 enum ApprovalReply {
@@ -42,6 +51,19 @@ fn shows_what_is_remembered(key: &GrantKey, details: &ActionDetails) -> bool {
     !matches!(key, GrantKey::CommandText { .. }) || lines_left_out(details) == 0
 }
 
+fn choices(
+    answers: impl Iterator<Item = (&'static str, Answer)>,
+    details: &ActionDetails,
+) -> Vec<(String, Choice)> {
+    let script = matches!(details, ActionDetails::Workflow { .. })
+        .then_some((SHOW_SCRIPT, Choice::ShowScript));
+    answers
+        .map(|(label, answer)| (label, Choice::Answer(answer)))
+        .chain(script)
+        .map(|(label, choice)| (t!(label).to_string(), choice))
+        .collect()
+}
+
 impl ApprovalView {
     pub fn for_action(
         request: &ApprovalRequest,
@@ -53,7 +75,7 @@ impl ApprovalView {
             .always
             .as_ref()
             .filter(|key| shows_what_is_remembered(key, &content.details));
-        let choices = request
+        let answers = request
             .scopes
             .iter()
             .filter(|scope| always.is_some() || **scope == GrantScope::Once)
@@ -62,9 +84,8 @@ impl ApprovalView {
                 GrantScope::Session => (ALLOW_SESSION, Answer::Forever(StoredGrantScope::Session)),
                 GrantScope::Project => (ALLOW_PROJECT, Answer::Forever(StoredGrantScope::Project)),
             })
-            .chain([(DENY, Answer::Reject)])
-            .map(|(label, answer)| (t!(label).to_string(), answer))
-            .collect();
+            .chain([(DENY, Answer::Reject)]);
+        let choices = choices(answers, &content.details);
         Self {
             question: content.question,
             reason: request.reason.clone(),
@@ -73,24 +94,24 @@ impl ApprovalView {
             scroll: 0,
             details: content.details,
             choices,
+            shows_script: false,
             selected: 0,
             reply: ApprovalReply::Action(reply),
             rendered: RefCell::new(None),
         }
     }
 
-    pub fn for_trust(name: &str, summary: String, reply: oneshot::Sender<bool>) -> Self {
+    pub fn for_trust(name: &str, details: ActionDetails, reply: oneshot::Sender<bool>) -> Self {
+        let answers = [(ALLOW_TRUST, Answer::Once), (DENY, Answer::Reject)];
         Self {
             question: visible_line(&t!(TRUST, name = name)),
             reason: t!(TRUST_NOTICE).to_string(),
             remark: None,
             always: None,
             scroll: 0,
-            details: ActionDetails::Text(summary),
-            choices: vec![
-                (t!(ALLOW_TRUST).to_string(), Answer::Once),
-                (t!(DENY).to_string(), Answer::Reject),
-            ],
+            choices: choices(answers.into_iter(), &details),
+            details,
+            shows_script: false,
             selected: 1,
             reply: ApprovalReply::Trust(reply),
             rendered: RefCell::new(None),
@@ -114,11 +135,27 @@ impl ApprovalView {
     }
 
     pub fn answer_selected(self) {
-        let answer = self
-            .choices
-            .get(self.selected)
-            .map_or(Answer::Reject, |(_, answer)| *answer);
+        let answer = match self.choices.get(self.selected) {
+            Some((_, Choice::Answer(answer))) => *answer,
+            _ => Answer::Reject,
+        };
         self.answer(answer);
+    }
+
+    pub fn show_or_hide_script(&mut self) -> bool {
+        let Some((label, Choice::ShowScript)) = self.choices.get_mut(self.selected) else {
+            return false;
+        };
+        self.shows_script = !self.shows_script;
+        *label = t!(if self.shows_script {
+            HIDE_SCRIPT
+        } else {
+            SHOW_SCRIPT
+        })
+        .into_owned();
+        self.scroll = 0;
+        self.rendered.replace(None);
+        true
     }
 
     pub fn deny(self) {
@@ -154,7 +191,12 @@ impl ApprovalView {
         {
             return Rc::clone(&rendered.lines);
         }
-        let lines = Rc::new(render_details(&self.details, width, theme));
+        let lines = Rc::new(render_details(
+            &self.details,
+            self.shows_script,
+            width,
+            theme,
+        ));
         *self.rendered.borrow_mut() = Some(RenderedDetails {
             width,
             theme: theme.clone(),

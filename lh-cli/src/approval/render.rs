@@ -269,22 +269,27 @@ fn render_choices(view: &ApprovalView, filled: bool, width: usize, theme: &Theme
 
 pub(super) fn render_details(
     details: &ActionDetails,
+    shows_script: bool,
     width: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    let Some(text) = details.text() else {
-        return Vec::new();
+    let shown = match details {
+        ActionDetails::None => return Vec::new(),
+        ActionDetails::Text(text) | ActionDetails::Diff(text) => visible_text(
+            &whole_lines(text)
+                .take(MAX_DETAIL_LINES)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+        ActionDetails::Workflow {
+            overview, script, ..
+        } if shows_script => visible_text(&format!("{overview}\n\n{script}")),
+        ActionDetails::Workflow { overview, .. } => visible_text(overview),
     };
-    let shown = visible_text(
-        &whole_lines(text)
-            .take(MAX_DETAIL_LINES)
-            .collect::<Vec<_>>()
-            .join("\n"),
-    );
     let inner = width.saturating_sub(2).max(1);
     let content: Vec<Line<'static>> = match details {
         ActionDetails::Diff(_) => diff::render_changes(&diff::parse(&shown), inner, theme),
-        ActionDetails::None | ActionDetails::Text(_) => shown
+        _ => shown
             .lines()
             .flat_map(|line| wrap_line(line, inner))
             .map(|segment| Line::styled(segment, Style::default().fg(theme.text_strong)))
@@ -316,7 +321,10 @@ fn whole_lines(text: &str) -> impl Iterator<Item = &str> {
 }
 
 pub(super) fn lines_left_out(details: &ActionDetails) -> usize {
-    details.text().map_or(0, |text| {
-        whole_lines(text).count().saturating_sub(MAX_DETAIL_LINES)
-    })
+    match details {
+        ActionDetails::Text(text) | ActionDetails::Diff(text) => {
+            whole_lines(text).count().saturating_sub(MAX_DETAIL_LINES)
+        }
+        ActionDetails::None | ActionDetails::Workflow { .. } => 0,
+    }
 }

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{borrow::Cow, path::Path};
 
 use lh_core::api::tools::{
     Action, CommandAction, ExecutionLocation, GrantKey, PathWriteAction, PathWriteKind,
@@ -14,9 +14,10 @@ use super::{
         ALWAYS_WRITING_SUBAGENT, CALL_TOOL, CHANGE_PATH, CONNECT, CREATE_PATH, DELETE_PATH,
         DIRECTORY, EMPTY_FILE, IN_SANDBOX, OUTSIDE_SANDBOX, READ_PATH, RUN_COMMAND, RUN_WORKFLOW,
         SAME_CONTENT, SAVED_COMMAND_TEXT, START_SUBAGENT, START_WRITING_SUBAGENT, THIS_PROJECT,
-        WORKFLOW_ARGUMENTS,
+        WORKFLOW_ARGUMENTS, WORKFLOW_PHASES, WORKFLOW_SCRIPT,
     },
 };
+use crate::dynamic_workflows::{has_arguments, literal_phase_names};
 
 pub struct ActionContent {
     pub question: String,
@@ -28,13 +29,46 @@ pub enum ActionDetails {
     None,
     Text(String),
     Diff(String),
+    Workflow {
+        overview: String,
+        arguments: String,
+        script: String,
+    },
 }
 
 impl ActionDetails {
-    pub fn text(&self) -> Option<&str> {
+    pub fn workflow(script: &str, arguments: &str) -> Self {
+        let phases: Vec<String> = literal_phase_names(script)
+            .iter()
+            .map(|name| visible_line(name))
+            .collect();
+        let phases = (!phases.is_empty())
+            .then(|| t!(WORKFLOW_PHASES, phases = phases.join(" · ")).into_owned());
+        let shown_arguments = has_arguments(arguments)
+            .then(|| t!(WORKFLOW_ARGUMENTS, arguments = arguments).into_owned());
+        let script_lines = t!(WORKFLOW_SCRIPT, count = script.lines().count()).into_owned();
+        let overview: Vec<String> = phases
+            .into_iter()
+            .chain(shown_arguments)
+            .chain([script_lines])
+            .collect();
+        Self::Workflow {
+            overview: overview.join("\n"),
+            arguments: arguments.to_owned(),
+            script: script.to_owned(),
+        }
+    }
+
+    pub fn text(&self) -> Option<Cow<'_, str>> {
         match self {
             Self::None => None,
-            Self::Text(text) | Self::Diff(text) => Some(text),
+            Self::Text(text) | Self::Diff(text) => Some(Cow::Borrowed(text)),
+            Self::Workflow {
+                arguments, script, ..
+            } => Some(Cow::Owned(format!(
+                "{}\n\n{script}",
+                t!(WORKFLOW_ARGUMENTS, arguments = arguments.as_str())
+            ))),
         }
     }
 }
@@ -77,11 +111,7 @@ pub fn describe_action(action: &Action, workspace_root: &Path) -> ActionContent 
         ),
         Action::DynamicWorkflowScript(script) => (
             t!(RUN_WORKFLOW, name = script.name.as_str()),
-            ActionDetails::Text(format!(
-                "{}\n\n{}",
-                t!(WORKFLOW_ARGUMENTS, arguments = script.arguments.as_str()),
-                script.script
-            )),
+            ActionDetails::workflow(&script.script, &script.arguments),
         ),
         Action::McpToolCall(call) => (
             t!(

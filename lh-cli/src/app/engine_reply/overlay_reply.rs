@@ -21,10 +21,10 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         }
         EngineMessage::TrustPrompt {
             name,
-            summary,
+            details,
             answer,
         } => {
-            let view = ApprovalView::for_trust(&name, summary, answer);
+            let view = ApprovalView::for_trust(&name, details, answer);
             open_request(state, UserRequest::Approval(Box::new(view)))
         }
         EngineMessage::Question { prompt, answer } => {
