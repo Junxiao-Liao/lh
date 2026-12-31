@@ -9,9 +9,9 @@ use std::{
 
 use crate::{
     configuration::SharedConfiguration,
-    dynamic_workflows::ActiveDynamicWorkflows,
+    dynamic_workflows::{ActiveDynamicWorkflows, SavedScripts},
     entry_tree::EntryTree,
-    extensions::{LoadedExtensions, TrustDecider},
+    extensions::{LoadedExtensions, TrustDecider, manifest::TrustStore},
     input_admission::InputAdmission,
     provider::{CredentialStore, Provider, ProviderFactory, SwappableProvider},
     session::{ChildDatabaseOpeners, ChildRegistry, RequestUsages, Session, SessionOwnership},
@@ -164,6 +164,7 @@ pub(crate) struct SessionAssembleRequest {
     pub(crate) ownership: Arc<SessionOwnership>,
     pub(crate) capabilities: SessionCapabilities,
     pub(crate) project_grants: ProjectGrantStore,
+    pub(crate) project_trust: Option<TrustStore>,
     pub(crate) extensions: Arc<LoadedExtensions>,
     pub(crate) owns_mcp_manager: bool,
     pub(crate) extension_credentials: Option<CredentialStore>,
@@ -215,11 +216,7 @@ impl SessionEngine {
             provider_factory,
             ..
         } = capabilities;
-        let mcp_trust: Arc<dyn TrustDecider> = extension_request
-            .as_ref()
-            .map_or_else(crate::mcp::default_trust_decider, |req| {
-                Arc::clone(&req.trust)
-            });
+        let mcp_trust = trust_decider(extension_request.as_ref());
         let extension_home = extension_request.as_ref().map(|req| req.home.clone());
         Self {
             session: Session::new(&database),
@@ -266,6 +263,12 @@ impl SessionEngine {
             mcp_trust,
         }
     }
+}
+
+fn trust_decider(request: Option<&ExtensionRequest>) -> Arc<dyn TrustDecider> {
+    request.map_or_else(crate::mcp::default_trust_decider, |request| {
+        Arc::clone(&request.trust)
+    })
 }
 
 struct RuntimeParts {
@@ -417,6 +420,12 @@ struct ToolAssemblyInputs<'a> {
 fn assemble_tools(request: &mut SessionAssembleRequest, inputs: &ToolAssemblyInputs<'_>) {
     let caps = &mut request.capabilities;
     let extension_home = caps.extensions.as_ref().map(|req| req.home.clone());
+    let saved_scripts = SavedScripts {
+        workspace_root: request.workspace_root.clone(),
+        home: extension_home.clone(),
+        trust_store: request.project_trust.take(),
+        trust_decider: trust_decider(caps.extensions.as_ref()),
+    };
     let write_locks = PathWriteLocks::new();
     let apply_provider = caps.apply_provider.take();
     let apply_model = caps.apply_model.take();
@@ -449,6 +458,7 @@ fn assemble_tools(request: &mut SessionAssembleRequest, inputs: &ToolAssemblyInp
             children: inputs.children,
             active_dynamic_workflows: inputs.active_dynamic_workflows,
             provider_factory: caps.provider_factory.as_ref(),
+            saved_scripts,
         },
     );
 }

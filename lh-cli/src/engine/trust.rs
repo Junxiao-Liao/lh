@@ -12,18 +12,9 @@ impl lh_core::api::extensions::TrustDecider for InteractiveTrustDecider {
         let details = ActionDetails::Text(summary.to_owned());
         ask_for_trust(&self.engine_tx, name, details).await
     }
-}
 
-pub struct WorkflowTrustDecider {
-    pub engine_tx: mpsc::UnboundedSender<EngineMessage>,
-    pub script: String,
-    pub arguments: String,
-}
-
-#[async_trait::async_trait]
-impl lh_core::api::extensions::TrustDecider for WorkflowTrustDecider {
-    async fn decide(&self, name: &str, _summary: &str) -> bool {
-        let details = ActionDetails::workflow(&self.script, &self.arguments);
+    async fn decide_workflow(&self, name: &str, script: &str, arguments: &str) -> bool {
+        let details = ActionDetails::workflow(script, arguments);
         ask_for_trust(&self.engine_tx, name, details).await
     }
 }

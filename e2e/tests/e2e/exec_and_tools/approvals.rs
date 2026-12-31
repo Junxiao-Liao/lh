@@ -217,7 +217,7 @@ fn exec_delegation_tools_reject_unknown_keys() {
         "subagent unknown-key rejection: {all_requests}"
     );
     assert!(
-        all_requests.contains("unknown argument(s) for dynamic_workflow: bogus; valid arguments are: arguments, budget_tokens, name, resume, script"),
+        all_requests.contains("unknown argument(s) for dynamic_workflow: bogus; valid arguments are: arguments, budget_tokens, name, resume, saved, script"),
         "dynamic_workflow unknown-key rejection: {all_requests}"
     );
 }

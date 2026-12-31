@@ -1,4 +1,3 @@
-use rust_i18n::t;
 use sha2::{Digest, Sha256};
 
 use crate::{extensions::TrustDecider, store::TimestampMs};
@@ -20,6 +19,7 @@ pub async fn ensure_trusted(
     decider: &dyn TrustDecider,
     name: &str,
     source: &str,
+    arguments: &str,
     now: TimestampMs,
 ) -> Result<bool, DynamicWorkflowsError> {
     let key = trust_key(name);
@@ -34,11 +34,7 @@ pub async fn ensure_trusted(
     if trusted {
         return Ok(true);
     }
-    let summary = format!(
-        "{}\n\n{source}",
-        t!(super::strings::TRUST_SUBJECT, name = name)
-    );
-    if !decider.decide(name, &summary).await {
+    if !decider.decide_workflow(name, source, arguments).await {
         return Ok(false);
     }
     store

@@ -261,7 +261,6 @@ fn assemble_child_runner(
         native_delegation: NativeDelegation::Enabled,
         long_commands: LongCommands::move_to_background(),
     };
-    let child = build_child_context(assembly, prepared.agent);
     let engine = SessionEngine::assemble_child(
         crate::session::turn_loop::SessionAssembleRequest {
             workspace_root: assembly.workspace_root.clone(),
@@ -269,6 +268,7 @@ fn assemble_child_runner(
             ownership: prepared.ownership,
             capabilities,
             project_grants: assembly.project_grants.clone(),
+            project_trust: None,
             extensions: Arc::new(LoadedExtensions {
                 extensions: with_own_states(&assembly.extensions),
                 errors: Arc::default(),
@@ -279,7 +279,7 @@ fn assemble_child_runner(
             interrupt_signal: interrupt,
             child_openers: None,
         },
-        child,
+        build_child_context(assembly, prepared.agent),
     );
     (Arc::new(SessionRunner::new(engine)), database)
 }

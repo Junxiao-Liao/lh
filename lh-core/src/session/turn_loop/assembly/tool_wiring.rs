@@ -5,7 +5,7 @@ use std::{
 
 use crate::{
     configuration::SharedConfiguration,
-    dynamic_workflows::{ActiveDynamicWorkflows, DynamicWorkflowTool},
+    dynamic_workflows::{ActiveDynamicWorkflows, DynamicWorkflowTool, SavedScripts},
     extensions::{
         LoadedExtensions,
         capability::{ExtensionTool, ExtensionToolSpec},
@@ -238,11 +238,12 @@ pub(in crate::session::turn_loop) struct DelegationToolsRequest<'a> {
     pub events: &'a Arc<dyn EventSink>,
     pub active_dynamic_workflows: &'a Arc<ActiveDynamicWorkflows>,
     pub workspace_root: &'a Path,
+    pub saved_scripts: SavedScripts,
 }
 
 pub(in crate::session::turn_loop) fn register_delegation_tools(
     tools: &mut ToolRegistry,
-    request: &DelegationToolsRequest<'_>,
+    request: DelegationToolsRequest<'_>,
 ) {
     let DelegationToolsRequest {
         children,
@@ -252,7 +253,8 @@ pub(in crate::session::turn_loop) fn register_delegation_tools(
         events,
         active_dynamic_workflows,
         workspace_root,
-    } = *request;
+        saved_scripts,
+    } = request;
     let spawner = Arc::clone(children) as Arc<dyn crate::agents::ChildSpawner>;
     tools.register(Arc::new(crate::agents::SubagentTool::new(
         Arc::clone(&spawner),
@@ -269,6 +271,7 @@ pub(in crate::session::turn_loop) fn register_delegation_tools(
         events: Arc::clone(events),
         active: Arc::clone(active_dynamic_workflows),
         workspace_root: workspace_root.to_path_buf(),
+        saved_scripts,
     }));
 }
 
@@ -299,6 +302,7 @@ pub(in crate::session::turn_loop) struct ToolWiringContext<'a> {
     pub children: Option<&'a Arc<ChildRegistry>>,
     pub active_dynamic_workflows: &'a Arc<ActiveDynamicWorkflows>,
     pub provider_factory: Option<&'a ProviderFactory>,
+    pub saved_scripts: SavedScripts,
 }
 
 pub(in crate::session::turn_loop) fn wire_tools(
@@ -357,7 +361,7 @@ pub(in crate::session::turn_loop) fn wire_tools(
     if let (Some(children), Some(factory)) = (ctx.children, ctx.provider_factory) {
         register_delegation_tools(
             tools,
-            &DelegationToolsRequest {
+            DelegationToolsRequest {
                 children,
                 factory,
                 configuration: ctx.configuration,
@@ -365,6 +369,7 @@ pub(in crate::session::turn_loop) fn wire_tools(
                 events: ctx.events,
                 active_dynamic_workflows: ctx.active_dynamic_workflows,
                 workspace_root: ctx.workspace_root,
+                saved_scripts: ctx.saved_scripts,
             },
         );
     }

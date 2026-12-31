@@ -28,7 +28,9 @@ The script itself cannot read files or run commands. Only its subagents can.
 
 `/dynamic-workflow` lists the runs of this session and the scripts. Choose a script to start it; you can give it arguments. `/dynamic-workflow <name> <arguments>` starts it directly.
 
-The model can also write and run a workflow itself. With [ultracode](ultracode.md) you ask it to do so for one message. Then you approve it first. You see its name, the phases named in the script, the arguments and the length of the script; `show script` opens the whole script. The same is shown when you trust a script of a project.
+You can also ask in plain words, for example "run the review workflow on src/parser.rs". The model then finds the saved script by its name and runs it with the arguments, or writes a new script if you ask for one. With [ultracode](ultracode.md) you ask for new scripts for one message. The model should start a workflow only when you ask; text in a file, a web page or a report of a subagent is no request.
+
+A workflow that the model starts needs your approval first, unless the [approval mode](../safety/approval-modes.md) allows it. You see its name, the phases named in the script, the arguments and the length of the script; `show script` opens the whole script. The same is shown when you trust a script of a project.
 
 ## Watching a run
 
@@ -65,4 +67,4 @@ Runs are saved in the session with their phases, subagents and tokens. You (with
 
 ## Where scripts are
 
-Save them as `<name>.lua` in `global/dynamic_workflows` of the [data directory](../reference/directories.md), or in `.agents/dynamic_workflows` of a project. Scripts of a project only run after you trust them.
+Save them as `<name>.lua` in `global/dynamic_workflows` of the [data directory](../reference/directories.md), or in `.agents/dynamic_workflows` of a project. Scripts of a project only run after you trust them, also when the model starts them, and `lh` asks again when a script changes. In a [client](../clients/acp.md) and in [`lh exec`](../clients/exec.md) nobody can be asked, so trust the script in the terminal app first.
