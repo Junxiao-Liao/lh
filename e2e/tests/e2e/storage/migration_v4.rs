@@ -60,8 +60,8 @@ fn v3_to_v4_migration_preserves_mcp_servers_and_grants_and_adds_v4_columns() {
     );
 
     rt.block_on(async {
-        assert_eq!(user_version(&project_db).await, 5);
-        assert_eq!(user_version(&session_db).await, 5);
+        assert_eq!(user_version(&project_db).await, 6);
+        assert_eq!(user_version(&session_db).await, 6);
         assert_eq!(
             query_strings(&project_db, "SELECT name FROM mcp_servers").await,
             vec!["kept-http".to_owned()]

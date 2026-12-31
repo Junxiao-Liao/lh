@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex, MutexGuard, atomic::AtomicBool};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use mlua::{Lua, Value};
 use tokio_util::sync::CancellationToken;
@@ -6,26 +6,29 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     agents::ChildSpawner,
     configuration::SharedConfiguration,
-    dynamic_workflows::store::{DynamicWorkflowChildRecord, DynamicWorkflowStore},
     lua::{LuaError, to_lua},
     provider::ProviderSet,
     session_events::{
-        DynamicWorkflowRunId, DynamicWorkflowRunState, DynamicWorkflowSummary, EventSink,
+        DynamicWorkflowAgentSummary, DynamicWorkflowRunId, DynamicWorkflowRunState,
+        DynamicWorkflowSummary, EventSink, SessionEvent,
     },
+    store::SessionId,
+};
+
+use super::{
+    child_execute::ChildOutcome,
+    storage::{DynamicWorkflowAgentRecord, DynamicWorkflowStore},
 };
 
 pub(super) const PRELUDE: &str = include_str!("prelude.lua");
 pub(super) const DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET: u64 = 10_000_000_000;
-pub(super) const SCHEMA_RETRIES: usize = 5;
 
 #[derive(Default)]
 pub(super) struct RunInner {
-    pub children: Vec<crate::store::SessionId>,
-    pub start_order: i64,
+    pub next_start_order: i64,
     pub spent_tokens: u64,
     pub phase: Option<String>,
-    pub replay: Vec<DynamicWorkflowChildRecord>,
-    pub replay_valid: bool,
+    pub earlier_agents: Vec<DynamicWorkflowAgentRecord>,
 }
 
 pub(super) struct RunState {
@@ -36,7 +39,6 @@ pub(super) struct RunState {
     pub configuration: SharedConfiguration,
     pub providers: ProviderSet,
     pub events: Arc<dyn EventSink>,
-    pub interrupt: Arc<AtomicBool>,
     pub cancel: CancellationToken,
     pub budget_tokens: Option<u64>,
     pub inner: Mutex<RunInner>,
@@ -50,24 +52,58 @@ impl RunState {
     }
 
     pub(super) fn summary(&self, state: DynamicWorkflowRunState) -> DynamicWorkflowSummary {
+        let inner = self.lock();
         DynamicWorkflowSummary {
             run_id: self.run_id.clone(),
             name: self.run_name.clone(),
             state,
-            phase: self.lock().phase.clone(),
+            phase: inner.phase.clone(),
+            spent_tokens: inner.spent_tokens,
+            budget_tokens: self.budget_tokens,
         }
     }
+
+    pub(super) fn announce_agent(&self, agent: DynamicWorkflowAgentSummary) {
+        self.events.emit(SessionEvent::DynamicWorkflowAgentUpdated {
+            dynamic_workflow: self.summary(DynamicWorkflowRunState::Running),
+            agent,
+        });
+    }
+
+    pub(super) fn take_start_order(&self) -> i64 {
+        let mut inner = self.lock();
+        let start_order = inner.next_start_order;
+        inner.next_start_order += 1;
+        start_order
+    }
+
+    pub(super) fn budget_is_spent(&self) -> bool {
+        self.budget_tokens
+            .is_some_and(|budget| self.lock().spent_tokens >= budget)
+    }
+
+    pub(super) async fn recorded_tokens(&self, child_id: &SessionId) -> Option<u64> {
+        recorded_tokens(self.spawner.as_ref(), child_id).await
+    }
+}
+
+pub(super) async fn recorded_tokens(
+    spawner: &dyn ChildSpawner,
+    child_id: &SessionId,
+) -> Option<u64> {
+    spawner
+        .recorded_usage(child_id)
+        .await
+        .map(|usage| usage.total_input() + usage.output)
 }
 
 pub(super) fn bind(lua: &Lua, state: Arc<RunState>) -> Result<(), LuaError> {
     let log_state = Arc::clone(&state);
     let log = lua.create_function(move |_, line: String| {
-        log_state
-            .events
-            .emit(crate::session_events::SessionEvent::Diagnostic {
-                source: format!("dynamic-workflow:{}", log_state.run_name),
-                message: line,
-            });
+        log_state.events.emit(SessionEvent::Diagnostic {
+            source: format!("dynamic-workflow:{}", log_state.run_name),
+            message: line,
+        });
         Ok(true)
     })?;
     lua.globals().set("log", log)?;
@@ -75,6 +111,11 @@ pub(super) fn bind(lua: &Lua, state: Arc<RunState>) -> Result<(), LuaError> {
     let phase_state = Arc::clone(&state);
     let phase = lua.create_function(move |_, name: String| {
         phase_state.lock().phase = Some(name);
+        phase_state
+            .events
+            .emit(SessionEvent::DynamicWorkflowPhaseStarted {
+                dynamic_workflow: phase_state.summary(DynamicWorkflowRunState::Running),
+            });
         Ok(true)
     })?;
     lua.globals().set("phase", phase)?;
@@ -99,13 +140,18 @@ pub(super) fn bind(lua: &Lua, state: Arc<RunState>) -> Result<(), LuaError> {
     Ok(())
 }
 
-pub(super) fn report_value(
-    lua: &Lua,
-    report: &str,
-    value: Option<&serde_json::Value>,
-) -> Result<Value, LuaError> {
-    match value {
-        Some(value) => to_lua(lua, value),
-        None => Ok(Value::String(lua.create_string(report)?)),
+pub(super) fn outcome_value(lua: &Lua, outcome: ChildOutcome) -> Result<Value, LuaError> {
+    match outcome {
+        ChildOutcome::Report {
+            value: Some(value), ..
+        } => to_lua(lua, &value),
+        ChildOutcome::Report { report, .. } => Ok(Value::String(lua.create_string(report)?)),
+        ChildOutcome::Failure { state, report } => {
+            let table = lua.create_table()?;
+            table.raw_set("failure", true)?;
+            table.raw_set("status", state.as_str())?;
+            table.raw_set("report", report)?;
+            Ok(Value::Table(table))
+        }
     }
 }

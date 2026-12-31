@@ -1,22 +1,20 @@
 use rust_i18n::t;
-use std::{
-    collections::VecDeque,
-    sync::{Arc, atomic::Ordering},
-};
+use std::{collections::VecDeque, sync::Arc};
 
 use mlua::{Function, Lua, Thread, Value, thread::ThreadStatus};
-use tokio::task::JoinSet;
+use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::{
-    agents::SpawnApprover, entry_tree::EntryOrdinal, lua::from_lua, session_events::TaskState,
-    store::TimestampMs,
+    agents::SpawnApprover, entry_tree::EntryOrdinal, lua::from_lua,
+    session_events::DynamicWorkflowAgentState, store::TimestampMs,
 };
 
 use super::{
-    child_execute::{ChildOutcome, execute_child},
-    child_prepare::{NotStarted, Prepared, prepare_child},
+    agent_queue::{AgentQueue, EndedAgent},
+    child_execute::ChildOutcome,
+    child_prepare::{AgentCall, NotStarted, Prepared, prepare_child},
     error::DynamicWorkflowsError,
-    primitives::{RunState, report_value},
+    primitives::{RunState, outcome_value},
 };
 
 const PIPELINE_ITEM_CHUNK: &str = "local stages, item, index = ...
@@ -46,12 +44,34 @@ struct TaskEntry {
     thread: Option<Thread>,
     slot: TaskSlot,
     owner: TaskOwner,
+    position: String,
+    requests: usize,
+    replays: bool,
+}
+
+impl TaskEntry {
+    fn new(thread: Thread, args: Vec<Value>, owner: TaskOwner, position: String) -> Self {
+        Self {
+            thread: Some(thread),
+            slot: TaskSlot::Ready(args),
+            owner,
+            position,
+            requests: 0,
+            replays: true,
+        }
+    }
+
+    fn next_request_position(&mut self) -> String {
+        self.requests += 1;
+        format!("{}{}", self.position, self.requests)
+    }
 }
 
 struct Barrier {
     parent_task: usize,
     remaining: usize,
     results: Vec<Option<Value>>,
+    replays: bool,
 }
 
 pub(super) struct DriveThreadsRequest<'a> {
@@ -62,22 +82,16 @@ pub(super) struct DriveThreadsRequest<'a> {
     pub now: TimestampMs,
     pub threads: Vec<Thread>,
     pub initial: Vec<Vec<Value>>,
+    pub agent_stops: UnboundedReceiver<i64>,
 }
 
 pub(super) async fn drive_threads(
     request: DriveThreadsRequest<'_>,
 ) -> Result<Vec<Value>, DynamicWorkflowsError> {
-    let state = request.state;
-    let mut join_set: JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)> =
-        JoinSet::new();
-    let result = Box::pin(drive_threads_inner(request, &mut join_set)).await;
+    let mut queue = AgentQueue::new(request.state);
+    let result = Box::pin(drive_threads_inner(request, &mut queue)).await;
     if result.is_err() {
-        state.cancel.cancel();
-        let children = state.lock().children.clone();
-        for child_id in children {
-            state.spawner.interrupt_child(&child_id);
-        }
-        drain_join_set(&mut join_set).await;
+        queue.interrupt_all().await;
     }
     result
 }
@@ -98,7 +112,7 @@ struct SchedulerState<'a> {
 
 async fn drive_threads_inner(
     request: DriveThreadsRequest<'_>,
-    join_set: &mut JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)>,
+    queue: &mut AgentQueue,
 ) -> Result<Vec<Value>, DynamicWorkflowsError> {
     let DriveThreadsRequest {
         lua,
@@ -108,6 +122,7 @@ async fn drive_threads_inner(
         now,
         threads,
         initial,
+        mut agent_stops,
     } = request;
     let root_count = threads.len();
     if root_count == 0 {
@@ -116,11 +131,16 @@ async fn drive_threads_inner(
     let mut tasks = Vec::with_capacity(root_count);
     let mut ready_queue = VecDeque::with_capacity(root_count);
     for (root_index, (thread, args)) in threads.into_iter().zip(initial).enumerate() {
-        tasks.push(TaskEntry {
-            thread: Some(thread),
-            slot: TaskSlot::Ready(args),
-            owner: TaskOwner::Root(root_index),
-        });
+        let position = match root_count {
+            1 => String::new(),
+            _ => format!("{}.", root_index + 1),
+        };
+        tasks.push(TaskEntry::new(
+            thread,
+            args,
+            TaskOwner::Root(root_index),
+            position,
+        ));
         ready_queue.push_back(root_index);
     }
     let mut sched = SchedulerState {
@@ -139,10 +159,11 @@ async fn drive_threads_inner(
 
     loop {
         while let Some(task_id) = sched.ready_queue.pop_front() {
-            if sched.state.interrupt.load(Ordering::Relaxed) {
+            if sched.state.cancel.is_cancelled() {
                 return Err(DynamicWorkflowsError::Interrupted);
             }
-            Box::pin(step_ready_task(&mut sched, task_id, join_set)).await?;
+            Box::pin(step_ready_task(&mut sched, task_id, queue)).await?;
+            start_waiting_agents(&mut sched, queue).await?;
         }
         if sched.root_remaining == 0 {
             return Ok(sched
@@ -151,17 +172,15 @@ async fn drive_threads_inner(
                 .map(|entry| entry.unwrap_or(Value::Nil))
                 .collect());
         }
-        if sched.state.interrupt.load(Ordering::Relaxed) {
-            return Err(DynamicWorkflowsError::Interrupted);
-        }
-        await_next_child(&mut sched, join_set).await?;
+        await_next_agent(&mut sched, queue, &mut agent_stops).await?;
+        start_waiting_agents(&mut sched, queue).await?;
     }
 }
 
 async fn step_ready_task(
     sched: &mut SchedulerState<'_>,
     task_id: usize,
-    join_set: &mut JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)>,
+    queue: &mut AgentQueue,
 ) -> Result<(), DynamicWorkflowsError> {
     let Some(task) = sched.tasks.get_mut(task_id) else {
         return Ok(());
@@ -189,7 +208,7 @@ async fn step_ready_task(
     match status {
         ThreadStatus::Finished => finish_task(sched, task_id, yielded),
         ThreadStatus::Resumable => {
-            Box::pin(handle_yielded_request(sched, task_id, yielded, join_set)).await
+            Box::pin(handle_yielded_request(sched, task_id, yielded, queue)).await
         }
         other => Err(DynamicWorkflowsError::Script {
             detail: t!(
@@ -211,6 +230,7 @@ fn finish_task(
     };
     task.thread = None;
     task.slot = TaskSlot::Completed;
+    let replays = task.replays;
     match task.owner {
         TaskOwner::Root(root_index) => {
             if let Some(slot) = sched.root_results.get_mut(root_index) {
@@ -226,9 +246,11 @@ fn finish_task(
                 if let Some(slot) = barrier.results.get_mut(slot_index) {
                     *slot = Some(yielded);
                 }
+                barrier.replays &= replays;
                 barrier.remaining -= 1;
                 if barrier.remaining == 0 {
                     let parent_task = barrier.parent_task;
+                    let replays = barrier.replays;
                     let values: Vec<Value> = barrier
                         .results
                         .drain(..)
@@ -237,6 +259,7 @@ fn finish_task(
                     let table = sequence_table(sched.lua, values)?;
                     if let Some(parent) = sched.tasks.get_mut(parent_task) {
                         parent.slot = TaskSlot::Ready(vec![table]);
+                        parent.replays = replays;
                     }
                     sched.ready_queue.push_back(parent_task);
                 }
@@ -250,7 +273,7 @@ async fn handle_yielded_request(
     sched: &mut SchedulerState<'_>,
     task_id: usize,
     yielded: Value,
-    join_set: &mut JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)>,
+    queue: &mut AgentQueue,
 ) -> Result<(), DynamicWorkflowsError> {
     let request = yielded
         .as_table()
@@ -259,7 +282,7 @@ async fn handle_yielded_request(
         })?;
     let kind: String = request.get("kind").map_err(script_error)?;
     match kind.as_str() {
-        "agent" => Box::pin(handle_agent_request(sched, task_id, request, join_set)).await,
+        "agent" => Box::pin(handle_agent_request(sched, task_id, request, queue)).await,
         "parallel" => handle_parallel_request(sched, task_id, request),
         "pipeline" => handle_pipeline_request(sched, task_id, request),
         other => Err(DynamicWorkflowsError::Script {
@@ -272,43 +295,49 @@ async fn handle_agent_request(
     sched: &mut SchedulerState<'_>,
     task_id: usize,
     request: &mlua::Table,
-    join_set: &mut JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)>,
+    queue: &mut AgentQueue,
 ) -> Result<(), DynamicWorkflowsError> {
     let options: Value = request.get("options").map_err(script_error)?;
     let options = from_lua(options).map_err(script_error)?;
+    let Some(task) = sched.tasks.get_mut(task_id) else {
+        return Ok(());
+    };
+    let call = AgentCall {
+        options: &options,
+        position: task.next_request_position(),
+        replays: &mut task.replays,
+    };
     let prepared = prepare_child(
         sched.state,
         sched.approver,
-        &options,
+        call,
         sched.call_entry,
         sched.now,
     )
     .await;
     let outcome = match prepared {
-        Ok(Prepared::Spawn(prepared)) => {
-            let task_state = Arc::clone(sched.state);
-            let call_entry = sched.call_entry;
-            let now = sched.now;
-            if let Some(task) = sched.tasks.get_mut(task_id) {
-                task.slot = TaskSlot::WaitingChild;
-            }
-            join_set.spawn(async move {
-                let outcome = execute_child(task_state, *prepared, call_entry, now).await;
-                (task_id, outcome)
-            });
-            return Ok(());
-        }
+        Ok(Prepared::Spawn(prepared)) => return queue.add(task_id, prepared).await,
         Ok(Prepared::Replayed { report, value }) => ChildOutcome::Report { report, value },
         Err(NotStarted::Refused(report)) => {
             tokio::task::yield_now().await;
             ChildOutcome::Failure {
-                status: TaskState::Failed,
+                state: DynamicWorkflowAgentState::Failed,
                 report,
             }
         }
         Err(NotStarted::Interrupted) => return Err(DynamicWorkflowsError::Interrupted),
     };
     continue_with_outcome(sched, task_id, outcome)
+}
+
+async fn start_waiting_agents(
+    sched: &mut SchedulerState<'_>,
+    queue: &mut AgentQueue,
+) -> Result<(), DynamicWorkflowsError> {
+    for EndedAgent { task_id, outcome } in queue.start_waiting().await? {
+        continue_with_outcome(sched, task_id, outcome)?;
+    }
+    Ok(())
 }
 
 fn continue_with_outcome(
@@ -377,44 +406,30 @@ fn handle_pipeline_request(
     enqueue_barrier_children(sched, task_id, children)
 }
 
-async fn await_next_child(
+async fn await_next_agent(
     sched: &mut SchedulerState<'_>,
-    join_set: &mut JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)>,
+    queue: &mut AgentQueue,
+    agent_stops: &mut UnboundedReceiver<i64>,
 ) -> Result<(), DynamicWorkflowsError> {
-    tokio::select! {
-        biased;
-        _ = sched.state.cancel.cancelled() => {
-            let children = sched.state.lock().children.clone();
-            for child_id in children {
-                sched.state.spawner.interrupt_child(&child_id);
-            }
-            Err(DynamicWorkflowsError::Interrupted)
-        }
-        completed = join_set.join_next() => {
-            match completed {
-                Some(Ok((task_id, Ok(outcome)))) => continue_with_outcome(sched, task_id, outcome),
-                Some(Ok((_, Err(error)))) => Err(error),
-                Some(Err(error)) => Err(DynamicWorkflowsError::Script {
-                    detail: t!(super::strings::SCHEDULER_CHILD_FAILED, error = error.to_string()).to_string(),
-                }),
-                None => Err(DynamicWorkflowsError::Script {
-                    detail: t!(super::strings::SCHEDULER_CHILD_LOST).to_string(),
-                }),
-            }
-        }
+    if !sched.ready_queue.is_empty() {
+        return Ok(());
     }
-}
-
-async fn drain_join_set(
-    join_set: &mut JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)>,
-) {
-    let drain = async { while join_set.join_next().await.is_some() {} };
-    if tokio::time::timeout(std::time::Duration::from_secs(2), drain)
-        .await
-        .is_err()
-    {
-        join_set.abort_all();
-        while join_set.join_next().await.is_some() {}
+    let ended = tokio::select! {
+        biased;
+        _ = sched.state.cancel.cancelled() => return Err(DynamicWorkflowsError::Interrupted),
+        Some(start_order) = agent_stops.recv() => queue.stop(start_order).await?,
+        ended = queue.next_ended() => match ended {
+            Some(ended) => Some(ended?),
+            None => {
+                return Err(DynamicWorkflowsError::Script {
+                    detail: t!(super::strings::SCHEDULER_CHILD_LOST).to_string(),
+                });
+            }
+        },
+    };
+    match ended {
+        Some(EndedAgent { task_id, outcome }) => continue_with_outcome(sched, task_id, outcome),
+        None => Ok(()),
     }
 }
 
@@ -431,25 +446,31 @@ fn enqueue_barrier_children(
         sched.ready_queue.push_back(parent_task);
         return Ok(());
     }
+    let (position, replays) = match sched.tasks.get_mut(parent_task) {
+        Some(parent) => (parent.next_request_position(), parent.replays),
+        None => return Ok(()),
+    };
     let count = children.len();
     let barrier_id = sched.barriers.len();
     sched.barriers.push(Barrier {
         parent_task,
         remaining: count,
         results: (0..count).map(|_| None).collect(),
+        replays,
     });
     if let Some(parent) = sched.tasks.get_mut(parent_task) {
         parent.slot = TaskSlot::WaitingBarrier;
     }
     for (slot_index, (thread, args)) in children.into_iter().enumerate() {
         let child_task_id = sched.tasks.len();
+        let owner = TaskOwner::Barrier {
+            barrier_id,
+            slot_index,
+        };
+        let position = format!("{position}.{}.", slot_index + 1);
         sched.tasks.push(TaskEntry {
-            thread: Some(thread),
-            slot: TaskSlot::Ready(args),
-            owner: TaskOwner::Barrier {
-                barrier_id,
-                slot_index,
-            },
+            replays,
+            ..TaskEntry::new(thread, args, owner, position)
         });
         sched.ready_queue.push_back(child_task_id);
     }
@@ -470,17 +491,4 @@ fn sequence_table(lua: &Lua, values: Vec<Value>) -> Result<Value, DynamicWorkflo
             .map_err(script_error)?;
     }
     Ok(Value::Table(table))
-}
-
-fn outcome_value(lua: &Lua, outcome: ChildOutcome) -> Result<Value, crate::lua::LuaError> {
-    match outcome {
-        ChildOutcome::Report { report, value } => report_value(lua, &report, value.as_ref()),
-        ChildOutcome::Failure { status, report } => {
-            let table = lua.create_table()?;
-            table.raw_set("failure", true)?;
-            table.raw_set("status", status.as_str())?;
-            table.raw_set("report", report)?;
-            Ok(Value::Table(table))
-        }
-    }
 }

@@ -10,7 +10,10 @@ mod tool_outcome;
 mod tool_role;
 
 pub use child::{ChildAccess, ChildDisposition, ChildSummary};
-pub use dynamic_workflow::{DynamicWorkflowRunId, DynamicWorkflowRunState, DynamicWorkflowSummary};
+pub use dynamic_workflow::{
+    DynamicWorkflowAgentState, DynamicWorkflowAgentSummary, DynamicWorkflowRunId,
+    DynamicWorkflowRunState, DynamicWorkflowSummary,
+};
 pub use request_kind::RequestKind;
 pub use session_event::SessionEvent;
 pub use session_notice::SessionNotice;

@@ -70,6 +70,13 @@ pub(super) async fn downgrade_session_v1(session_db_path: &Path) {
             "CREATE INDEX index_approval_decision_by_call_entry ON approval_decision(call_entry)",
             "ALTER TABLE dynamic_workflow_run RENAME TO workflow_run",
             "ALTER TABLE dynamic_workflow_child RENAME TO workflow_child",
+            "ALTER TABLE workflow_child DROP COLUMN call_position",
+            "ALTER TABLE workflow_child DROP COLUMN phase",
+            "ALTER TABLE workflow_child DROP COLUMN model",
+            "ALTER TABLE workflow_child DROP COLUMN state",
+            "ALTER TABLE workflow_child DROP COLUMN tokens",
+            "ALTER TABLE workflow_child DROP COLUMN started_at_ms",
+            "ALTER TABLE workflow_child DROP COLUMN ended_at_ms",
             "INSERT INTO workflow_run (run_id, name, origin, script, arguments, backend, budget_tokens, state, result, created_at_ms, ended_at_ms) VALUES ('wf-legacy-run', 'legacy-flow', 'model', 'return {}', '{}', NULL, NULL, 'completed', 'legacy workflow result', 401, 402)",
             "INSERT INTO workflow_child (run_id, start_order, prompt_digest, child_session_id, agent, label, report, created_at_ms) VALUES ('wf-legacy-run', 1, 'digest', 'child-legacy', 'explore', 'legacy child', 'legacy child report', 403)",
             "INSERT INTO request_usage (kind, model, leaf_ordinal, uncached_input, cache_read, cache_write, output, reasoning, duration_ms, created_at_ms) VALUES ('research', 'mock/m1', NULL, 1, NULL, NULL, 2, NULL, 3, 404)",
@@ -133,10 +140,10 @@ pub(super) async fn assert_migrated_session(session_db_path: &Path) {
     assert_eq!(
         query_strings(
             session_db_path,
-            "SELECT run_id || '|' || child_session_id || '|' || report FROM dynamic_workflow_child",
+            "SELECT run_id || '|' || child_session_id || '|' || report || '|' || state FROM dynamic_workflow_child",
         )
         .await,
-        vec!["wf-legacy-run|child-legacy|legacy child report".to_owned()]
+        vec!["wf-legacy-run|child-legacy|legacy child report|completed".to_owned()]
     );
     for (sql, expected) in [
         (

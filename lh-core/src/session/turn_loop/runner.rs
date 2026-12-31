@@ -8,6 +8,9 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::{
     agents::ChildSpawner,
     compaction::MaskPlan,
+    dynamic_workflows::{
+        DynamicWorkflowRunDetails, DynamicWorkflowRunOverview, DynamicWorkflowStore,
+    },
     entry_tree::{EntryOrdinal, MessageEntry},
     input_admission::DurableInput,
     project_state::{ProjectStatePaths, project_state_paths},
@@ -15,7 +18,7 @@ use crate::{
     request_construction::{ContextReport, ContextUsage},
     session::{SessionMetadata, UsageTotals, usage_totals},
     session_debug_log::DebugEventKind,
-    session_events::{ToolImage, ToolRole},
+    session_events::{DynamicWorkflowRunId, ToolImage, ToolRole},
     session_plan::PlanEntry,
     store::TimestampMs,
     tools::{SessionGrants, ToolResult, results::tool_images},
@@ -407,6 +410,39 @@ impl SessionRunner {
         now: TimestampMs,
     ) -> Result<crate::dynamic_workflows::DynamicWorkflowOutcome, TurnLoopError> {
         Box::pin(delegation::run_dynamic_workflow(&self.engine, request, now)).await
+    }
+
+    pub fn stop_dynamic_workflow(&self, run_id: &DynamicWorkflowRunId) -> bool {
+        self.engine.active_dynamic_workflows.stop_run(run_id)
+    }
+
+    pub fn stop_dynamic_workflow_agent(
+        &self,
+        run_id: &DynamicWorkflowRunId,
+        start_order: i64,
+    ) -> bool {
+        self.engine
+            .active_dynamic_workflows
+            .stop_agent(run_id, start_order)
+    }
+
+    pub async fn dynamic_workflow_runs(
+        &self,
+    ) -> Result<Vec<DynamicWorkflowRunOverview>, TurnLoopError> {
+        DynamicWorkflowStore::new(&self.engine.database)
+            .run_overviews()
+            .await
+            .map_err(TurnLoopError::DynamicWorkflows)
+    }
+
+    pub async fn dynamic_workflow_run(
+        &self,
+        run_id: &DynamicWorkflowRunId,
+    ) -> Result<Option<DynamicWorkflowRunDetails>, TurnLoopError> {
+        DynamicWorkflowStore::new(&self.engine.database)
+            .run_details(run_id)
+            .await
+            .map_err(TurnLoopError::DynamicWorkflows)
     }
 
     pub async fn request_compaction(

@@ -52,14 +52,17 @@ pub mod api {
 
     pub mod dynamic_workflows {
         pub use crate::dynamic_workflows::{
-            DynamicWorkflowFile, DynamicWorkflowOrigin, DynamicWorkflowOutcome, DynamicWorkflowRun,
+            DynamicWorkflowAgent, DynamicWorkflowFile, DynamicWorkflowOrigin,
+            DynamicWorkflowOutcome, DynamicWorkflowPhase, DynamicWorkflowRun,
+            DynamicWorkflowRunDetails, DynamicWorkflowRunOverview,
             DynamicWorkflowsDefaultEffortKey, DynamicWorkflowsDefaultModelKey,
             DynamicWorkflowsError, discover as discover_dynamic_workflows,
             ensure_trusted as ensure_dynamic_workflow_trusted,
             read_source as read_dynamic_workflow_source,
         };
         pub use crate::session_events::{
-            DynamicWorkflowRunId, DynamicWorkflowRunState, DynamicWorkflowSummary,
+            DynamicWorkflowAgentState, DynamicWorkflowAgentSummary, DynamicWorkflowRunId,
+            DynamicWorkflowRunState, DynamicWorkflowSummary,
         };
     }
 

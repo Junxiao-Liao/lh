@@ -1,9 +1,11 @@
 use toasty::Model;
 use toasty::schema::Model as _;
 
-use crate::{session_events::DynamicWorkflowRunState, store::TimestampMs};
-
-use super::script::DynamicWorkflowOrigin;
+use crate::{
+    dynamic_workflows::script::DynamicWorkflowOrigin,
+    session_events::{DynamicWorkflowAgentState, DynamicWorkflowRunState},
+    store::TimestampMs,
+};
 
 #[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DynamicWorkflowOriginRow {
@@ -69,6 +71,52 @@ impl From<DynamicWorkflowRunStateRow> for DynamicWorkflowRunState {
     }
 }
 
+#[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DynamicWorkflowAgentStateRow {
+    #[column(variant = "queued")]
+    Queued,
+    #[column(variant = "running")]
+    Running,
+    #[column(variant = "completed")]
+    Completed,
+    #[column(variant = "failed")]
+    Failed,
+    #[column(variant = "stopped")]
+    Stopped,
+    #[column(variant = "budget_spent")]
+    BudgetSpent,
+    #[column(variant = "interrupted")]
+    Interrupted,
+}
+
+impl From<DynamicWorkflowAgentState> for DynamicWorkflowAgentStateRow {
+    fn from(state: DynamicWorkflowAgentState) -> Self {
+        match state {
+            DynamicWorkflowAgentState::Queued => Self::Queued,
+            DynamicWorkflowAgentState::Running => Self::Running,
+            DynamicWorkflowAgentState::Completed => Self::Completed,
+            DynamicWorkflowAgentState::Failed => Self::Failed,
+            DynamicWorkflowAgentState::Stopped => Self::Stopped,
+            DynamicWorkflowAgentState::BudgetSpent => Self::BudgetSpent,
+            DynamicWorkflowAgentState::Interrupted => Self::Interrupted,
+        }
+    }
+}
+
+impl From<DynamicWorkflowAgentStateRow> for DynamicWorkflowAgentState {
+    fn from(state: DynamicWorkflowAgentStateRow) -> Self {
+        match state {
+            DynamicWorkflowAgentStateRow::Queued => Self::Queued,
+            DynamicWorkflowAgentStateRow::Running => Self::Running,
+            DynamicWorkflowAgentStateRow::Completed => Self::Completed,
+            DynamicWorkflowAgentStateRow::Failed => Self::Failed,
+            DynamicWorkflowAgentStateRow::Stopped => Self::Stopped,
+            DynamicWorkflowAgentStateRow::BudgetSpent => Self::BudgetSpent,
+            DynamicWorkflowAgentStateRow::Interrupted => Self::Interrupted,
+        }
+    }
+}
+
 #[derive(Debug, Model)]
 #[table = "dynamic_workflow_run"]
 pub(super) struct DynamicWorkflowRunRow {
@@ -100,6 +148,13 @@ pub(super) struct DynamicWorkflowChildRow {
     pub(super) label: String,
     pub(super) report: Option<String>,
     pub(super) created_at_ms: TimestampMs,
+    pub(super) call_position: Option<String>,
+    pub(super) phase: Option<String>,
+    pub(super) model: Option<String>,
+    pub(super) state: DynamicWorkflowAgentStateRow,
+    pub(super) tokens: Option<i64>,
+    pub(super) started_at_ms: Option<TimestampMs>,
+    pub(super) ended_at_ms: Option<TimestampMs>,
 }
 
 pub(crate) fn register(set: &mut toasty::ModelSet) {

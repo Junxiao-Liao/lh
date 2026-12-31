@@ -9,6 +9,7 @@ use std::{
 
 use crate::{
     configuration::SharedConfiguration,
+    dynamic_workflows::ActiveDynamicWorkflows,
     entry_tree::EntryTree,
     extensions::{LoadedExtensions, TrustDecider},
     input_admission::InputAdmission,
@@ -106,6 +107,7 @@ pub(crate) struct SessionEngine {
     pub(in crate::session::turn_loop) owns_mcp_manager: bool,
     pub(in crate::session::turn_loop) configuration: SharedConfiguration,
     pub(in crate::session::turn_loop) children: Option<Arc<ChildRegistry>>,
+    pub(in crate::session::turn_loop) active_dynamic_workflows: Arc<ActiveDynamicWorkflows>,
     pub(in crate::session::turn_loop) child_prompt: Option<String>,
     pub(in crate::session::turn_loop) parent_usage: Option<RequestUsages>,
     pub(in crate::session::turn_loop) workspace_root: PathBuf,
@@ -247,6 +249,7 @@ impl SessionEngine {
             owns_mcp_manager,
             configuration,
             children: parts.children,
+            active_dynamic_workflows: parts.active_dynamic_workflows,
             child_prompt: child.as_ref().map(|child| child.agent_prompt.clone()),
             parent_usage: child.map(|child| child.parent_usage),
             workspace_root,
@@ -276,6 +279,7 @@ struct RuntimeParts {
     usage_store: RequestUsages,
     approval: Arc<ApprovalGate>,
     children: Option<Arc<ChildRegistry>>,
+    active_dynamic_workflows: Arc<ActiveDynamicWorkflows>,
     sandbox: SandboxHandle,
 }
 
@@ -335,6 +339,7 @@ fn assemble_runtime_parts(
         .with_policy(policy),
     );
     let children = assemble_children(request, child, &backend.sandbox, &debug_log);
+    let active_dynamic_workflows = Arc::default();
     assemble_tools(
         request,
         &ToolAssemblyInputs {
@@ -347,6 +352,7 @@ fn assemble_runtime_parts(
             model_lock: &model_lock,
             debug_log: &debug_log,
             children: children.as_ref(),
+            active_dynamic_workflows: &active_dynamic_workflows,
         },
     );
     RuntimeParts {
@@ -360,6 +366,7 @@ fn assemble_runtime_parts(
         usage_store,
         approval,
         children,
+        active_dynamic_workflows,
         sandbox: backend.sandbox,
     }
 }
@@ -404,6 +411,7 @@ struct ToolAssemblyInputs<'a> {
     model_lock: &'a Arc<RwLock<String>>,
     debug_log: &'a Arc<SessionDebugLog>,
     children: Option<&'a Arc<ChildRegistry>>,
+    active_dynamic_workflows: &'a Arc<ActiveDynamicWorkflows>,
 }
 
 fn assemble_tools(request: &mut SessionAssembleRequest, inputs: &ToolAssemblyInputs<'_>) {
@@ -439,6 +447,7 @@ fn assemble_tools(request: &mut SessionAssembleRequest, inputs: &ToolAssemblyInp
             mcp_manager: request.mcp_manager.as_ref(),
             events: &caps.events,
             children: inputs.children,
+            active_dynamic_workflows: inputs.active_dynamic_workflows,
             provider_factory: caps.provider_factory.as_ref(),
         },
     );

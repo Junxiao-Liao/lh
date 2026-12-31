@@ -93,7 +93,8 @@ pub(super) fn apply_session_event(
         | SessionEvent::ChildCompleted { .. }
         | SessionEvent::SubtaskReportStored { .. }
         | SessionEvent::DynamicWorkflowStarted { .. }
-        | SessionEvent::DynamicWorkflowUpdated { .. }
+        | SessionEvent::DynamicWorkflowPhaseStarted { .. }
+        | SessionEvent::DynamicWorkflowAgentUpdated { .. }
         | SessionEvent::DynamicWorkflowCompleted { .. } => {
             apply_async_work_event(
                 state,
@@ -247,7 +248,7 @@ fn apply_async_work_event(
                 .push(subtask_report_block(&agent, status, report));
         }
         SessionEvent::DynamicWorkflowStarted { dynamic_workflow }
-        | SessionEvent::DynamicWorkflowUpdated { dynamic_workflow } => {
+        | SessionEvent::DynamicWorkflowPhaseStarted { dynamic_workflow } => {
             state.set_sticky_toast(
                 t!(
                     "app.dynamic_workflow_progress",

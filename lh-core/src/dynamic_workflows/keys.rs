@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use rust_i18n::t;
 
 use crate::{
@@ -5,13 +7,36 @@ use crate::{
     provider::{ModelReference, ThinkingValue},
 };
 
-use super::strings::{INVALID_EFFORT, INVALID_MODEL};
+use super::strings::{INVALID_CONCURRENCY, INVALID_EFFORT, INVALID_MODEL};
+
+const CONCURRENT_AGENTS: RangeInclusive<usize> = 1..=100;
+const USUAL_CONCURRENT_AGENTS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DynamicWorkflowsDefaultModelKey;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DynamicWorkflowsDefaultEffortKey;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DynamicWorkflowsMaxConcurrentAgentsKey;
+
+impl ConfigurationKey for DynamicWorkflowsMaxConcurrentAgentsKey {
+    const NAME: &'static str = "dynamic_workflows.max_concurrent_agents";
+    type Value = usize;
+    fn parse(text: &str) -> Option<usize> {
+        text.trim()
+            .parse()
+            .ok()
+            .filter(|number| CONCURRENT_AGENTS.contains(number))
+    }
+    fn default_text() -> Option<&'static str> {
+        Some("8")
+    }
+    fn invalid_message(value: &str) -> String {
+        t!(INVALID_CONCURRENCY, value = value).to_string()
+    }
+}
 
 impl ConfigurationKey for DynamicWorkflowsDefaultModelKey {
     const NAME: &'static str = "dynamic_workflows.default_model";
@@ -57,9 +82,17 @@ impl DynamicWorkflowsDefaultEffortKey {
     }
 }
 
+pub(super) fn max_concurrent_agents(configuration: &Configuration) -> usize {
+    configuration
+        .resolved_text(DynamicWorkflowsMaxConcurrentAgentsKey::NAME)
+        .and_then(DynamicWorkflowsMaxConcurrentAgentsKey::parse)
+        .unwrap_or(USUAL_CONCURRENT_AGENTS)
+}
+
 pub(crate) fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<DynamicWorkflowsDefaultModelKey>(),
         KeyEntry::of::<DynamicWorkflowsDefaultEffortKey>(),
+        KeyEntry::of::<DynamicWorkflowsMaxConcurrentAgentsKey>(),
     ]
 }

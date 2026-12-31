@@ -19,6 +19,7 @@ pub(crate) struct InstructionBudget {
     cancelled: Arc<AtomicBool>,
     interrupt: Arc<AtomicBool>,
     cancel: Option<CancellationToken>,
+    yields: bool,
 }
 
 impl InstructionBudget {
@@ -30,10 +31,18 @@ impl InstructionBudget {
             cancelled: Arc::new(AtomicBool::new(false)),
             interrupt,
             cancel: None,
+            yields: false,
         }
     }
 
     pub(crate) fn for_async_call(budget: u64, cancel: CancellationToken) -> Self {
+        Self {
+            yields: true,
+            ..Self::for_blocking_call(budget, cancel)
+        }
+    }
+
+    pub(crate) fn for_blocking_call(budget: u64, cancel: CancellationToken) -> Self {
         Self {
             cancel: Some(cancel),
             ..Self::new(budget, Arc::default())
@@ -67,7 +76,7 @@ impl InstructionBudget {
                         t!(super::strings::BUDGET_EXCEEDED).to_string(),
                     ));
                 }
-                Ok(if budget.cancel.is_some() {
+                Ok(if budget.yields {
                     VmState::Yield
                 } else {
                     VmState::Continue

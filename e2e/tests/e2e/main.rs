@@ -21,3 +21,4 @@ mod tui_question;
 mod tui_screens;
 mod update_install;
 mod web_backends;
+mod workflows;

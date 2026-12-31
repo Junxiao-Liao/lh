@@ -21,7 +21,7 @@ pub(super) async fn apply_migrations(
     from_version: i64,
     kind: DbSchemaKind,
 ) -> Result<(), DatabaseError> {
-    if !matches!(from_version, 1..=4) {
+    if !matches!(from_version, 1..=5) {
         return Err(DatabaseError::UnsupportedSchemaVersion {
             path: path.to_path_buf(),
             found: from_version,
@@ -41,7 +41,10 @@ pub(super) async fn apply_migrations(
         if from_version <= 3 {
             apply_v3_migration(&mut tx, kind).await?;
         }
-        apply_v4_migration(&mut tx, kind).await
+        if from_version <= 4 {
+            apply_v4_migration(&mut tx, kind).await?;
+        }
+        apply_v5_migration(&mut tx, kind).await
     }
     .await;
     if let Err(error) = result {
@@ -142,6 +145,51 @@ async fn apply_v4_migration(
         execute(tx, CREATE_SESSION_GOAL_SQL).await?;
     }
     execute(tx, "PRAGMA user_version = 5").await?;
+    Ok(())
+}
+
+async fn apply_v5_migration(
+    tx: &mut toasty::Transaction<'_>,
+    kind: DbSchemaKind,
+) -> toasty::Result<()> {
+    if kind == DbSchemaKind::Session && table_exists(tx, "dynamic_workflow_child").await? {
+        for column in [
+            "call_position TEXT",
+            "phase TEXT",
+            "model TEXT",
+            "state TEXT NOT NULL DEFAULT 'completed'",
+            "tokens INTEGER",
+            "started_at_ms INTEGER",
+            "ended_at_ms INTEGER",
+        ] {
+            let name = column.split(' ').next().unwrap_or(column);
+            if !column_exists(tx, "dynamic_workflow_child", name).await? {
+                execute(
+                    tx,
+                    &format!("ALTER TABLE dynamic_workflow_child ADD COLUMN {column}"),
+                )
+                .await?;
+            }
+        }
+        execute(
+            tx,
+            "UPDATE dynamic_workflow_child SET started_at_ms = created_at_ms WHERE started_at_ms IS NULL",
+        )
+        .await?;
+        execute(
+            tx,
+            "UPDATE dynamic_workflow_child SET state = 'failed' WHERE report IS NULL",
+        )
+        .await?;
+        if table_exists(tx, "child_run").await? {
+            execute(
+                tx,
+                "UPDATE dynamic_workflow_child SET model = child_run.model, started_at_ms = COALESCE(child_run.started_at_ms, dynamic_workflow_child.started_at_ms), ended_at_ms = child_run.ended_at_ms, state = CASE WHEN report IS NULL AND child_run.state IN ('queued', 'running', 'interrupted') THEN 'interrupted' ELSE dynamic_workflow_child.state END FROM child_run WHERE child_run.child_id = dynamic_workflow_child.child_session_id",
+            )
+            .await?;
+        }
+    }
+    execute(tx, "PRAGMA user_version = 6").await?;
     Ok(())
 }
 

@@ -1,227 +1,249 @@
 use rust_i18n::t;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use serde_json::Value as Json;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     agents::{ChildRunResult, ChildSpawnOutcome, ChildSpawnRequest},
-    entry_tree::EntryOrdinal,
     prompts::{prompt_text, render_template},
-    session_events::{DynamicWorkflowRunState, SessionEvent, TaskState},
-    store::TimestampMs,
+    session_events::{DynamicWorkflowAgentState, TaskState},
+    tools::tasks::current_timestamp,
 };
 
 use super::{
     child_prepare::SpawnPrepared,
     error::DynamicWorkflowsError,
-    primitives::{RunState, SCHEMA_RETRIES},
+    primitives::RunState,
     schema::{self, CompiledSchema},
-    store::DynamicWorkflowChildRecord,
+    storage::AgentEndUpdate,
+    strings::{
+        CHILD_COMPLETION_LOST, SCHEMA_COMPILE_SUFFIX, SCHEMA_VALIDATION_FAILED, STOPPED_BY_USER,
+    },
 };
 
 const JSON_RETRY_PROMPT: &str = include_str!("../../prompts/structured_output/json_retry.md");
+const SCHEMA_RETRIES: usize = 5;
+const CANCEL_GRACE: Duration = Duration::from_secs(2);
 
 pub(super) enum ChildOutcome {
-    Report { report: String, value: Option<Json> },
-    Failure { status: TaskState, report: String },
+    Report {
+        report: String,
+        value: Option<Json>,
+    },
+    Failure {
+        state: DynamicWorkflowAgentState,
+        report: String,
+    },
+}
+
+pub(super) struct AgentEnd {
+    state: DynamicWorkflowAgentState,
+    report: String,
+    tokens: Option<u64>,
+}
+
+impl AgentEnd {
+    pub(super) fn new(state: DynamicWorkflowAgentState, report: String) -> Self {
+        Self {
+            state,
+            report,
+            tokens: None,
+        }
+    }
+
+    fn failed(report: String) -> Self {
+        Self::new(DynamicWorkflowAgentState::Failed, report)
+    }
+
+    pub(super) fn stopped() -> Self {
+        Self::new(
+            DynamicWorkflowAgentState::Stopped,
+            t!(STOPPED_BY_USER).to_string(),
+        )
+    }
 }
 
 pub(super) async fn execute_child(
     state: Arc<RunState>,
-    prepared: SpawnPrepared,
-    call_entry: EntryOrdinal,
-    now: TimestampMs,
+    prepared: Box<SpawnPrepared>,
+    stop: CancellationToken,
 ) -> Result<ChildOutcome, DynamicWorkflowsError> {
-    let spawned = tokio::select! {
-        biased;
-        _ = state.cancel.cancelled() => {
-            return Err(DynamicWorkflowsError::Interrupted);
-        }
-        outcome = state.spawner.spawn(prepared.request.clone()) => outcome,
-    };
-    let (child_id, completion) = match spawned {
-        Ok(ChildSpawnOutcome::Running {
-            summary,
-            completion,
-        }) => (summary.child_id, completion),
-        Ok(ChildSpawnOutcome::Completed(result)) => {
-            return finish_child(&state, &prepared, result).await;
-        }
-        Err(error) => {
-            return Ok(ChildOutcome::Failure {
-                status: TaskState::Failed,
-                report: error.to_string(),
-            });
-        }
-    };
-    if let Err(error) = state
+    let mut end = run_child(&state, &prepared, &stop).await;
+    if end.tokens.is_none() {
+        end.tokens = state.recorded_tokens(&prepared.child_id).await;
+    }
+    end_agent(&state, &prepared, true, end).await
+}
+
+pub(super) async fn end_agent(
+    state: &RunState,
+    prepared: &SpawnPrepared,
+    started: bool,
+    end: AgentEnd,
+) -> Result<ChildOutcome, DynamicWorkflowsError> {
+    let AgentEnd {
+        state: agent_state,
+        report,
+        tokens,
+    } = end;
+    let interrupted = agent_state == DynamicWorkflowAgentState::Interrupted;
+    state
         .store
-        .record_child(&DynamicWorkflowChildRecord {
-            run_id: state.run_id.clone(),
-            start_order: prepared.start_order,
-            prompt_digest: prepared.digest.clone(),
-            child_session_id: child_id.clone(),
-            agent: prepared.request.agent.clone(),
-            label: prepared.label.clone(),
-            report: None,
-            created_at: now,
-        })
-        .await
-    {
-        state.spawner.interrupt_child(&child_id);
-        return Err(error);
-    }
-    let mut summary = state.summary(DynamicWorkflowRunState::Running);
-    summary.phase = prepared.phase.clone().or(summary.phase);
-    state.events.emit(SessionEvent::DynamicWorkflowUpdated {
-        dynamic_workflow: summary,
-    });
-    let Some(mut result) = wait_completion_or_cancel(&state, &child_id, completion).await? else {
-        return Ok(ChildOutcome::Failure {
-            status: TaskState::Unknown,
-            report: t!(super::strings::CHILD_COMPLETION_LOST).to_string(),
-        });
-    };
-    if prepared.schema.is_some() && result.status == TaskState::Completed {
-        validate_and_repair_schema(&state, &prepared, &child_id, call_entry, now, &mut result)
-            .await?;
-    }
-    finish_child(&state, &prepared, result).await
-}
-
-async fn validate_and_repair_schema(
-    state: &RunState,
-    prepared: &SpawnPrepared,
-    child_id: &crate::store::SessionId,
-    call_entry: EntryOrdinal,
-    now: TimestampMs,
-    result: &mut ChildRunResult,
-) -> Result<(), DynamicWorkflowsError> {
-    let Some(schema) = &prepared.schema else {
-        return Ok(());
-    };
-    let compiled = match CompiledSchema::compile(schema) {
-        Ok(compiled) => compiled,
-        Err(error) => {
-            result.status = TaskState::Failed;
-            result.full_report = t!(
-                super::strings::SCHEMA_COMPILE_SUFFIX,
-                output = result.full_report.as_str(),
-                error = error
-            )
-            .to_string();
-            return Ok(());
-        }
-    };
-    let mut attempts = 0;
-    while result.status == TaskState::Completed {
-        let parsed = schema::parse_object(&result.full_report)
-            .and_then(|value| compiled.validate(&value).map(|()| value));
-        match parsed {
-            Ok(value) => {
-                result.full_report = serde_json::to_string(&value)
-                    .unwrap_or_else(|_| std::mem::take(&mut result.full_report));
-                break;
-            }
-            Err(error) => {
-                attempts += 1;
-                if attempts > SCHEMA_RETRIES {
-                    result.status = TaskState::Failed;
-                    result.full_report = t!(
-                        super::strings::SCHEMA_VALIDATION_FAILED,
-                        output = result.full_report.as_str(),
-                        retries = SCHEMA_RETRIES.to_string(),
-                        error = error
-                    )
-                    .to_string();
-                    break;
-                }
-                let repair = render_template(
-                    prompt_text(JSON_RETRY_PROMPT),
-                    &[("subject", "reply"), ("detail", &error)],
-                );
-                let continuation = ChildSpawnRequest {
-                    task: repair,
-                    resuming: true,
-                    child_id: Some(child_id.clone()),
-                    new_child_id: None,
-                    call_entry,
-                    now,
-                    ..prepared.request.clone()
-                };
-                let spawned = tokio::select! {
-                    biased;
-                    _ = state.cancel.cancelled() => {
-                        state.spawner.interrupt_child(child_id);
-                        return Err(DynamicWorkflowsError::Interrupted);
-                    }
-                    outcome = state.spawner.spawn(continuation) => outcome,
-                };
-                match spawned {
-                    Ok(ChildSpawnOutcome::Running { completion, .. }) => {
-                        match wait_completion_or_cancel(state, child_id, completion).await? {
-                            Some(next) => *result = next,
-                            None => break,
-                        }
-                    }
-                    Ok(ChildSpawnOutcome::Completed(next)) => *result = next,
-                    Err(error) => {
-                        result.status = TaskState::Failed;
-                        result.full_report = error.to_string();
-                        break;
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-async fn wait_completion_or_cancel(
-    state: &RunState,
-    child_id: &crate::store::SessionId,
-    completion: crate::agents::ChildCompletion,
-) -> Result<Option<ChildRunResult>, DynamicWorkflowsError> {
-    let wait = completion.wait();
-    tokio::pin!(wait);
-    tokio::select! {
-        biased;
-        _ = state.cancel.cancelled() => {
-            state.spawner.interrupt_child(child_id);
-            let _ = tokio::time::timeout(
-                std::time::Duration::from_secs(2),
-                &mut wait,
-            )
-            .await;
-            Err(DynamicWorkflowsError::Interrupted)
-        }
-        result = &mut wait => Ok(result),
-    }
-}
-
-async fn finish_child(
-    state: &Arc<RunState>,
-    prepared: &SpawnPrepared,
-    result: ChildRunResult,
-) -> Result<ChildOutcome, DynamicWorkflowsError> {
-    let report = result.full_report;
-    if result.status == TaskState::Completed {
-        state
-            .store
-            .set_child_report(&state.run_id, prepared.start_order, &report)
-            .await?;
-    }
-    if let Some(usage) = result.usage {
-        state.lock().spent_tokens += usage.total_input() + usage.output;
-    }
-    Ok(match result.status {
-        TaskState::Completed => {
+        .end_agent(
+            &state.run_id,
+            prepared.start_order,
+            AgentEndUpdate {
+                state: agent_state,
+                report: (!interrupted).then_some(report.as_str()),
+                tokens,
+                ended_at: current_timestamp(),
+            },
+        )
+        .await?;
+    state.lock().spent_tokens += tokens.unwrap_or_default();
+    state.announce_agent(prepared.summary(agent_state, started, tokens));
+    match agent_state {
+        DynamicWorkflowAgentState::Interrupted => Err(DynamicWorkflowsError::Interrupted),
+        DynamicWorkflowAgentState::Completed => {
             let value = prepared
                 .schema
                 .as_ref()
                 .and_then(|_| schema::parse_object(&report).ok());
-            ChildOutcome::Report { report, value }
+            Ok(ChildOutcome::Report { report, value })
         }
-        status => ChildOutcome::Failure { status, report },
-    })
+        state => Ok(ChildOutcome::Failure { state, report }),
+    }
+}
+
+async fn run_child(
+    state: &RunState,
+    prepared: &SpawnPrepared,
+    stop: &CancellationToken,
+) -> AgentEnd {
+    let compiled = prepared.schema.as_ref().map(CompiledSchema::compile);
+    let mut request = ChildSpawnRequest {
+        cancel: stop.clone(),
+        ..prepared.request.clone()
+    };
+    let mut repairs = 0;
+    loop {
+        let attempt = run_attempt(state, prepared, request.clone(), stop).await;
+        if attempt.state != DynamicWorkflowAgentState::Completed {
+            return attempt;
+        }
+        let compiled = match &compiled {
+            None => return attempt,
+            Some(Ok(compiled)) => compiled,
+            Some(Err(error)) => {
+                return AgentEnd {
+                    state: DynamicWorkflowAgentState::Failed,
+                    report: t!(
+                        SCHEMA_COMPILE_SUFFIX,
+                        output = attempt.report.as_str(),
+                        error = error.as_str()
+                    )
+                    .to_string(),
+                    ..attempt
+                };
+            }
+        };
+        let checked = schema::parse_object(&attempt.report)
+            .and_then(|value| compiled.validate(&value).map(|()| value));
+        let error = match checked {
+            Ok(value) => {
+                return AgentEnd {
+                    report: serde_json::to_string(&value).unwrap_or(attempt.report),
+                    ..attempt
+                };
+            }
+            Err(error) => error,
+        };
+        if repairs == SCHEMA_RETRIES {
+            return AgentEnd {
+                state: DynamicWorkflowAgentState::Failed,
+                report: t!(
+                    SCHEMA_VALIDATION_FAILED,
+                    output = attempt.report.as_str(),
+                    retries = SCHEMA_RETRIES.to_string(),
+                    error = error
+                )
+                .to_string(),
+                ..attempt
+            };
+        }
+        repairs += 1;
+        request.task = render_template(
+            prompt_text(JSON_RETRY_PROMPT),
+            &[("subject", "reply"), ("detail", &error)],
+        );
+        request.resuming = true;
+        request.child_id = Some(prepared.child_id.clone());
+        request.new_child_id = None;
+    }
+}
+
+async fn run_attempt(
+    state: &RunState,
+    prepared: &SpawnPrepared,
+    request: ChildSpawnRequest,
+    stop: &CancellationToken,
+) -> AgentEnd {
+    let spawned = tokio::select! {
+        biased;
+        _ = stop.cancelled() => {
+            state.spawner.interrupt_child(&prepared.child_id);
+            return cancelled(state, None);
+        }
+        outcome = state.spawner.spawn(request) => outcome,
+    };
+    let completion = match spawned {
+        Ok(ChildSpawnOutcome::Running { completion, .. }) => completion,
+        Ok(ChildSpawnOutcome::Completed(result)) => return attempt_end(state, result),
+        Err(error) => return AgentEnd::failed(error.to_string()),
+    };
+    let wait = completion.wait();
+    tokio::pin!(wait);
+    let result = tokio::select! {
+        biased;
+        _ = stop.cancelled() => {
+            state.spawner.interrupt_child(&prepared.child_id);
+            let result = tokio::time::timeout(CANCEL_GRACE, &mut wait).await;
+            return cancelled(state, result.ok().flatten().as_ref());
+        }
+        result = &mut wait => result,
+    };
+    match result {
+        Some(result) => attempt_end(state, result),
+        None => AgentEnd::failed(t!(CHILD_COMPLETION_LOST).to_string()),
+    }
+}
+
+fn attempt_end(state: &RunState, result: ChildRunResult) -> AgentEnd {
+    let agent_state = match result.status {
+        TaskState::Interrupted => return cancelled(state, Some(&result)),
+        TaskState::Completed => DynamicWorkflowAgentState::Completed,
+        _ => DynamicWorkflowAgentState::Failed,
+    };
+    AgentEnd {
+        state: agent_state,
+        tokens: reported_tokens(&result),
+        report: result.full_report,
+    }
+}
+
+fn cancelled(state: &RunState, result: Option<&ChildRunResult>) -> AgentEnd {
+    let end = if state.cancel.is_cancelled() {
+        AgentEnd::new(DynamicWorkflowAgentState::Interrupted, String::new())
+    } else {
+        AgentEnd::stopped()
+    };
+    AgentEnd {
+        tokens: result.and_then(reported_tokens),
+        ..end
+    }
+}
+
+fn reported_tokens(result: &ChildRunResult) -> Option<u64> {
+    result.usage.map(|usage| usage.total_input() + usage.output)
 }

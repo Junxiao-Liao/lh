@@ -22,6 +22,7 @@ use crate::{
         interrupted_by_session_close_notice,
     },
     input_admission::InputAdmission,
+    provider::Usage,
     session::turn_loop::InterruptSignal,
     session_debug_log::{DebugEventKind, SessionDebugLog},
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
@@ -30,7 +31,7 @@ use crate::{
 
 use self::spawn::{prepare, spawn_run};
 
-use super::child_runner::{ChildAssembly, ChildExecutionSlots};
+use super::child_runner::{ChildAssembly, ChildExecutionSlots, recorded_usage};
 
 pub(super) const DETACH_POLL: Duration = Duration::from_millis(25);
 pub(super) const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
@@ -321,6 +322,10 @@ impl ChildSpawner for ChildRegistry {
     }
     async fn all_children(&self) -> Vec<ChildRunRecord> {
         self.all_children_impl().await
+    }
+    async fn recorded_usage(&self, child_id: &SessionId) -> Option<Usage> {
+        let database = self.child_database(child_id).await?;
+        recorded_usage(&database).await
     }
     async fn child_record(&self, child_id: &SessionId) -> Option<ChildRunRecord> {
         self.child_record_impl(child_id).await

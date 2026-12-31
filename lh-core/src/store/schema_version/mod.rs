@@ -15,7 +15,7 @@ use self::{
     sql::{execute, table_exists, value_as_i64, value_as_string},
 };
 
-pub(crate) const SCHEMA_VERSION: i64 = 5;
+pub(crate) const SCHEMA_VERSION: i64 = 6;
 
 pub(super) const CREATE_EXTENSION_STATE_SQL: &str = "CREATE TABLE IF NOT EXISTS extension_state (ext_name TEXT PRIMARY KEY NOT NULL, enabled INTEGER NOT NULL, source_kind TEXT NOT NULL, updated_at_ms INTEGER NOT NULL)";
 pub(super) const CREATE_MCP_SERVERS_SQL: &str = "CREATE TABLE IF NOT EXISTS mcp_servers (name TEXT PRIMARY KEY NOT NULL, transport TEXT NOT NULL, command TEXT, args_json TEXT, env_json TEXT, cwd TEXT, url TEXT, headers_json TEXT, enabled INTEGER NOT NULL, idle_timeout_secs INTEGER NOT NULL, description TEXT, updated_at_ms INTEGER NOT NULL)";

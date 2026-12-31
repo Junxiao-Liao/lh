@@ -5,6 +5,7 @@ use std::{
 
 use crate::{
     configuration::SharedConfiguration,
+    dynamic_workflows::{ActiveDynamicWorkflows, DynamicWorkflowTool},
     extensions::{
         LoadedExtensions,
         capability::{ExtensionTool, ExtensionToolSpec},
@@ -229,6 +230,7 @@ pub(in crate::session::turn_loop) struct DelegationToolsRequest<'a> {
     pub configuration: &'a SharedConfiguration,
     pub database: &'a SessionDatabase,
     pub events: &'a Arc<dyn EventSink>,
+    pub active_dynamic_workflows: &'a Arc<ActiveDynamicWorkflows>,
     pub workspace_root: &'a Path,
 }
 
@@ -242,6 +244,7 @@ pub(in crate::session::turn_loop) fn register_delegation_tools(
         configuration,
         database,
         events,
+        active_dynamic_workflows,
         workspace_root,
     } = *request;
     let spawner = Arc::clone(children) as Arc<dyn crate::agents::ChildSpawner>;
@@ -252,16 +255,15 @@ pub(in crate::session::turn_loop) fn register_delegation_tools(
         workspace_root.to_path_buf(),
         database.id().as_str(),
     )));
-    tools.register(Arc::new(
-        crate::dynamic_workflows::DynamicWorkflowTool::new(
-            spawner,
-            configuration.clone(),
-            factory.providers().clone(),
-            database.clone(),
-            Arc::clone(events),
-            workspace_root.to_path_buf(),
-        ),
-    ));
+    tools.register(Arc::new(DynamicWorkflowTool {
+        spawner,
+        configuration: configuration.clone(),
+        providers: factory.providers().clone(),
+        database: database.clone(),
+        events: Arc::clone(events),
+        active: Arc::clone(active_dynamic_workflows),
+        workspace_root: workspace_root.to_path_buf(),
+    }));
 }
 
 pub(in crate::session::turn_loop) struct ToolWiringContext<'a> {
@@ -289,6 +291,7 @@ pub(in crate::session::turn_loop) struct ToolWiringContext<'a> {
     pub mcp_manager: Option<&'a Arc<crate::mcp::McpClientManager>>,
     pub events: &'a Arc<dyn EventSink>,
     pub children: Option<&'a Arc<ChildRegistry>>,
+    pub active_dynamic_workflows: &'a Arc<ActiveDynamicWorkflows>,
     pub provider_factory: Option<&'a ProviderFactory>,
 }
 
@@ -353,6 +356,7 @@ pub(in crate::session::turn_loop) fn wire_tools(
                 configuration: ctx.configuration,
                 database: ctx.database,
                 events: ctx.events,
+                active_dynamic_workflows: ctx.active_dynamic_workflows,
                 workspace_root: ctx.workspace_root,
             },
         );

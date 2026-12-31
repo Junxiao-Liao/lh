@@ -12,14 +12,18 @@ use crate::{
     entry_tree::EntryOrdinal,
     entry_tree::title_of_prompt,
     provider::{ModelReference, ThinkingValue, keys::ModelKey},
+    session_events::{
+        DynamicWorkflowAgentState, DynamicWorkflowAgentSummary, DynamicWorkflowRunId,
+    },
     store::{SessionId, TimestampMs},
+    tools::tasks::current_timestamp,
 };
 
 use super::{
     keys::{DynamicWorkflowsDefaultEffortKey, DynamicWorkflowsDefaultModelKey},
     primitives::RunState,
-    replay::{self, ReplayDecision},
-    schema,
+    replay, schema,
+    storage::DynamicWorkflowAgentRecord,
     strings::{
         BACKEND_REMOVED, CHILD_AGENT_NONEMPTY, CHILD_MODEL_REFERENCE, CHILD_PROMPT_REQUIRED,
     },
@@ -27,11 +31,61 @@ use super::{
 
 pub(super) struct SpawnPrepared {
     pub request: ChildSpawnRequest,
+    pub child_id: SessionId,
+    pub call_position: String,
     pub digest: String,
     pub start_order: i64,
-    pub label: String,
     pub schema: Option<Json>,
     pub phase: Option<String>,
+}
+
+impl SpawnPrepared {
+    pub(super) fn queued_record(
+        &self,
+        run_id: &DynamicWorkflowRunId,
+    ) -> DynamicWorkflowAgentRecord {
+        DynamicWorkflowAgentRecord {
+            run_id: run_id.clone(),
+            start_order: self.start_order,
+            call_position: Some(self.call_position.clone()),
+            prompt_digest: self.digest.clone(),
+            child_session_id: self.child_id.clone(),
+            agent: self.request.agent.clone(),
+            model: Some(self.request.model.as_str().to_owned()),
+            label: self.request.label.clone(),
+            phase: self.phase.clone(),
+            state: DynamicWorkflowAgentState::Queued,
+            report: None,
+            tokens: None,
+            created_at: current_timestamp(),
+            started_at: None,
+            ended_at: None,
+        }
+    }
+
+    pub(super) fn summary(
+        &self,
+        state: DynamicWorkflowAgentState,
+        started: bool,
+        tokens: Option<u64>,
+    ) -> DynamicWorkflowAgentSummary {
+        DynamicWorkflowAgentSummary {
+            start_order: self.start_order,
+            label: self.request.label.clone(),
+            phase: self.phase.clone(),
+            agent: self.request.agent.clone(),
+            model: Some(self.request.model.as_str().to_owned()),
+            child_session_id: started.then(|| self.child_id.clone()),
+            state,
+            tokens,
+        }
+    }
+}
+
+pub(super) struct AgentCall<'a> {
+    pub options: &'a Json,
+    pub position: String,
+    pub replays: &'a mut bool,
 }
 
 pub(super) enum Prepared {
@@ -110,10 +164,15 @@ fn parse_child_options<'a>(
 pub(super) async fn prepare_child(
     state: &Arc<RunState>,
     approver: &SpawnApprover<'_>,
-    options: &Json,
+    call: AgentCall<'_>,
     call_entry: EntryOrdinal,
     now: TimestampMs,
 ) -> Result<Prepared, NotStarted> {
+    let AgentCall {
+        options,
+        position,
+        replays,
+    } = call;
     let ParsedChildOptions {
         requested_agent,
         prompt,
@@ -134,42 +193,51 @@ pub(super) async fn prepare_child(
         requested.as_ref(),
         default_model,
     );
-    let model = approver
-        .authorize_resolved(
-            &SpawnApprovalRequest {
+    let digest_with = |model: &ModelReference| {
+        replay::prompt_digest(
+            BUILTIN_BACKEND,
+            agent.name,
+            prompt,
+            model.as_str(),
+            schema.as_ref(),
+        )
+    };
+    if *replays
+        && let Some(model) = &resolved.model
+        && let Some(replayed) = replay_agent(state, &position, &digest_with(model), schema.as_ref())
+    {
+        return Ok(replayed);
+    }
+    let model = match &resolved.model {
+        Some(model) if state.budget_is_spent() => model.clone(),
+        _ => {
+            let request = SpawnApprovalRequest {
                 configuration: &configuration,
                 agent,
                 task: prompt,
                 providers: &state.providers,
-            },
-            resolved,
-        )
-        .await
-        .map_err(|failure| match failure {
-            SpawnFailure::Interrupted => NotStarted::Interrupted,
-            refusal => NotStarted::Refused(refusal.to_string()),
-        })?;
+            };
+            approver
+                .authorize_resolved(&request, resolved)
+                .await
+                .map_err(|failure| match failure {
+                    SpawnFailure::Interrupted => NotStarted::Interrupted,
+                    refusal => NotStarted::Refused(refusal.to_string()),
+                })?
+        }
+    };
+    let digest = digest_with(&model);
     let effort = DynamicWorkflowsDefaultEffortKey::resolve(&configuration)
         .or_else(|| configured_effort_override(&configuration, agent.name))
         .map(ThinkingValue::as_f64);
-    let agent_name = agent.name.to_owned();
-    let digest_model = model.as_str().to_owned();
-    let digest = replay::prompt_digest(
-        BUILTIN_BACKEND,
-        &agent_name,
-        prompt,
-        &digest_model,
-        schema.as_ref(),
-    );
-    if let Some(replayed) = replay_child(state, &digest, schema.as_ref()) {
-        return Ok(replayed);
-    }
-    let (start_order, child_id) = reserve_child_slot(state)?;
+    let child_id = SessionId::new(format!("c-{}", uuid::Uuid::new_v4().simple()))
+        .map_err(|error| NotStarted::Refused(error.to_string()))?;
+    *replays = false;
     Ok(Prepared::Spawn(Box::new(SpawnPrepared {
         request: ChildSpawnRequest {
-            agent: agent_name,
+            agent: agent.name.to_owned(),
             task: prompt.to_owned(),
-            label: label.clone(),
+            label,
             model,
             effort,
             background: true,
@@ -177,43 +245,29 @@ pub(super) async fn prepare_child(
             cancel_scope: ChildCancelScope::CallerTurn,
             resuming: false,
             child_id: None,
-            new_child_id: Some(child_id),
+            new_child_id: Some(child_id.clone()),
             cancel: state.cancel.clone(),
             call_entry,
             now,
         },
+        child_id,
+        call_position: position,
         digest,
-        start_order,
-        label,
+        start_order: state.take_start_order(),
         schema,
         phase,
     })))
 }
 
-fn replay_child(state: &RunState, digest: &str, schema: Option<&Json>) -> Option<Prepared> {
-    let mut inner = state.lock();
-    if !inner.replay_valid {
-        return None;
-    }
-    match replay::decide(&inner.replay, inner.start_order, digest) {
-        ReplayDecision::Stored { report } => {
-            let value = schema.and_then(|_| schema::parse_object(&report).ok());
-            inner.start_order += 1;
-            Some(Prepared::Replayed { report, value })
-        }
-        ReplayDecision::Rerun => {
-            inner.replay_valid = false;
-            None
-        }
-    }
-}
-
-fn reserve_child_slot(state: &RunState) -> Result<(i64, SessionId), NotStarted> {
-    let child_id = SessionId::new(format!("c-{}", uuid::Uuid::new_v4().simple()))
-        .map_err(|error| NotStarted::Refused(error.to_string()))?;
-    let mut inner = state.lock();
-    let start_order = inner.start_order;
-    inner.start_order += 1;
-    inner.children.push(child_id.clone());
-    Ok((start_order, child_id))
+fn replay_agent(
+    state: &RunState,
+    position: &str,
+    digest: &str,
+    schema: Option<&Json>,
+) -> Option<Prepared> {
+    let record = replay::take_stored_agent(&mut state.lock().earlier_agents, position, digest)?;
+    state.announce_agent(record.summary());
+    let report = record.report?;
+    let value = schema.and_then(|_| schema::parse_object(&report).ok());
+    Some(Prepared::Replayed { report, value })
 }

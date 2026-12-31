@@ -23,6 +23,7 @@ use crate::{
             ChildContext, InterruptSignal, NativeDelegation, SessionCapabilities, SessionEngine,
             SessionRunner, TurnLoopError,
         },
+        usage_totals,
     },
     session_events::TaskState,
     store::{SessionDatabase, SessionId, TimestampMs},
@@ -323,7 +324,7 @@ pub(super) async fn run(
     let drive = Box::pin(drive_turns(&runner, &interrupt)).await;
     end_child_session(&runner, &slots).await;
     let report = last_assistant_text(&runner).await.unwrap_or_default();
-    let usage = child_usage(&runner).await;
+    let usage = recorded_usage(&database).await;
     finish_child_output(drive, report, usage, database)
 }
 
@@ -468,8 +469,8 @@ async fn last_assistant_text(runner: &SessionRunner) -> Option<String> {
     entry_text(entry).ok()
 }
 
-async fn child_usage(runner: &SessionRunner) -> Option<Usage> {
-    let totals = runner.usage_totals().await.ok()?;
+pub(super) async fn recorded_usage(database: &SessionDatabase) -> Option<Usage> {
+    let totals = usage_totals(&RequestUsages::new(database).all().await.ok()?);
     let kinds = [totals.turn, totals.side, totals.summary];
     let reported: u64 = kinds.iter().map(|kind| kind.reported).sum();
     if reported == 0 {

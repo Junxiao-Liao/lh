@@ -1,10 +1,10 @@
 description = """
-Run a Lua 5.4 workflow over child sessions. Primitives: agent{prompt,agent,label,phase,model,schema}, parallel(thunks), pipeline(items,stages), phase(name), log(line), budget(). On refusal/failure agent returns {failure=true,status,report}. Keep scripts pure over args and child reports.
+Run a Lua 5.4 workflow over child sessions. Primitives: agent{prompt,agent,label,phase,model,schema}, parallel(thunks), pipeline(items,stages), phase(name), log(line), budget(). On refusal/failure agent returns {failure=true,status,report}. Extra agents wait for a free slot. Keep scripts pure over args and child reports.
 """
 
 [params]
 script = "Lua 5.4 script (required unless resuming)."
 name = "Short run name."
 arguments = "args table."
-budget_tokens = "Optional token budget for budget()."
+budget_tokens = "Token limit; once spent, no agent starts and agent returns status budget_spent. On resume: new limit."
 resume = "Stored run ID to resume."

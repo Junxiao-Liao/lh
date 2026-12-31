@@ -1,9 +1,7 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::Arc;
 
 use serde_json::Value as Json;
+use tokio::sync::mpsc::UnboundedReceiver;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -12,20 +10,18 @@ use crate::{
     entry_tree::EntryOrdinal,
     lua::{InstructionBudget, from_lua, sandboxed_state},
     provider::ProviderSet,
-    session_events::{
-        DynamicWorkflowRunId, DynamicWorkflowRunState, DynamicWorkflowSummary, EventSink,
-        SessionEvent,
-    },
+    session_events::{DynamicWorkflowRunId, DynamicWorkflowRunState, EventSink, SessionEvent},
     store::{SessionDatabase, TimestampMs},
-    tools::{Approver, json_text},
+    tools::{Approver, json_text, tasks::current_timestamp},
 };
 
 use super::{
+    active_runs::ActiveDynamicWorkflows,
     error::DynamicWorkflowsError,
-    primitives::{self, DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET, RunInner, RunState},
+    primitives::{self, DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET, RunInner, RunState, recorded_tokens},
     scheduler,
     script::DynamicWorkflowOrigin,
-    store::{DynamicWorkflowRunRecord, DynamicWorkflowStore},
+    storage::{DynamicWorkflowAgentRecord, DynamicWorkflowRunRecord, DynamicWorkflowStore},
 };
 
 pub struct DynamicWorkflowRun<'a> {
@@ -42,7 +38,7 @@ pub struct DynamicWorkflowRun<'a> {
     pub providers: ProviderSet,
     pub database: SessionDatabase,
     pub events: Arc<dyn EventSink>,
-    pub interrupt: Arc<AtomicBool>,
+    pub active: Arc<ActiveDynamicWorkflows>,
     pub cancel: CancellationToken,
     pub now: TimestampMs,
 }
@@ -54,40 +50,56 @@ pub struct DynamicWorkflowOutcome {
 }
 
 struct PreparedRun {
-    run_id: DynamicWorkflowRunId,
     name: String,
     script: String,
     arguments: Json,
     budget_tokens: Option<u64>,
-    replay: Vec<super::store::DynamicWorkflowChildRecord>,
+    earlier_agents: Vec<DynamicWorkflowAgentRecord>,
 }
 
-async fn load_or_create_run(
+async fn load_run(
     store: &DynamicWorkflowStore,
     request: &DynamicWorkflowRun<'_>,
+    run_id: &DynamicWorkflowRunId,
 ) -> Result<PreparedRun, DynamicWorkflowsError> {
-    if let Some(run_id) = &request.run_id {
-        let record =
+    let record = store
+        .run(run_id)
+        .await?
+        .ok_or_else(|| DynamicWorkflowsError::RunNotFound {
+            run_id: run_id.as_str().to_owned(),
+        })?;
+    store
+        .end_unfinished_agents(run_id, current_timestamp())
+        .await?;
+    let mut earlier_agents = store.agents(run_id).await?;
+    for agent in &mut earlier_agents {
+        if agent.tokens.is_none()
+            && agent.started_at.is_some()
+            && let Some(tokens) =
+                recorded_tokens(request.spawner.as_ref(), &agent.child_session_id).await
+        {
             store
-                .run(run_id)
-                .await?
-                .ok_or_else(|| DynamicWorkflowsError::RunNotFound {
-                    run_id: run_id.as_str().to_owned(),
-                })?;
-        let children = store.children(run_id).await?;
-        store
-            .set_run_state(run_id, DynamicWorkflowRunState::Running, None, None)
-            .await?;
-        return Ok(PreparedRun {
-            run_id: record.run_id,
-            name: record.name,
-            script: record.script,
-            arguments: serde_json::from_str(&record.arguments).unwrap_or(Json::Null),
-            budget_tokens: record.budget_tokens,
-            replay: children,
-        });
+                .set_agent_tokens(run_id, agent.start_order, tokens)
+                .await?;
+            agent.tokens = Some(tokens);
+        }
     }
-    let run_id = DynamicWorkflowRunId::new(format!("wf-{}", uuid::Uuid::new_v4().simple()))?;
+    let budget_tokens = request.budget_tokens.or(record.budget_tokens);
+    store.restart_run(run_id, budget_tokens).await?;
+    Ok(PreparedRun {
+        name: record.name,
+        script: record.script,
+        arguments: serde_json::from_str(&record.arguments).unwrap_or(Json::Null),
+        budget_tokens,
+        earlier_agents,
+    })
+}
+
+async fn create_run(
+    store: &DynamicWorkflowStore,
+    request: &DynamicWorkflowRun<'_>,
+    run_id: &DynamicWorkflowRunId,
+) -> Result<PreparedRun, DynamicWorkflowsError> {
     store
         .record_run(&DynamicWorkflowRunRecord {
             run_id: run_id.clone(),
@@ -104,12 +116,11 @@ async fn load_or_create_run(
         })
         .await?;
     Ok(PreparedRun {
-        run_id,
         name: request.name.clone(),
         script: request.script.clone(),
         arguments: request.arguments.clone(),
         budget_tokens: request.budget_tokens,
-        replay: Vec::new(),
+        earlier_agents: Vec::new(),
     })
 }
 
@@ -117,60 +128,65 @@ pub(crate) async fn run(
     request: DynamicWorkflowRun<'_>,
 ) -> Result<DynamicWorkflowOutcome, DynamicWorkflowsError> {
     let store = DynamicWorkflowStore::new(&request.database);
+    let run_id = match &request.run_id {
+        Some(run_id) => run_id.clone(),
+        None => DynamicWorkflowRunId::new(format!("wf-{}", uuid::Uuid::new_v4().simple()))?,
+    };
+    let (active_run, agent_stops) =
+        request
+            .active
+            .begin(&run_id, &request.cancel)
+            .ok_or_else(|| DynamicWorkflowsError::AlreadyRunning {
+                run_id: run_id.as_str().to_owned(),
+            })?;
     let PreparedRun {
-        run_id,
         name,
         script,
         arguments,
         budget_tokens,
-        replay,
-    } = load_or_create_run(&store, &request).await?;
+        earlier_agents,
+    } = match &request.run_id {
+        Some(_) => load_run(&store, &request, &run_id).await?,
+        None => create_run(&store, &request, &run_id).await?,
+    };
     let state = Arc::new(RunState {
         run_id: run_id.clone(),
-        run_name: name.clone(),
+        run_name: name,
         store: store.clone(),
         spawner: Arc::clone(&request.spawner),
         configuration: request.configuration.clone(),
         providers: request.providers.clone(),
         events: Arc::clone(&request.events),
-        interrupt: Arc::clone(&request.interrupt),
-        cancel: request.cancel.clone(),
+        cancel: active_run.stop.child_token(),
         budget_tokens,
         inner: std::sync::Mutex::new(RunInner {
-            replay_valid: !replay.is_empty(),
-            replay,
-            ..RunInner::default()
+            next_start_order: earlier_agents
+                .last()
+                .map_or(0, |agent| agent.start_order + 1),
+            spent_tokens: earlier_agents.iter().filter_map(|agent| agent.tokens).sum(),
+            phase: None,
+            earlier_agents,
         }),
     });
     request.events.emit(SessionEvent::DynamicWorkflowStarted {
         dynamic_workflow: state.summary(DynamicWorkflowRunState::Running),
     });
-    let executed = Box::pin(execute(&request, &state, &script, &arguments)).await;
-    if executed.is_err() {
-        state.cancel.cancel();
-        let children = state.lock().children.clone();
-        for child_id in children {
-            request.spawner.interrupt_child(&child_id);
-        }
-    }
+    let executed = Box::pin(execute(&request, &state, &script, &arguments, agent_stops)).await;
     let (run_state, result) = match executed {
         Ok(result) => (DynamicWorkflowRunState::Completed, Some(result)),
         Err(DynamicWorkflowsError::Interrupted) => (DynamicWorkflowRunState::Interrupted, None),
-        Err(_) if request.interrupt.load(Ordering::Relaxed) => {
-            (DynamicWorkflowRunState::Interrupted, None)
-        }
+        Err(_) if active_run.stop.is_cancelled() => (DynamicWorkflowRunState::Interrupted, None),
         Err(error) => (DynamicWorkflowRunState::Failed, Some(error.to_string())),
     };
+    let ended_at = current_timestamp();
+    for agent in store.end_unfinished_agents(&run_id, ended_at).await? {
+        state.announce_agent(agent.summary());
+    }
     store
-        .set_run_state(&run_id, run_state, result.as_deref(), Some(request.now))
+        .set_run_state(&run_id, run_state, result.as_deref(), Some(ended_at))
         .await?;
     request.events.emit(SessionEvent::DynamicWorkflowCompleted {
-        dynamic_workflow: DynamicWorkflowSummary {
-            run_id: run_id.clone(),
-            name,
-            state: run_state,
-            phase: state.lock().phase.clone(),
-        },
+        dynamic_workflow: state.summary(run_state),
         notification: String::new(),
     });
     Ok(DynamicWorkflowOutcome {
@@ -185,10 +201,11 @@ async fn execute(
     state: &Arc<RunState>,
     script: &str,
     arguments: &Json,
+    agent_stops: UnboundedReceiver<i64>,
 ) -> Result<String, DynamicWorkflowsError> {
-    let budget = InstructionBudget::new(
+    let budget = InstructionBudget::for_blocking_call(
         DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET,
-        Arc::clone(&request.interrupt),
+        state.cancel.clone(),
     );
     let lua = sandboxed_state(&budget).map_err(|error| DynamicWorkflowsError::Script {
         detail: error.to_string(),
@@ -218,7 +235,7 @@ async fn execute(
         })?;
     let approver = SpawnApprover {
         approver: request.approver,
-        cancel: request.cancel.clone(),
+        cancel: state.cancel.clone(),
         call_entry: request.call_entry,
         now: request.now,
     };
@@ -230,6 +247,7 @@ async fn execute(
         now: request.now,
         threads: vec![thread],
         initial: vec![vec![args]],
+        agent_stops,
     }))
     .await?;
     let final_value = values.into_iter().next().unwrap_or(mlua::Value::Nil);

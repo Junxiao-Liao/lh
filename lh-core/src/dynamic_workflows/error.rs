@@ -3,8 +3,8 @@ use std::fmt;
 use rust_i18n::t;
 
 use super::strings::{
-    DISCOVERY_READ, INTERRUPTED, INVALID_ORIGIN, INVALID_STATE, RUN_NOT_FOUND, SCRIPT_FAILED,
-    TRUST_FAILED,
+    ALREADY_RUNNING, DISCOVERY_READ, INTERRUPTED, INVALID_ORIGIN, INVALID_STATE, RUN_NOT_FOUND,
+    SCRIPT_FAILED, TRUST_FAILED,
 };
 use crate::store::DatabaseError;
 
@@ -18,6 +18,7 @@ pub enum DynamicWorkflowsError {
     Trust { detail: String },
     Discovery { name: String, detail: String },
     RunNotFound { run_id: String },
+    AlreadyRunning { run_id: String },
 }
 
 impl From<DatabaseError> for DynamicWorkflowsError {
@@ -41,6 +42,9 @@ impl fmt::Display for DynamicWorkflowsError {
                 detail = detail.as_str()
             )
             .to_string(),
+            Self::AlreadyRunning { run_id } => {
+                t!(ALREADY_RUNNING, run_id = run_id.as_str()).to_string()
+            }
             Self::RunNotFound { run_id } => t!(RUN_NOT_FOUND, run_id = run_id.as_str()).to_string(),
         };
         formatter.write_str(&text)

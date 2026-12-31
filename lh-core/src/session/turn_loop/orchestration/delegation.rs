@@ -108,8 +108,8 @@ pub(in crate::session::turn_loop) async fn run_dynamic_workflow(
         providers: factory.providers().clone(),
         database: engine.database.clone(),
         events: Arc::clone(&engine.events),
-        interrupt: engine.interrupt_signal.flag(),
-        cancel: engine.interrupt_signal.token().child_token(),
+        active: Arc::clone(&engine.active_dynamic_workflows),
+        cancel: engine.interrupt_signal.token(),
         now,
     }))
     .await

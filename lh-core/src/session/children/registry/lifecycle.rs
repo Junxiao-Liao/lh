@@ -10,7 +10,7 @@ use crate::{
     session::children::child_runner,
     session_debug_log::DebugEventKind,
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
-    store::{SessionId, TimestampMs},
+    store::{SessionDatabase, SessionId, TimestampMs},
     tools::tasks::current_timestamp,
 };
 
@@ -329,6 +329,16 @@ impl ChildRegistry {
         Ok(record)
     }
 
+    pub(super) async fn child_database(&self, child_id: &SessionId) -> Option<SessionDatabase> {
+        match self.inner.live_database(child_id) {
+            Some(database) => Some(database),
+            None => (self.inner.assembly.openers.open_read_only)(child_id.clone())
+                .await
+                .ok()
+                .flatten(),
+        }
+    }
+
     pub(super) async fn inspect_child_impl(
         &self,
         child_id: &SessionId,
@@ -344,13 +354,7 @@ impl ChildRegistry {
             .ok_or_else(|| ChildSpawnError::NotAChild {
                 child_id: child_id.clone(),
             })?;
-        let database = match self.inner.live_database(child_id) {
-            Some(db) => Some(db),
-            None => (self.inner.assembly.openers.open_read_only)(child_id.clone())
-                .await
-                .ok()
-                .flatten(),
-        };
+        let database = self.child_database(child_id).await;
         let inspected = match &database {
             Some(db) => Some(child_runner::inspect_database(db).await),
             None => None,

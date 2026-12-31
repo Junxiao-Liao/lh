@@ -1,27 +1,26 @@
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
 
-use super::store::DynamicWorkflowChildRecord;
+use crate::session_events::DynamicWorkflowAgentState;
 
-pub(super) enum ReplayDecision {
-    Stored { report: String },
-    Rerun,
-}
+use super::storage::DynamicWorkflowAgentRecord;
 
-pub(super) fn decide(
-    replay: &[DynamicWorkflowChildRecord],
-    cursor: i64,
+pub(super) fn take_stored_agent(
+    earlier: &mut Vec<DynamicWorkflowAgentRecord>,
+    call_position: &str,
     digest: &str,
-) -> ReplayDecision {
-    match replay.get(cursor as usize) {
-        Some(record) if record.prompt_digest == digest => match &record.report {
-            Some(report) => ReplayDecision::Stored {
-                report: report.clone(),
-            },
-            None => ReplayDecision::Rerun,
-        },
-        _ => ReplayDecision::Rerun,
-    }
+) -> Option<DynamicWorkflowAgentRecord> {
+    let index = earlier
+        .iter()
+        .rposition(|record| record.call_position.as_deref() == Some(call_position))
+        .or_else(|| {
+            earlier
+                .iter()
+                .position(|record| record.call_position.is_none() && record.prompt_digest == digest)
+        })?;
+    let record = earlier.remove(index);
+    (record.prompt_digest == digest && record.state == DynamicWorkflowAgentState::Completed)
+        .then_some(record)
 }
 
 pub(super) fn prompt_digest(

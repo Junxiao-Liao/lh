@@ -16,42 +16,25 @@ use crate::{
 };
 
 use super::{
-    engine::{self, DynamicWorkflowRun},
+    active_runs::ActiveDynamicWorkflows,
+    engine::{self, DynamicWorkflowOutcome, DynamicWorkflowRun},
     script::DynamicWorkflowOrigin,
     strings::{
         ARG_ARGUMENTS_OBJECT, ARG_BUDGET_TOKENS, ARG_RESUME_ID, ARG_SCRIPT_NONNULL,
         ARG_SCRIPT_OR_RESUME, ARG_UNKNOWN_KEYS, BACKEND_REMOVED, INVALID_ARGUMENTS,
+        STOPPED_BY_USER,
     },
     trust,
 };
 
 pub(crate) struct DynamicWorkflowTool {
-    spawner: Arc<dyn ChildSpawner>,
-    configuration: SharedConfiguration,
-    providers: ProviderSet,
-    database: SessionDatabase,
-    events: Arc<dyn crate::session_events::EventSink>,
-    workspace_root: PathBuf,
-}
-
-impl DynamicWorkflowTool {
-    pub(crate) fn new(
-        spawner: Arc<dyn ChildSpawner>,
-        configuration: SharedConfiguration,
-        providers: ProviderSet,
-        database: SessionDatabase,
-        events: Arc<dyn crate::session_events::EventSink>,
-        workspace_root: PathBuf,
-    ) -> Self {
-        Self {
-            spawner,
-            configuration,
-            providers,
-            database,
-            events,
-            workspace_root,
-        }
-    }
+    pub(crate) spawner: Arc<dyn ChildSpawner>,
+    pub(crate) configuration: SharedConfiguration,
+    pub(crate) providers: ProviderSet,
+    pub(crate) database: SessionDatabase,
+    pub(crate) events: Arc<dyn crate::session_events::EventSink>,
+    pub(crate) active: Arc<ActiveDynamicWorkflows>,
+    pub(crate) workspace_root: PathBuf,
 }
 
 struct Arguments {
@@ -246,40 +229,13 @@ impl Tool for DynamicWorkflowTool {
             providers: self.providers.clone(),
             database: self.database.clone(),
             events: Arc::clone(&self.events),
-            interrupt: Arc::clone(&context.interrupt),
-            cancel: context.cancel.child_token(),
+            active: Arc::clone(&self.active),
+            cancel: context.cancel.clone(),
             now: context.now,
         }))
         .await;
         match outcome {
-            Ok(outcome) => {
-                let mut result = self.base(
-                    call,
-                    match outcome.state {
-                        DynamicWorkflowRunState::Completed => ExecutionOutcome::Completed,
-                        DynamicWorkflowRunState::Interrupted => ExecutionOutcome::Failed,
-                        _ => ExecutionOutcome::Failed,
-                    },
-                    String::new(),
-                );
-                result.effect_outcome = EffectOutcome::Possible;
-                if outcome.state == DynamicWorkflowRunState::Interrupted {
-                    result.termination = Some(Termination::Interrupted);
-                }
-                ExternalOutput {
-                    text: format!(
-                        "Dynamic workflow {} {}.\n{}",
-                        outcome.run_id.as_str(),
-                        outcome.state.as_str(),
-                        outcome.result.unwrap_or_default()
-                    ),
-                    file_prefix: "workflow",
-                    workspace_root: &self.workspace_root,
-                    session_id: self.database.id().as_str(),
-                }
-                .attach_to(result, context)
-                .await
-            }
+            Ok(outcome) => self.run_result(call, outcome, context).await,
             Err(error) => {
                 let mut result = self.base(call, ExecutionOutcome::Failed, error.to_string());
                 result.effect_outcome = EffectOutcome::Possible;
@@ -290,6 +246,41 @@ impl Tool for DynamicWorkflowTool {
 }
 
 impl DynamicWorkflowTool {
+    async fn run_result(
+        &self,
+        call: &ToolCall,
+        outcome: DynamicWorkflowOutcome,
+        context: &ToolCallContext<'_>,
+    ) -> ToolResult {
+        let execution = match outcome.state {
+            DynamicWorkflowRunState::Completed => ExecutionOutcome::Completed,
+            _ => ExecutionOutcome::Failed,
+        };
+        let mut result = self.base(call, execution, String::new());
+        result.effect_outcome = EffectOutcome::Possible;
+        let interrupted = outcome.state == DynamicWorkflowRunState::Interrupted;
+        let state = if interrupted && !context.cancel.is_cancelled() {
+            t!(STOPPED_BY_USER).to_string()
+        } else {
+            outcome.state.as_str().to_owned()
+        };
+        if interrupted && context.cancel.is_cancelled() {
+            result.termination = Some(Termination::Interrupted);
+        }
+        ExternalOutput {
+            text: format!(
+                "Dynamic workflow {} {state}.\n{}",
+                outcome.run_id.as_str(),
+                outcome.result.unwrap_or_default()
+            ),
+            file_prefix: "workflow",
+            workspace_root: &self.workspace_root,
+            session_id: self.database.id().as_str(),
+        }
+        .attach_to(result, context)
+        .await
+    }
+
     fn base(&self, call: &ToolCall, outcome: ExecutionOutcome, output: String) -> ToolResult {
         ToolResult::new(call, outcome, EffectOutcome::None).with_output(output)
     }

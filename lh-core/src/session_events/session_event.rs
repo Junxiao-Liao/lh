@@ -7,8 +7,13 @@ use crate::{
 };
 
 use super::{
-    child::ChildSummary, dynamic_workflow::DynamicWorkflowSummary, request_kind::RequestKind,
-    task::TaskState, task::TaskSummary, tool_image::ToolImage, tool_outcome::ToolOutcome,
+    child::ChildSummary,
+    dynamic_workflow::{DynamicWorkflowAgentSummary, DynamicWorkflowSummary},
+    request_kind::RequestKind,
+    task::TaskState,
+    task::TaskSummary,
+    tool_image::ToolImage,
+    tool_outcome::ToolOutcome,
     tool_role::ToolRole,
 };
 
@@ -123,8 +128,12 @@ pub enum SessionEvent {
     DynamicWorkflowStarted {
         dynamic_workflow: DynamicWorkflowSummary,
     },
-    DynamicWorkflowUpdated {
+    DynamicWorkflowPhaseStarted {
         dynamic_workflow: DynamicWorkflowSummary,
+    },
+    DynamicWorkflowAgentUpdated {
+        dynamic_workflow: DynamicWorkflowSummary,
+        agent: DynamicWorkflowAgentSummary,
     },
     DynamicWorkflowCompleted {
         dynamic_workflow: DynamicWorkflowSummary,
