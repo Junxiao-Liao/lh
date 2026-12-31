@@ -106,8 +106,7 @@ fn listed(files: &[DynamicWorkflowFile]) -> String {
         .map(|(file, description)| {
             let description = description
                 .as_ref()
-                .map(|text| format!(" {}", Json::from(text.as_str())))
-                .unwrap_or_default();
+                .map_or_default(|text| format!(" {}", Json::from(text.as_str())));
             format!(
                 "- {} ({}): {}{description}",
                 file.name,

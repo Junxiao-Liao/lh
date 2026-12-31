@@ -40,7 +40,7 @@ async fn the_example_of_the_guide_runs_and_says_what_it_left_out() {
     let server = MockWebBackendServer::start(move |request| {
         let prompt = last_user_text(&request.json());
         if prompt.contains("Try to refute") {
-            asked.lock().unwrap().push(prompt.clone());
+            asked.lock().unwrap().push(prompt);
             return answer(&json!({ "refuted": [2] }));
         }
         if prompt.contains("src/a.rs") {

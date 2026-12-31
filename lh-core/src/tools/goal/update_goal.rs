@@ -107,10 +107,7 @@ impl UpdateGoalTool {
         self.tell(&t!(STARTED), new_goal.limits, limits);
         let answer = render_template(
             prompt_text(SET),
-            &[(
-                "limits",
-                &goal.as_ref().map(limits_text).unwrap_or_default(),
-            )],
+            &[("limits", &goal.as_ref().map_or_default(limits_text))],
         );
         let answer = with_configured_turns(answer, new_goal.limits, limits);
         Ok(self.changed(call, goal, answer))
