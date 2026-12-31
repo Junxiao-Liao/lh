@@ -171,6 +171,31 @@ pub(super) enum ExecJsonlEvent {
         state: String,
         model: String,
     },
+    DynamicWorkflow {
+        run_id: String,
+        name: String,
+        state: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        phase: Option<String>,
+        spent_tokens: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        budget_tokens: Option<u64>,
+    },
+    DynamicWorkflowAgent {
+        run_id: String,
+        start_order: i64,
+        label: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        phase: Option<String>,
+        agent: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        child_id: Option<String>,
+        state: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tokens: Option<u64>,
+    },
     RequestPaused {
         reason: String,
         delay_ms: u64,

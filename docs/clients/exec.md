@@ -28,6 +28,8 @@ A command is stopped after 5 minutes unless the model gives it more time, see [B
 | `-q`, `--quiet` | Does not list tool calls on stderr |
 | `-e <folder>` | Loads an extension for this run |
 
+With `--jsonl`, a [workflow](../work/workflows.md) prints a `dynamic_workflow` line when it starts, enters a phase or ends, and a `dynamic_workflow_agent` line when one of its subagents is queued, starts or ends.
+
 ## Exit codes
 
 | Code | Meaning |

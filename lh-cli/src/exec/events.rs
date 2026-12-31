@@ -3,6 +3,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use lh_core::api::dynamic_workflows::{DynamicWorkflowAgentSummary, DynamicWorkflowSummary};
 use lh_core::api::models::{RequestPause, Usage};
 use lh_core::api::session::{EventSink, SessionEvent};
 use lh_core::api::tools::ExecutionLocation;
@@ -94,6 +95,50 @@ impl HeadlessEventSink {
             model: child.model,
         });
     }
+
+    fn emit_dynamic_workflow_event(&self, event: SessionEvent) {
+        match event {
+            SessionEvent::DynamicWorkflowStarted { dynamic_workflow }
+            | SessionEvent::DynamicWorkflowPhaseStarted { dynamic_workflow }
+            | SessionEvent::DynamicWorkflowCompleted {
+                dynamic_workflow, ..
+            } => self.emit_dynamic_workflow(&dynamic_workflow),
+            SessionEvent::DynamicWorkflowAgentUpdated {
+                dynamic_workflow,
+                agent,
+            } => self.emit_dynamic_workflow_agent(&dynamic_workflow, agent),
+            _ => {}
+        }
+    }
+
+    fn emit_dynamic_workflow(&self, run: &DynamicWorkflowSummary) {
+        self.emit_jsonl(&ExecJsonlEvent::DynamicWorkflow {
+            run_id: run.run_id.as_str().to_owned(),
+            name: run.name.clone(),
+            state: run.state.as_str(),
+            phase: run.phase.clone(),
+            spent_tokens: run.spent_tokens,
+            budget_tokens: run.budget_tokens,
+        });
+    }
+
+    fn emit_dynamic_workflow_agent(
+        &self,
+        run: &DynamicWorkflowSummary,
+        agent: DynamicWorkflowAgentSummary,
+    ) {
+        self.emit_jsonl(&ExecJsonlEvent::DynamicWorkflowAgent {
+            run_id: run.run_id.as_str().to_owned(),
+            start_order: agent.start_order,
+            label: agent.label,
+            phase: agent.phase,
+            agent: agent.agent,
+            model: agent.model,
+            child_id: agent.child_session_id.map(|id| id.as_str().to_owned()),
+            state: agent.state.as_str(),
+            tokens: agent.tokens,
+        });
+    }
 }
 
 impl EventSink for HeadlessEventSink {
@@ -183,6 +228,12 @@ impl EventSink for HeadlessEventSink {
             SessionEvent::ChildStarted { child }
             | SessionEvent::ChildUpdated { child }
             | SessionEvent::ChildCompleted { child, .. } => self.emit_child_event(child),
+            event @ (SessionEvent::DynamicWorkflowStarted { .. }
+            | SessionEvent::DynamicWorkflowPhaseStarted { .. }
+            | SessionEvent::DynamicWorkflowAgentUpdated { .. }
+            | SessionEvent::DynamicWorkflowCompleted { .. }) => {
+                self.emit_dynamic_workflow_event(event);
+            }
             SessionEvent::SystemNotice { message } | SessionEvent::CompactionFailed { message } => {
                 self.emit_diagnostic(&message);
             }
