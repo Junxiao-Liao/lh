@@ -2,11 +2,13 @@ use rust_i18n::t;
 use std::{sync::Arc, time::Duration};
 
 use serde_json::Value as Json;
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     agents::{ChildRunResult, ChildSpawnOutcome, ChildSpawnRequest},
     prompts::{prompt_text, render_template},
+    provider::Usage,
     session_events::{DynamicWorkflowAgentState, TaskState},
     tools::tasks::current_timestamp,
 };
@@ -14,7 +16,7 @@ use crate::{
 use super::{
     child_prepare::SpawnPrepared,
     error::DynamicWorkflowsError,
-    primitives::RunState,
+    primitives::{RunState, tokens_of},
     schema,
     storage::AgentEndUpdate,
     strings::{CHILD_COMPLETION_LOST, SCHEMA_VALIDATION_FAILED, STOPPED_BY_USER},
@@ -85,6 +87,13 @@ pub(super) async fn end_agent(
         report,
         tokens,
     } = end;
+    let tokens = {
+        let mut inner = state.lock();
+        if let Some(tokens) = tokens {
+            inner.tokens_by_agent.insert(prepared.start_order, tokens);
+        }
+        inner.tokens_by_agent.get(&prepared.start_order).copied()
+    };
     let interrupted = agent_state == DynamicWorkflowAgentState::Interrupted;
     state
         .store
@@ -99,7 +108,6 @@ pub(super) async fn end_agent(
             },
         )
         .await?;
-    state.lock().spent_tokens += tokens.unwrap_or_default();
     state.announce_agent(prepared.summary(agent_state, started, tokens));
     match agent_state {
         DynamicWorkflowAgentState::Interrupted => Err(DynamicWorkflowsError::Interrupted),
@@ -119,13 +127,15 @@ async fn run_child(
     prepared: &SpawnPrepared,
     stop: &CancellationToken,
 ) -> AgentEnd {
+    let (response_usages, mut usages) = unbounded_channel();
     let mut request = ChildSpawnRequest {
         cancel: stop.clone(),
+        response_usages: Some(response_usages),
         ..prepared.request.clone()
     };
     let mut repairs = 0;
     loop {
-        let attempt = run_attempt(state, prepared, request.clone(), stop).await;
+        let attempt = run_attempt(state, prepared, request.clone(), &mut usages, stop).await;
         if attempt.state != DynamicWorkflowAgentState::Completed {
             return attempt;
         }
@@ -171,6 +181,7 @@ async fn run_attempt(
     state: &RunState,
     prepared: &SpawnPrepared,
     request: ChildSpawnRequest,
+    usages: &mut UnboundedReceiver<Usage>,
     stop: &CancellationToken,
 ) -> AgentEnd {
     let spawned = tokio::select! {
@@ -188,14 +199,19 @@ async fn run_attempt(
     };
     let wait = completion.wait();
     tokio::pin!(wait);
-    let result = tokio::select! {
-        biased;
-        _ = stop.cancelled() => {
-            state.spawner.interrupt_child(&prepared.child_id);
-            let result = tokio::time::timeout(CANCEL_GRACE, &mut wait).await;
-            return cancelled(state, result.ok().flatten().as_ref());
+    let result = loop {
+        tokio::select! {
+            biased;
+            _ = stop.cancelled() => {
+                state.spawner.interrupt_child(&prepared.child_id);
+                let result = tokio::time::timeout(CANCEL_GRACE, &mut wait).await;
+                return cancelled(state, result.ok().flatten().as_ref());
+            }
+            Some(usage) = usages.recv() => {
+                state.count_response(prepared.start_order, usage).await;
+            }
+            result = &mut wait => break result,
         }
-        result = &mut wait => result,
     };
     match result {
         Some(result) => attempt_end(state, result),
@@ -229,5 +245,5 @@ fn cancelled(state: &RunState, result: Option<&ChildRunResult>) -> AgentEnd {
 }
 
 fn reported_tokens(result: &ChildRunResult) -> Option<u64> {
-    result.usage.map(|usage| usage.total_input() + usage.output)
+    result.usage.map(tokens_of)
 }

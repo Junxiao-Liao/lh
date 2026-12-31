@@ -101,6 +101,7 @@ impl SubagentTool {
             child_id: None,
             new_child_id: None,
             cancel,
+            response_usages: None,
             call_entry: context.call_entry,
             now: context.now,
         };
@@ -180,6 +181,7 @@ impl SubagentTool {
             child_id: Some(child_id),
             new_child_id: None,
             cancel,
+            response_usages: None,
             call_entry: context.call_entry,
             now: context.now,
         };

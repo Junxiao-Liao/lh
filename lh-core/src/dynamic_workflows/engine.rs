@@ -10,7 +10,10 @@ use crate::{
     entry_tree::EntryOrdinal,
     lua::{InstructionBudget, from_lua, sandboxed_state},
     provider::ProviderSet,
-    session_events::{DynamicWorkflowRunId, DynamicWorkflowRunState, EventSink, SessionEvent},
+    session_events::{
+        DynamicWorkflowAgentState, DynamicWorkflowRunId, DynamicWorkflowRunState, EventSink,
+        SessionEvent,
+    },
     store::{SessionDatabase, TimestampMs},
     tools::{Approver, json_text, tasks::current_timestamp},
 };
@@ -75,7 +78,9 @@ async fn load_run(
         .await?;
     let mut earlier_agents = store.agents(run_id).await?;
     for agent in &mut earlier_agents {
-        if agent.tokens.is_none()
+        let may_miss_a_response =
+            agent.tokens.is_none() || agent.state == DynamicWorkflowAgentState::Interrupted;
+        if may_miss_a_response
             && agent.started_at.is_some()
             && let Some(tokens) =
                 recorded_tokens(request.spawner.as_ref(), &agent.child_session_id).await
@@ -182,7 +187,10 @@ pub(crate) async fn run(
                 .iter()
                 .filter(|agent| agent.started_at.is_some())
                 .count(),
-            spent_tokens: earlier_agents.iter().filter_map(|agent| agent.tokens).sum(),
+            tokens_by_agent: earlier_agents
+                .iter()
+                .filter_map(|agent| Some((agent.start_order, agent.tokens?)))
+                .collect(),
             phase: None,
             earlier_agents,
         }),

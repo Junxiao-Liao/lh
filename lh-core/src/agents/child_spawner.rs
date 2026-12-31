@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use rust_i18n::t;
 use serde::Serialize;
+use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -33,6 +34,7 @@ pub struct ChildSpawnRequest {
     pub child_id: Option<SessionId>,
     pub new_child_id: Option<SessionId>,
     pub cancel: CancellationToken,
+    pub response_usages: Option<UnboundedSender<Usage>>,
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
 }

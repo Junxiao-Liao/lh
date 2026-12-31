@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard},
+};
 
 use mlua::{Lua, Value};
 use tokio_util::sync::CancellationToken;
@@ -7,7 +10,7 @@ use crate::{
     agents::ChildSpawner,
     configuration::SharedConfiguration,
     lua::{LuaError, to_lua},
-    provider::ProviderSet,
+    provider::{ProviderSet, Usage},
     session_events::{
         DynamicWorkflowAgentSummary, DynamicWorkflowRunId, DynamicWorkflowRunState,
         DynamicWorkflowSummary, EventSink, SessionEvent,
@@ -27,9 +30,15 @@ pub(super) const DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET: u64 = 10_000_000_000;
 pub(super) struct RunInner {
     pub next_start_order: i64,
     pub started_agents: usize,
-    pub spent_tokens: u64,
+    pub tokens_by_agent: HashMap<i64, u64>,
     pub phase: Option<String>,
     pub earlier_agents: Vec<DynamicWorkflowAgentRecord>,
+}
+
+impl RunInner {
+    pub(super) fn spent_tokens(&self) -> u64 {
+        self.tokens_by_agent.values().sum()
+    }
 }
 
 pub(super) struct RunState {
@@ -60,7 +69,7 @@ impl RunState {
             name: self.run_name.clone(),
             state,
             phase: inner.phase.clone(),
-            spent_tokens: inner.spent_tokens,
+            spent_tokens: inner.spent_tokens(),
             budget_tokens: self.budget_tokens,
             started_at: self.started_at,
         }
@@ -82,7 +91,23 @@ impl RunState {
 
     pub(super) fn budget_is_spent(&self) -> bool {
         self.budget_tokens
-            .is_some_and(|budget| self.lock().spent_tokens >= budget)
+            .is_some_and(|budget| self.lock().spent_tokens() >= budget)
+    }
+
+    pub(super) async fn count_response(&self, start_order: i64, usage: Usage) {
+        let tokens = {
+            let mut inner = self.lock();
+            let tokens = inner.tokens_by_agent.entry(start_order).or_default();
+            *tokens += tokens_of(usage);
+            *tokens
+        };
+        let _ = self
+            .store
+            .set_agent_tokens(&self.run_id, start_order, tokens)
+            .await;
+        self.events.emit(SessionEvent::DynamicWorkflowTokensSpent {
+            dynamic_workflow: self.summary(DynamicWorkflowRunState::Running),
+        });
     }
 
     pub(super) async fn recorded_tokens(&self, child_id: &SessionId) -> Option<u64> {
@@ -94,10 +119,11 @@ pub(super) async fn recorded_tokens(
     spawner: &dyn ChildSpawner,
     child_id: &SessionId,
 ) -> Option<u64> {
-    spawner
-        .recorded_usage(child_id)
-        .await
-        .map(|usage| usage.total_input() + usage.output)
+    spawner.recorded_usage(child_id).await.map(tokens_of)
+}
+
+pub(super) fn tokens_of(usage: Usage) -> u64 {
+    usage.total_input() + usage.output
 }
 
 pub(super) fn bind(lua: &Lua, state: Arc<RunState>) -> Result<(), LuaError> {
@@ -129,14 +155,17 @@ pub(super) fn bind(lua: &Lua, state: Arc<RunState>) -> Result<(), LuaError> {
         match state.budget_tokens {
             Some(total) => {
                 table.raw_set("total", total as i64)?;
-                table.raw_set("remaining", total.saturating_sub(inner.spent_tokens) as i64)?;
+                table.raw_set(
+                    "remaining",
+                    total.saturating_sub(inner.spent_tokens()) as i64,
+                )?;
             }
             None => {
                 table.raw_set("total", Value::Nil)?;
                 table.raw_set("remaining", Value::Nil)?;
             }
         }
-        table.raw_set("spent", inner.spent_tokens as i64)?;
+        table.raw_set("spent", inner.spent_tokens() as i64)?;
         Ok(table)
     })?;
     lua.globals().set("budget", budget)?;

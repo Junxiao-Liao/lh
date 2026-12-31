@@ -98,6 +98,7 @@ pub(in crate::session::turn_loop) async fn run(
             child_id: None,
             new_child_id: None,
             cancel: engine.interrupt_signal.token(),
+            response_usages: None,
             call_entry,
             now,
         })

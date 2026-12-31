@@ -104,6 +104,7 @@ impl SessionRunner {
                 child_id: Some(child_id.clone()),
                 new_child_id: None,
                 cancel,
+                response_usages: None,
                 call_entry,
                 now,
             })

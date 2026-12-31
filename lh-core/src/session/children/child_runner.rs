@@ -233,6 +233,7 @@ async fn prepare_child_session(
         events: Arc::new(ChildEventSink {
             parent: Arc::clone(&assembly.events),
             parent_waits: !request.background,
+            response_usages: request.response_usages.clone(),
         }),
     })
 }

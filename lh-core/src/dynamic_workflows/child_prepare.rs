@@ -182,6 +182,7 @@ pub(super) async fn prepare_child(
             child_id: None,
             new_child_id: Some(child_id.clone()),
             cancel: state.cancel.clone(),
+            response_usages: None,
             call_entry,
             now,
         },

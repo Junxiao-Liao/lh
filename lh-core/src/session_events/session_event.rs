@@ -135,6 +135,9 @@ pub enum SessionEvent {
         dynamic_workflow: DynamicWorkflowSummary,
         agent: Box<DynamicWorkflowAgentSummary>,
     },
+    DynamicWorkflowTokensSpent {
+        dynamic_workflow: DynamicWorkflowSummary,
+    },
     DynamicWorkflowCompleted {
         dynamic_workflow: DynamicWorkflowSummary,
         notification: String,

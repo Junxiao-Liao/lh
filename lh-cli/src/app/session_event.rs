@@ -105,6 +105,7 @@ pub(super) fn apply_session_event(
         SessionEvent::DynamicWorkflowStarted { .. }
         | SessionEvent::DynamicWorkflowPhaseStarted { .. }
         | SessionEvent::DynamicWorkflowAgentUpdated { .. }
+        | SessionEvent::DynamicWorkflowTokensSpent { .. }
         | SessionEvent::DynamicWorkflowCompleted { .. } => {
             effects.extend(apply_workflow_event(state, session, event));
         }

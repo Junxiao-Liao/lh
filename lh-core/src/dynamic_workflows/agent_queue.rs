@@ -103,7 +103,7 @@ impl AgentQueue {
     ) -> Result<ChildOutcome, DynamicWorkflowsError> {
         let report = t!(
             BUDGET_SPENT,
-            spent = self.state.lock().spent_tokens,
+            spent = self.state.lock().spent_tokens(),
             budget = self.state.budget_tokens.unwrap_or_default()
         )
         .to_string();

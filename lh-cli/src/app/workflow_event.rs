@@ -44,6 +44,10 @@ pub(super) fn apply_workflow_event(
             }
             keep_running_workflow(session_state, dynamic_workflow, Some(*agent));
         }
+        SessionEvent::DynamicWorkflowTokensSpent { dynamic_workflow } => {
+            refreshes_screen = false;
+            keep_running_workflow(session_state, dynamic_workflow, None);
+        }
         SessionEvent::DynamicWorkflowCompleted {
             dynamic_workflow, ..
         } => {

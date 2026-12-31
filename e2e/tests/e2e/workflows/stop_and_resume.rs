@@ -35,7 +35,7 @@ local checked = pipeline({'slow', 'quick'}, { stage('look at'), stage('check') }
 local last = agent{prompt = 'combine ' .. table.concat(checked, ' and ')}
 return { checked = checked, last = last }";
 
-async fn only_run(session: &OpenedSession) -> DynamicWorkflowRunId {
+pub(super) async fn only_run(session: &OpenedSession) -> DynamicWorkflowRunId {
     let runs = session.runner.dynamic_workflow_runs().await.unwrap();
     assert_eq!(runs.len(), 1, "{runs:?}");
     runs[0].run_id.clone()
@@ -137,7 +137,7 @@ async fn a_stopped_run_can_be_resumed_without_repeating_finished_agents() {
     .await;
 }
 
-fn last_user_text(request: &Value) -> String {
+pub(super) fn last_user_text(request: &Value) -> String {
     request["messages"]
         .as_array()
         .into_iter()
