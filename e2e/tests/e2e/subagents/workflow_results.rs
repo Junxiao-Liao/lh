@@ -83,8 +83,9 @@ async fn a_workflow_gets_whole_reports_and_refusals_and_saves_its_whole_result()
     let (_, path) = shown.rsplit_once("Full output: ").unwrap();
     let path = path.lines().next().unwrap().trim_end_matches([']', '.']);
     let saved = fs::read_to_string(path).unwrap();
-    let (_, result) = saved.split_once('\n').unwrap();
-    let result: Value = serde_json::from_str(result).unwrap();
+    let (notes, result) = saved.split_once("\n{").unwrap();
+    assert!(notes.contains(" completed.\nfailed 2/15:\n- "), "{notes}");
+    let result: Value = serde_json::from_str(&format!("{{{result}")).unwrap();
     assert_eq!(
         result["a_refused"],
         json!([
