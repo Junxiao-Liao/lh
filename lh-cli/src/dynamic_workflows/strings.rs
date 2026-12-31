@@ -15,6 +15,7 @@ pub(super) const SAVE_NAME: &str = "dynamic_workflow.save_name";
 pub(super) const RESULT: &str = "dynamic_workflow.result";
 pub(super) const ERROR: &str = "dynamic_workflow.error";
 pub(super) const SCRIPT_ARGUMENTS: &str = "dynamic_workflow.script_arguments";
+pub(super) const SCRIPT_CORRECTED: &str = "dynamic_workflow.script_corrected";
 pub(super) const SCRIPT: &str = "dynamic_workflow.script";
 pub(super) const HINT_TEXT: &str = "dynamic_workflow.hint_text";
 pub(super) const HINT_OPEN: &str = "dynamic_workflow.hint_open";

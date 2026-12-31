@@ -11,7 +11,7 @@ use crate::{
     agents::ChildSpawner,
     configuration::SharedConfiguration,
     provider::{ProviderSet, ToolCall},
-    session_events::{DynamicWorkflowRunId, DynamicWorkflowRunState},
+    session_events::DynamicWorkflowRunState,
     store::SessionDatabase,
     tools::{
         Action, Decision, DynamicWorkflowScriptAction, EffectOutcome, ExecutionLocation,
@@ -21,9 +21,12 @@ use crate::{
 
 use super::{
     active_runs::ActiveDynamicWorkflows,
-    engine::{self, DynamicWorkflowOutcome, DynamicWorkflowRun},
+    engine::{
+        self, DynamicWorkflowOutcome, DynamicWorkflowRun, DynamicWorkflowStart, NewDynamicWorkflow,
+    },
     script::DynamicWorkflowOrigin,
-    strings::{INVALID_ARGUMENTS, STOPPED_BY_USER},
+    storage::DynamicWorkflowStore,
+    strings::{INVALID_ARGUMENTS, RUN_NOT_FOUND, STOPPED_BY_USER},
     trust,
 };
 
@@ -111,17 +114,13 @@ impl Tool for DynamicWorkflowTool {
             _ = context.cancel.cancelled() => {
                 return crate::tools::interrupted_tool_result(call, ExecutionLocation::Host);
             }
-            start = self.allowed_start(script, &arguments, context) => match start {
+            start = self.allowed_start(script, arguments, context) => match start {
                 Ok(start) => start,
                 Err(reason) => return ToolResult::rejected(call, reason),
             },
         };
         let outcome = Box::pin(engine::run(DynamicWorkflowRun {
-            run_id: start.run_id,
-            name: start.name,
-            origin: start.origin,
-            script: start.script,
-            arguments,
+            start,
             budget_tokens,
             approver: context.approval,
             call_entry: context.call_entry,
@@ -146,54 +145,58 @@ impl Tool for DynamicWorkflowTool {
     }
 }
 
-struct AllowedStart {
-    run_id: Option<DynamicWorkflowRunId>,
-    name: String,
-    origin: DynamicWorkflowOrigin,
-    script: String,
-}
-
 impl DynamicWorkflowTool {
     async fn allowed_start(
         &self,
         requested: RequestedScript,
-        arguments: &Json,
+        arguments: Json,
         context: &ToolCallContext<'_>,
-    ) -> Result<AllowedStart, String> {
-        let start = match requested {
-            RequestedScript::Resumed(run_id) => {
-                return Ok(AllowedStart {
-                    run_id: Some(run_id),
-                    name: String::new(),
-                    origin: DynamicWorkflowOrigin::Model,
-                    script: String::new(),
+    ) -> Result<DynamicWorkflowStart, String> {
+        let (start, action) = match requested {
+            RequestedScript::Resumed {
+                run_id,
+                corrected_script: None,
+            } => {
+                return Ok(DynamicWorkflowStart::Resumed {
+                    run_id,
+                    corrected_script: None,
                 });
             }
-            RequestedScript::Written { name, script } => AllowedStart {
-                run_id: None,
+            RequestedScript::Resumed {
+                run_id,
+                corrected_script: Some(script),
+            } => {
+                let run = DynamicWorkflowStore::new(&self.database)
+                    .run(&run_id)
+                    .await
+                    .map_err(|error| error.to_string())?
+                    .ok_or_else(|| t!(RUN_NOT_FOUND, run_id = run_id.as_str()).to_string())?;
+                let action = script_action(&run.name, &script, run.arguments);
+                let start = DynamicWorkflowStart::Resumed {
+                    run_id,
+                    corrected_script: Some(script),
+                };
+                (start, action)
+            }
+            RequestedScript::Written { name, script } => new_start(NewDynamicWorkflow {
                 name,
                 origin: DynamicWorkflowOrigin::Model,
                 script,
-            },
+                arguments,
+            }),
             RequestedScript::Saved(name) => {
                 let saved = self
                     .saved_scripts
-                    .trusted_script(&name, arguments, context.now)
+                    .trusted_script(&name, &arguments, context.now)
                     .await?;
-                AllowedStart {
-                    run_id: None,
+                new_start(NewDynamicWorkflow {
                     name: saved.name,
                     origin: saved.origin,
                     script: saved.source,
-                }
+                    arguments,
+                })
             }
         };
-        let action = Action::DynamicWorkflowScript(DynamicWorkflowScriptAction {
-            name: start.name.clone(),
-            digest: trust::source_hash(&start.script),
-            script: start.script.clone(),
-            arguments: arguments.to_string(),
-        });
         match context
             .approval
             .authorize(&action, context.call_entry, context.now, &context.cancel)
@@ -238,4 +241,18 @@ impl DynamicWorkflowTool {
     fn base(&self, call: &ToolCall, outcome: ExecutionOutcome, output: String) -> ToolResult {
         ToolResult::new(call, outcome, EffectOutcome::None).with_output(output)
     }
+}
+
+fn new_start(new: NewDynamicWorkflow) -> (DynamicWorkflowStart, Action) {
+    let action = script_action(&new.name, &new.script, new.arguments.to_string());
+    (DynamicWorkflowStart::New(new), action)
+}
+
+fn script_action(name: &str, script: &str, arguments: String) -> Action {
+    Action::DynamicWorkflowScript(DynamicWorkflowScriptAction {
+        name: name.to_owned(),
+        digest: trust::source_hash(script),
+        script: script.to_owned(),
+        arguments,
+    })
 }

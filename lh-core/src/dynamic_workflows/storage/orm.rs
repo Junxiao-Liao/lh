@@ -125,6 +125,7 @@ pub(super) struct DynamicWorkflowRunRow {
     pub(super) name: String,
     pub(super) origin: DynamicWorkflowOriginRow,
     pub(super) script: String,
+    pub(super) script_changed_at_ms: Option<TimestampMs>,
     pub(super) arguments: String,
     pub(super) backend: Option<String>,
     pub(super) budget_tokens: Option<i64>,

@@ -24,6 +24,7 @@ pub(super) const INVALID_EFFORT: &str = "dynamic_workflows.invalid_effort";
 pub(super) const BACKEND_REMOVED: &str = "dynamic_workflows.backend_removed";
 pub(super) const ARG_NONEMPTY_TEXT: &str = "dynamic_workflows.arg_nonempty_text";
 pub(super) const ARG_ONE_SCRIPT: &str = "dynamic_workflows.arg_one_script";
+pub(super) const ARG_RESUMED_ARGUMENTS: &str = "dynamic_workflows.arg_resumed_arguments";
 pub(super) const NO_SAVED_SCRIPTS: &str = "dynamic_workflows.no_saved_scripts";
 pub(super) const SAVED_SCRIPT_NOT_FOUND: &str = "dynamic_workflows.saved_script_not_found";
 pub(super) const NOT_TRUSTED: &str = "dynamic_workflows.not_trusted";

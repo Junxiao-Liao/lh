@@ -261,6 +261,7 @@
 "dynamic_workflow.error" = "Error"
 "dynamic_workflow.script_arguments" = "Arguments"
 "dynamic_workflow.script" = "Script"
+"dynamic_workflow.script_corrected" = "Script corrected %{time}"
 "dynamic_workflow.run_running" = "running"
 "dynamic_workflow.run_completed" = "completed"
 "dynamic_workflow.run_failed" = "failed"

@@ -23,6 +23,7 @@ pub(crate) struct DynamicWorkflowRunRecord {
     pub name: String,
     pub origin: DynamicWorkflowOrigin,
     pub script: String,
+    pub script_changed_at: Option<TimestampMs>,
     pub arguments: String,
     pub backend: Option<String>,
     pub budget_tokens: Option<u64>,
@@ -54,6 +55,7 @@ impl DynamicWorkflowStore {
             name: record.name.as_str(),
             origin: DynamicWorkflowOriginRow::from(record.origin),
             script: record.script.as_str(),
+            script_changed_at_ms: record.script_changed_at,
             arguments: record.arguments.as_str(),
             backend: record.backend.clone(),
             budget_tokens: record.budget_tokens.map(|value| value as i64),
@@ -114,6 +116,23 @@ impl DynamicWorkflowStore {
             .collect::<Result<Vec<DynamicWorkflowRunRecord>, _>>()?;
         records.sort_by_key(|record| std::cmp::Reverse(record.created_at.0));
         Ok(records)
+    }
+
+    pub(crate) async fn correct_script(
+        &self,
+        run_id: &DynamicWorkflowRunId,
+        script: &str,
+        now: TimestampMs,
+    ) -> Result<(), DynamicWorkflowsError> {
+        let mut db = self.database.db();
+        DynamicWorkflowRunRow::filter_by_run_id(run_id.as_str())
+            .update()
+            .origin(DynamicWorkflowOriginRow::Model)
+            .script(script.to_owned())
+            .script_changed_at_ms(Some(now))
+            .exec(&mut db)
+            .await
+            .map_err(self.failed(OPERATION_UPDATE_RUN))
     }
 
     pub(crate) async fn restart_run(
@@ -188,6 +207,7 @@ impl TryFrom<DynamicWorkflowRunRow> for DynamicWorkflowRunRecord {
             name: row.name,
             origin: row.origin.into(),
             script: row.script,
+            script_changed_at: row.script_changed_at_ms,
             arguments: row.arguments,
             backend: row.backend,
             budget_tokens: row.budget_tokens.map(|value| value as u64),

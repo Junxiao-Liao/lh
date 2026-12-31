@@ -4,7 +4,8 @@ use std::sync::{Arc, atomic::Ordering};
 use crate::{
     agents::ChildSpawner,
     dynamic_workflows::{
-        DynamicWorkflowOrigin, DynamicWorkflowOutcome, DynamicWorkflowRun, DynamicWorkflowsError,
+        DynamicWorkflowOrigin, DynamicWorkflowOutcome, DynamicWorkflowRun, DynamicWorkflowStart,
+        DynamicWorkflowsError, NewDynamicWorkflow,
     },
     entry_tree::{EntryKind, text_payload},
     session_events::DynamicWorkflowRunId,
@@ -94,12 +95,20 @@ pub(in crate::session::turn_loop) async fn run_dynamic_workflow(
             entry.ordinal
         }
     };
+    let start = match resume {
+        Some(run_id) => DynamicWorkflowStart::Resumed {
+            run_id,
+            corrected_script: None,
+        },
+        None => DynamicWorkflowStart::New(NewDynamicWorkflow {
+            name,
+            origin,
+            script,
+            arguments,
+        }),
+    };
     Box::pin(crate::dynamic_workflows::run(DynamicWorkflowRun {
-        run_id: resume,
-        name,
-        origin,
-        script,
-        arguments,
+        start,
         budget_tokens,
         approver: engine.approval.approver(),
         call_entry,

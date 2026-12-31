@@ -69,6 +69,8 @@ A workflow can have a token budget: the model sets it with `budget_tokens`, and 
 
 Runs are saved in the session with their phases, subagents and tokens. You (with `r`) or the model can continue one that was stopped or failed. Finished subagents are not asked again as long as their task and everything before them stayed the same. Tokens spent before count towards the budget; the model can give a new budget.
 
+When the script itself was wrong, the model can continue the same run with a corrected script. You are asked about it like about a new script. Reports are used again up to the first subagent whose task changed. The run keeps its arguments, and its screen shows the corrected script and when it was corrected. The file of a saved script is not changed.
+
 ## Where scripts are
 
 Save them as `<name>.lua` in `global/dynamic_workflows` of the [data directory](../reference/directories.md), or in `.agents/dynamic_workflows` of a project. Scripts of a project only run after you trust them, also when the model starts them, and `lh` asks again when a script changes. In a [client](../clients/acp.md) and in [`lh exec`](../clients/exec.md) nobody can be asked, so trust the script in the terminal app first.

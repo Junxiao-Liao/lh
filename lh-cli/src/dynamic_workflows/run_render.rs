@@ -14,6 +14,7 @@ use super::{
         agent_state_color, agent_state_glyph, agent_state_or_time, run_state_color,
         run_state_glyph, run_state_name,
     },
+    run_text::script_correction,
     run_view::RunView,
     strings,
 };
@@ -315,12 +316,9 @@ fn about_selected(run: &RunView, columns: &AgentColumns, width: usize) -> Vec<St
                 .chain(report.map(beginning))
                 .collect()
         }
-        None => run
-            .details
-            .result
-            .as_deref()
-            .map(beginning)
+        None => script_correction(&run.details)
             .into_iter()
+            .chain(run.details.result.as_deref().map(beginning))
             .collect(),
     };
     texts

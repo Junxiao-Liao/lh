@@ -3,9 +3,9 @@ Run a Lua 5.4 script that directs child agents, only when the user asks for a wo
 """
 
 [params]
-script = "New Lua 5.4 script. Give exactly one of script, saved, resume."
+script = "New Lua 5.4 script. Give exactly one of script, saved, resume; with resume, the corrected script of that run."
 saved = "Name of a saved script to run."
 name = "Short run name for a new script."
 arguments = "Table given to the script."
 budget_tokens = "Token limit; once spent, no agent starts and agent returns status budget_spent. On resume: new limit."
-resume = "Stored run ID to resume."
+resume = "Stored run ID to continue. Reports are reused up to the first call that changed or has none."

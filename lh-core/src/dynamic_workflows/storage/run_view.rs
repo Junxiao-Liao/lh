@@ -29,6 +29,7 @@ pub struct DynamicWorkflowRunOverview {
 pub struct DynamicWorkflowRunDetails {
     pub overview: DynamicWorkflowRunOverview,
     pub script: String,
+    pub script_changed_at: Option<TimestampMs>,
     pub arguments: String,
     pub result: Option<String>,
     pub phases: Vec<DynamicWorkflowPhase>,
@@ -84,6 +85,7 @@ impl DynamicWorkflowStore {
             overview: overview(&run, &agents),
             phases: phases(last_attempts(&agents)),
             script: run.script,
+            script_changed_at: run.script_changed_at,
             arguments: run.arguments,
             result: run.result,
         }))

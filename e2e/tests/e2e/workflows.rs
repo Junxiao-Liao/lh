@@ -1,6 +1,7 @@
 mod agent_limit;
 mod agent_options;
 mod budget;
+mod corrected_script;
 mod older_databases;
 mod opened_session;
 mod run_report;

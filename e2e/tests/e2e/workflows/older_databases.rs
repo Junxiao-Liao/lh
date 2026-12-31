@@ -35,6 +35,7 @@ async fn a_run_saved_by_an_older_version_can_be_read_and_resumed() {
             "UPDATE dynamic_workflow_child SET report = NULL WHERE label = 'second'".to_owned(),
             "UPDATE child_run SET state = 'interrupted' WHERE label = 'second'".to_owned(),
             "UPDATE dynamic_workflow_run SET state = 'interrupted', result = NULL".to_owned(),
+            "ALTER TABLE dynamic_workflow_run DROP COLUMN script_changed_at_ms".to_owned(),
             "PRAGMA user_version = 5".to_owned(),
         ])
         .collect();
@@ -59,7 +60,7 @@ async fn a_run_saved_by_an_older_version_can_be_read_and_resumed() {
         assert_eq!(details.overview.spent_tokens, 51);
     })
     .await;
-    assert_eq!(user_version(&database).await, 6);
+    assert_eq!(user_version(&database).await, 7);
     assert_eq!(
         query_strings(&database, "SELECT state FROM dynamic_workflow_run").await,
         ["completed"]

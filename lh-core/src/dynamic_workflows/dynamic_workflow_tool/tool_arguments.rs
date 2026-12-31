@@ -4,7 +4,7 @@ use serde_json::Value as Json;
 use crate::{
     dynamic_workflows::strings::{
         ARG_ARGUMENTS_OBJECT, ARG_BUDGET_TOKENS, ARG_NONEMPTY_TEXT, ARG_ONE_SCRIPT,
-        ARG_UNKNOWN_KEYS, BACKEND_REMOVED,
+        ARG_RESUMED_ARGUMENTS, ARG_UNKNOWN_KEYS, BACKEND_REMOVED,
     },
     session_events::DynamicWorkflowRunId,
 };
@@ -52,9 +52,15 @@ pub(super) struct RunRequest {
 }
 
 pub(super) enum RequestedScript {
-    Written { name: String, script: String },
+    Written {
+        name: String,
+        script: String,
+    },
     Saved(String),
-    Resumed(DynamicWorkflowRunId),
+    Resumed {
+        run_id: DynamicWorkflowRunId,
+        corrected_script: Option<String>,
+    },
 }
 
 pub(super) fn parse_arguments(text: &str) -> Result<Request, String> {
@@ -83,9 +89,15 @@ pub(super) fn parse_arguments(text: &str) -> Result<Request, String> {
             script,
         },
         (None, Some(name), None) => RequestedScript::Saved(name),
-        (None, None, Some(run_id)) => RequestedScript::Resumed(
-            DynamicWorkflowRunId::new(run_id).map_err(|error| error.to_string())?,
-        ),
+        (corrected_script, None, Some(run_id)) => {
+            if given(&value, "arguments").is_some() {
+                return Err(t!(ARG_RESUMED_ARGUMENTS).to_string());
+            }
+            RequestedScript::Resumed {
+                run_id: DynamicWorkflowRunId::new(run_id).map_err(|error| error.to_string())?,
+                corrected_script,
+            }
+        }
         _ => return Err(t!(ARG_ONE_SCRIPT).to_string()),
     };
     let arguments = match given(&value, "arguments") {
