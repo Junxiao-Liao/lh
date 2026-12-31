@@ -51,6 +51,8 @@ A run shows its phases with their subagents.
 
 At most 8 subagents of a workflow work at once; the others wait and start in order. `/config`, Models, changes the number.
 
+A run starts at most 1000 subagents, those started before it was [continued](#continuing-a-run) included. When a script asks for more, the running ones finish and the run then fails.
+
 A workflow can have a token budget: the model sets it with `budget_tokens`, and you by starting with `{"budget_tokens": 200000}` as arguments. Once it is spent, no further subagent starts. Those already running finish, so a run can use somewhat more than its budget.
 
 ## When a subagent gives no report

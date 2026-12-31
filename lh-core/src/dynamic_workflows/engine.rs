@@ -178,6 +178,10 @@ pub(crate) async fn run(
             next_start_order: earlier_agents
                 .last()
                 .map_or(0, |agent| agent.start_order + 1),
+            started_agents: earlier_agents
+                .iter()
+                .filter(|agent| agent.started_at.is_some())
+                .count(),
             spent_tokens: earlier_agents.iter().filter_map(|agent| agent.tokens).sum(),
             phase: None,
             earlier_agents,

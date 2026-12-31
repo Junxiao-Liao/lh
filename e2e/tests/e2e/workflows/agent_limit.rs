@@ -1,11 +1,12 @@
 use std::time::Duration;
 
+use lh_core::api::dynamic_workflows::DynamicWorkflowRunState;
 use lh_e2e::fixtures::{TestFixture, execute_statements, query_strings};
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, tool_output};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::opened_session::{in_opened_session, prepared_fixture, result_json, text};
+use super::opened_session::{SESSION, in_opened_session, prepared_fixture, result_json, text};
 
 const USUAL_LIMIT: usize = 8;
 
@@ -212,4 +213,39 @@ async fn an_agent_that_repairs_its_reply_keeps_its_place() {
         assert_eq!(details.phases[0].agents[0].summary.tokens, Some(34));
     })
     .await;
+}
+
+const ONE_MORE: &str = "
+agent{prompt = 'look', label = 'first'}
+return agent{prompt = 'look', label = 'one more'}";
+
+const MOST_AGENTS: usize = 1000;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_starts_no_more_agents_than_the_fixed_limit_even_when_it_is_resumed() {
+    let server = MockLlmServer::start_texts(vec![text("one"), text("not asked")]);
+    let fixture = prepared_fixture("workflow-most-agents", &server.base_url());
+    let database = fixture.session_db(SESSION);
+    in_opened_session(&fixture, |session| async move {
+        let first = session
+            .run("return agent{prompt = 'look', label = 'first'}", None)
+            .await;
+        assert_eq!(first.result.as_deref(), Some("one"));
+        let earlier_agents = format!(
+            "WITH RECURSIVE number(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM number WHERE value < {MOST_AGENTS} - 1)
+            INSERT INTO dynamic_workflow_child (run_id, start_order, call_position, prompt_digest, child_session_id, agent, label, state, created_at_ms, started_at_ms, ended_at_ms)
+            SELECT run_id, value, 'x' || value, 'other', 'c-earlier-' || value, agent, 'earlier', 'failed', created_at_ms, started_at_ms, ended_at_ms FROM dynamic_workflow_child, number"
+        );
+        let script = format!(
+            "UPDATE dynamic_workflow_run SET script = '{}'",
+            ONE_MORE.replace('\'', "''")
+        );
+        execute_statements(&database, &[&earlier_agents, &script]).await;
+        let resumed = session.resume(&first.run_id, None).await;
+        assert_eq!(resumed.state, DynamicWorkflowRunState::Failed);
+        let reason = resumed.result.unwrap_or_default();
+        assert!(reason.contains("at most 1000 agents"), "{reason}");
+    })
+    .await;
+    assert_eq!(server.request_count(), 1);
 }

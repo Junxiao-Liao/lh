@@ -38,6 +38,7 @@ pub(crate) const SCHEDULER_UNEXPECTED_STATE: &str = "workflows.scheduler_unexpec
 pub(crate) const SCHEDULER_CHILD_FAILED: &str = "workflows.scheduler_child_failed";
 pub(crate) const SCHEDULER_CHILD_LOST: &str = "workflows.scheduler_child_lost";
 pub(crate) const STOPPED_BY_USER: &str = "workflows.stopped_by_user";
+pub(crate) const AGENT_LIMIT: &str = "workflows.agent_limit";
 pub(crate) const BUDGET_SPENT: &str = "workflows.budget_spent";
 pub(crate) const CHILD_COMPLETION_LOST: &str = "workflows.child_completion_lost";
 pub(crate) const SCHEMA_VALIDATION_FAILED: &str = "workflows.schema_validation_failed";

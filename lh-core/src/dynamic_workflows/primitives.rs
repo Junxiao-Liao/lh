@@ -26,6 +26,7 @@ pub(super) const DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET: u64 = 10_000_000_000;
 #[derive(Default)]
 pub(super) struct RunInner {
     pub next_start_order: i64,
+    pub started_agents: usize,
     pub spent_tokens: u64,
     pub phase: Option<String>,
     pub earlier_agents: Vec<DynamicWorkflowAgentRecord>,

@@ -18,9 +18,10 @@ use super::{
     error::DynamicWorkflowsError,
     keys::max_concurrent_agents,
     primitives::RunState,
-    strings::{BUDGET_SPENT, SCHEDULER_CHILD_FAILED},
+    strings::{AGENT_LIMIT, BUDGET_SPENT, SCHEDULER_CHILD_FAILED},
 };
 
+const MOST_STARTED_AGENTS: usize = 1000;
 const MAX_BUDGET_REFUSALS: usize = 1000;
 
 struct WaitingAgent {
@@ -81,6 +82,14 @@ impl AgentQueue {
             if self.state.budget_is_spent() {
                 let outcome = self.refuse_over_budget(&prepared).await?;
                 refused.push(EndedAgent { task_id, outcome });
+            } else if self.state.lock().started_agents >= MOST_STARTED_AGENTS {
+                if self.running.is_empty() {
+                    return Err(DynamicWorkflowsError::Script {
+                        detail: t!(AGENT_LIMIT, limit = MOST_STARTED_AGENTS).to_string(),
+                    });
+                }
+                self.waiting.push_front(WaitingAgent { task_id, prepared });
+                break;
             } else {
                 self.start(task_id, prepared).await?;
             }
@@ -116,6 +125,7 @@ impl AgentQueue {
             .store
             .start_agent(&self.state.run_id, start_order, current_timestamp())
             .await?;
+        self.state.lock().started_agents += 1;
         self.state
             .announce_agent(prepared.summary(DynamicWorkflowAgentState::Running, true, None));
         let stop = self.state.cancel.child_token();

@@ -36,6 +36,7 @@
 "workflows.scheduler_child_failed" = "a child task failed: %{error}"
 "workflows.scheduler_child_lost" = "a child task was lost"
 "workflows.stopped_by_user" = "stopped by the user"
+"workflows.agent_limit" = "a run starts at most %{limit} agents, resumes included"
 "workflows.budget_spent" = "token budget spent: %{spent} of %{budget}"
 "workflows.child_completion_lost" = "the child completion was lost"
 "workflows.schema_validation_failed" = "%{output}\n[schema validation failed after %{retries} retries: %{error}]"
