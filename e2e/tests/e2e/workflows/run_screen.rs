@@ -9,8 +9,9 @@ use serde_json::json;
 use super::opened_session::text;
 
 const TWO_PHASES: &str = "
+local args = ...
 phase('look')
-local looked = agent{prompt = 'look', label = 'first helper'}
+local looked = agent{prompt = 'look at ' .. args.path, label = 'first helper'}
 phase('check')
 local checked = agent{prompt = 'check ' .. looked, label = 'second helper'}
 return type(checked) == 'table' and 'check was ' .. checked.status or looked .. ' and ' .. checked";
@@ -44,6 +45,8 @@ fn start_two_phases(fixture: &TestFixture, server: &MockLlmServer, cols: u16, ro
     wait_for(&mut pty, "Quick Start");
     pty.write("review it\r").unwrap();
     server.wait_for_requests(3, PATIENCE);
+    let asked = server.captured_requests().join("\n");
+    assert!(asked.contains("look at src/a.rs"), "{asked}");
     wait_for(&mut pty, "two-looks · check  1/2 agents");
     pty
 }

@@ -20,6 +20,8 @@ return agent({ agent = "explore", prompt = "Combine these reviews:\n" .. table.c
 | `phase(name)`, `log(line)` | Show progress |
 | `budget()` | Returns `total`, `spent` and `remaining` tokens of the run |
 
+`local args = ...` in the first line gives the script its arguments as a table.
+
 The script itself cannot read files or run commands. Only its subagents can.
 
 ## Running one
