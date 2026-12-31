@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use lh_core::api::tools::{
-    Action, CommandAction, ExecutionLocation, GrantKey, MemoryWriteKind, PathWriteAction,
-    PathWriteKind, program_command_line,
+    Action, CommandAction, ExecutionLocation, GrantKey, PathWriteAction, PathWriteKind,
+    program_command_line,
 };
 use rust_i18n::t;
 
@@ -12,9 +12,9 @@ use super::{
         ALWAYS_COMMAND, ALWAYS_COMMAND_TEXT, ALWAYS_CONNECT, ALWAYS_READ, ALWAYS_READ_DIRECTORY,
         ALWAYS_SUBAGENT, ALWAYS_TOOL, ALWAYS_WORKFLOW, ALWAYS_WORKFLOW_AGENTS, ALWAYS_WRITE,
         ALWAYS_WRITING_SUBAGENT, CALL_TOOL, CHANGE_PATH, CONNECT, CREATE_PATH, DELETE_PATH,
-        DIRECTORY, EMPTY_FILE, FORGET, IN_SANDBOX, OUTSIDE_SANDBOX, READ_PATH, REMEMBER,
-        RUN_COMMAND, RUN_WORKFLOW, SAME_CONTENT, SAVED_COMMAND_TEXT, START_SUBAGENT,
-        START_WRITING_SUBAGENT, THIS_PROJECT, UPDATE_MEMORY, WORKFLOW_ARGUMENTS,
+        DIRECTORY, EMPTY_FILE, IN_SANDBOX, OUTSIDE_SANDBOX, READ_PATH, RUN_COMMAND, RUN_WORKFLOW,
+        SAME_CONTENT, SAVED_COMMAND_TEXT, START_SUBAGENT, START_WRITING_SUBAGENT, THIS_PROJECT,
+        WORKFLOW_ARGUMENTS,
     },
 };
 
@@ -62,14 +62,6 @@ pub fn describe_action(action: &Action, workspace_root: &Path) -> ActionContent 
                 .command
                 .clone()
                 .map_or(ActionDetails::None, ActionDetails::Text),
-        ),
-        Action::MemoryWrite(write) => (
-            match write.kind {
-                MemoryWriteKind::Remember => t!(REMEMBER),
-                MemoryWriteKind::Update => t!(UPDATE_MEMORY),
-                MemoryWriteKind::Forget => t!(FORGET),
-            },
-            ActionDetails::Text(write.entry_text.clone()),
         ),
         Action::SubagentSpawn(spawn) => (
             t!(

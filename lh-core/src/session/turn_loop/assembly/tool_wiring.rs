@@ -9,7 +9,6 @@ use crate::{
         LoadedExtensions,
         capability::{ExtensionTool, ExtensionToolSpec},
     },
-    project_memory::ProjectMemory,
     provider::{CredentialStore, Provider, ProviderFactory},
     session::ChildRegistry,
     session_debug_log::SessionDebugLog,
@@ -20,8 +19,8 @@ use crate::{
     store::SessionDatabase,
     tools::{
         AskTool, BashTool, EditSnapshots, EditTool, FileAccess, GetGoalTool, LongCommands,
-        MemoryTool, PathWriteLocks, PlanTool, QuestionAsker, ReadCoverage, ReadTool, SkillTool,
-        ToolRegistry, UpdateGoalTool, WriteTool, tasks::TaskRegistry,
+        PathWriteLocks, PlanTool, QuestionAsker, ReadCoverage, ReadTool, SkillTool, ToolRegistry,
+        UpdateGoalTool, WriteTool, tasks::TaskRegistry,
     },
 };
 
@@ -31,11 +30,9 @@ pub(in crate::session::turn_loop) struct PrimaryToolsRequest<'a> {
     pub workspace_root: &'a Path,
     pub current_dir: Option<&'a PathBuf>,
     pub extension_home: Option<&'a PathBuf>,
-    pub session_id: &'a str,
     pub database: &'a SessionDatabase,
     pub plan_writer: &'a Arc<dyn PlanWriter>,
     pub asker: &'a Arc<dyn QuestionAsker>,
-    pub memory: &'a ProjectMemory,
     pub events: &'a Arc<dyn EventSink>,
 }
 
@@ -47,11 +44,9 @@ pub(in crate::session::turn_loop) fn register_primary_tools(
         workspace_root,
         current_dir,
         extension_home,
-        session_id,
         database,
         plan_writer,
         asker,
-        memory,
         events,
     } = *request;
     tools.register(Arc::new(PlanTool::new(Arc::clone(plan_writer))));
@@ -61,11 +56,6 @@ pub(in crate::session::turn_loop) fn register_primary_tools(
     if asker.supports_questions() {
         tools.register(Arc::new(AskTool::new(Arc::clone(asker))));
     }
-    tools.register(Arc::new(MemoryTool::new(
-        memory.clone(),
-        workspace_root,
-        session_id,
-    )));
     tools.register(Arc::new(SkillTool::new(
         workspace_root.to_path_buf(),
         current_dir.cloned(),
@@ -283,7 +273,6 @@ pub(in crate::session::turn_loop) struct ToolWiringContext<'a> {
     pub database: &'a SessionDatabase,
     pub plan_writer: &'a Arc<dyn PlanWriter>,
     pub asker: &'a Arc<dyn QuestionAsker>,
-    pub memory: &'a ProjectMemory,
     pub configuration: &'a SharedConfiguration,
     pub tasks: &'a Arc<TaskRegistry>,
     pub file_access: &'a Arc<dyn FileAccess>,
@@ -307,24 +296,16 @@ pub(in crate::session::turn_loop) fn wire_tools(
     tools: &mut ToolRegistry,
     ctx: ToolWiringContext<'_>,
 ) {
-    if ctx.child.is_some() {
-        tools.register(Arc::new(MemoryTool::read_only(
-            ctx.memory.clone(),
-            ctx.workspace_root,
-            ctx.session_id,
-        )));
-    } else {
+    if ctx.child.is_none() {
         register_primary_tools(
             tools,
             &PrimaryToolsRequest {
                 workspace_root: ctx.workspace_root,
                 current_dir: ctx.current_dir,
                 extension_home: ctx.extension_home,
-                session_id: ctx.session_id,
                 database: ctx.database,
                 plan_writer: ctx.plan_writer,
                 asker: ctx.asker,
-                memory: ctx.memory,
                 events: ctx.events,
             },
         );

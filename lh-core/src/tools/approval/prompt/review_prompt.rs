@@ -2,7 +2,7 @@ use rust_i18n::t;
 
 use crate::prompts::{prompt_text, render_template};
 use crate::tools::approval::{
-    action::{Action, ExecutionLocation, MemoryWriteKind},
+    action::{Action, ExecutionLocation},
     reviewer::{ReviewError, ReviewRequest},
     strings::{REVIEWER_BAD_VERDICT, REVIEWER_NO_VERDICT},
     verdict::Verdict,
@@ -26,18 +26,6 @@ pub(crate) fn render_context(request: &ReviewRequest<'_>) -> String {
                 }
                 None => format!("egress {} ({location})", egress.host),
             }
-        }
-        Action::MemoryWrite(write) => {
-            let change = match write.kind {
-                MemoryWriteKind::Remember => "remember",
-                MemoryWriteKind::Update => "update",
-                MemoryWriteKind::Forget => "forget",
-            };
-            format!(
-                "memory-write {change} {}\n{}",
-                write.path.display(),
-                write.entry_text
-            )
         }
         Action::DynamicWorkflowScript(script) => {
             format!(

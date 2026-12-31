@@ -5,7 +5,6 @@ pub(crate) mod edit;
 pub(crate) mod files;
 pub(crate) mod goal;
 pub(crate) mod host_processes;
-pub(crate) mod memory;
 pub(crate) mod plan;
 pub(crate) mod read;
 pub(crate) mod results;
@@ -26,11 +25,11 @@ pub use approval::{
     Action, Answer, AnswerError, Answerer, ApprovalError, ApprovalMode, ApprovalModeKey,
     ApprovalPrompt, CommandAction, Decision, DecisionReviewer, DynamicWorkflowScriptAction,
     EgressAction, ExecutionLocation, FailClosedReviewer, GrantColumns, GrantId, GrantKey,
-    GrantKind, GrantRecord, GrantRow, GrantScope, McpToolCallAction, MemoryWriteAction,
-    MemoryWriteKind, ModelReviewer, PathReadAction, PathWriteAction, PathWriteKind,
-    ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey,
-    ReviewerModelKey, SessionGrants, StoredGrantScope, SubagentSpawnAction, SubagentWriteAction,
-    ToolPolicy, UnavailableAnswerer, Verdict, VerdictKind, WebRequest,
+    GrantKind, GrantRecord, GrantRow, GrantScope, McpToolCallAction, ModelReviewer, PathReadAction,
+    PathWriteAction, PathWriteKind, ProjectGrantError, ProjectGrantStore, ReviewError,
+    ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,
+    SubagentSpawnAction, SubagentWriteAction, ToolPolicy, UnavailableAnswerer, Verdict,
+    VerdictKind, WebRequest,
 };
 pub use ask::{
     AskTool, QuestionAnswer, QuestionAsker, QuestionError, QuestionItem, QuestionOption,
@@ -51,7 +50,6 @@ pub(crate) use edit::{EditTool, hashline::EditSnapshots};
 pub(crate) use files::{FileAccess, HostFileAccess, PathWriteLocks, ReadCoverage};
 pub(crate) use goal::{GET_GOAL, GetGoalTool, UpdateGoalTool};
 pub(crate) use host_processes::{ProcessTree, stop_leftover_processes};
-pub(crate) use memory::MemoryTool;
 pub(crate) use plan::PlanTool;
 pub(crate) use read::ReadTool;
 pub(crate) use results::{ByteCount, OutputFile, OutputFileId, OutputRecorder, OutputSpool};

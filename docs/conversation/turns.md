@@ -16,7 +16,6 @@ A turn is everything that happens after one of your messages: the model thinks, 
 | `bash` | Runs a shell command |
 | `ask` | Asks you a [question](questions.md) |
 | `plan` | Keeps the [plan](plan.md) |
-| `memory` | Notes something about the project, see [Memory](memory.md) |
 | `subagent` | Hands a task to a [subagent](../work/subagents.md) |
 | `skill` | Loads a [skill](../extensions/skills.md) |
 | `web_search`, `web_fetch` | Search and read the [web](../extensions/web.md) |

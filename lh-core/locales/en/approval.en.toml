@@ -22,7 +22,6 @@
 "approval.project_grant.operation.revoke_grant" = "revoke project grant"
 "approval.child_policy_command" = "the read-only child policy allows only provably read-only workspace commands"
 "approval.child_policy_write" = "the read-only child policy forbids writes"
-"approval.child_policy_memory" = "the read-only child policy forbids memory writes"
 "approval.child_policy_delegation" = "a child cannot delegate further"
 "approval.no_user_answer" = "no user answer is available"
 "approval.reviewer_no_text" = "the reviewer returned no text"

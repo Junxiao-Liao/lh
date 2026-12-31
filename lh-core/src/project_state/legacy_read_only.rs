@@ -10,10 +10,6 @@ pub(crate) fn legacy_project_config_database(workspace_root: &Path) -> PathBuf {
     legacy_project_root(workspace_root).join("config.db")
 }
 
-pub(crate) fn legacy_project_memory_directory(workspace_root: &Path) -> PathBuf {
-    legacy_project_root(workspace_root).join("memory")
-}
-
 pub(crate) fn legacy_project_extensions_directory(workspace_root: &Path) -> PathBuf {
     legacy_project_root(workspace_root).join("extensions")
 }

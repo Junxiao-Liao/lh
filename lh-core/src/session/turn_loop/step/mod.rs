@@ -22,7 +22,6 @@ use crate::{
             system_prefix::check_prefix_sources_again,
         },
     },
-    session_debug_log::DebugEventKind,
     session_events::SessionEvent,
     store::TimestampMs,
 };
@@ -35,23 +34,6 @@ use self::{
 };
 
 pub(in crate::session::turn_loop) use usage::record_usage_best_effort;
-
-pub(in crate::session::turn_loop) async fn rebuild_memory(engine: &SessionEngine) {
-    if let Err(error) = engine.memory.rebuild().await {
-        let message = error.to_string();
-        engine.debug_log.record(
-            crate::tools::tasks::current_timestamp(),
-            DebugEventKind::Error {
-                operation: "memory_rebuild".to_owned(),
-                context: None,
-                message: message.clone(),
-            },
-        );
-        engine
-            .events
-            .emit(SessionEvent::MemoryRebuildFailed { message });
-    }
-}
 
 pub(in crate::session::turn_loop) async fn run_turn(
     engine: &SessionEngine,
@@ -148,7 +130,6 @@ async fn complete_final_turn(
     });
     compact_at_boundary(engine, boundary_entry.ordinal, now).await;
     Box::pin(subtask::run_waiting(engine, now)).await?;
-    rebuild_memory(engine).await;
     Ok(Some(CompletedTurn {
         user_entries,
         assistant_entry,

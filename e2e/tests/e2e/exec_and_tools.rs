@@ -1,9 +1,9 @@
 mod approvals;
+mod delegation;
 mod exec;
 mod full_output_path;
 mod image_read;
 mod long_files;
-mod memory;
 mod project_limits;
 mod protocols;
 mod provider_replies;

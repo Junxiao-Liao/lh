@@ -46,7 +46,6 @@ pub(super) fn extract_tool_arguments(tool_name: &str, operation: &str) -> ToolAr
             str_field(object, &["query", "q"]).unwrap_or("?")
         )),
         "web_fetch" => ToolArguments::first_line_of(str_field(object, &["url"]).unwrap_or("?")),
-        "memory" => ToolArguments::first_line_of(&memory_operation(object)),
         "plan" => ToolArguments::first_line_of(
             &object
                 .get("entries")
@@ -57,16 +56,6 @@ pub(super) fn extract_tool_arguments(tool_name: &str, operation: &str) -> ToolAr
         "subagent" => subagent_arguments(object),
         _ => generic_arguments(object),
     }
-}
-
-fn memory_operation(object: &serde_json::Map<String, serde_json::Value>) -> String {
-    let action = str_field(object, &["action", "op", "operation"]).unwrap_or("update");
-    let path = str_field(object, &["path", "name", "title"]);
-    [Some(action), path]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 fn read_target(object: &serde_json::Map<String, serde_json::Value>) -> String {

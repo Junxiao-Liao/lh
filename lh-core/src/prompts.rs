@@ -140,11 +140,6 @@ pub(crate) fn ask_tool_definition() -> &'static ToolDefinition {
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/ask.toml")))
 }
 
-pub(crate) fn memory_tool_definition() -> &'static ToolDefinition {
-    static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
-    DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/memory.toml")))
-}
-
 pub(crate) fn skill_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/skill.toml")))

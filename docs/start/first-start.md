@@ -25,6 +25,6 @@ You can change all of this later in `/config`.
 
 ## The project folder
 
-The project is the nearest folder upwards that contains an `AGENTS.md` file, or else the folder you started in. Settings, sessions and memory belong to it.
+The project is the nearest folder upwards that contains an `AGENTS.md` file, or else the folder you started in. Settings and sessions belong to it.
 
 `lh` does not create files in your project. Its own data is in your [user directories](../reference/directories.md).

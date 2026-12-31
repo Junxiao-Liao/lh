@@ -1,29 +1,14 @@
-use std::fs;
-
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{
     MockLlmServer, MockTurnReply, captured_json_requests, request_system_text, request_tool_names,
-    tool_output,
 };
 use serde_json::json;
 
-use super::{assert_parent_system_contract, run_tool_calls, subagent_agent_enum};
+use super::{assert_parent_system_contract, subagent_agent_enum};
 
-fn build_memory_workflow_server() -> MockLlmServer {
+fn build_workflow_server() -> MockLlmServer {
     MockLlmServer::start(
         vec![
-            MockTurnReply::ToolCall {
-                call_id: "m1".to_owned(),
-                name: "memory".to_owned(),
-                args: json!({
-                    "action": "remember",
-                    "title": "Build note",
-                    "type": "decision",
-                    "hook": "Use e2e tests",
-                    "body": "Only run core E2E tests in CI.",
-                    "source": "user"
-                }),
-            },
             MockTurnReply::ToolCall {
                 call_id: "wf1".to_owned(),
                 name: "dynamic_workflow".to_owned(),
@@ -46,7 +31,7 @@ fn build_memory_workflow_server() -> MockLlmServer {
                 delay_ms: 0,
             },
             MockTurnReply::Text {
-                text: "Memory and dynamic_workflow completed.".to_owned(),
+                text: "Subagent and dynamic_workflow completed.".to_owned(),
                 delay_ms: 0,
             },
         ],
@@ -55,10 +40,10 @@ fn build_memory_workflow_server() -> MockLlmServer {
 }
 
 #[tokio::test]
-async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
-    let fixture = TestFixture::new("acp-memory-dynamic-workflow");
+async fn acp_core_subagent_and_lua_dynamic_workflow_end_to_end() {
+    let fixture = TestFixture::new("acp-subagent-dynamic-workflow");
     fixture.suppress_official_extensions();
-    let server = build_memory_workflow_server();
+    let server = build_workflow_server();
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model("mock/m1").await;
 
@@ -70,7 +55,7 @@ async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
     let prompt_resp = client
         .call(
             "session/prompt",
-            json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "Record memory and run dynamic_workflow" }] }),
+            json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "Run dynamic_workflow and a subagent" }] }),
             |method, _| {
                 if method == "session/request_permission" {
                     approved_permissions += 1;
@@ -81,19 +66,7 @@ async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
         )
         .await;
     assert_eq!(prompt_resp["result"]["stopReason"], "end_turn");
-    assert!(approved_permissions >= 2);
-
-    let index_path = fixture.memory_dir().join("MEMORY.md");
-    assert!(
-        index_path.is_file(),
-        "expected rebuilt memory at {}",
-        index_path.display()
-    );
-    assert!(
-        fs::read_to_string(&index_path)
-            .unwrap()
-            .contains("Build note")
-    );
+    assert!(approved_permissions >= 1);
 
     let all_requests = server.captured_requests().join("\n");
     assert!(all_requests.contains("dynamic workflow child ok."));
@@ -116,53 +89,9 @@ async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
         vec![
             "bash".to_owned(),
             "edit".to_owned(),
-            "memory".to_owned(),
             "read".to_owned(),
             "write".to_owned()
         ]
     );
     let _ = client.child.kill().await;
-}
-
-#[test]
-fn a_memory_search_lists_every_match_with_the_best_first() {
-    let fixture = TestFixture::new("memory-search");
-    let entries = fixture.memory_dir().join("entries");
-    fs::create_dir_all(&entries).unwrap();
-    for number in 1..=30 {
-        let title = if number == 30 {
-            "Parser rules"
-        } else {
-            "Other"
-        };
-        fs::write(
-            entries.join(format!("note-{number:02}.md")),
-            format!(
-                "---\ntitle: {title} {number}\ntype: fact\nhook: note {number}\ncreated: 2026-01-01\nupdated: 2026-01-01\nsource: user\n---\n\nabout the parser\n"
-            ),
-        )
-        .unwrap();
-    }
-    let run = run_tool_calls(
-        &fixture,
-        vec![
-            (
-                "all",
-                "memory",
-                json!({ "action": "search", "query": "parser" }),
-            ),
-            (
-                "some",
-                "memory",
-                json!({ "action": "search", "query": "parser", "limit": 5 }),
-            ),
-        ],
-    );
-    let all = tool_output(&run.server, "all");
-    assert_eq!(all.matches("\n- [").count(), 30, "{all}");
-    assert!(all.contains("\n\n- [Parser rules 30]"), "{all}");
-    assert!(!all.contains("more match"), "{all}");
-    let some = tool_output(&run.server, "some");
-    assert_eq!(some.matches("\n- [").count(), 5, "{some}");
-    assert!(some.contains("[25 more match]"), "{some}");
 }

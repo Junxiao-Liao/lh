@@ -55,7 +55,6 @@ fn raw_input(prompt: &ApprovalPrompt<'_>) -> serde_json::Value {
             .as_ref()
             .map(|command| ("command", json!(command))),
         Action::PathWrite(write) => Some(("diff", json!(write.diff))),
-        Action::MemoryWrite(write) => Some(("entry", json!(write.entry_text))),
         Action::SubagentSpawn(spawn) => Some(("task", json!(spawn.task))),
         Action::SubagentWrite(write) => Some(("task", json!(write.task))),
         Action::DynamicWorkflowScript(script) => Some(("script", json!(script.script))),

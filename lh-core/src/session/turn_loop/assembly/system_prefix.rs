@@ -3,7 +3,6 @@ use std::sync::Arc;
 use crate::{
     entry_tree::EntryOrdinal,
     mcp::McpServerConfig,
-    project_memory::MemoryIndex,
     request_construction::{
         SystemSection, SystemSources, render_mcp_section, render_skills_section,
         render_system_sections,
@@ -24,7 +23,6 @@ pub(super) struct SystemPrefix {
 struct PrefixSources {
     skills: Option<String>,
     mcp_servers: Vec<McpServerConfig>,
-    memory: MemoryIndex,
 }
 
 pub(super) async fn system_sections(
@@ -60,13 +58,6 @@ pub(in crate::session::turn_loop) fn check_prefix_sources_again(engine: &Session
     });
 }
 
-pub(in crate::session::turn_loop) async fn accept_own_memory_change(engine: &SessionEngine) {
-    let memory = read_memory(engine).await;
-    engine.context_cache.update_system_prefix(|prefix| {
-        prefix.sources.memory = memory;
-    });
-}
-
 async fn read_sources(engine: &SessionEngine) -> PrefixSources {
     PrefixSources {
         skills: read_skills(engine).await,
@@ -76,7 +67,6 @@ async fn read_sources(engine: &SessionEngine) -> PrefixSources {
             }
             _ => Vec::new(),
         },
-        memory: read_memory(engine).await,
     }
 }
 
@@ -106,17 +96,12 @@ async fn render_sections(
         client_sections: &engine.extra_system_sections,
         skills: sources.skills.as_deref(),
         mcp: mcp.as_deref(),
-        memory: &sources.memory,
         plan: &plan,
     }))
 }
 
 fn shows_mcp_servers(engine: &SessionEngine) -> bool {
     engine.child_prompt.is_none() && engine.mcp_active
-}
-
-async fn read_memory(engine: &SessionEngine) -> MemoryIndex {
-    engine.memory.index().await.unwrap_or_default()
 }
 
 async fn read_skills(engine: &SessionEngine) -> Option<String> {

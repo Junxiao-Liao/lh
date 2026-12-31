@@ -164,9 +164,6 @@ impl DomainEventSink {
             SessionEvent::Diagnostic { source, message } => {
                 self.send_notice(NoticeSeverityIr::Warning, format!("[{source}] {message}"));
             }
-            SessionEvent::MemoryRebuildFailed { message } => {
-                self.send_notice(NoticeSeverityIr::Warning, message);
-            }
             SessionEvent::CompactionFailed { message } => {
                 self.send_notice(NoticeSeverityIr::Error, message);
             }
@@ -247,7 +244,6 @@ impl EventSink for DomainEventSink {
             SessionEvent::SystemNotice { .. }
             | SessionEvent::RequestPaused(_)
             | SessionEvent::Diagnostic { .. }
-            | SessionEvent::MemoryRebuildFailed { .. }
             | SessionEvent::CompactionFailed { .. } => self.emit_notice(event),
             SessionEvent::CompactionCompleted { .. } => {
                 let id = self.compaction_seq.fetch_add(1, Ordering::Relaxed) + 1;

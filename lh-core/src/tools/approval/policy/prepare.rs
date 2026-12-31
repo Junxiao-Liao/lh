@@ -156,7 +156,7 @@ pub(in crate::tools::approval) fn headless_verdict_effect(
             VerdictKind::Allow,
         );
     }
-    if matches!(action, Action::MemoryWrite(_)) || harness_state_write {
+    if harness_state_write {
         return VerdictEffect::AskUser;
     }
     match action {

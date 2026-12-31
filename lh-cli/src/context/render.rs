@@ -240,7 +240,6 @@ fn section_label(kind: ContextSectionKind) -> &'static str {
         ContextSectionKind::AgentPrompt => strings::SECTION_AGENT_PROMPT,
         ContextSectionKind::Skills => strings::SECTION_SKILLS,
         ContextSectionKind::Mcp => strings::SECTION_MCP,
-        ContextSectionKind::MemoryIndex => strings::SECTION_MEMORY,
         ContextSectionKind::Plan => strings::SECTION_PLAN,
         ContextSectionKind::ToolSchemas => strings::SECTION_TOOLS,
         ContextSectionKind::Conversation => strings::SECTION_CONVERSATION,

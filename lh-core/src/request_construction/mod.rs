@@ -3,7 +3,6 @@ mod conversation;
 mod error;
 mod image_parts;
 mod mcp_section;
-mod memory_section;
 mod plan_section;
 mod skills_section;
 mod strings;

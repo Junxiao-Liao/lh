@@ -9,7 +9,6 @@ pub enum ContextSectionKind {
     AcpSystemPrompt,
     Skills,
     Mcp,
-    MemoryIndex,
     Plan,
     AgentPrompt,
     ToolSchemas,
@@ -57,11 +56,10 @@ pub(crate) struct ContextReportInput<'a> {
     pub window: Option<u64>,
 }
 
-const SYSTEM_SECTION_KINDS: [ContextSectionKind; 6] = [
+const SYSTEM_SECTION_KINDS: [ContextSectionKind; 5] = [
     ContextSectionKind::AcpSystemPrompt,
     ContextSectionKind::Skills,
     ContextSectionKind::Mcp,
-    ContextSectionKind::MemoryIndex,
     ContextSectionKind::Plan,
     ContextSectionKind::AgentPrompt,
 ];

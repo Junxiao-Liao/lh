@@ -82,9 +82,6 @@ pub enum SessionEvent {
     GoalUpdated {
         goal: Option<Goal>,
     },
-    MemoryRebuildFailed {
-        message: String,
-    },
     SystemNotice {
         message: String,
     },

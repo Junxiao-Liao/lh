@@ -14,7 +14,6 @@ pub(crate) mod extensions;
 pub(crate) mod input_admission;
 pub(crate) mod lua;
 pub(crate) mod mcp;
-pub(crate) mod project_memory;
 pub(crate) mod project_state;
 pub(crate) mod prompts;
 pub(crate) mod provider;
@@ -200,10 +199,10 @@ pub mod api {
             CommandAction, DecisionReviewer, DynamicWorkflowScriptAction, EditMode, EditModeKey,
             EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome, FailClosedReviewer,
             GrantColumns, GrantId, GrantKey, GrantKind, GrantRecord, GrantRow, GrantScope,
-            LongCommands, McpToolCallAction, MemoryWriteAction, MemoryWriteKind, ModelReviewer,
-            OutputFileError, PathReadAction, PathWriteAction, PathWriteKind, PlatformShellError,
-            ProjectGrantError, ProjectGrantStore, QuestionAnswer, QuestionAsker, QuestionError,
-            QuestionItem, QuestionOption, QuestionPrompt, ReviewError, ReviewRequest, Reviewer,
+            LongCommands, McpToolCallAction, ModelReviewer, OutputFileError, PathReadAction,
+            PathWriteAction, PathWriteKind, PlatformShellError, ProjectGrantError,
+            ProjectGrantStore, QuestionAnswer, QuestionAsker, QuestionError, QuestionItem,
+            QuestionOption, QuestionPrompt, ReviewError, ReviewRequest, Reviewer,
             ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,
             SubagentSpawnAction, SubagentWriteAction, TaskReport, Termination, Tool,
             ToolCallContext, ToolPolicy, ToolRegistry, ToolResult, UnavailableAnswerer,

@@ -255,7 +255,6 @@ fn advertised_tool_schemas_use_integer_types_strict_keys_and_descriptions() {
         "bash",
         "dynamic_workflow",
         "edit",
-        "memory",
         "plan",
         "read",
         "skill",

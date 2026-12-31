@@ -40,12 +40,6 @@ pub(crate) fn session_output_recorded_path(id: &str, file_name: &str) -> String 
     ProjectStatePaths::session_output_recorded_path(id, file_name)
 }
 
-pub(crate) fn project_memory_directory(workspace_root: &Path) -> PathBuf {
-    current_user_state_roots()
-        .project(workspace_root)
-        .memory_directory()
-}
-
 pub fn project_extensions_directory(workspace_root: &Path) -> PathBuf {
     current_user_state_roots()
         .project(workspace_root)

@@ -13,7 +13,7 @@ chapters:
   - title: Start
     pages: [start/install, start/first-start, start/update]
   - title: Conversation
-    pages: [conversation/input, conversation/turns, conversation/questions, conversation/plan, conversation/side-questions, conversation/memory]
+    pages: [conversation/input, conversation/turns, conversation/questions, conversation/plan, conversation/side-questions]
   - title: Models
     pages: [models/providers, models/model, models/effort, models/context-window, models/provider-errors]
   - title: Sessions

@@ -74,11 +74,6 @@ pub(super) fn apply_session_event(
         SessionEvent::PlanUpdated { entries } => {
             session_state.transcript.plan_updated(entries);
         }
-        SessionEvent::MemoryRebuildFailed { message } => {
-            session_state.transcript.push_error(
-                t!("app.memory_rebuild_failed", message = message.as_str()).to_string(),
-            );
-        }
         SessionEvent::BackgroundTaskStarted { .. }
         | SessionEvent::BackgroundTaskUpdated { .. }
         | SessionEvent::BackgroundTaskCompleted { .. }

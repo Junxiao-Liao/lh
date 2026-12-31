@@ -29,7 +29,6 @@ pub(super) const PROJECT_OPERATION_REVOKE_GRANT: &str =
 
 pub(super) const CHILD_POLICY_COMMAND: &str = "approval.child_policy_command";
 pub(super) const CHILD_POLICY_WRITE: &str = "approval.child_policy_write";
-pub(super) const CHILD_POLICY_MEMORY: &str = "approval.child_policy_memory";
 pub(super) const CHILD_POLICY_DELEGATION: &str = "approval.child_policy_delegation";
 
 pub(super) const NO_USER_ANSWER: &str = "approval.no_user_answer";

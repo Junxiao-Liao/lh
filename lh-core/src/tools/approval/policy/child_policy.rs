@@ -1,9 +1,7 @@
 use crate::tools::approval::{
     action::Action,
     policy::GateOutcome,
-    strings::{
-        CHILD_POLICY_COMMAND, CHILD_POLICY_DELEGATION, CHILD_POLICY_MEMORY, CHILD_POLICY_WRITE,
-    },
+    strings::{CHILD_POLICY_COMMAND, CHILD_POLICY_DELEGATION, CHILD_POLICY_WRITE},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,7 +31,6 @@ pub(crate) fn denial(
             }
         }
         Action::PathWrite(_) => Some(CHILD_POLICY_WRITE),
-        Action::MemoryWrite(_) => Some(CHILD_POLICY_MEMORY),
         Action::SubagentSpawn(_) | Action::SubagentWrite(_) | Action::DynamicWorkflowScript(_) => {
             Some(CHILD_POLICY_DELEGATION)
         }

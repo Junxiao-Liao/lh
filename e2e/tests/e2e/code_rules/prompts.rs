@@ -28,7 +28,6 @@ fn tool_definition_files_cover_registered_tools() {
         "mcp_call",
         "mcp_run",
         "mcp_search",
-        "memory",
         "plan",
         "read",
         "skill",

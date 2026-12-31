@@ -24,12 +24,6 @@ impl ServedLines {
     }
 }
 
-pub(crate) fn serve_lines(text: &str, range: LineRange) -> ServedLines {
-    let mut lines = LineCollector::new(range);
-    lines.push(text);
-    lines.finish()
-}
-
 pub(super) struct LineCollector {
     range: LineRange,
     line: u64,

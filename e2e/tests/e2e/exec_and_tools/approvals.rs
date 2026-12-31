@@ -88,10 +88,7 @@ fn assert_core_tools_requests_and_audit(
         .unwrap();
     let mut explore_tools = request_tool_names(explore_child);
     explore_tools.sort();
-    assert_eq!(
-        explore_tools,
-        vec!["bash".to_owned(), "memory".to_owned(), "read".to_owned()]
-    );
+    assert_eq!(explore_tools, vec!["bash".to_owned(), "read".to_owned()]);
 
     assert!(
         fixture

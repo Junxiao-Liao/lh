@@ -7,7 +7,7 @@ use std::{
 };
 
 use lh_e2e::fixtures::{TestFixture, execute_statements_without_checkpoint, query_strings};
-use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, request_system_text};
+use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use serde_json::Value;
 
 const SELECT_MODEL: &str = "INSERT OR REPLACE INTO configuration (key, value, updated_at_ms) VALUES ('model', 'mock/m1', 1)";
@@ -51,14 +51,6 @@ fn seed_old_project_state(fixture: &TestFixture) -> PathBuf {
         fs::metadata(write_ahead_log(&old_database)).unwrap().len() > 0,
         "the old setting must still be in the write-ahead log"
     );
-
-    let old_entries = fixture.root.join(".agents").join("memory").join("entries");
-    fs::create_dir_all(&old_entries).unwrap();
-    fs::write(
-        old_entries.join("old-fact.md"),
-        "---\ntitle: Old fact\ntype: decision\nhook: OLD_PROJECT_FACT\ncreated: 2026-01-02\nupdated: 2026-01-02\nsource: user\n---\n\nOLD_FACT_BODY\n",
-    )
-    .unwrap();
     old_database
 }
 
@@ -104,16 +96,12 @@ fn assert_old_settings_used(fixture: &TestFixture, output: &Output) {
 #[test]
 fn first_open_imports_old_project_settings_that_were_never_checkpointed() {
     let fixture = TestFixture::new("project-import-wal");
-    let server = start_mock(&fixture);
+    let _server = start_mock(&fixture);
     seed_old_project_state(&fixture);
     let before = old_files(&fixture);
 
     let output = run_with_old_settings(&fixture);
     assert_old_settings_used(&fixture, &output);
-    assert!(
-        request_system_text(&server.recorded_json_requests()[0]).contains("OLD_PROJECT_FACT"),
-        "the old project memory was not imported"
-    );
     assert_eq!(
         old_files(&fixture),
         before,

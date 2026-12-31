@@ -79,7 +79,6 @@ impl ActionKindRow {
             "path-read" => Some(Self::PathRead),
             "path-write" => Some(Self::PathWrite),
             "egress" => Some(Self::Egress),
-            "memory-write" => Some(Self::MemoryWrite),
             "subagent-spawn" => Some(Self::SubagentSpawn),
             "subagent-write" => Some(Self::SubagentWrite),
             "dynamic-workflow-script" => Some(Self::DynamicWorkflowScript),

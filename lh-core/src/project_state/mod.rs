@@ -42,8 +42,8 @@ pub(crate) use staging::{move_dir_or_copy, stale_staging_bytes, sweep_stale_stag
 pub use state_error::StateError;
 pub(crate) use state_paths::{
     project_config_database, project_dynamic_workflows_directory,
-    project_extensions_overrides_directory, project_memory_directory, project_skills_directory,
-    session_output_file, session_output_recorded_path,
+    project_extensions_overrides_directory, project_skills_directory, session_output_file,
+    session_output_recorded_path,
 };
 pub use state_paths::{
     project_extensions_directory, project_state_paths, project_themes_directory, session_directory,
@@ -72,7 +72,7 @@ pub fn ensure_state_tree(workspace_root: &Path) -> Result<PathBuf, StateError> {
     let project = roots.project(workspace_root);
     ensure_directory(project.root())?;
     ensure_project_metadata(&project, workspace_root);
-    project_import::import_old_project_state(workspace_root, &project, &roots)?;
+    project_import::import_old_project_settings(workspace_root, &project, &roots)?;
     Ok(project.root().to_path_buf())
 }
 

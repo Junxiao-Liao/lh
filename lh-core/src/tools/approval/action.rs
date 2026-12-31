@@ -6,7 +6,6 @@ pub enum Action {
     PathRead(PathReadAction),
     PathWrite(PathWriteAction),
     Egress(EgressAction),
-    MemoryWrite(MemoryWriteAction),
     SubagentSpawn(SubagentSpawnAction),
     SubagentWrite(SubagentWriteAction),
     DynamicWorkflowScript(DynamicWorkflowScriptAction),
@@ -53,20 +52,6 @@ pub struct EgressAction {
 pub struct WebRequest {
     pub method: String,
     pub url: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MemoryWriteAction {
-    pub path: PathBuf,
-    pub kind: MemoryWriteKind,
-    pub entry_text: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MemoryWriteKind {
-    Remember,
-    Update,
-    Forget,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,8 +105,7 @@ impl Action {
             Self::PathRead(action) => action.location,
             Self::PathWrite(action) => action.location,
             Self::Egress(action) => action.location,
-            Self::MemoryWrite(_)
-            | Self::SubagentSpawn(_)
+            Self::SubagentSpawn(_)
             | Self::SubagentWrite(_)
             | Self::DynamicWorkflowScript(_)
             | Self::McpToolCall(_) => ExecutionLocation::Host,
@@ -134,7 +118,6 @@ impl Action {
             Self::PathRead(_) => "path-read",
             Self::PathWrite(_) => "path-write",
             Self::Egress(_) => "egress",
-            Self::MemoryWrite(_) => "memory-write",
             Self::SubagentSpawn(_) => "subagent-spawn",
             Self::SubagentWrite(_) => "subagent-write",
             Self::DynamicWorkflowScript(_) => "dynamic-workflow-script",
@@ -148,7 +131,6 @@ impl Action {
             Self::PathRead(read) => read.path.display().to_string(),
             Self::PathWrite(write) => write.path.display().to_string(),
             Self::Egress(egress) => egress.host.clone(),
-            Self::MemoryWrite(write) => write.path.display().to_string(),
             Self::SubagentSpawn(spawn) => format!("{} {}", spawn.agent, spawn.model),
             Self::SubagentWrite(write) => write.agent.clone(),
             Self::DynamicWorkflowScript(script) => format!("{} {}", script.name, script.digest),

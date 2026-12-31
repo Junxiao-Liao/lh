@@ -21,7 +21,7 @@ pub(crate) use read_coverage::ReadCoverage;
 pub(crate) use reading::{MAX_FILE_BYTES, MAX_IMAGE_BYTES, ReadFailure};
 pub(crate) use revision::revision;
 pub(crate) use scan::{ScannedFile, ScannedText};
-pub(crate) use served_lines::{LineRange, ServedLines, serve_lines};
+pub(crate) use served_lines::{LineRange, ServedLines};
 pub(crate) use text::{FileText, encode, lines, normalize};
 pub(crate) use text_decoder::TextEncoding;
 pub(crate) use write_approval::{PreparedWrite, WriteApproval};

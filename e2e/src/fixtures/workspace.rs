@@ -269,10 +269,6 @@ impl TestFixture {
         self.project_paths().deep_research_directory()
     }
 
-    pub fn memory_dir(&self) -> PathBuf {
-        self.project_paths().memory_directory()
-    }
-
     pub fn exports_dir(&self) -> PathBuf {
         self.roots().exports_dir()
     }

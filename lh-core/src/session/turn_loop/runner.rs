@@ -237,7 +237,6 @@ impl SessionRunner {
         self.engine.turn_active.store(true, Ordering::Relaxed);
         let _active = TurnActiveGuard(Arc::clone(&self.engine.turn_active));
         reconcile_lost_results(&self.engine.entry_tree, now).await?;
-        turn_step::rebuild_memory(&self.engine).await;
         hooks::session_start(&self.engine).await;
         let mut completed = Vec::new();
         let mut turn_index = 0usize;

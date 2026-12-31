@@ -55,12 +55,6 @@ pub(in crate::tools::approval) fn verdict_effect(
     if harness_state_write {
         return VerdictEffect::AskUser;
     }
-    if matches!(action, Action::MemoryWrite(_)) {
-        return match (mode, verdict) {
-            (ApprovalMode::Manual, _) | (_, VerdictKind::Ask) => VerdictEffect::AskUser,
-            (_, VerdictKind::Allow) => VerdictEffect::Run,
-        };
-    }
     let mutation = matches!(
         action,
         Action::Command(_)

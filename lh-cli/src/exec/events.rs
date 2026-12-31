@@ -183,9 +183,9 @@ impl EventSink for HeadlessEventSink {
             SessionEvent::ChildStarted { child }
             | SessionEvent::ChildUpdated { child }
             | SessionEvent::ChildCompleted { child, .. } => self.emit_child_event(child),
-            SessionEvent::SystemNotice { message }
-            | SessionEvent::MemoryRebuildFailed { message }
-            | SessionEvent::CompactionFailed { message } => self.emit_diagnostic(&message),
+            SessionEvent::SystemNotice { message } | SessionEvent::CompactionFailed { message } => {
+                self.emit_diagnostic(&message);
+            }
             SessionEvent::Diagnostic { source, message } => {
                 self.emit_diagnostic(&format!("[{source}] {message}"));
             }

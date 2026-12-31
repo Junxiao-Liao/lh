@@ -4,7 +4,7 @@
 
 | Variable | Contents |
 |---|---|
-| `LH_DATA_DIR` | Settings, keys, sessions, memory, extensions, skills, workflows, themes |
+| `LH_DATA_DIR` | Settings, keys, sessions, extensions, skills, workflows, themes |
 | `LH_CACHE_DIR` | Sandbox and lists of MCP tools; can be deleted |
 | `LH_STATE_DIR` | Crash log, and which commands are running |
 
@@ -16,7 +16,7 @@ Set a variable to use another place. Without it, `lh` uses the usual one: the XD
 |---|---|
 | `auth.db` | Keys and sign-ins |
 | `global/` | Settings, extensions, skills, workflows and themes for all projects |
-| `projects/<name>-<hash>/` | The same for one project, with its sessions and memory |
+| `projects/<name>-<hash>/` | The same for one project, with its sessions |
 | `exports/` | Files written by `/export` |
 
 ## .agents in a project

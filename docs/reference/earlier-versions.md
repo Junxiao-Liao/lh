@@ -6,7 +6,7 @@ Until version 0.6 everything was in `~/.local/share/lh`. The first start of a ne
 
 ## .agents
 
-Older versions kept settings, memory and sessions in `.agents/` of the project. When you open such a project, settings and memory are copied. Sessions are not.
+Older versions kept settings and sessions in `.agents/` of the project. When you open such a project, the settings are copied. Sessions are not.
 
 ## Deep research
 
