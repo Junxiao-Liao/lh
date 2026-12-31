@@ -8,7 +8,7 @@ use crate::{
         render_system_sections,
     },
     session::turn_loop::{engine::SessionEngine, error::TurnLoopError},
-    skills,
+    skills::{self, SkillSource},
 };
 
 #[derive(Clone)]
@@ -104,6 +104,8 @@ fn shows_mcp_servers(engine: &SessionEngine) -> bool {
     engine.child_prompt.is_none() && engine.mcp_active
 }
 
+const WORKFLOW_AUTHORING: &str = "workflow-authoring";
+
 async fn read_skills(engine: &SessionEngine) -> Option<String> {
     if engine.child_prompt.is_some() {
         return None;
@@ -111,12 +113,18 @@ async fn read_skills(engine: &SessionEngine) -> Option<String> {
     let workspace_root = engine.workspace_root.clone();
     let current_dir = engine.current_dir.clone();
     let extension_home = engine.extension_home.clone();
+    let runs_workflows = engine.children.is_some();
     tokio::task::spawn_blocking(move || {
-        let catalog = skills::discover(
+        let mut catalog = skills::discover(
             &workspace_root,
             current_dir.as_deref(),
             extension_home.as_deref(),
         );
+        catalog.summaries.retain(|skill| {
+            runs_workflows
+                || skill.source != SkillSource::Builtin
+                || skill.name != WORKFLOW_AUTHORING
+        });
         (!catalog.is_empty()).then(|| render_skills_section(&catalog))
     })
     .await

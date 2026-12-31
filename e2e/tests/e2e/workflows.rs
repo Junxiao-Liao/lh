@@ -1,5 +1,6 @@
 mod agent_limit;
 mod agent_options;
+mod authoring_guide;
 mod budget;
 mod corrected_script;
 mod older_databases;
