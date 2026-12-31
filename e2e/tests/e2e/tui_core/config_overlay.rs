@@ -46,7 +46,7 @@ fn config_opens_through_completion_and_leads_to_its_pages() {
     assert!(line_containing(&hub, "Approvals").is_some_and(|l| l.contains('▶')));
 
     pty.write("\x1b[A\r").unwrap();
-    let models = wait_for(&mut pty, "API format");
+    let models = wait_for(&mut pty, "Agents at once");
     assert!(
         models.contains("Primary")
             && !models.contains("enter select")

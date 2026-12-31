@@ -27,6 +27,7 @@ const CORE_CONFIG_KEYS: &[&str] = &[
     "subagents.general.enabled",
     "dynamic_workflows.default_model",
     "dynamic_workflows.default_effort",
+    "dynamic_workflows.max_concurrent_agents",
     "bash.foreground.stop_seconds",
     "goal.max_turns",
     "goal.max_turns_without_progress",

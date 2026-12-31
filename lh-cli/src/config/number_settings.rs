@@ -23,7 +23,8 @@ impl NumberSetting {
             "compaction.fallback_context_window" => (4096, NumberUnit::Count),
             "debug_log.max_files" => (0, NumberUnit::Count),
             "bash.foreground.stop_seconds" => (1, NumberUnit::Seconds),
-            "goal.max_turns"
+            "dynamic_workflows.max_concurrent_agents"
+            | "goal.max_turns"
             | "goal.max_turns_without_progress"
             | "storage.max_sessions_per_project" => (1, NumberUnit::Count),
             "storage.max_session_age_days" => (1, NumberUnit::Days),
@@ -32,6 +33,7 @@ impl NumberSetting {
         };
         let largest = match key {
             "bash.foreground.stop_seconds" => 86_400,
+            "dynamic_workflows.max_concurrent_agents" => 100,
             "goal.max_turns" => 500,
             "goal.max_turns_without_progress" => 20,
             _ => u64::MAX,

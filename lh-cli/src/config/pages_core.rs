@@ -104,6 +104,12 @@ fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
                 "compaction.fallback_context_window",
                 &tr(strings::LABEL_FALLBACK_WINDOW),
             ),
+            ConfigItem::heading(tr(strings::SECTION_DYNAMIC_WORKFLOWS)),
+            number_item(
+                snapshot,
+                "dynamic_workflows.max_concurrent_agents",
+                &tr(strings::LABEL_WORKFLOW_AGENTS),
+            ),
             ConfigItem::heading(tr(strings::SECTION_GOAL)),
             number_item(snapshot, "goal.max_turns", &tr(strings::LABEL_GOAL_TURNS)),
             number_item(

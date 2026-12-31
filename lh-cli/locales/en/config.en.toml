@@ -27,6 +27,8 @@
 "config.section_custom" = "Custom"
 "config.section_debug_log" = "Debug log of each session"
 "config.section_api_format" = "API format"
+"config.section_dynamic_workflows" = "Each workflow"
+"config.label_workflow_agents" = "Agents at once"
 "config.section_goal" = "/goal pauses after"
 "config.label_goal_turns" = "Turns"
 "config.label_goal_idle_turns" = "Turns without progress"
