@@ -4,7 +4,10 @@ use super::{
 };
 use crate::{
     dynamic_workflows::{error::DynamicWorkflowsError, script::DynamicWorkflowOrigin},
-    session_events::{DynamicWorkflowAgentSummary, DynamicWorkflowRunId, DynamicWorkflowRunState},
+    session_events::{
+        DynamicWorkflowAgentState, DynamicWorkflowAgentSummary, DynamicWorkflowRunId,
+        DynamicWorkflowRunState,
+    },
     store::TimestampMs,
 };
 
@@ -56,6 +59,17 @@ impl DynamicWorkflowStore {
             overviews.push(overview(&run, &agents));
         }
         Ok(overviews)
+    }
+
+    pub(crate) async fn kept_reports(
+        &self,
+        run_id: &DynamicWorkflowRunId,
+    ) -> Result<usize, DynamicWorkflowsError> {
+        let agents = self.agents(run_id).await?;
+        Ok(last_attempts(&agents)
+            .iter()
+            .filter(|agent| agent.state == DynamicWorkflowAgentState::Completed)
+            .count())
     }
 
     pub(crate) async fn run_details(

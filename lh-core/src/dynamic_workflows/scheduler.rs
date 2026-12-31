@@ -10,6 +10,7 @@ use crate::{
 };
 
 use super::{
+    agent_options,
     agent_queue::{AgentQueue, EndedAgent},
     child_execute::ChildOutcome,
     child_prepare::{AgentCall, NotStarted, Prepared, prepare_child},
@@ -321,6 +322,7 @@ async fn handle_agent_request(
         Err(NotStarted::Refused(report)) => {
             tokio::task::yield_now().await;
             ChildOutcome::Failure {
+                label: agent_options::label(&options),
                 state: DynamicWorkflowAgentState::Failed,
                 report,
             }
@@ -345,6 +347,7 @@ fn continue_with_outcome(
     task_id: usize,
     outcome: ChildOutcome,
 ) -> Result<(), DynamicWorkflowsError> {
+    sched.state.keep_outcome(&outcome);
     let value = outcome_value(sched.lua, outcome).map_err(script_error)?;
     if let Some(task) = sched.tasks.get_mut(task_id) {
         task.slot = TaskSlot::Ready(vec![value]);

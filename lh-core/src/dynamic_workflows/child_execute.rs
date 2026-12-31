@@ -32,6 +32,7 @@ pub(super) enum ChildOutcome {
         value: Option<Json>,
     },
     Failure {
+        label: String,
         state: DynamicWorkflowAgentState,
         report: String,
     },
@@ -118,7 +119,11 @@ pub(super) async fn end_agent(
                 .and_then(|_| schema::parse_object(&report).ok());
             Ok(ChildOutcome::Report { report, value })
         }
-        state => Ok(ChildOutcome::Failure { state, report }),
+        state => Ok(ChildOutcome::Failure {
+            label: prepared.request.label.clone(),
+            state,
+            report,
+        }),
     }
 }
 

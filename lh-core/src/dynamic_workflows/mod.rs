@@ -26,6 +26,7 @@ pub use engine::{DynamicWorkflowOutcome, DynamicWorkflowRun};
 pub use error::DynamicWorkflowsError;
 pub(crate) use keys::config_keys;
 pub use keys::{DynamicWorkflowsDefaultEffortKey, DynamicWorkflowsDefaultModelKey};
+pub use primitives::AgentFailure;
 pub use script::DynamicWorkflowOrigin;
 pub use storage::{
     DynamicWorkflowAgent, DynamicWorkflowPhase, DynamicWorkflowRunDetails,

@@ -3,6 +3,7 @@ mod agent_options;
 mod budget;
 mod older_databases;
 mod opened_session;
+mod run_report;
 mod run_screen;
 mod saved_scripts;
 mod script_approval;

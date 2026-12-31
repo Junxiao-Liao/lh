@@ -57,7 +57,7 @@ A workflow can have a token budget: the model sets it with `budget_tokens`, and 
 
 ## When a subagent gives no report
 
-`agent` then returns a table with `failure = true`, a `status` and a `report` that says why. The script decides how to go on.
+`agent` then returns a table with `failure = true`, a `status` and a `report` that says why. The script decides how to go on. After the run the model is told which subagents failed and why, also when the script says nothing about it.
 
 | `status` | Meaning |
 |---|---|

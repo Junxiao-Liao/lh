@@ -26,6 +26,12 @@ use super::{
 pub(super) const PRELUDE: &str = include_str!("prelude.lua");
 pub(super) const DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET: u64 = 10_000_000_000;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentFailure {
+    pub label: String,
+    pub reason: String,
+}
+
 #[derive(Default)]
 pub(super) struct RunInner {
     pub next_start_order: i64,
@@ -33,6 +39,8 @@ pub(super) struct RunInner {
     pub tokens_by_agent: HashMap<i64, u64>,
     pub phase: Option<String>,
     pub earlier_agents: Vec<DynamicWorkflowAgentRecord>,
+    pub answered_calls: usize,
+    pub failures: Vec<AgentFailure>,
 }
 
 impl RunInner {
@@ -92,6 +100,17 @@ impl RunState {
     pub(super) fn budget_is_spent(&self) -> bool {
         self.budget_tokens
             .is_some_and(|budget| self.lock().spent_tokens() >= budget)
+    }
+
+    pub(super) fn keep_outcome(&self, outcome: &ChildOutcome) {
+        let mut inner = self.lock();
+        inner.answered_calls += 1;
+        if let ChildOutcome::Failure { label, report, .. } = outcome {
+            inner.failures.push(AgentFailure {
+                label: label.clone(),
+                reason: report.clone(),
+            });
+        }
     }
 
     pub(super) async fn count_response(&self, start_order: i64, usage: Usage) {
@@ -178,7 +197,7 @@ pub(super) fn outcome_value(lua: &Lua, outcome: ChildOutcome) -> Result<Value, L
             value: Some(value), ..
         } => to_lua(lua, &value),
         ChildOutcome::Report { report, .. } => Ok(Value::String(lua.create_string(report)?)),
-        ChildOutcome::Failure { state, report } => {
+        ChildOutcome::Failure { state, report, .. } => {
             let table = lua.create_table()?;
             table.raw_set("failure", true)?;
             table.raw_set("status", state.as_str())?;

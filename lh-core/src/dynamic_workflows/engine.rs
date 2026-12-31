@@ -21,7 +21,10 @@ use crate::{
 use super::{
     active_runs::ActiveDynamicWorkflows,
     error::DynamicWorkflowsError,
-    primitives::{self, DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET, RunInner, RunState, recorded_tokens},
+    primitives::{
+        self, AgentFailure, DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET, RunInner, RunState,
+        recorded_tokens,
+    },
     scheduler,
     script::DynamicWorkflowOrigin,
     storage::{DynamicWorkflowAgentRecord, DynamicWorkflowRunRecord, DynamicWorkflowStore},
@@ -51,6 +54,9 @@ pub struct DynamicWorkflowOutcome {
     pub name: String,
     pub state: DynamicWorkflowRunState,
     pub result: Option<String>,
+    pub answered_calls: usize,
+    pub failures: Vec<AgentFailure>,
+    pub kept_reports: usize,
 }
 
 struct PreparedRun {
@@ -191,8 +197,8 @@ pub(crate) async fn run(
                 .iter()
                 .filter_map(|agent| Some((agent.start_order, agent.tokens?)))
                 .collect(),
-            phase: None,
             earlier_agents,
+            ..RunInner::default()
         }),
     });
     request.events.emit(SessionEvent::DynamicWorkflowStarted {
@@ -216,11 +222,16 @@ pub(crate) async fn run(
         dynamic_workflow: state.summary(run_state),
         notification: String::new(),
     });
+    let kept_reports = store.kept_reports(&run_id).await?;
+    let mut inner = state.lock();
     Ok(DynamicWorkflowOutcome {
         run_id,
         name,
         state: run_state,
         result,
+        answered_calls: inner.answered_calls,
+        failures: std::mem::take(&mut inner.failures),
+        kept_reports,
     })
 }
 

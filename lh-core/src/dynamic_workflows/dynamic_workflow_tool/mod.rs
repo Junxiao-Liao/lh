@@ -1,3 +1,4 @@
+mod run_report;
 mod saved_scripts;
 mod tool_arguments;
 
@@ -28,6 +29,7 @@ use super::{
 
 use tool_arguments::{Request, RequestedScript, RunRequest, parse_arguments};
 
+use run_report::run_report;
 pub(crate) use saved_scripts::SavedScripts;
 
 pub(crate) struct DynamicWorkflowTool {
@@ -224,11 +226,7 @@ impl DynamicWorkflowTool {
             result.termination = Some(Termination::Interrupted);
         }
         ExternalOutput {
-            text: format!(
-                "Dynamic workflow {} {state}.\n{}",
-                outcome.run_id.as_str(),
-                outcome.result.unwrap_or_default()
-            ),
+            text: run_report(&outcome, &state),
             file_prefix: "workflow",
             workspace_root: &self.workspace_root,
             session_id: self.database.id().as_str(),

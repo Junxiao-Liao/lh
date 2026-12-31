@@ -52,7 +52,7 @@ pub mod api {
 
     pub mod dynamic_workflows {
         pub use crate::dynamic_workflows::{
-            DynamicWorkflowAgent, DynamicWorkflowFile, DynamicWorkflowOrigin,
+            AgentFailure, DynamicWorkflowAgent, DynamicWorkflowFile, DynamicWorkflowOrigin,
             DynamicWorkflowOutcome, DynamicWorkflowPhase, DynamicWorkflowRun,
             DynamicWorkflowRunDetails, DynamicWorkflowRunOverview,
             DynamicWorkflowsDefaultEffortKey, DynamicWorkflowsDefaultModelKey,
