@@ -3,7 +3,9 @@ use std::time::Duration;
 use lh_core::api::config::WriteScope;
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
-use lh_e2e::pty::{Pty, line_containing, mouse_click, text_position, wait_for, wait_for_screen};
+use lh_e2e::pty::{
+    Pty, line_containing, mouse_click, status_line, text_position, wait_for, wait_for_screen,
+};
 use serde_json::json;
 
 use super::opened_session::text;
@@ -119,8 +121,12 @@ fn a_run_stopped_from_the_dock_is_resumed_and_saved_after_reopening_in_a_small_w
     let mut pty = start_two_phases(&fixture, &server, 100, 24);
     click_text(&mut pty, "↓ tasks");
     click_text(&mut pty, "x stop");
-    wait_for(&mut pty, "the lead goes on");
-    assert!(!pty.screen_text().contains("Tasks ·"));
+    let ended = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("the lead goes on") && !status_line(screen).contains("running"),
+        "the turn has ended",
+    );
+    assert!(!ended.contains("Tasks ·"), "{ended}");
     drop(pty);
     server.release_holds();
 
