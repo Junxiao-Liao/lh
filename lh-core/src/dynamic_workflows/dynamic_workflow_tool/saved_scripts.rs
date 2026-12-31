@@ -5,14 +5,18 @@ use serde_json::Value as Json;
 
 use crate::{
     dynamic_workflows::{
-        discovery::{DynamicWorkflowFile, discover, read_source},
+        discovery::{DynamicWorkflowFile, discover, read_description, read_source},
         script::DynamicWorkflowOrigin,
         strings::{NO_SAVED_SCRIPTS, NOT_TRUSTED, SAVED_SCRIPT_NOT_FOUND},
         trust::ensure_trusted,
     },
     extensions::{TrustDecider, manifest::TrustStore},
+    prompts::{prompt_text, render_template},
     store::TimestampMs,
 };
+
+const DESCRIBED_SCRIPTS: &str =
+    include_str!("../../../prompts/dynamic_workflow/described_scripts.md");
 
 pub(crate) struct SavedScripts {
     pub(crate) workspace_root: PathBuf,
@@ -33,18 +37,9 @@ impl SavedScripts {
         if files.is_empty() {
             return t!(NO_SAVED_SCRIPTS).to_string();
         }
-        files
-            .iter()
-            .map(|file| {
-                format!(
-                    "- {} ({}): {}",
-                    file.name,
-                    file.origin.as_str(),
-                    file.path.display()
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        tokio::task::spawn_blocking(move || listed(&files))
+            .await
+            .unwrap_or_default()
     }
 
     pub(super) async fn trusted_script(
@@ -101,4 +96,29 @@ impl SavedScripts {
             .await
             .unwrap_or_default()
     }
+}
+
+fn listed(files: &[DynamicWorkflowFile]) -> String {
+    let descriptions: Vec<Option<String>> = files.iter().map(read_description).collect();
+    let scripts = files
+        .iter()
+        .zip(&descriptions)
+        .map(|(file, description)| {
+            let description = description
+                .as_ref()
+                .map(|text| format!(" {}", Json::from(text.as_str())))
+                .unwrap_or_default();
+            format!(
+                "- {} ({}): {}{description}",
+                file.name,
+                file.origin.as_str(),
+                file.path.display()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if descriptions.iter().all(Option::is_none) {
+        return scripts;
+    }
+    render_template(prompt_text(DESCRIBED_SCRIPTS), &[("scripts", &scripts)])
 }

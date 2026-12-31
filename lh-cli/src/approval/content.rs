@@ -1,5 +1,6 @@
 use std::{borrow::Cow, path::Path};
 
+use lh_core::api::dynamic_workflows::dynamic_workflow_description;
 use lh_core::api::tools::{
     Action, CommandAction, ExecutionLocation, GrantKey, PathWriteAction, PathWriteKind,
     program_command_line,
@@ -14,7 +15,7 @@ use super::{
         ALWAYS_WRITING_SUBAGENT, CALL_TOOL, CHANGE_PATH, CONNECT, CREATE_PATH, DELETE_PATH,
         DIRECTORY, EMPTY_FILE, IN_SANDBOX, OUTSIDE_SANDBOX, READ_PATH, RUN_COMMAND, RUN_WORKFLOW,
         SAME_CONTENT, SAVED_COMMAND_TEXT, START_SUBAGENT, START_WRITING_SUBAGENT, THIS_PROJECT,
-        WORKFLOW_ARGUMENTS, WORKFLOW_PHASES, WORKFLOW_SCRIPT,
+        WORKFLOW_ARGUMENTS, WORKFLOW_DESCRIPTION, WORKFLOW_PHASES, WORKFLOW_SCRIPT,
     },
 };
 use crate::dynamic_workflows::{has_arguments, literal_phase_names};
@@ -47,8 +48,16 @@ impl ActionDetails {
         let shown_arguments = has_arguments(arguments)
             .then(|| t!(WORKFLOW_ARGUMENTS, arguments = arguments).into_owned());
         let script_lines = t!(WORKFLOW_SCRIPT, count = script.lines().count()).into_owned();
-        let overview: Vec<String> = phases
+        let description = dynamic_workflow_description(script).map(|description| {
+            t!(
+                WORKFLOW_DESCRIPTION,
+                description = visible_line(&description)
+            )
+            .into_owned()
+        });
+        let overview: Vec<String> = description
             .into_iter()
+            .chain(phases)
             .chain(shown_arguments)
             .chain([script_lines])
             .collect();

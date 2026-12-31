@@ -6,6 +6,7 @@ use lh_core::api::dynamic_workflows::{
 use super::{
     run_state::run_state_name,
     run_view::{RunAction, RunOutcome, RunView},
+    save_form::SaveForm,
     strings,
 };
 use crate::{
@@ -174,8 +175,8 @@ impl DynamicWorkflowFlow {
     pub fn paste(&mut self, text: &str) {
         match (&mut self.run, &mut self.arguments) {
             (Some(run), _) => {
-                if let Some(name) = &mut run.save_name {
-                    name.insert(text);
+                if let Some(form) = &mut run.save_form {
+                    form.editor_mut().insert(text);
                 }
             }
             (None, Some(arguments)) => arguments.editor.insert(text),
@@ -185,7 +186,7 @@ impl DynamicWorkflowFlow {
 
     pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
         match (&mut self.run, &mut self.arguments) {
-            (Some(run), _) => run.save_name.as_mut(),
+            (Some(run), _) => run.save_form.as_mut().map(SaveForm::editor_mut),
             (None, Some(arguments)) => Some(&mut arguments.editor),
             (None, None) => Some(&mut self.list.search),
         }

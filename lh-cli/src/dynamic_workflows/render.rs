@@ -164,8 +164,13 @@ fn key_hints(flow: &DynamicWorkflowFlow) -> Vec<(&'static str, String)> {
 }
 
 fn run_key_hints(run: &RunView) -> Vec<(&'static str, &'static str)> {
-    if run.save_name.is_some() {
-        return vec![("enter", strings::HINT_SAVE), ("esc", strings::HINT_BACK)];
+    if let Some(form) = &run.save_form {
+        let enter = if form.has_next_step() {
+            strings::HINT_NEXT
+        } else {
+            strings::HINT_SAVE
+        };
+        return vec![("enter", enter), ("esc", strings::HINT_BACK)];
     }
     let open = if run.selected_agent().is_some() {
         strings::HINT_OPEN

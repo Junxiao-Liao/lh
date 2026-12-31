@@ -1,18 +1,18 @@
 use lh_core::api::{
     dynamic_workflows::{
         DynamicWorkflowAgent, DynamicWorkflowOrigin, DynamicWorkflowRunDetails,
-        DynamicWorkflowRunState,
+        DynamicWorkflowRunState, dynamic_workflow_description,
     },
     storage::SessionId,
 };
 
 use crate::{
-    composer::Editor,
     keymap::Action,
-    search_list::edit_text,
     terminal::Key,
     ui::{RowMove, StatusBannerTone},
 };
+
+use super::save_form::{SaveForm, SaveOutcome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SelectedRow {
@@ -23,7 +23,7 @@ enum SelectedRow {
 pub struct RunView {
     pub details: DynamicWorkflowRunDetails,
     pub scroll: Option<usize>,
-    pub save_name: Option<Editor>,
+    pub save_form: Option<SaveForm>,
     pub notice: Option<(String, StatusBannerTone)>,
     selected: SelectedRow,
 }
@@ -34,7 +34,7 @@ pub enum RunAction {
     Stop,
     StopAgent(i64),
     Resume,
-    Save(String),
+    Save { name: String, description: String },
 }
 
 pub enum RunOutcome {
@@ -48,7 +48,7 @@ impl RunView {
         Self {
             details,
             scroll: None,
-            save_name: None,
+            save_form: None,
             notice: None,
             selected: SelectedRow::Run,
         }
@@ -121,21 +121,26 @@ impl RunView {
     pub fn saved(&mut self, result: Result<String, String>) {
         self.notice = Some(match result {
             Ok(text) => {
-                self.save_name = None;
+                self.save_form = None;
                 (text, StatusBannerTone::Success)
             }
-            Err(error) => (error, StatusBannerTone::Error),
+            Err(error) => {
+                if let Some(form) = &mut self.save_form {
+                    form.return_to_name();
+                }
+                (error, StatusBannerTone::Error)
+            }
         });
     }
 
     pub fn handle_key(&mut self, key: Key, action: Option<Action>) -> RunOutcome {
         self.notice = None;
-        if let Some(name) = &mut self.save_name {
-            match key {
-                Key::Esc => self.save_name = None,
-                Key::Enter => return RunOutcome::Act(RunAction::Save(name.text())),
-                _ => {
-                    edit_text(name, key, action);
+        if let Some(form) = &mut self.save_form {
+            match form.handle_key(key, action) {
+                SaveOutcome::Stay => {}
+                SaveOutcome::Close => self.save_form = None,
+                SaveOutcome::Save { name, description } => {
+                    return RunOutcome::Act(RunAction::Save { name, description });
                 }
             }
             return RunOutcome::Stay;
@@ -150,9 +155,10 @@ impl RunView {
             }
             Key::Char('r') if self.can_resume() => Some(RunAction::Resume),
             Key::Char('s') if self.can_save() => {
-                let mut editor = Editor::new();
-                editor.set_text(&usable_name(&self.details.overview.name));
-                self.save_name = Some(editor);
+                self.save_form = Some(SaveForm::new(
+                    &usable_name(&self.details.overview.name),
+                    dynamic_workflow_description(&self.details.script).is_none(),
+                ));
                 None
             }
             _ => {

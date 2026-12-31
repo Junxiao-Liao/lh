@@ -10,6 +10,7 @@ pub(super) const START_SUBAGENT: &str = "approval.start_subagent";
 pub(super) const START_WRITING_SUBAGENT: &str = "approval.start_writing_subagent";
 pub(super) const RUN_WORKFLOW: &str = "approval.run_workflow";
 pub(super) const WORKFLOW_ARGUMENTS: &str = "approval.workflow_arguments";
+pub(super) const WORKFLOW_DESCRIPTION: &str = "approval.workflow_description";
 pub(super) const WORKFLOW_PHASES: &str = "approval.workflow_phases";
 pub(super) const WORKFLOW_SCRIPT: &str = "approval.workflow_script";
 pub(super) const SHOW_SCRIPT: &str = "approval.show_script";

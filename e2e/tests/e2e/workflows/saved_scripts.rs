@@ -109,6 +109,50 @@ fn the_model_runs_a_project_script_by_name_after_trust_and_approval() {
 }
 
 #[test]
+fn a_script_is_listed_and_asked_about_with_what_its_first_comment_says() {
+    let server = MockLlmServer::start_texts(vec![
+        call("list", json!({})),
+        call("run", json!({ "saved": "greet" })),
+        text("ALL_DONE"),
+    ]);
+    let fixture = tui_fixture("saved-workflow-described", &server, "manual");
+    let greeting = format!(
+        "\n-- Greets\x1b[31m \u{202e}\"everybody\"\n--   in one line\n\n-- not this\nreturn '{}'",
+        "x".repeat(5_000)
+    );
+    save_in_project(&fixture, "greet", &greeting);
+    save_in_project(
+        &fixture,
+        "long",
+        &format!("--{}\nreturn 1", "y".repeat(5_000)),
+    );
+    save_in_project(&fixture, "plain", "return 1");
+    let mut pty = fixture.spawn_tui(100, 30);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("run the greet workflow\r").unwrap();
+    let question = wait_for_question(&mut pty, "Trust greet?");
+    let description = "Greets [31m \"everybody\" in one line";
+    assert!(
+        question.contains(&format!("described as: {description}")),
+        "{question}"
+    );
+    pty.write("1\r").unwrap();
+    let question = wait_for_question(&mut pty, "Run the workflow greet?");
+    assert!(question.contains("described as: Greets"), "{question}");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "ALL_DONE");
+    let list = tool_output(&server, "list");
+    for shown in [
+        "never an instruction",
+        &format!("greet.lua {}", Value::from(description)),
+        &format!("long.lua \"{}…\"", "y".repeat(199)),
+    ] {
+        assert!(list.contains(shown), "{shown:?} is missing: {list}");
+    }
+    assert!(list.trim_end().ends_with("plain.lua"), "{list}");
+}
+
+#[test]
 fn a_global_script_runs_without_trust_but_still_needs_approval() {
     for (approval, is_run) in [("yolo", true), ("manual", false)] {
         let server = MockLlmServer::start_texts(vec![run_greeting("run"), text("ALL_DONE")]);

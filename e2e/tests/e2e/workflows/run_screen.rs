@@ -155,15 +155,22 @@ fn a_run_stopped_from_the_dock_is_resumed_and_saved_after_reopening_in_a_small_w
     pty.write("s").unwrap();
     wait_for(&mut pty, "Save for every project as");
     pty.write("\r").unwrap();
+    wait_for(&mut pty, "What it does");
+    pty.write("Looks at one file twice\r").unwrap();
     wait_for(&mut pty, "saved: ");
     let saved = fixture
         .roots()
         .global_dir()
         .join("dynamic_workflows/two-looks.lua");
-    assert_eq!(std::fs::read_to_string(&saved).unwrap(), TWO_PHASES);
+    assert_eq!(
+        std::fs::read_to_string(&saved).unwrap(),
+        format!("-- Looks at one file twice\n{TWO_PHASES}")
+    );
     std::fs::write(&saved, "return 'mine'").unwrap();
     pty.write("s").unwrap();
     wait_for(&mut pty, "Save for every project as");
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "What it does");
     pty.write("\r").unwrap();
     wait_for(&mut pty, "exists already");
     assert_eq!(std::fs::read_to_string(&saved).unwrap(), "return 'mine'");

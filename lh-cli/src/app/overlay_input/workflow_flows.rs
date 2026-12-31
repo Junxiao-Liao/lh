@@ -1,4 +1,6 @@
-use lh_core::api::dynamic_workflows::DynamicWorkflowRunDetails;
+use lh_core::api::dynamic_workflows::{
+    DynamicWorkflowRunDetails, with_dynamic_workflow_description,
+};
 
 use crate::{
     app::{
@@ -98,9 +100,9 @@ fn run_effect(
             agent: Some(start_order),
         }),
         RunAction::Resume => Some(Effect::ResumeDynamicWorkflow { session, run_id }),
-        RunAction::Save(name) => Some(Effect::SaveDynamicWorkflowScript {
+        RunAction::Save { name, description } => Some(Effect::SaveDynamicWorkflowScript {
             name,
-            script: run.script.clone(),
+            script: with_dynamic_workflow_description(&run.script, &description),
         }),
     }
 }

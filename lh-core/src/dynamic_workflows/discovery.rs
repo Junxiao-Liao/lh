@@ -1,5 +1,5 @@
 use std::{
-    io::ErrorKind,
+    io::{ErrorKind, Read},
     path::{Path, PathBuf},
 };
 
@@ -8,7 +8,12 @@ use crate::project_state::{
     project_dynamic_workflows_directory, write_new_file,
 };
 
-use super::{error::DynamicWorkflowsError, script::DynamicWorkflowOrigin};
+use super::{
+    error::DynamicWorkflowsError,
+    script::{DynamicWorkflowOrigin, script_description},
+};
+
+const MOST_BYTES_WITH_DESCRIPTION: u64 = 4_096;
 
 #[derive(Clone)]
 pub struct DynamicWorkflowFile {
@@ -54,6 +59,19 @@ pub fn discover(home: &Path, workspace_root: &Path) -> Vec<DynamicWorkflowFile> 
     }
     files.sort_by(|left, right| left.name.cmp(&right.name));
     files
+}
+
+pub(super) fn read_description(file: &DynamicWorkflowFile) -> Option<String> {
+    if !std::fs::metadata(&file.path).ok()?.is_file() {
+        return None;
+    }
+    let mut beginning = Vec::new();
+    std::fs::File::open(&file.path)
+        .ok()?
+        .take(MOST_BYTES_WITH_DESCRIPTION)
+        .read_to_end(&mut beginning)
+        .ok()?;
+    script_description(&String::from_utf8_lossy(&beginning))
 }
 
 pub fn read_source(file: &DynamicWorkflowFile) -> Result<String, DynamicWorkflowsError> {

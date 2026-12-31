@@ -16,6 +16,7 @@ use super::{
     },
     run_text::script_correction,
     run_view::RunView,
+    save_form::SaveStep,
     strings,
 };
 use crate::{
@@ -51,15 +52,20 @@ pub(super) fn draw_run(
     hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
     let run = spec.run;
-    let (input, area) = match &run.save_name {
-        Some(name) => {
+    let (input, area) = match &run.save_form {
+        Some(form) => {
+            let placeholder = tr(strings::DESCRIBE_PLACEHOLDER);
+            let (title, placeholder) = match form.step() {
+                SaveStep::Name => (strings::SAVE_NAME, None),
+                SaveStep::Description => (strings::DESCRIBE, Some(placeholder.as_str())),
+            };
             let (field, rest) = split_top(area, INPUT_HEIGHT);
             let field = InlineFieldSpec {
                 area: field,
-                title: &tr(strings::SAVE_NAME),
+                title: &tr(title),
                 prefix: glyphs::EMPTY_GUTTER,
-                placeholder: None,
-                editor: name,
+                placeholder,
+                editor: form.editor(),
                 masked: false,
             };
             (draw_inline_field(frame, field, theme, hit_map), rest)
@@ -97,7 +103,7 @@ fn draw_rows(
         &PanelSpec {
             title: None,
             badge: None,
-            focused: run.save_name.is_none(),
+            focused: run.save_form.is_none(),
             tone: PanelTone::Default,
             fill_bg: Some(theme.surface_raised),
         },
@@ -111,7 +117,7 @@ fn draw_rows(
         let line = window.lines.len();
         window.lines.push(row_line(
             spans,
-            position == selected && run.save_name.is_none(),
+            position == selected && run.save_form.is_none(),
             width,
             theme,
         ));

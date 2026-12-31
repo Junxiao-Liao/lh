@@ -3,7 +3,7 @@ Run a Lua 5.4 script that directs child agents, only when the user asks for a wo
 """
 
 [params]
-script = "New Lua 5.4 script. Give exactly one of script, saved, resume; with resume, the corrected script of that run."
+script = "New Lua 5.4 script; its first line is a comment that says what it does. Give exactly one of script, saved, resume; with resume, the corrected script of that run."
 saved = "Name of a saved script to run."
 name = "Short run name for a new script."
 arguments = "Table given to the script."

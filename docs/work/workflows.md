@@ -74,3 +74,5 @@ When the script itself was wrong, the model can continue the same run with a cor
 ## Where scripts are
 
 Save them as `<name>.lua` in `global/dynamic_workflows` of the [data directory](../reference/directories.md), or in `.agents/dynamic_workflows` of a project. Scripts of a project only run after you trust them, also when the model starts them, and `lh` asks again when a script changes. In a [client](../clients/acp.md) and in [`lh exec`](../clients/exec.md) nobody can be asked, so trust the script in the terminal app first.
+
+Begin a script with a comment that says what it does, for example `-- Reviews the changed files twice`. The model sees it when it lists scripts, and you see it when a script asks to be trusted or run. It is only what the script says about itself. When you save a script without such a comment with `s`, `lh` asks for one; you can leave it empty.
