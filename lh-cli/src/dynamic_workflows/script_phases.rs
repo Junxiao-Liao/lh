@@ -3,7 +3,10 @@ pub fn literal_phase_names(script: &str) -> Vec<String> {
     let mut rest = script;
     let mut before = ' ';
     while let Some(character) = rest.chars().next() {
-        let after = if let Some(comment) = rest.strip_prefix("--") {
+        let starts_with_dots = rest.starts_with("..");
+        let after = if starts_with_dots {
+            rest.trim_start_matches('.')
+        } else if let Some(comment) = rest.strip_prefix("--") {
             after_long_bracket(comment).unwrap_or_else(|| {
                 comment
                     .find('\n')
@@ -30,7 +33,7 @@ pub fn literal_phase_names(script: &str) -> Vec<String> {
             after_byte(rest, 0)
         };
         if !character.is_whitespace() {
-            before = character;
+            before = if starts_with_dots { ' ' } else { character };
         }
         rest = after;
     }

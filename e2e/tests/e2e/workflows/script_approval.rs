@@ -11,7 +11,7 @@ fn long_script() -> String {
         .map(|line| format!("-- remark {line}\n"))
         .collect();
     format!(
-        "phase('look')\n-- phase('not a phase')\n{remarks}phase('check')\nreturn 'the script ran'"
+        "local args = ...\nphase('look')\n-- phase('not a phase')\n{remarks}phase('check')\nreturn 'the script ran'"
     )
 }
 
@@ -29,7 +29,7 @@ fn a_workflow_is_approved_from_its_overview_and_the_whole_script_can_be_read_fir
     for shown in [
         "phases: look · check",
         "arguments: {\"path\":\"src/a.rs\"}",
-        "script: 1504 lines",
+        "script: 1505 lines",
         "3 show script",
     ] {
         assert!(overview.contains(shown), "{shown} is missing:\n{overview}");
