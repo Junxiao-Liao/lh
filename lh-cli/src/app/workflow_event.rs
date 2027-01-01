@@ -37,6 +37,7 @@ pub(super) fn apply_workflow_event(
                     .insert(child.as_str().to_owned());
                 let has_ended = !agent.state.is_active();
                 if has_ended && shown_child.as_deref() == Some(child.as_str()) {
+                    refreshes_screen = true;
                     effects.push(Effect::OpenChildSession {
                         id: child.as_str().to_owned(),
                     });
@@ -60,18 +61,21 @@ pub(super) fn apply_workflow_event(
     let dock_rows = footer_count(session_state);
     if state.active_id == session {
         state.footer.clamp(dock_rows);
-        if refreshes_screen {
-            effects.extend(refresh_workflow_screen(state));
-        }
+    }
+    if refreshes_screen && state.root_session_id() == session {
+        effects.extend(refresh_workflow_screen(state));
     }
     effects
 }
 
 pub(super) fn refresh_workflow_screen(state: &AppState) -> Option<Effect> {
-    let Some(Overlay::DynamicWorkflow(flow)) = state.active_overlay() else {
+    let Some(Overlay::DynamicWorkflow(flow)) = state
+        .active_overlay()
+        .or_else(|| state.overlays_behind_child_view.last())
+    else {
         return None;
     };
-    let session = state.active_id.clone();
+    let session = state.root_session_id().to_owned();
     Some(match &flow.run {
         Some(run) => Effect::RefreshDynamicWorkflowRun {
             session,

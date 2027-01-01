@@ -7,6 +7,7 @@ pub struct BlockId(pub u64);
 pub enum Block {
     User {
         text: String,
+        ultracode: bool,
     },
     Assistant {
         thinking: Option<String>,

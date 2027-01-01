@@ -27,7 +27,7 @@ pub fn transcript_markdown(session: &str, model: &str, blocks: &[Block]) -> Stri
 
 fn render_block(block: &Block, output: &mut String) {
     match block {
-        Block::User { text } => {
+        Block::User { text, .. } => {
             output.push_str(t!(EXPORT_USER_HEADING).as_ref());
             output.push_str("\n\n");
             let display = crate::skills::display_text(text);

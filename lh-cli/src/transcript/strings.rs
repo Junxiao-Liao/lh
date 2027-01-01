@@ -7,6 +7,7 @@ pub(super) const ONE_LINE: &str = "transcript.one_line";
 pub(super) const LINE_COUNT: &str = "transcript.line_count";
 pub(super) const COMPACTED_DIVIDER: &str = "transcript.compacted_divider";
 pub(super) const SUBTASK_REPORT: &str = "transcript.subtask_report";
+pub(super) const ULTRACODE_BADGE: &str = "transcript.ultracode_badge";
 pub(super) const THOUGHT_SUMMARY: &str = "transcript.thought_summary";
 pub(super) const THINKING_HEADER: &str = "transcript.thinking_header";
 pub(super) const PLAN_ITEMS: &str = "transcript.plan_items";

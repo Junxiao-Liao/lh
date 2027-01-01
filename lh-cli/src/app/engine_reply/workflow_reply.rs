@@ -22,8 +22,8 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             direct_args,
         } => return loaded(state, files, runs, direct_args.as_deref()),
         EngineMessage::DynamicWorkflowRunsRefreshed { session, runs } => {
-            if state.active_id == session
-                && let Some(Overlay::DynamicWorkflow(flow)) = state.active_overlay_mut()
+            if state.root_session_id() == session
+                && let Some(Overlay::DynamicWorkflow(flow)) = workflow_overlay_mut(state)
             {
                 flow.refresh_runs(runs);
             }
@@ -34,8 +34,8 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
             }
         }
         EngineMessage::DynamicWorkflowRunRefreshed { session, run } => {
-            if state.active_id == session
-                && let Some(Overlay::DynamicWorkflow(flow)) = state.active_overlay_mut()
+            if state.root_session_id() == session
+                && let Some(Overlay::DynamicWorkflow(flow)) = workflow_overlay_mut(state)
                 && let Some(view) = &mut flow.run
                 && view.details.overview.run_id == run.overview.run_id
             {
@@ -49,6 +49,14 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
         _ => {}
     }
     Vec::new()
+}
+
+fn workflow_overlay_mut(state: &mut AppState) -> Option<&mut Overlay> {
+    if state.overlay_stack.is_empty() {
+        state.overlays_behind_child_view.last_mut()
+    } else {
+        state.overlay_stack.last_mut()
+    }
 }
 
 fn loaded(

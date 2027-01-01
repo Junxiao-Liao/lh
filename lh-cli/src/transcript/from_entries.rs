@@ -1,7 +1,8 @@
 use lh_core::api::models::ReasoningBlock;
 use lh_core::api::project_state::ProjectStatePaths;
 use lh_core::api::session::{
-    EntryPayload, MessageEntry, SessionNotice, TaskState, ToolOutcome, decode_entry, session_notice,
+    EntryKind, EntryPayload, MessageEntry, SessionNotice, TaskState, ToolOutcome, UserMessage,
+    decode_entry, session_notice,
 };
 use rust_i18n::t;
 
@@ -12,8 +13,10 @@ pub fn entries_to_blocks(entries: &[MessageEntry], project: &ProjectStatePaths) 
     let mut blocks = Vec::new();
     let mut pending_thinking = None;
     for entry in entries {
+        let ultracode = entry_is_ultracode(entry);
         apply_entry(
             decode_entry(entry).with_output_files_resolved_in(project),
+            ultracode,
             &mask,
             &mut pending_thinking,
             &mut blocks,
@@ -23,8 +26,14 @@ pub fn entries_to_blocks(entries: &[MessageEntry], project: &ProjectStatePaths) 
     blocks
 }
 
-pub fn delivered_input_block(text: String) -> Block {
-    session_notice(&text).map_or(Block::User { text }, Block::Notice)
+pub fn delivered_input_block(text: String, ultracode: bool) -> Block {
+    session_notice(&text).map_or(Block::User { text, ultracode }, Block::Notice)
+}
+
+fn entry_is_ultracode(entry: &MessageEntry) -> bool {
+    entry.kind == EntryKind::UserMessage
+        && serde_json::from_str::<UserMessage>(&entry.payload)
+            .is_ok_and(|message| message.ultracode)
 }
 
 pub fn subtask_report_block(agent: &str, status: TaskState, report: String) -> Block {
@@ -37,6 +46,7 @@ pub fn subtask_report_block(agent: &str, status: TaskState, report: String) -> B
 
 fn apply_entry(
     payload: EntryPayload,
+    ultracode: bool,
     mask: &lh_core::api::session::MaskPlan,
     pending_thinking: &mut Option<String>,
     blocks: &mut Vec<Block>,
@@ -77,7 +87,7 @@ fn apply_entry(
         }
         EntryPayload::UserMessage(text) => {
             flush_pending_thinking(pending_thinking, blocks);
-            blocks.push(delivered_input_block(text));
+            blocks.push(delivered_input_block(text, ultracode));
         }
         EntryPayload::ToolCall(call) => {
             flush_pending_thinking(pending_thinking, blocks);

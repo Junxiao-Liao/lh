@@ -68,6 +68,33 @@ impl Transcript {
         self.versions.push(0);
     }
 
+    pub fn reconcile_blocks(&mut self, next_blocks: Vec<Block>) {
+        let shared = self.blocks.len().min(next_blocks.len());
+        let mut next = next_blocks.into_iter();
+        for index in 0..shared {
+            let Some(block) = next.next() else {
+                break;
+            };
+            if self.blocks.get(index) != Some(&block) {
+                if let Some(slot) = self.blocks.get_mut(index) {
+                    *slot = block;
+                }
+                self.bump_version(index);
+            }
+        }
+        if self.blocks.len() > shared {
+            for id in self.ids.drain(shared..) {
+                self.fold_overrides.remove(&id);
+            }
+            self.blocks.truncate(shared);
+            self.versions.truncate(shared);
+        } else {
+            for block in next {
+                self.push(block);
+            }
+        }
+    }
+
     fn remove(&mut self, index: usize) {
         self.blocks.remove(index);
         self.versions.remove(index);
@@ -87,8 +114,8 @@ impl Transcript {
         }
     }
 
-    pub fn push_user(&mut self, text: String) {
-        self.push(Block::User { text });
+    pub fn push_user(&mut self, text: String, ultracode: bool) {
+        self.push(Block::User { text, ultracode });
         self.scroll_to_bottom();
     }
 
@@ -107,7 +134,7 @@ impl Transcript {
     }
 
     pub fn pop_last_user_if(&mut self, text: &str) {
-        if matches!(self.blocks.last(), Some(Block::User { text: last }) if last == text) {
+        if matches!(self.blocks.last(), Some(Block::User { text: last, .. }) if last == text) {
             self.remove(self.blocks.len() - 1);
         }
     }

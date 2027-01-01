@@ -283,7 +283,7 @@ pub fn session_title(stored: Option<&str>, blocks: &[Block]) -> String {
     stored
         .or_else(|| {
             blocks.iter().find_map(|block| match block {
-                Block::User { text } => Some(text.as_str()),
+                Block::User { text, .. } => Some(text.as_str()),
                 _ => None,
             })
         })

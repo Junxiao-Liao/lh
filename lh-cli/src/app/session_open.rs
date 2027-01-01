@@ -21,33 +21,73 @@ pub(super) fn show_branch(
     branch: LoadedBranch,
     plan: Vec<lh_core::api::session::PlanEntry>,
 ) {
-    if !branch.title.is_empty() {
-        session.title = branch.title;
+    let LoadedBranch {
+        title,
+        blocks,
+        rewound_to_start,
+        problem,
+    } = branch;
+    if !title.is_empty() {
+        session.title = title;
     }
-    session.composer.fill_history(prompts_of(&branch.blocks));
+    session.composer.fill_history(prompts_of(&blocks));
     session.transcript = Transcript::new();
-    if branch.blocks.is_empty() && branch.rewound_to_start {
-        session
-            .transcript
-            .push_message(rust_i18n::t!("app.rewound_to_start").to_string());
+    for block in branch_blocks(blocks, rewound_to_start, problem, plan) {
+        session.transcript.push(block);
+    }
+}
+
+pub(super) fn refresh_branch(
+    session: &mut SessionState,
+    branch: LoadedBranch,
+    plan: Vec<lh_core::api::session::PlanEntry>,
+    extra_blocks: Vec<Block>,
+) {
+    let LoadedBranch {
+        title,
+        blocks,
+        rewound_to_start,
+        problem,
+    } = branch;
+    if !title.is_empty() {
+        session.title = title;
+    }
+    let mut next_blocks = branch_blocks(blocks, rewound_to_start, problem, plan);
+    next_blocks.extend(extra_blocks);
+    session.transcript.reconcile_blocks(next_blocks);
+}
+
+fn branch_blocks(
+    blocks: Vec<Block>,
+    rewound_to_start: bool,
+    problem: Option<String>,
+    plan: Vec<lh_core::api::session::PlanEntry>,
+) -> Vec<Block> {
+    let mut next_blocks = if blocks.is_empty() && rewound_to_start {
+        vec![Block::Message {
+            text: rust_i18n::t!("app.rewound_to_start").to_string(),
+            is_error: false,
+        }]
     } else {
-        for block in branch.blocks {
-            session.transcript.push(block);
-        }
-    }
+        blocks
+    };
     if !plan.is_empty() {
-        session.transcript.push(Block::Plan { entries: plan });
+        next_blocks.push(Block::Plan { entries: plan });
     }
-    if let Some(problem) = branch.problem {
-        session.transcript.push_error(problem);
+    if let Some(problem) = problem {
+        next_blocks.push(Block::Message {
+            text: problem,
+            is_error: true,
+        });
     }
+    next_blocks
 }
 
 fn prompts_of(blocks: &[Block]) -> Vec<String> {
     blocks
         .iter()
         .filter_map(|block| match block {
-            Block::User { text } => Some(crate::skills::display_text(text).into_owned()),
+            Block::User { text, .. } => Some(crate::skills::display_text(text).into_owned()),
             _ => None,
         })
         .collect()

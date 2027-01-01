@@ -7,12 +7,13 @@ use crate::{
         background::LoadedTree,
         effect::Effect,
         event::{BtwReply, MeasuredContext, ReadOnlySession},
-        session_open::show_branch,
+        session_open::{refresh_branch, show_branch},
         slash_command::{fail_command, refuse_command},
         state::{AppState, EngineMessage, Overlay, SessionState, ToastKind, TurnOutcome},
     },
     composer::{Menu, MenuKind, detect_trigger},
     paths::short_path,
+    transcript::Block,
 };
 
 pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
@@ -281,9 +282,20 @@ fn read_only_loaded(state: &mut AppState, mut load: ReadOnlySession) -> Vec<Effe
     session_state.read_only = true;
     session_state.opening = false;
     session_state.model = load.model;
-    show_branch(session_state, load.branch, Vec::new());
-    if let Some(note) = unfinished_note {
-        session_state.transcript.push_error(note);
+    let extra = unfinished_note
+        .map(|text| Block::Message {
+            text,
+            is_error: true,
+        })
+        .into_iter()
+        .collect();
+    if refreshing {
+        refresh_branch(session_state, load.branch, Vec::new(), extra);
+    } else {
+        show_branch(session_state, load.branch, Vec::new());
+        for block in extra {
+            session_state.transcript.push(block);
+        }
     }
     state.active_id = load.session;
     if !refreshing {

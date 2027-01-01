@@ -18,7 +18,7 @@ use crate::{
         PanelTone, box_lines,
         glyphs::{
             BACKGROUND, CALLOUT_BAR, COLLAPSED, CONTENT_GUTTER, EMPTY_GUTTER, ERROR_GUTTER,
-            EXPANDED, FOCUS_GUTTER, HAIRLINE, INTERRUPTED,
+            EXPANDED, HAIRLINE, INTERRUPTED,
         },
         text::{display_width, truncate_ellipsis, wrap_metadata_with_joins, wrap_with_joins},
     },
@@ -34,7 +34,13 @@ pub(super) fn render_block(block: &Block, context: &BlockRenderContext<'_>) -> V
     } = *context;
     let width = context.width.max(12);
     match block {
-        Block::User { text } => render_user_block(text, follows_another_block, width, theme),
+        Block::User { text, ultracode } => super::user_block::render_user_block(
+            text,
+            *ultracode,
+            follows_another_block,
+            width,
+            theme,
+        ),
         Block::Assistant {
             thinking,
             text,
@@ -91,90 +97,6 @@ pub(super) fn render_block(block: &Block, context: &BlockRenderContext<'_>) -> V
     }
 }
 
-fn render_user_block(
-    text: &str,
-    follows_another_block: bool,
-    width: usize,
-    theme: &Theme,
-) -> Vec<RenderedLine> {
-    let mut lines = Vec::new();
-    if follows_another_block {
-        lines.push(RenderedLine::plain(
-            Line::from(Span::styled(
-                HAIRLINE.repeat(width),
-                Style::default().fg(theme.border),
-            )),
-            String::new(),
-            0,
-            None,
-        ));
-    }
-    let avail = width.saturating_sub(2).max(8);
-    let compact = crate::skills::compact_invocation(text);
-    let display = compact
-        .as_ref()
-        .map_or(text, |(compact, _)| compact.as_str());
-    let mut pending_badge = compact
-        .as_ref()
-        .map(|(_, name)| rust_i18n::t!(crate::skills::strings::BADGE, name = name).to_string());
-    for (index, (segment, join)) in wrap_with_joins(display, avail).into_iter().enumerate() {
-        let prefix = if index == 0 { FOCUS_GUTTER } else { "  " };
-        let user_bg = theme.surface_raised;
-        let mut spans = vec![
-            Span::styled(
-                prefix,
-                Style::default()
-                    .fg(theme.accent)
-                    .bg(user_bg)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                segment.clone(),
-                Style::default()
-                    .fg(theme.text_strong)
-                    .bg(user_bg)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ];
-        if index == 0
-            && let Some(label) = pending_badge.as_ref()
-        {
-            let inline = format!("  {label}");
-            if display_width(&segment) + display_width(&inline) <= avail {
-                spans.push(Span::styled(
-                    inline,
-                    Style::default().fg(theme.text_faint).bg(user_bg),
-                ));
-                pending_badge = None;
-            }
-        }
-        let used: usize = spans
-            .iter()
-            .map(|span| display_width(span.content.as_ref()))
-            .sum();
-        if used < width {
-            spans.push(Span::styled(
-                " ".repeat(width - used),
-                Style::default().bg(user_bg),
-            ));
-        }
-        lines.push(RenderedLine::plain(Line::from(spans), segment, 2, join));
-    }
-    if let Some(label) = pending_badge {
-        lines.push(RenderedLine::plain(
-            Line::from(vec![
-                Span::raw("  "),
-                Span::styled(label, Style::default().fg(theme.text_faint)),
-            ]),
-            String::new(),
-            2,
-            None,
-        ));
-    }
-    lines.push(RenderedLine::empty());
-    lines
-}
-
 fn render_assistant_block(
     thinking: Option<&str>,
     text: &str,
@@ -204,6 +126,12 @@ fn interrupted_mark(theme: &Theme) -> RenderedLine {
     )
 }
 
+pub(super) fn notice_is_toggleable(notice: &SessionNotice, width: usize) -> bool {
+    let body_is_longer = notice.body.trim() != notice.excerpt.trim();
+    let title_width = width.max(12).saturating_sub(4).max(8);
+    body_is_longer || display_width(&notice.title) > title_width
+}
+
 fn render_notice(
     notice: &SessionNotice,
     width: usize,
@@ -218,8 +146,7 @@ fn render_notice(
         String::new()
     };
     let title_width = width.saturating_sub(display_width(&size) + 4).max(8);
-    let title_is_longer = display_width(&notice.title) > title_width;
-    let fold = match (body_is_longer || title_is_longer, brief_mode) {
+    let fold = match (notice_is_toggleable(notice, width), brief_mode) {
         (false, _) => EMPTY_GUTTER,
         (true, true) => COLLAPSED,
         (true, false) => EXPANDED,

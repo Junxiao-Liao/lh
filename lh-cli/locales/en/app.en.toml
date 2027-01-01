@@ -8,6 +8,7 @@
 "transcript.line_count" = "%{count} lines"
 "transcript.compacted_divider" = "compacted · older messages summarized"
 "transcript.subtask_report" = "subagent %{agent} %{status}"
+"transcript.ultracode_badge" = "[ultracode]"
 "transcript.thought_summary" = "thought (%{lines})"
 "transcript.thinking_header" = "thinking"
 "transcript.plan_items" = "(%{count} items)"

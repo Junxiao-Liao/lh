@@ -121,7 +121,7 @@ impl SessionState {
         let is_in_transcript =
             !self.opening && !self.running_turn && self.undelivered_prompts.is_empty();
         if is_in_transcript {
-            self.transcript.push_user(text.clone());
+            self.transcript.push_user(text.clone(), ultracode);
         }
         self.transcript.scroll_to_bottom();
         self.undelivered_prompts.push(UndeliveredPrompt {
@@ -132,21 +132,25 @@ impl SessionState {
     }
 
     pub fn prompt_delivered(&mut self, text: String) {
-        let is_in_transcript = self
-            .take_undelivered(&text)
+        let pending = self.take_undelivered(&text);
+        let is_in_transcript = pending
+            .as_ref()
             .is_some_and(|prompt| prompt.is_in_transcript);
+        let ultracode = pending.is_some_and(|prompt| prompt.ultracode);
         if !is_in_transcript {
-            self.transcript.push(delivered_input_block(text));
+            self.transcript.push(delivered_input_block(text, ultracode));
         }
     }
 
     pub fn take_back_prompts(&mut self, texts: &[String]) {
-        let mut started_ultracode = crate::ultracode::starts_ultracode(&self.composer, true);
+        let draft_dismissed = self.composer.keyword_is_dismissed();
+        let draft_started_ultracode = crate::ultracode::starts_ultracode(&self.composer, true);
+        let mut restored_ultracode = false;
         for text in texts.iter().rev() {
             let Some(prompt) = self.take_undelivered(text) else {
                 continue;
             };
-            started_ultracode |= prompt.ultracode;
+            restored_ultracode |= prompt.ultracode;
             if prompt.is_in_transcript {
                 self.transcript.pop_last_user_if(text);
             }
@@ -157,7 +161,8 @@ impl SessionState {
         let draft = Some(self.composer.text()).filter(|draft| !draft.trim().is_empty());
         let restored: Vec<String> = texts.iter().cloned().chain(draft).collect();
         self.composer.set_text(&restored.join("\n\n"));
-        if !started_ultracode {
+        let keep_dismissed = !restored_ultracode && (draft_dismissed || !draft_started_ultracode);
+        if keep_dismissed {
             crate::ultracode::dismiss_word(&mut self.composer);
         }
     }
