@@ -187,16 +187,16 @@ fn up_and_down_follow_the_drawn_rows() {
     let split = |letter: &str, before: usize, after: usize| {
         format!("{}X{}", letter.repeat(before), letter.repeat(after))
     };
-    let three_rows = format!("{}{}{}", "k".repeat(38), "l".repeat(38), "m".repeat(10));
+    let three_rows = format!("{}{}{}", "k".repeat(37), "l".repeat(37), "m".repeat(10));
     let last_row = format!("  {}", "m".repeat(10));
 
     replace_draft(&mut pty, &three_rows, &last_row);
-    typed_mark_lands_at(&mut pty, UP, &split("l", 10, 27));
-    typed_mark_lands_at(&mut pty, UP, &split("k", 10, 27));
-    typed_mark_lands_at(&mut pty, DOWN, &split("l", 10, 27));
-    let second_row_start = format!("{TEXT_START}{}", RIGHT.repeat(38));
-    typed_mark_lands_at(&mut pty, &second_row_start, &split("l", 0, 37));
-    typed_mark_lands_at(&mut pty, UP, &split("k", 0, 37));
+    typed_mark_lands_at(&mut pty, UP, &split("l", 10, 26));
+    typed_mark_lands_at(&mut pty, UP, &split("k", 10, 26));
+    typed_mark_lands_at(&mut pty, DOWN, &split("l", 10, 26));
+    let second_row_start = format!("{TEXT_START}{}", RIGHT.repeat(37));
+    typed_mark_lands_at(&mut pty, &second_row_start, &split("l", 0, 36));
+    typed_mark_lands_at(&mut pty, UP, &split("k", 0, 36));
     typed_mark_lands_at(&mut pty, &DOWN.repeat(2), &split("m", 0, 10));
 
     pty.write(TEXT_END).unwrap();
@@ -212,27 +212,27 @@ fn up_and_down_follow_the_drawn_rows() {
     pty.write(DOWN).unwrap();
     wait_for(&mut pty, &last_row);
 
-    let full_rows = ["k", "l", "m"].map(|letter| letter.repeat(38)).concat();
-    replace_draft(&mut pty, &full_rows, &"m".repeat(38));
-    typed_mark_lands_at(&mut pty, &UP.repeat(2), &split("k", 37, 0));
+    let full_rows = ["k", "l", "m"].map(|letter| letter.repeat(37)).concat();
+    replace_draft(&mut pty, &full_rows, &"m".repeat(37));
+    typed_mark_lands_at(&mut pty, &UP.repeat(2), &split("k", 36, 0));
 
-    let short_middle = format!("{}sss\x1b\r{}", "p".repeat(38), "r".repeat(20));
+    let short_middle = format!("{}sss\x1b\r{}", "p".repeat(37), "r".repeat(20));
     replace_draft(&mut pty, &short_middle, &"r".repeat(20));
     typed_mark_lands_at(
         &mut pty,
         &format!("{}{}", LEFT.repeat(5), UP.repeat(2)),
-        &split("p", 15, 22),
+        &split("p", 15, 21),
     );
     typed_mark_lands_at(&mut pty, &DOWN.repeat(2), &split("r", 15, 5));
 
-    let wide = format!("{}{}vwxyz", "漢".repeat(19), "字".repeat(19));
-    replace_draft(&mut pty, &wide, "vwxyz");
-    typed_mark_lands_at(&mut pty, UP, "  字字字X字");
+    let wide = format!("{}{}vwxyz", "漢".repeat(18), "字".repeat(18));
+    replace_draft(&mut pty, &wide, "  wxyz");
+    typed_mark_lands_at(&mut pty, UP, "  字字X字");
 
     let pasted = ["pasted"; 12].join("\n");
     let around_paste = format!(
         "zz\x1b[200~{pasted}\x1b[201~{}{}",
-        "y".repeat(19),
+        "y".repeat(18),
         "w".repeat(15)
     );
     replace_draft(&mut pty, &around_paste, &"w".repeat(15));
@@ -240,8 +240,8 @@ fn up_and_down_follow_the_drawn_rows() {
 
     replace_draft(&mut pty, &three_rows, &last_row);
     pty.resize(60, 32).unwrap();
-    wait_for(&mut pty, &format!("{}{}", "k".repeat(38), "l".repeat(20)));
-    typed_mark_lands_at(&mut pty, UP, &split("k", 28, 10));
+    wait_for(&mut pty, &format!("{}{}", "k".repeat(37), "l".repeat(20)));
+    typed_mark_lands_at(&mut pty, UP, &split("k", 27, 10));
 }
 
 fn clear_form_field(pty: &mut lh_e2e::pty::Pty) {
@@ -446,4 +446,74 @@ fn a_long_message_wraps_between_words() {
         .unwrap_or_else(|| panic!("no row {last_row:?} in {}", pty.screen_text()));
     mouse_click(&mut pty, 6, row + 1);
     typed_mark_lands_at(&mut pty, "", "  abcXdefghijklmn end");
+}
+
+#[test]
+fn eol_character_and_overlong_token_stay_visible_without_clipping() {
+    let fixture = configured_fixture("composer-eol-clip");
+    let mut pty = fixture.spawn_tui(40, 24);
+    wait_for(&mut pty, "Quick Start");
+
+    let exact_row = "a".repeat(37);
+    pty.write(&exact_row).unwrap();
+    let full = wait_for(&mut pty, &format!("▶ {exact_row}"));
+    let (_, cursor_col) = pty.cursor_position();
+    assert_eq!(
+        cursor_col, 39,
+        "EOL cursor must sit after the 37th char without overlapping it: {full:?}"
+    );
+
+    pty.write("b").unwrap();
+    let wrapped = wait_for_screen(
+        &mut pty,
+        |s| s.contains(&format!("▶ {exact_row}")) && s.contains("  b"),
+        "overlong non-space token wraps cleanly after EOL",
+    );
+    assert_eq!(pty.cursor_position().1, 3, "{wrapped:?}");
+
+    mouse_click(
+        &mut pty,
+        39,
+        wrapped
+            .lines()
+            .position(|line| line.contains(&format!("▶ {exact_row}")))
+            .unwrap()
+            + 1,
+    );
+    pty.write("Z").unwrap();
+    let clicked = wait_for_screen(
+        &mut pty,
+        |s| s.contains(&format!("▶ {}Z", "a".repeat(36))) && s.contains("  ab"),
+        "clicking last char on wrapped row lands before it",
+    );
+    assert!(clicked.contains("  ab"), "{clicked:?}");
+    pty.write("\x1a").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |s| !s.contains(&format!("{}Z", "a".repeat(36))),
+        "undo click mark",
+    );
+
+    pty.write(&format!("{TEXT_END}{}", "\x7f".repeat(45)))
+        .unwrap();
+    let space_row = "c".repeat(37);
+    let space_edge = format!("{space_row} ");
+    pty.write(&space_edge).unwrap();
+    let after_space = wait_for_screen(
+        &mut pty,
+        |s| {
+            let lines: Vec<&str> = s.lines().collect();
+            let Some(prompt_row) = lines
+                .iter()
+                .position(|line| line.contains(&format!("▶ {space_row}")))
+            else {
+                return false;
+            };
+            lines
+                .get(prompt_row + 2)
+                .is_some_and(|line| line.starts_with('─'))
+        },
+        "space at exact EOL wraps cleanly onto a second row",
+    );
+    assert_eq!(pty.cursor_position().1, 3, "{after_space:?}");
 }

@@ -6,13 +6,16 @@ use ratatui::{
 };
 
 use super::{
-    drawn_rows::{DrawnRow, GUTTER_WIDTH, drawn_rows, row_of_position},
+    drawn_rows::{DrawnRow, EOL_CURSOR_WIDTH, GUTTER_WIDTH, drawn_rows, row_of_position},
     editor::Editor,
     paste_pills::{PastePills, is_pill},
 };
 use crate::{
     theme::Theme,
-    ui::glyphs::{EMPTY_GUTTER, FOCUS_GUTTER},
+    ui::{
+        glyphs::{EMPTY_GUTTER, FOCUS_GUTTER},
+        truncate_ellipsis,
+    },
 };
 
 pub struct WordInLine {
@@ -70,13 +73,17 @@ pub fn render_editor(
                 Style::default().fg(theme.text_faint)
             },
         );
+        let max_hint_width = width.saturating_sub(GUTTER_WIDTH + EOL_CURSOR_WIDTH);
         let body = vec![
             prefix,
-            Span::styled(hint.to_owned(), Style::default().fg(theme.text_faint)),
+            Span::styled(
+                truncate_ellipsis(hint, max_hint_width),
+                Style::default().fg(theme.text_faint),
+            ),
         ];
         return RenderedComposer {
             lines: vec![Line::from(body)],
-            cursor_col: GUTTER_WIDTH as u16,
+            cursor_col: GUTTER_WIDTH.min(width.saturating_sub(1)) as u16,
             cursor_row: 0,
             scroll_top: 0,
         };

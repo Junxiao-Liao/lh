@@ -369,6 +369,10 @@ impl Pty {
         })
     }
 
+    pub fn cursor_position(&self) -> (u16, u16) {
+        self.parser.screen().cursor_position()
+    }
+
     fn screen_rows(&self) -> impl Iterator<Item = Vec<&vt100::Cell>> {
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();

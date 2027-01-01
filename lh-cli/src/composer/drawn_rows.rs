@@ -1,6 +1,7 @@
 use super::{editor::Editor, paste_pills::PastePills};
 
 pub(super) const GUTTER_WIDTH: usize = 2;
+pub(super) const EOL_CURSOR_WIDTH: usize = 1;
 
 pub(super) struct DrawnRow {
     pub(super) start: (usize, usize),
@@ -30,7 +31,7 @@ impl DrawnRow {
 }
 
 pub(super) fn drawn_rows(editor: &Editor, width: usize) -> Vec<DrawnRow> {
-    let text_width = width.saturating_sub(GUTTER_WIDTH).max(1);
+    let text_width = width.saturating_sub(GUTTER_WIDTH + EOL_CURSOR_WIDTH).max(1);
     editor
         .lines()
         .iter()
@@ -93,8 +94,12 @@ fn rows_of_line(line: usize, text: &str, text_width: usize, pills: &PastePills) 
     for (offset, character) in text.chars().enumerate() {
         let width = pills.width_of(character);
         let is_too_wide = used + width > text_width && !row.characters.is_empty() && width > 0;
-        if is_too_wide && character != ' ' {
-            let word = split_before_word(&mut row.characters, character, text_width, pills);
+        if is_too_wide {
+            let word = if character == ' ' {
+                Vec::new()
+            } else {
+                split_before_word(&mut row.characters, character, text_width, pills)
+            };
             used = width_of_all(&word, pills);
             let next = DrawnRow {
                 start: (line, offset - word.len()),

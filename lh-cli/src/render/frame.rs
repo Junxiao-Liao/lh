@@ -416,7 +416,7 @@ fn draw_composer(
     );
     metrics.composer_scroll_top = rendered.scroll_top;
     frame.render_widget(Paragraph::new(rendered.lines), regions.composer);
-    if composer_focused {
+    if composer_focused && regions.composer.width > 0 && regions.composer.height > 0 {
         let cx = regions.composer.x + rendered.cursor_col;
         let cy = regions.composer.y + rendered.cursor_row;
         if cx < metrics.screen_area.width && cy < metrics.screen_area.height {
