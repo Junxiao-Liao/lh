@@ -46,6 +46,7 @@ pub(super) fn build_initial_state(
         || "workspace".to_owned(),
         |name| name.to_string_lossy().to_string(),
     );
+    let git_branch = read_git_branch(workspace_root);
     let (session_id, sessions) = initial_sessions_map(inputs.default_model);
     let toast = initial_toast(
         [ignored_settings_notice(configuration), theme_diagnostic],
@@ -85,6 +86,7 @@ pub(super) fn build_initial_state(
         ),
         extensions: inputs.loaded_extensions,
         workspace_name,
+        git_branch,
         providers: inputs.providers_choices,
         thinking: inputs.thinking,
         workspace_root: workspace_root.to_path_buf(),
@@ -173,4 +175,47 @@ pub fn summarize_extensions(
         .collect();
     items.sort_by(|a, b| a.name.cmp(&b.name));
     items
+}
+
+fn read_git_branch(workspace_root: &Path) -> Option<String> {
+    let head_path = find_git_head(workspace_root)?;
+    let contents = std::fs::read_to_string(head_path).ok()?;
+    let trimmed = contents.trim();
+    if let Some(reference) = trimmed.strip_prefix("ref: ") {
+        let branch = reference
+            .strip_prefix("refs/heads/")
+            .unwrap_or(reference)
+            .trim();
+        return (!branch.is_empty()).then(|| branch.to_owned());
+    }
+    if trimmed.len() >= 7 && trimmed.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return trimmed.get(..7).map(str::to_owned);
+    }
+    None
+}
+
+fn find_git_head(start: &Path) -> Option<std::path::PathBuf> {
+    for directory in start.ancestors() {
+        let dot_git = directory.join(".git");
+        if dot_git.is_dir() {
+            let head = dot_git.join("HEAD");
+            return head.is_file().then_some(head);
+        }
+        if dot_git.is_file() {
+            let marker = std::fs::read_to_string(&dot_git).ok()?;
+            let raw_dir = marker.trim().strip_prefix("gitdir:")?.trim();
+            if raw_dir.is_empty() {
+                return None;
+            }
+            let git_dir = Path::new(raw_dir);
+            let resolved = if git_dir.is_absolute() {
+                git_dir.to_path_buf()
+            } else {
+                directory.join(git_dir)
+            };
+            let head = resolved.join("HEAD");
+            return head.is_file().then_some(head);
+        }
+    }
+    None
 }

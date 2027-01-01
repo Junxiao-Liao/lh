@@ -94,6 +94,12 @@ fn is_model_name(word: &str) -> bool {
         .is_some_and(|number| number.parse::<u8>().is_ok())
 }
 
+fn picker_text_position(screen: &str, needle: &str) -> (usize, usize) {
+    let (before, picker) = screen.split_once("model · Primary").unwrap();
+    let (x, y) = text_position(picker, needle).unwrap();
+    (x, before.matches('\n').count() + y)
+}
+
 #[test]
 fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     let setup_fixture = TestFixture::new("model-mouse-scroll-setup");
@@ -130,8 +136,10 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     assert!(status_line(&initial).contains("m1"));
     pty.write("\t").unwrap();
     pty.read_for(Duration::from_millis(120));
-    assert!(line_containing(&pty.screen_text(), "m1").is_some_and(|l| l.contains('▶')));
-    let (m1_x, m1_y) = text_position(&initial, "m1").unwrap();
+    let after_tab = pty.screen_text();
+    let (_, picker) = after_tab.split_once("model · Primary").unwrap_or_default();
+    assert!(line_containing(picker, "m1").is_some_and(|l| l.contains('▶')));
+    let (m1_x, m1_y) = picker_text_position(&initial, "m1");
     mouse_wheel_down(&mut pty, m1_x, m1_y);
     let scrolled = wait_for_top_model(&mut pty, "m4");
     assert!(!line_containing(&scrolled, "m4").is_some_and(|l| l.contains('▶')));
@@ -140,10 +148,13 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     pty.write("/model\r").unwrap();
     let reopened = wait_for_screen(
         &mut pty,
-        |s| line_containing(s, "m1").is_some_and(|l| l.contains("▶ ● m1")),
+        |s| {
+            let (_, picker) = s.split_once("model · Primary").unwrap_or_default();
+            line_containing(picker, "m1").is_some_and(|l| l.contains("▶ ● m1"))
+        },
         "reopen m1",
     );
-    let (m1_x, m1_y) = text_position(&reopened, "m1").unwrap();
+    let (m1_x, m1_y) = picker_text_position(&reopened, "m1");
     mouse_wheel_down(&mut pty, m1_x, m1_y);
     let scrolled_again = wait_for_top_model(&mut pty, "m4");
     let (track_x, _) = thumb_position(&scrolled_again).unwrap();

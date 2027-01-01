@@ -160,7 +160,12 @@ fn build_left_segments(
 
     let model_text = truncate_to(short_model_alias(&info.model), model_width);
     if !model_text.is_empty() {
-        let mut spans = vec![(model_text, Style::default().fg(theme.text))];
+        let model_color = if info.model == t!("app.no_model").as_ref() {
+            theme.warning
+        } else {
+            theme.text
+        };
+        let mut spans = vec![(model_text, Style::default().fg(model_color))];
         let has_effort = !info.effort.is_empty() && info.effort != "off";
         if has_effort && shown.contains(&Detail::Effort) {
             spans.push((
@@ -174,48 +179,7 @@ fn build_left_segments(
         });
     }
 
-    if info.waiting_for_user {
-        segments.push(Segment::single(
-            t!("status.waiting_for_user").to_string(),
-            Style::default()
-                .fg(theme.warning)
-                .add_modifier(Modifier::BOLD),
-        ));
-    } else if info.running {
-        let frame = spinner(info.tick);
-        let (activity, color) = match info.next_try_in_seconds {
-            Some(seconds) => (
-                t!("status.next_try", time = format_elapsed(seconds * 1000)),
-                theme.warning,
-            ),
-            None => {
-                let elapsed = info
-                    .elapsed_ms
-                    .map_or_default(|elapsed| format!(" {}", format_elapsed(elapsed)));
-                (
-                    format!("{}{elapsed}", t!("status.running")).into(),
-                    theme.accent,
-                )
-            }
-        };
-        segments.push(Segment::single(
-            format!("{frame} {activity}"),
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ));
-        if info.backgroundable_running && shown.contains(&Detail::BackgroundKey) {
-            segments.push(Segment::targeted(
-                t!("status.ctrl_b_bg").to_string(),
-                Style::default().fg(theme.text_muted),
-                HitTarget::MainKey(crate::terminal::Key::Ctrl('b')),
-            ));
-        }
-        if info.stoppable {
-            segments.push(Segment::single(
-                t!("status.esc_stop").to_string(),
-                Style::default().fg(theme.text_muted),
-            ));
-        }
-    }
+    segments.extend(activity_segments(info, shown, theme));
 
     if let Some((turn, max_turns)) = info.goal_turns
         && shown.contains(&Detail::Goal)
@@ -243,6 +207,54 @@ fn build_left_segments(
         });
     }
 
+    segments
+}
+
+fn activity_segments(info: &StatusInfo, shown: &[Detail], theme: &Theme) -> Vec<Segment> {
+    if info.waiting_for_user {
+        return vec![Segment::single(
+            t!("status.waiting_for_user").to_string(),
+            Style::default()
+                .fg(theme.warning)
+                .add_modifier(Modifier::BOLD),
+        )];
+    }
+    if !info.running {
+        return Vec::new();
+    }
+    let frame = spinner(info.tick);
+    let (activity, color) = match info.next_try_in_seconds {
+        Some(seconds) => (
+            t!("status.next_try", time = format_elapsed(seconds * 1000)),
+            theme.warning,
+        ),
+        None => {
+            let elapsed = info
+                .elapsed_ms
+                .map_or_default(|elapsed| format!(" {}", format_elapsed(elapsed)));
+            (
+                format!("{}{elapsed}", t!("status.running")).into(),
+                theme.accent,
+            )
+        }
+    };
+    let mut segments = vec![Segment::single(
+        format!("{frame} {activity}"),
+        Style::default().fg(color).add_modifier(Modifier::BOLD),
+    )];
+    if info.backgroundable_running && shown.contains(&Detail::BackgroundKey) {
+        segments.push(Segment::targeted(
+            t!("status.ctrl_b_bg").to_string(),
+            Style::default().fg(theme.text_muted),
+            HitTarget::MainKey(crate::terminal::Key::Ctrl('b')),
+        ));
+    }
+    if info.stoppable {
+        segments.push(Segment::single(
+            t!("status.esc_stop").to_string(),
+            Style::default().fg(theme.text_muted),
+        ));
+    }
     segments
 }
 
@@ -410,7 +422,7 @@ fn ctx_style(pct: u64, theme: &Theme) -> Style {
     }
 }
 
-fn mode_style(mode: &str, theme: &Theme) -> Style {
+pub(crate) fn mode_style(mode: &str, theme: &Theme) -> Style {
     let color: Color = match mode {
         "yolo" => theme.error,
         "auto" | "more_auto" => theme.warning,

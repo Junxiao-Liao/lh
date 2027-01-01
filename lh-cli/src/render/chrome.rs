@@ -20,25 +20,46 @@ use crate::{
 
 const TOAST_MARK_WIDTH: usize = 3;
 
+const HEADER_READ_ONLY_BADGE: &str = "[read-only]";
+
 pub(super) fn draw_header(frame: &mut Frame<'_>, state: &AppState, area: Rect) {
     if area.height == 0 || area.width == 0 {
         return;
     }
     let width = area.width as usize;
-    let child_label = state.child_view_label();
-    let title = if let Some(label) = &child_label {
-        rust_i18n::t!(crate::strings::HEADER_SUBAGENT_BACK, label = label.as_str()).to_string()
-    } else {
-        state
-            .active_session()
-            .map_or("", |session| session.title.as_str())
-            .to_owned()
-    };
     let read_only = state
         .active_session()
         .is_some_and(|session| session.read_only);
+    let badge_width = if read_only {
+        display_width(HEADER_READ_ONLY_BADGE)
+    } else {
+        0
+    };
+    let badge_reserve = if badge_width > 0 { badge_width + 2 } else { 0 };
+    let (left_spans, title_span) =
+        header_left_and_title(state, width.saturating_sub(badge_reserve));
+    let mut right_spans: Vec<Span<'static>> = title_span.into_iter().collect();
+    if read_only && width >= badge_width {
+        if !right_spans.is_empty() {
+            right_spans.push(Span::raw("  "));
+        }
+        right_spans.push(Span::styled(
+            HEADER_READ_ONLY_BADGE,
+            Style::default()
+                .fg(state.theme.warning)
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    if let Some(line) = join_header_line(left_spans, right_spans, width, read_only, &state.theme) {
+        frame.render_widget(Paragraph::new(line), area);
+    }
+}
 
-    let mut spans = vec![
+fn header_left_and_title(
+    state: &AppState,
+    room_for_left_and_title: usize,
+) -> (Vec<Span<'static>>, Option<Span<'static>>) {
+    let brand_spans = vec![
         Span::styled(
             "lh",
             Style::default()
@@ -46,71 +67,122 @@ pub(super) fn draw_header(frame: &mut Frame<'_>, state: &AppState, area: Rect) {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(" · ", Style::default().fg(state.theme.text_faint)),
-        Span::styled(
-            state.workspace_name.clone(),
-            Style::default()
-                .fg(state.theme.text_strong)
-                .add_modifier(Modifier::BOLD),
-        ),
     ];
-    let left_width: usize = spans
-        .iter()
-        .map(|span| display_width(span.content.as_ref()))
-        .sum();
-
-    let mut badges: Vec<Span<'static>> = Vec::new();
-    if read_only {
-        badges.push(Span::styled(
-            "[read-only]",
-            Style::default()
-                .fg(state.theme.warning)
-                .add_modifier(Modifier::BOLD),
-        ));
+    let brand_width = spans_width(&brand_spans);
+    let workspace_style = Style::default()
+        .fg(state.theme.text_strong)
+        .add_modifier(Modifier::BOLD);
+    if let Some(label) = state.child_view_label() {
+        let back_text =
+            rust_i18n::t!(crate::strings::HEADER_SUBAGENT_BACK, label = label.as_str()).to_string();
+        let min_back = display_width("← esc back").min(room_for_left_and_title);
+        let back_target = display_width(&back_text).min(room_for_left_and_title);
+        let workspace_cap = room_for_left_and_title
+            .saturating_sub(brand_width + 2 + back_target)
+            .max(
+                room_for_left_and_title
+                    .saturating_sub(brand_width + 2 + min_back)
+                    .min(14),
+            );
+        let left = build_header_left(
+            brand_spans,
+            &state.workspace_name,
+            workspace_style,
+            workspace_cap,
+            brand_width,
+        );
+        let left_width = spans_width(&left);
+        let gap = if left_width > 0 { 2 } else { 0 };
+        let back_budget = room_for_left_and_title.saturating_sub(left_width + gap);
+        let back_span = (back_budget > 0).then(|| {
+            Span::styled(
+                truncate_ellipsis(&back_text, back_budget),
+                Style::default().fg(state.theme.text_muted),
+            )
+        });
+        return (left, back_span);
     }
-    let badges_width: usize = badges
-        .iter()
-        .map(|span| display_width(span.content.as_ref()))
-        .sum();
+    let session_title = state
+        .active_session()
+        .map_or("", |session| session.title.as_str());
+    let left = build_header_left(
+        brand_spans,
+        &state.workspace_name,
+        workspace_style,
+        room_for_left_and_title.saturating_sub(brand_width),
+        brand_width,
+    );
+    let left_width = spans_width(&left);
+    let title_budget = room_for_left_and_title.saturating_sub(left_width + 2);
+    let title_span = (!session_title.is_empty() && title_budget >= 4).then(|| {
+        Span::styled(
+            truncate_ellipsis(session_title, title_budget),
+            Style::default().fg(state.theme.text_muted),
+        )
+    });
+    (left, title_span)
+}
 
-    let mut right_spans: Vec<Span<'static>> = Vec::new();
-    let title = title.as_str();
-    if !title.is_empty() {
-        let reserved = left_width
-            + 2
-            + if badges_width > 0 {
-                badges_width + 2
-            } else {
-                0
-            };
-        if width > reserved + 3 {
-            let max_title = width - reserved;
-            let fitted_title = truncate_ellipsis(title, max_title);
-            if !fitted_title.is_empty() {
-                right_spans.push(Span::styled(
-                    fitted_title,
-                    Style::default().fg(state.theme.text_muted),
-                ));
-            }
-        }
+fn join_header_line(
+    mut left: Vec<Span<'static>>,
+    right: Vec<Span<'static>>,
+    width: usize,
+    read_only: bool,
+    theme: &Theme,
+) -> Option<Line<'static>> {
+    let left_width = spans_width(&left);
+    let right_width = spans_width(&right);
+    if right_width == 0 {
+        return Some(Line::from(left));
     }
-    if !badges.is_empty() {
-        if !right_spans.is_empty() {
-            right_spans.push(Span::raw("  "));
-        }
-        right_spans.extend(badges);
-    }
-
-    let right_width: usize = right_spans
-        .iter()
-        .map(|span| display_width(span.content.as_ref()))
-        .sum();
-    if right_width > 0 && left_width + 2 + right_width <= width {
+    if left_width + right_width <= width {
         let gap = width - left_width - right_width;
-        spans.push(Span::raw(" ".repeat(gap)));
-        spans.extend(right_spans);
+        if gap > 0 {
+            left.push(Span::raw(" ".repeat(gap)));
+        }
+        left.extend(right);
+        return Some(Line::from(left));
     }
+    if right_width <= width {
+        let mut fallback = vec![Span::raw(" ".repeat(width - right_width))];
+        fallback.extend(right);
+        return Some(Line::from(fallback));
+    }
+    read_only.then(|| {
+        Line::from(Span::styled(
+            truncate_ellipsis(HEADER_READ_ONLY_BADGE, width),
+            Style::default()
+                .fg(theme.warning)
+                .add_modifier(Modifier::BOLD),
+        ))
+    })
+}
 
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+fn build_header_left(
+    mut brand_spans: Vec<Span<'static>>,
+    workspace_name: &str,
+    workspace_style: Style,
+    workspace_budget: usize,
+    brand_width: usize,
+) -> Vec<Span<'static>> {
+    if workspace_budget >= 2 {
+        brand_spans.push(Span::styled(
+            truncate_ellipsis(workspace_name, workspace_budget),
+            workspace_style,
+        ));
+        brand_spans
+    } else if !brand_spans.is_empty() && workspace_budget + brand_width >= 2 {
+        brand_spans.into_iter().take(1).collect()
+    } else {
+        Vec::new()
+    }
+}
+
+fn spans_width(spans: &[Span<'_>]) -> usize {
+    spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum()
 }
 
 pub(super) fn draw_hairline(frame: &mut Frame<'_>, area: Rect, theme: &Theme, focused: bool) {

@@ -1,4 +1,10 @@
-use ratatui::{Frame, layout::Rect, widgets::Clear};
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, Clear, Paragraph},
+};
 
 use crate::{
     app::state::AppState,
@@ -6,8 +12,9 @@ use crate::{
     theme::Theme,
     ui::{
         HitMap, HitTarget, KeyHint, PanelSpec, PanelTone, PickColumns, PickRow, PickRows,
-        ScrollZone, ScrollbarZone, draw_muted_lines, draw_pick_rows, render_action_bar,
-        render_section_box, split_top, tr, truncate_start, viewport::LineWindowView,
+        ScrollZone, ScrollbarZone, draw_muted_lines, draw_pick_rows, fill_focused_row, glyphs,
+        render_action_bar, render_section_box, split_top, tr, truncate_ellipsis, truncate_start,
+        viewport::LineWindowView,
     },
 };
 
@@ -27,8 +34,12 @@ pub fn draw_menu(
 ) {
     let theme = &state.theme;
     let items = menu.visible_items();
+    if items.is_empty() || composer_area.y == 0 || composer_area.width < 4 {
+        return;
+    }
     let room = (composer_area.y as usize).saturating_sub(FRAME_AND_FOOTER_HEIGHT);
-    if items.is_empty() || room == 0 || composer_area.width < SMALLEST_WIDTH {
+    if room == 0 || composer_area.width < SMALLEST_WIDTH {
+        draw_compact_menu(frame, menu, &items, composer_area, theme, hit_map);
         return;
     }
     let inner_width = composer_area.width as usize - 2;
@@ -84,6 +95,102 @@ pub fn draw_menu(
     let footer = render_action_bar(&hints, footer_area.width as usize, theme);
     frame.render_widget(footer, footer_area);
     hit_map.push_selection_region(footer_area);
+}
+
+fn draw_compact_menu(
+    frame: &mut Frame<'_>,
+    menu: &Menu,
+    items: &[&MenuItem],
+    composer_area: Rect,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
+    let available = composer_area.y as usize;
+    let show_footer = available >= 3 && composer_area.width >= SMALLEST_WIDTH;
+    let list_budget = available.saturating_sub(usize::from(show_footer)).max(1);
+    let list_height = items.len().min(list_budget);
+    let height = (list_height + usize::from(show_footer)) as u16;
+    let area = Rect::new(
+        composer_area.x,
+        composer_area.y - height,
+        composer_area.width,
+        height,
+    );
+    frame.render_widget(Clear, area);
+    if theme.surface_raised != Color::Reset {
+        frame.render_widget(
+            Block::default().style(Style::default().bg(theme.surface_raised)),
+            area,
+        );
+    }
+    hit_map.push_selection_region(area);
+    hit_map.push_scroll_zone(area, ScrollZone::CompletionMenu);
+    let selected = menu.selection.selected_position();
+    let width = area.width as usize;
+    let start = menu
+        .scroll_offset
+        .unwrap_or_else(|| (selected + 1).saturating_sub(list_height))
+        .min(items.len().saturating_sub(list_height));
+    let mut lines = Vec::with_capacity(list_height);
+    for (offset, item) in items.iter().skip(start).take(list_height).enumerate() {
+        let position = start + offset;
+        let focused = position == selected;
+        let gutter = if focused {
+            glyphs::FOCUS_GUTTER
+        } else {
+            glyphs::EMPTY_GUTTER
+        };
+        let label = match menu.kind {
+            MenuKind::Commands if !item.description.is_empty() && width > 20 => {
+                format!("{}  {}", item.name, item.description)
+            }
+            MenuKind::Commands => item.name.clone(),
+            MenuKind::Files => truncate_start(&item.name, width.saturating_sub(2).max(1)),
+        };
+        let fitted = truncate_ellipsis(&label, width.saturating_sub(2).max(1));
+        let spans = vec![
+            Span::styled(
+                gutter,
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                fitted,
+                Style::default()
+                    .fg(theme.text_strong)
+                    .add_modifier(if focused {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    }),
+            ),
+        ];
+        lines.push(Line::from(if focused {
+            fill_focused_row(spans, width, theme)
+        } else {
+            spans
+        }));
+        hit_map.push_target(
+            Rect::new(area.x, area.y.saturating_add(offset as u16), area.width, 1),
+            HitTarget::CompletionItem(position),
+        );
+    }
+    frame.render_widget(
+        Paragraph::new(lines),
+        Rect::new(area.x, area.y, area.width, list_height as u16),
+    );
+    if show_footer {
+        let hints = key_hints(menu.kind, items.get(selected).copied());
+        let hints: Vec<KeyHint<'_>> = hints
+            .iter()
+            .map(|(key, label)| KeyHint { key, label })
+            .collect();
+        let footer_area = Rect::new(area.x, area.y + list_height as u16, area.width, 1);
+        let footer = render_action_bar(&hints, footer_area.width as usize, theme);
+        frame.render_widget(footer, footer_area);
+        hit_map.push_selection_region(footer_area);
+    }
 }
 
 fn draw_menu_frame(frame: &mut Frame<'_>, kind: MenuKind, area: Rect, theme: &Theme) -> Rect {

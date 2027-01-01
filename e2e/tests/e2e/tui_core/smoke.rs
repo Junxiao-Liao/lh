@@ -3,7 +3,8 @@ use std::time::Duration;
 use lh_e2e::fixtures::{OFFICIAL_EXTENSION_NAMES, TestFixture, wait_for_project_config_value};
 use lh_e2e::mock_llm::MockChatServer;
 use lh_e2e::pty::{
-    line_containing, status_line, visible, wait_for, wait_for_screen, wait_for_visible,
+    line_containing, mouse_click, status_line, text_position, visible, wait_for, wait_for_screen,
+    wait_for_visible,
 };
 
 use super::{configured_fixture, dismiss_setup, wait_for_exported_transcript};
@@ -273,4 +274,90 @@ fn btw_login_resume_and_export_work() {
     assert!(
         !markdown.contains("<!-- lh-skill:v1") && !markdown.contains("EXPORT_SKILL_EXPANDED_BODY")
     );
+}
+
+#[test]
+fn setup_and_welcome_cards_are_centered_and_stack_cleanly_when_narrow() {
+    let setup_fixture = TestFixture::new("setup-card-compact");
+    setup_fixture.suppress_official_extensions();
+    let mut setup = setup_fixture.spawn_tui(120, 36);
+    let setup_screen = wait_for(&mut setup, "Start chatting");
+    let setup_top = line_containing(&setup_screen, "lh › setup").unwrap();
+    assert!(
+        setup_top.contains("scope")
+            && setup_top.contains("project")
+            && setup_top.contains("global")
+            && setup_top.contains("(ctrl+s)"),
+        "{setup_top}"
+    );
+    let top_row = setup_screen
+        .lines()
+        .position(|line| line.contains('╭'))
+        .unwrap();
+    let bottom_row = setup_screen
+        .lines()
+        .position(|line| line.contains('╰'))
+        .unwrap();
+    let left_col = setup_screen
+        .lines()
+        .nth(top_row)
+        .unwrap()
+        .chars()
+        .position(|ch| ch == '╭')
+        .unwrap();
+    assert!(
+        top_row > 4 && bottom_row - top_row <= 10 && left_col > 10,
+        "setup card must be compact and centered: top={top_row} bottom={bottom_row} left={left_col}\n{setup_screen}"
+    );
+    drop(setup);
+
+    let fixture = configured_fixture("welcome-card-layout");
+    let git_dir = fixture.root.join(".git");
+    std::fs::create_dir_all(&git_dir).unwrap();
+    std::fs::write(git_dir.join("HEAD"), "ref: refs/heads/feat-polish\n").unwrap();
+    let mut pty = fixture.spawn_tui(120, 36);
+    let wide = wait_for(&mut pty, "Quick Start");
+    let card_top = wide.lines().position(|line| line.contains('╭')).unwrap();
+    let card_left = wide
+        .lines()
+        .nth(card_top)
+        .unwrap()
+        .chars()
+        .position(|ch| ch == '╭')
+        .unwrap();
+    assert!(
+        card_top > 3 && card_left > 10,
+        "welcome card must be centered on 120x36: top={card_top} left={card_left}\n{wide}"
+    );
+    assert!(
+        wide.contains("feat-polish")
+            && wide.contains("m1")
+            && wide.contains("manual")
+            && wide.contains("ultracode"),
+        "{wide}"
+    );
+    assert!(
+        wide.lines()
+            .any(|line| line.contains("/model") && line.contains("/tree")),
+        "Quick Start should use 2 columns on 120x36: {wide}"
+    );
+    let (help_x, help_y) = text_position(&wide, "/help").unwrap();
+    mouse_click(&mut pty, help_x, help_y);
+    wait_for(&mut pty, "lh › help");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Quick Start");
+
+    pty.resize(60, 20).unwrap();
+    let narrow = wait_for_screen(
+        &mut pty,
+        |s| {
+            s.contains("Quick Start")
+                && s.lines()
+                    .all(|line| !(line.contains("/model") && line.contains("/tree")))
+        },
+        "Quick Start stacks into 1 column at 60x20",
+    );
+    for command in ["/model", "/config", "/skills", "/tree", "/resume", "/help"] {
+        assert!(narrow.contains(command), "missing {command}: {narrow}");
+    }
 }

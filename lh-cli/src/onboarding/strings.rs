@@ -1,4 +1,5 @@
 pub(super) const BREADCRUMB: &str = "onboarding.breadcrumb_setup";
+pub(super) const SCOPE_LABEL: &str = "onboarding.scope_label";
 pub(super) const PROVIDER: &str = "onboarding.provider";
 pub(super) const MODEL: &str = "onboarding.model";
 pub(super) const PERMISSIONS: &str = "onboarding.permissions";

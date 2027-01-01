@@ -87,10 +87,10 @@ pub fn render_chip_group_with_hits(
     theme: &Theme,
 ) -> RenderedSegmented {
     let mut segmented = render_segmented_with_hits(options, selected, true, theme);
-    segmented.spans.push(Span::raw("   "));
+    segmented.spans.push(Span::raw(" "));
     segmented.spans.push(Span::styled(
-        toggle_key.to_owned(),
-        Style::default().fg(theme.text_faint),
+        format!("({toggle_key})"),
+        Style::default().fg(theme.text_muted),
     ));
     segmented
 }

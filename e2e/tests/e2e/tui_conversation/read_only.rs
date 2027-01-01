@@ -14,6 +14,15 @@ fn a_session_open_in_another_process_can_be_read_and_copied_but_not_continued() 
     let mut reader = reopen(&fixture, 100, 30);
     let shown = wait_for(&mut reader, "FIRST_DONE");
     assert_eq!(shown.matches("[read-only]").count(), 1, "{shown}");
+    reader.resize(60, 20).unwrap();
+    let narrow = wait_for_screen(
+        &mut reader,
+        |screen| screen.lines().count() <= 20 && screen.contains("[read-only]"),
+        "narrow header keeps [read-only] badge",
+    );
+    assert_eq!(narrow.matches("[read-only]").count(), 1, "{narrow}");
+    reader.resize(100, 30).unwrap();
+    wait_for(&mut reader, "FIRST_DONE");
     let commands = [
         ("tree", ""),
         ("plan", ""),

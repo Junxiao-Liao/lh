@@ -137,6 +137,7 @@ pub struct AppState {
     pub ultracode_keyword: bool,
     pub extensions: Vec<ExtensionSummary>,
     pub workspace_name: String,
+    pub git_branch: Option<String>,
     pub providers: Vec<crate::login::ProviderChoice>,
     pub thinking: f64,
     pub workspace_root: PathBuf,
