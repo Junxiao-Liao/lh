@@ -129,7 +129,7 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 16
-strip = "symbols"
+strip = "debuginfo"
 
 [profile.ci]
 inherits = "dev"
