@@ -343,6 +343,16 @@ sanitize_tty_input() {
   printf '%s' "$cleaned"
 }
 
+has_glibc_for_bundled() {
+  getconf GNU_LIBC_VERSION 2>/dev/null | awk '
+    $1 == "glibc" {
+      split($2, part, ".")
+      found = part[1] > 2 || (part[1] == 2 && part[2] >= 28)
+    }
+    END { exit !found }
+  '
+}
+
 choose_variant() {
   if [ "$TARGET" != "x86_64-unknown-linux-gnu" ]; then
     if [ -n "$VARIANT" ] && [ "$VARIANT" != "slim" ]; then
@@ -359,18 +369,22 @@ choose_variant() {
     esac
   fi
 
-  if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+  if ! has_glibc_for_bundled; then
+    default_variant="slim"
+    default_choice="2"
+    bundled_note="needs glibc 2.28, which is missing here"
+  elif [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
     default_variant="bundled"
     default_choice="1"
-    kvm_note="needs /dev/kvm"
+    bundled_note="needs /dev/kvm"
   else
     default_variant="slim"
     default_choice="2"
-    kvm_note="needs /dev/kvm, which cannot be used here"
+    bundled_note="needs /dev/kvm, which cannot be used here"
   fi
 
   if [ "$NON_INTERACTIVE" != "1" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
-    printf '  1) bundled  runs commands in a Linux microVM (%s)\n' "$kvm_note" >/dev/tty
+    printf '  1) bundled  runs commands in a Linux microVM (%s)\n' "$bundled_note" >/dev/tty
     printf '  2) slim     runs commands directly on this computer\n' >/dev/tty
     while :; do
       printf 'Choose [1/2] (default %s): ' "$default_choice" >/dev/tty
