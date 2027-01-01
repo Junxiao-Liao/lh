@@ -435,6 +435,21 @@ local function resolve_max_bytes(requested)
     return math.floor(math.max(1024, tonumber(requested) or tonumber(get_config("max_bytes")) or 16777216))
 end
 
+local function truncate_utf8(text, limit)
+    if #text <= limit then
+        return text, false
+    end
+    local cut = limit
+    while cut > 0 and limit - cut < 3 do
+        local next_byte = text:byte(cut + 1)
+        if not next_byte or next_byte < 0x80 or next_byte >= 0xC0 then
+            break
+        end
+        cut = cut - 1
+    end
+    return text:sub(1, cut), true
+end
+
 local function resolve_timeout()
     return math.floor(math.max(1, tonumber(get_config("timeout_secs")) or 60))
 end
@@ -524,18 +539,25 @@ local function is_public(url)
     return ending ~= nil and ending:find("^%a") ~= nil and not PRIVATE_NAMES[ending]
 end
 
-local function read_online(url, reason)
+local function read_online(url, reason, max_bytes)
+    local limit = resolve_max_bytes(max_bytes)
     local backend, page = first_answer({
         { name = "Parallel", ask = page_from_parallel },
         { name = "Exa", ask = page_from_exa },
         { name = "Jina", ask = page_from_jina },
     }, url)
+    local text, truncated = truncate_utf8(page.text, limit)
+    local note = "read through " .. backend .. ", because " .. reason
+    if truncated then
+        note = note .. "; only the first " .. #text .. " of " .. #page.text .. " bytes were returned"
+    end
     return {
         final_url = url,
         backend = backend,
         title = page.title,
-        text = page.text,
-        note = "read through " .. backend .. ", because " .. reason,
+        complete = not truncated,
+        text = text,
+        note = note,
     }
 end
 
@@ -642,11 +664,11 @@ register_tool(
             if not failure or not is_public(url) then
                 error(page, 0)
             end
-            return read_online(url, failure)
+            return read_online(url, failure, args.max_bytes)
         end
         local reason = is_public(url) and reason_to_read_online(page, html)
         if reason then
-            local is_read, online = pcall(read_online, url, reason)
+            local is_read, online = pcall(read_online, url, reason, args.max_bytes)
             if is_read and (page.status ~= 200 or not html or #online.text > #page.text) then
                 return online
             end

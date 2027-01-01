@@ -1,7 +1,9 @@
 use lh_e2e::fixtures::{MockWebBackendServer, TestFixture, WebReply};
 use serde_json::{Value, json};
 
-use crate::extensions::backend_support::{call_tools, enable_backend, parse_output};
+use crate::extensions::backend_support::{
+    call_tools, call_tools_with_environment, enable_backend, parse_output,
+};
 
 const FILLER: &str = "Enough words to be taken for the content of the page. ";
 
@@ -104,4 +106,111 @@ fn a_page_is_left_as_it_is_when_markdown_is_switched_off() {
     let page = read_page(html, &["extract_markdown=false"]);
     assert_eq!(page["text"], html, "{page}");
     assert_eq!(page["title"], "Raw", "{page}");
+}
+
+#[test]
+fn a_page_read_online_respects_max_bytes() {
+    let fixture = TestFixture::new("online-max-bytes");
+    fixture.suppress_official_extensions();
+    let long_page = format!("{}é{}", "a".repeat(5999), "b".repeat(50_000));
+    let short_page = "short answer".to_owned();
+    let web = MockWebBackendServer::start(move |request| match request.path.as_str() {
+        "/refused-long" | "/refused-short" => {
+            WebReply::raw_json(403, "<p>blocked</p>").with_header("content-type", "text/html")
+        }
+        "/parallel" => {
+            let text = if request.body.contains("refused-long") {
+                &long_page
+            } else {
+                &short_page
+            };
+            WebReply::json(
+                200,
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                        "content": [{
+                            "type": "text",
+                            "text": json!({
+                                "results": [{ "title": "Online", "excerpts": [], "full_content": text }]
+                            }).to_string()
+                        }]
+                    }
+                }),
+            )
+        }
+        _ => WebReply::raw_json(429, r#"{"error":"busy"}"#),
+    });
+    let parallel = format!("parallel_url={}/parallel", web.base_url());
+    let exa = format!("exa_url={}/exa", web.base_url());
+    let jina = format!("jina_url={}/jina", web.base_url());
+    enable_backend(
+        &fixture,
+        "web_fetch",
+        &["max_bytes=2048", &parallel, &exa, &jina],
+    );
+    let proxy = web.base_url();
+    let outputs = call_tools_with_environment(
+        &fixture,
+        &[
+            (
+                "web_fetch",
+                json!({ "url": "http://site.example.invalid/refused-long", "max_bytes": 6000 }),
+            ),
+            (
+                "web_fetch",
+                json!({ "url": "http://site.example.invalid/refused-long" }),
+            ),
+            (
+                "web_fetch",
+                json!({ "url": "http://site.example.invalid/refused-short", "max_bytes": 6000 }),
+            ),
+        ],
+        &[
+            ("HTTP_PROXY", proxy.as_str()),
+            ("http_proxy", proxy.as_str()),
+            ("NO_PROXY", "127.0.0.1"),
+            ("no_proxy", "127.0.0.1"),
+        ],
+    );
+
+    let cut = parse_output(&outputs[0]);
+    let cut_text = cut["text"].as_str().unwrap();
+    let total_bytes = 5999 + "é".len() + 50_000;
+    assert_eq!(cut["backend"], "Parallel", "{cut}");
+    assert_eq!(cut["complete"], false, "{cut}");
+    assert_eq!(cut_text.len(), 5999, "{cut}");
+    assert_eq!(
+        cut["note"],
+        format!(
+            "read through Parallel, because the site answered with HTTP 403; only the first 5999 of {total_bytes} bytes were returned"
+        ),
+        "{cut}"
+    );
+
+    let config_cut = parse_output(&outputs[1]);
+    assert_eq!(config_cut["backend"], "Parallel", "{config_cut}");
+    assert_eq!(config_cut["complete"], false, "{config_cut}");
+    assert_eq!(
+        config_cut["text"].as_str().unwrap().len(),
+        2048,
+        "{config_cut}"
+    );
+    assert_eq!(
+        config_cut["note"],
+        format!(
+            "read through Parallel, because the site answered with HTTP 403; only the first 2048 of {total_bytes} bytes were returned"
+        ),
+        "{config_cut}"
+    );
+
+    let whole = parse_output(&outputs[2]);
+    assert_eq!(whole["backend"], "Parallel", "{whole}");
+    assert_eq!(whole["complete"], true, "{whole}");
+    assert_eq!(whole["text"], "short answer", "{whole}");
+    assert_eq!(
+        whole["note"], "read through Parallel, because the site answered with HTTP 403",
+        "{whole}"
+    );
 }
