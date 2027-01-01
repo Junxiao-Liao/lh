@@ -110,7 +110,7 @@ fn a_model_that_is_in_no_list_works_for_subagents_too() {
 }
 
 #[test]
-fn child_run_and_debug_log_record_real_elapsed_and_retry_timestamps() {
+fn child_run_records_real_elapsed_and_retry_timestamps() {
     let fixture = TestFixture::new("subagent-timestamps");
     fixture.suppress_official_extensions();
     let server = timed_subagent_server(
@@ -132,21 +132,12 @@ fn child_run_and_debug_log_record_real_elapsed_and_retry_timestamps() {
         .unwrap()
         .to_owned();
     let session_db = fixture.sessions_dir().join(format!("{session_id}.db"));
-    let debug_log = fixture.session_dir(&session_id).join("debug.jsonl");
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (child_id, started_at_ms, ended_at_ms) = completed_child_run_bounds(&rt, &session_db);
     assert!(
         ended_at_ms - started_at_ms >= 20,
         "expected elapsed >= 20ms in child_run, got started={started_at_ms} ended={ended_at_ms}"
     );
-    let first_events = child_lifecycle_events(&debug_log, &child_id);
-    let first_running = phase_timestamp(&first_events, "running");
-    let first_completed = phase_timestamp(&first_events, "completed");
-    assert!(
-        first_completed - first_running >= 20,
-        "expected elapsed >= 20ms in debug.jsonl, got {first_events:?}"
-    );
-
     std::thread::sleep(std::time::Duration::from_millis(30));
 
     let resume_server = timed_subagent_server(
@@ -168,7 +159,7 @@ fn child_run_and_debug_log_record_real_elapsed_and_retry_timestamps() {
         "resume timed child",
     ]);
 
-    assert_retry_timestamps(&rt, &session_db, &debug_log, &child_id, first_completed);
+    assert_retry_timestamps(&rt, &session_db, &child_id, ended_at_ms);
 }
 
 fn timed_subagent_server(
@@ -220,7 +211,6 @@ fn completed_child_run_bounds(
 fn assert_retry_timestamps(
     rt: &tokio::runtime::Runtime,
     session_db: &std::path::Path,
-    debug_log: &std::path::Path,
     child_id: &str,
     first_completed: i64,
 ) {
@@ -239,52 +229,4 @@ fn assert_retry_timestamps(
         retry_ended_at_ms - retry_started_at_ms >= 20,
         "expected retry elapsed >= 20ms, got started={retry_started_at_ms} ended={retry_ended_at_ms}"
     );
-    let all_events = child_lifecycle_events(debug_log, child_id);
-    let queued_times = phase_timestamps(&all_events, "queued");
-    let running_times = phase_timestamps(&all_events, "running");
-    let completed_times = phase_timestamps(&all_events, "completed");
-    assert!(
-        queued_times.len() >= 2 && running_times.len() >= 2 && completed_times.len() >= 2,
-        "expected at least 2 full lifecycle sequences in debug.jsonl: {all_events:?}"
-    );
-    let retry_queued = *queued_times.last().unwrap();
-    let retry_running = *running_times.last().unwrap();
-    let retry_completed = *completed_times.last().unwrap();
-    assert!(
-        retry_queued >= first_completed,
-        "expected retry queued ({retry_queued}) >= first completed ({first_completed}): {all_events:?}"
-    );
-    assert!(
-        retry_running >= retry_queued && retry_completed - retry_running >= 20,
-        "expected monotonic retry timestamps with >= 20ms elapsed: {all_events:?}"
-    );
-}
-
-fn child_lifecycle_events(log_path: &std::path::Path, child_id: &str) -> Vec<(String, i64)> {
-    let raw = std::fs::read_to_string(log_path).unwrap_or_default();
-    raw.lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|event| event["kind"] == "child_lifecycle" && event["child_id"] == child_id)
-        .filter_map(|event| {
-            let phase = event["phase"].as_str()?.to_owned();
-            let ts = event["timestamp_ms"].as_i64()?;
-            Some((phase, ts))
-        })
-        .collect()
-}
-
-fn phase_timestamp(events: &[(String, i64)], phase: &str) -> i64 {
-    events
-        .iter()
-        .find(|(event_phase, _)| event_phase == phase)
-        .unwrap_or_else(|| panic!("missing phase {phase} in {events:?}"))
-        .1
-}
-
-fn phase_timestamps(events: &[(String, i64)], phase: &str) -> Vec<i64> {
-    events
-        .iter()
-        .filter(|(event_phase, _)| event_phase == phase)
-        .map(|(_, ts)| *ts)
-        .collect()
 }

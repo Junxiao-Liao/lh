@@ -1,10 +1,13 @@
-use std::{fs, path::Path, time::Duration};
+use std::{path::Path, time::Duration};
 
 use lh_core::api::config::WriteScope;
 use lh_e2e::acp_client::AcpClient;
 use lh_e2e::fixtures::{TestFixture, query_strings};
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use serde_json::{Value, json};
+
+const FOLLOWUP_STATES: &str =
+    "SELECT state FROM background_task WHERE command LIKE '%cascade-followup%' AND exit_code = 0";
 
 #[derive(Clone, Copy)]
 enum CascadeKind {
@@ -56,25 +59,16 @@ fn build_cascade_server(kind: CascadeKind, tool_args: Value) -> MockLlmServer {
     )
 }
 
-async fn wait_for_background_completion(log_path: &Path) {
+async fn wait_for_background_completion(session_db_path: &Path) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
-        let log = fs::read_to_string(log_path).unwrap_or_default();
-        if log
-            .lines()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .any(|event| {
-                event["kind"] == "task_lifecycle"
-                    && event["disposition"] == "background"
-                    && event["phase"] == "completed"
-                    && event["exit_code"] == 0
-            })
-        {
+        let states = query_strings(session_db_path, FOLLOWUP_STATES).await;
+        if states == ["completed"] {
             return;
         }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "background bash did not complete after cancellation: {log}"
+            "background bash did not complete after cancellation: {states:?}"
         );
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
@@ -150,7 +144,7 @@ async fn run_followup_and_close(client: &mut AcpClient, fixture: &TestFixture, s
         .wait_response(followup_id, Duration::from_secs(15), allow_once_permission)
         .await;
     assert_eq!(followup_resp["result"]["stopReason"], "end_turn");
-    wait_for_background_completion(&fixture.session_dir(session_id).join("debug.jsonl")).await;
+    wait_for_background_completion(&fixture.session_db(session_id)).await;
     client.close_session(session_id).await;
     client.close_stdin();
     let status = tokio::time::timeout(Duration::from_secs(10), client.child.wait())
@@ -184,11 +178,7 @@ async fn run_cascade_cancel_fixture(kind: CascadeKind, tool_args: Value) {
 
     run_followup_and_close(&mut client, &fixture, &session_id).await;
     assert_interrupted_runs(kind, &session_db_path).await;
-    let states = query_strings(
-        &session_db_path,
-        "SELECT state FROM background_task WHERE command LIKE '%cascade-followup%'",
-    )
-    .await;
+    let states = query_strings(&session_db_path, FOLLOWUP_STATES).await;
     assert_eq!(states, vec!["completed".to_owned()]);
 }
 

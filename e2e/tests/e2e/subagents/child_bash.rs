@@ -177,12 +177,6 @@ async fn assert_no_detached_child_task(
         vec![0],
         "expected no detached background_task rows in child db"
     );
-    let child_debug = std::fs::read_to_string(fixture.session_dir(child_id).join("debug.jsonl"))
-        .unwrap_or_default();
-    assert!(
-        !child_debug.contains("\"phase\":\"detached\""),
-        "expected no detached task lifecycle in child debug log: {child_debug}"
-    );
     assert_eq!(
         request_count, 4,
         "expected no spurious extra wakeup turn for child"

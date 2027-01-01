@@ -1,6 +1,4 @@
-use std::path::PathBuf;
-
-use lh_e2e::fixtures::TestFixture;
+use lh_e2e::fixtures::{TestFixture, query_strings};
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use lh_e2e::pty::{wait_for, wait_for_screen};
 use serde_json::json;
@@ -70,24 +68,18 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
     assert!(tools[0].1.contains("Narrow scope - docs sync"));
     assert!(!tools[0].1.contains("needs_input") && !tools[0].1.contains("rejected"));
 
-    let sessions_dir = fixture.sessions_dir();
-    let debug_logs: Vec<PathBuf> = std::fs::read_dir(&sessions_dir)
+    let results: Vec<serde_json::Value> = tokio::runtime::Runtime::new()
         .unwrap()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path().join("debug.jsonl"))
-        .filter(|path| path.is_file())
+        .block_on(query_strings(
+            &fixture.session_db(&fixture.only_session_id()),
+            "SELECT payload FROM message_entry",
+        ))
+        .iter()
+        .filter_map(|payload| serde_json::from_str(payload).ok())
+        .filter(|payload: &serde_json::Value| payload["execution_outcome"].is_string())
         .collect();
-    assert!(
-        !debug_logs.is_empty(),
-        "missing debug log under {}",
-        sessions_dir.display()
-    );
-    let debug_text = std::fs::read_to_string(&debug_logs[0]).unwrap();
-    assert!(
-        debug_text.contains("\"tool_name\":\"ask\"")
-            && debug_text.contains("\"outcome\":\"completed\"")
-    );
-    assert!(!debug_text.contains("\"outcome\":\"rejected\""));
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert_eq!(results[0]["execution_outcome"], "completed", "{results:?}");
 }
 
 #[test]

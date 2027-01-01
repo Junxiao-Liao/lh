@@ -5,7 +5,8 @@ use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, tool_output};
 use serde_json::{Value, json};
 
 use super::{
-    assert_rejected_without_effect, debug_tool_event, exact_edit, run_single_tool, run_tool_calls,
+    assert_rejected_without_effect, exact_edit, recorded_tool_result, run_single_tool,
+    run_tool_calls,
 };
 
 #[test]
@@ -178,7 +179,7 @@ fn extension_validation_and_malformed_json_have_no_effect_outcome() {
     let run = run_single_tool(&fixture, "validation_echo", json!({ "url": "" }));
     assert!(tool_output(&run.server, "contract_call").contains("url must be a non-empty string"));
     assert_eq!(
-        debug_tool_event(&fixture, &run.output, "contract_call")["effect_outcome"],
+        recorded_tool_result(&fixture, &run.output, "contract_call")["effect_outcome"],
         "none"
     );
 
@@ -208,9 +209,9 @@ fn extension_validation_and_malformed_json_have_no_effect_outcome() {
     assert!(
         tool_output(&server, "contract_call").contains("arguments are missing or malformed JSON")
     );
-    let event = debug_tool_event(&fixture, &output, "contract_call");
-    assert_eq!(event["outcome"], "rejected");
-    assert_eq!(event["effect_outcome"], "none");
+    let result = recorded_tool_result(&fixture, &output, "contract_call");
+    assert_eq!(result["execution_outcome"], "rejected", "{result}");
+    assert_eq!(result["effect_outcome"], "none", "{result}");
 }
 
 fn assert_no_number_types(schema: &Value, path: &str) {

@@ -12,9 +12,9 @@ mod reasoning;
 mod sandbox_state;
 mod tools;
 
-use std::{fs, process::Output};
+use std::process::Output;
 
-use lh_e2e::fixtures::TestFixture;
+use lh_e2e::fixtures::{TestFixture, query_strings};
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use serde_json::{Value, json};
 
@@ -69,15 +69,20 @@ pub(crate) fn session_id(output: &Output) -> String {
         .to_owned()
 }
 
-pub(crate) fn debug_tool_event(fixture: &TestFixture, output: &Output, call_id: &str) -> Value {
-    let path = fixture.session_dir(&session_id(output)).join("debug.jsonl");
-    let text = fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
-    text.lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+pub(crate) fn recorded_tool_result(fixture: &TestFixture, output: &Output, call_id: &str) -> Value {
+    let database = fixture.session_db(&session_id(output));
+    let payloads = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(query_strings(
+            &database,
+            "SELECT payload FROM message_entry",
+        ));
+    payloads
+        .iter()
+        .filter_map(|payload| serde_json::from_str::<Value>(payload).ok())
         .rev()
-        .find(|event| event["kind"] == "tool_completed" && event["call_id"] == call_id)
-        .unwrap_or_else(|| panic!("missing debug completion for {call_id}: {text}"))
+        .find(|payload| payload["call_id"] == call_id && payload["execution_outcome"].is_string())
+        .unwrap_or_else(|| panic!("no recorded result of {call_id}: {payloads:?}"))
 }
 
 pub(crate) fn exact_edit(path: &str, old_text: &str, new_text: &str) -> Value {
@@ -90,9 +95,9 @@ pub(crate) fn exact_edit(path: &str, old_text: &str, new_text: &str) -> Value {
 }
 
 pub(crate) fn assert_rejected_without_effect(fixture: &TestFixture, run: &ToolRun, call_id: &str) {
-    let event = debug_tool_event(fixture, &run.output, call_id);
-    assert_eq!(event["outcome"], "rejected", "debug event: {event}");
-    assert_eq!(event["effect_outcome"], "none", "debug event: {event}");
+    let result = recorded_tool_result(fixture, &run.output, call_id);
+    assert_eq!(result["execution_outcome"], "rejected", "{result}");
+    assert_eq!(result["effect_outcome"], "none", "{result}");
 }
 
 pub(crate) fn assert_parent_system_contract(request: &Value) {

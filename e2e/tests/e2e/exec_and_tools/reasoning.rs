@@ -365,16 +365,9 @@ fn exec_responses_streams_persists_replays_reasoning_and_logs_protocol() {
         && i["id"] == "rs_enc_2"
         && i["encrypted_content"] == "enc-backfill-2"));
 
-    let debug_text =
-        fs::read_to_string(fixture.session_dir(&session_id).join("debug.jsonl")).unwrap();
-    let provider_events: Vec<Value> = debug_text
-        .lines()
-        .map(|l| serde_json::from_str::<Value>(l).unwrap())
-        .filter(|e| e["kind"] == "provider_requested")
-        .collect();
-    assert!(provider_events.len() >= 3);
-    for event in provider_events {
-        assert_eq!(event["protocol"], "responses");
-        assert_eq!(event["thinking_level"], "high");
+    assert!(bodies.len() >= 3, "{bodies:?}");
+    for body in &bodies {
+        assert!(body["input"].is_array(), "{body}");
+        assert_eq!(body["reasoning"]["effort"], "high", "{body}");
     }
 }
