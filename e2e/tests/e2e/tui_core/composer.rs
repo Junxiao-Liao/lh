@@ -517,3 +517,17 @@ fn eol_character_and_overlong_token_stay_visible_without_clipping() {
     );
     assert_eq!(pty.cursor_position().1, 3, "{after_space:?}");
 }
+
+#[test]
+fn keys_typed_while_the_terminal_is_resized_are_read_at_once() {
+    let fixture = configured_fixture("keys-while-resizing");
+    let mut pty = fixture.open_workspace();
+    let mut typed = String::new();
+    for (round, letter) in ('a'..='z').chain('a'..='z').enumerate() {
+        typed.push(letter);
+        pty.resize(if round % 2 == 0 { 99 } else { 100 }, 30)
+            .unwrap();
+        pty.write(&letter.to_string()).unwrap();
+        wait_for(&mut pty, &format!("▶ {typed}"));
+    }
+}
