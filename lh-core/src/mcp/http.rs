@@ -13,7 +13,9 @@ use serde_json::{Value as Json, json};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use crate::provider::{CredentialStore, SseEvent, SseParser, network_failure_reason};
+use crate::provider::{
+    CredentialStore, SseEvent, SseParser, build_http_client, network_failure_reason,
+};
 
 use super::{
     error::McpError,
@@ -34,13 +36,14 @@ static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
 fn shared_http_client() -> &'static reqwest::Client {
     HTTP_CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(20))
-            .pool_max_idle_per_host(4)
-            .tcp_keepalive(Some(Duration::from_secs(30)))
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+        build_http_client(|builder| {
+            builder
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(20))
+                .pool_max_idle_per_host(4)
+                .tcp_keepalive(Some(Duration::from_secs(30)))
+        })
+        .unwrap_or_else(|_| reqwest::Client::new())
     })
 }
 

@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     extensions::manifest::SecretDecl,
-    provider::{CredentialStore, network_failure_reason},
+    provider::{CredentialStore, build_http_client, network_failure_reason},
     store::SpoolCap,
     tools::{Action, Decision, EgressAction, ExecutionLocation, OutputSpool, WebRequest},
 };
@@ -32,13 +32,14 @@ static FETCH_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
 fn shared_fetch_client() -> &'static reqwest::Client {
     FETCH_CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(30))
-            .pool_max_idle_per_host(8)
-            .tcp_keepalive(Some(Duration::from_secs(30)))
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+        build_http_client(|builder| {
+            builder
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(30))
+                .pool_max_idle_per_host(8)
+                .tcp_keepalive(Some(Duration::from_secs(30)))
+        })
+        .unwrap_or_else(|_| reqwest::Client::new())
     })
 }
 

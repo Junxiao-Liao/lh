@@ -115,7 +115,7 @@ pub mod api {
             ProtocolStoreError, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind,
             ProviderFactory, ProviderSet, ReaderRegistry, ReasoningBlock, RequestPause,
             ResolvedProvider, ResponseFormat, Secret, ThinkingStyle, ThinkingValue, ToolCall,
-            ToolDefinition, Usage, WireProtocol, auth_headers, infer_thinking,
+            ToolDefinition, Usage, WireProtocol, auth_headers, build_http_client, infer_thinking,
             network_failure_reason, resolve_credential, select_level,
         };
     }

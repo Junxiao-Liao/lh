@@ -23,6 +23,8 @@ irm https://github.com/Junxiao-Liao/lh/releases/latest/download/install.ps1 | ie
 | `slim` | Linux (x64 and ARM), macOS (Apple silicon), Windows (x64) | On your computer |
 | `bundled` | Linux (x64) | In a [sandbox](../safety/sandbox.md) |
 
+`lh` trusts the root certificates of your system. On a Linux system without any, it uses its built-in ones, unless `SSL_CERT_FILE` or `SSL_CERT_DIR` is set. Downloading the sandbox of `bundled` always needs the certificates of the system.
+
 `lh --version` shows which one you have.
 
 ## Next

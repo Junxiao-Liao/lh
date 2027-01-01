@@ -5,6 +5,7 @@ use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
 use super::{
+    build_client::build_http_client,
     failure_reason::{is_certificate_failure, network_failure_reason},
     sse::{SseEvent, SseParser},
 };
@@ -150,13 +151,14 @@ impl Default for HttpClient {
 
 impl HttpClient {
     pub fn new() -> Self {
-        let client = reqwest::Client::builder()
-            .connect_timeout(CONNECT_TIME)
-            .read_timeout(LONGEST_SILENCE)
-            .pool_max_idle_per_host(8)
-            .tcp_keepalive(Some(Duration::from_secs(30)))
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
+        let client = build_http_client(|builder| {
+            builder
+                .connect_timeout(CONNECT_TIME)
+                .read_timeout(LONGEST_SILENCE)
+                .pool_max_idle_per_host(8)
+                .tcp_keepalive(Some(Duration::from_secs(30)))
+        })
+        .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             client,
             health: ProviderHealth::default(),

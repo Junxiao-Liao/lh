@@ -4,6 +4,8 @@ mod database_opening;
 mod failure_kinds;
 #[cfg(unix)]
 mod graceful_stop;
+#[cfg(target_os = "linux")]
+mod missing_certificates;
 #[cfg(unix)]
 mod orphan_cleanup;
 mod partial_stream;

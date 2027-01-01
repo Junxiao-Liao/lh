@@ -3,7 +3,7 @@ use std::{io::Write, path::Path, time::Duration};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use lh_core::api::models::network_failure_reason;
+use lh_core::api::models::{build_http_client, network_failure_reason};
 use rust_i18n::t;
 
 use super::{
@@ -39,13 +39,14 @@ pub(super) struct UpdateHttpClient {
 
 impl UpdateHttpClient {
     pub(super) fn new() -> Result<Self, UpdateError> {
-        let client = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(30))
-            .read_timeout(Duration::from_secs(DOWNLOAD_STALL_SECS))
-            .pool_max_idle_per_host(4)
-            .user_agent("lh-updater")
-            .build()
-            .map_err(|error| UpdateError::Download(network_failure_reason(error)))?;
+        let client = build_http_client(|builder| {
+            builder
+                .connect_timeout(Duration::from_secs(30))
+                .read_timeout(Duration::from_secs(DOWNLOAD_STALL_SECS))
+                .pool_max_idle_per_host(4)
+                .user_agent("lh-updater")
+        })
+        .map_err(|error| UpdateError::Download(network_failure_reason(error)))?;
         Ok(Self { client })
     }
 
