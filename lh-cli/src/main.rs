@@ -14,6 +14,10 @@ use lh_cli::{
 use ratatui::{Terminal, backend::CrosstermBackend};
 use tokio::sync::mpsc;
 
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn write_stdout(text: &str) {
     let _ = writeln!(io::stdout().lock(), "{text}");
 }
