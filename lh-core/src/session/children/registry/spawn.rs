@@ -123,7 +123,15 @@ async fn run_child_task(
         })
         .await
     };
-    completion::finish(&inner, &request, &child_id, output, now, generation).await
+    completion::finish(
+        &inner,
+        &request,
+        &child_id,
+        output,
+        current_timestamp(),
+        generation,
+    )
+    .await
 }
 
 async fn mark_child_running(
@@ -294,7 +302,7 @@ pub(super) async fn prepare(
         child: summary.clone(),
     });
     inner.debug_log.record(
-        request.now,
+        current_timestamp(),
         DebugEventKind::ChildLifecycle {
             child_id: child_id.as_str().to_owned(),
             agent: summary.agent.clone(),

@@ -28,6 +28,33 @@ pub(super) const PROJECT_OPERATION_REVOKE_GRANT: &str =
     "approval.project_grant.operation.revoke_grant";
 
 pub(super) const CHILD_POLICY_COMMAND: &str = "approval.child_policy_command";
+pub(super) const CHILD_POLICY_COMMAND_EMPTY: &str = "approval.child_policy_command.empty";
+pub(super) const CHILD_POLICY_COMMAND_UNTERMINATED_QUOTE: &str =
+    "approval.child_policy_command.unterminated_quote";
+pub(super) const CHILD_POLICY_COMMAND_EMPTY_ARGUMENT: &str =
+    "approval.child_policy_command.empty_argument";
+pub(super) const CHILD_POLICY_COMMAND_SEPARATOR: &str = "approval.child_policy_command.separator";
+pub(super) const CHILD_POLICY_COMMAND_SYNTAX: &str = "approval.child_policy_command.syntax";
+pub(super) const CHILD_POLICY_COMMAND_PROGRAM: &str = "approval.child_policy_command.program";
+pub(super) const CHILD_POLICY_COMMAND_ARGUMENT: &str = "approval.child_policy_command.argument";
+pub(super) const CHILD_POLICY_COMMAND_MISSING_ARGUMENT: &str =
+    "approval.child_policy_command.missing_argument";
+pub(super) const CHILD_POLICY_COMMAND_PATH_OUTSIDE: &str =
+    "approval.child_policy_command.path_outside";
+pub(super) const CHILD_POLICY_COMMAND_PATH_UNRESOLVABLE: &str =
+    "approval.child_policy_command.path_unresolvable";
+pub(super) const SYNTAX_PIPE: &str = "approval.child_policy_syntax.pipe";
+pub(super) const SYNTAX_CHAINING: &str = "approval.child_policy_syntax.chaining";
+pub(super) const SYNTAX_REDIRECTION: &str = "approval.child_policy_syntax.redirection";
+pub(super) const SYNTAX_SUBSHELL: &str = "approval.child_policy_syntax.subshell";
+pub(super) const SYNTAX_SUBSTITUTION: &str = "approval.child_policy_syntax.substitution";
+pub(super) const SYNTAX_EXPANSION: &str = "approval.child_policy_syntax.expansion";
+pub(super) const SYNTAX_ESCAPE: &str = "approval.child_policy_syntax.escape";
+pub(super) const SYNTAX_COMMENT: &str = "approval.child_policy_syntax.comment";
+pub(super) const SYNTAX_NEWLINE: &str = "approval.child_policy_syntax.newline";
+pub(super) const SYNTAX_ENV_ASSIGNMENT: &str = "approval.child_policy_syntax.env_assignment";
+pub(super) const SYNTAX_CONTROL_CHAR: &str = "approval.child_policy_syntax.control_char";
+pub(super) const SYNTAX_OTHER: &str = "approval.child_policy_syntax.other";
 pub(super) const CHILD_POLICY_WRITE: &str = "approval.child_policy_write";
 pub(super) const CHILD_POLICY_DELEGATION: &str = "approval.child_policy_delegation";
 

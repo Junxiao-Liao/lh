@@ -1,4 +1,5 @@
 mod cascade;
+mod child_bash;
 mod durable_resume;
 mod interrupt_isolation;
 mod parent_view;

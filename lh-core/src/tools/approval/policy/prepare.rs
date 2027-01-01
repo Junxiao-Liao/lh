@@ -119,7 +119,10 @@ pub(in crate::tools::approval) fn static_gate_outcome(
     }
 }
 
-fn is_readable_without_approval(workspace_root: &Path, path: &Path) -> bool {
+pub(in crate::tools::approval) fn is_readable_without_approval(
+    workspace_root: &Path,
+    path: &Path,
+) -> bool {
     is_within(workspace_root, path) || project_state_paths(workspace_root).is_saved_output(path)
 }
 

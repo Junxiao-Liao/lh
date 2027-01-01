@@ -1,6 +1,9 @@
 use crate::tools::approval::{
-    command_tokens::CommandTokens, static_gate::native_search_path_arguments,
+    command_tokens::CommandTokens,
+    static_gate::{PathArgumentError, check_native_search_path_arguments},
 };
+
+pub(in crate::tools::approval) const ALLOWED_PROGRAMS: &str = "Get-Location, Get-ChildItem, Get-Content, Select-String, Test-Path, Resolve-Path, Get-Item, Measure-Object, rg, fd, fdfind";
 
 #[derive(Clone, Copy)]
 struct PwshRule {
@@ -12,7 +15,9 @@ struct PwshRule {
     pattern_flags: &'static [&'static str],
 }
 
-pub(crate) fn path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
+pub(in crate::tools::approval) fn check_path_arguments(
+    tokens: &CommandTokens,
+) -> Result<Vec<&str>, PathArgumentError<'_>> {
     let lower = tokens.program.to_ascii_lowercase();
     if matches!(
         lower.as_str(),
@@ -23,8 +28,8 @@ pub(crate) fn path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
             program: stripped.to_owned(),
             arguments: tokens.arguments.clone(),
         };
-        return native_search_path_arguments(&normalized).map(|paths| {
-            paths
+        return match check_native_search_path_arguments(&normalized) {
+            Ok(paths) => Ok(paths
                 .into_iter()
                 .filter_map(|path| {
                     tokens
@@ -33,34 +38,51 @@ pub(crate) fn path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
                         .find(|arg| arg.as_str() == path)
                         .map(String::as_str)
                 })
-                .collect()
-        });
+                .collect()),
+            Err(PathArgumentError::DisallowedArgument(bad)) => {
+                let argument = tokens
+                    .arguments
+                    .iter()
+                    .find(|arg| arg.as_str() == bad)
+                    .map_or(tokens.program.as_str(), String::as_str);
+                Err(PathArgumentError::DisallowedArgument(argument))
+            }
+            Err(PathArgumentError::MissingArgument) => Err(PathArgumentError::MissingArgument),
+        };
     }
-    let rule = rule_for(&lower)?;
+    let rule = rule_for(&lower).ok_or(PathArgumentError::DisallowedArgument(
+        tokens.program.as_str(),
+    ))?;
     let arguments = &tokens.arguments;
     let mut paths = Vec::new();
     let mut index = 0;
     let mut pattern_supplied = false;
     while let Some(argument) = arguments.get(index).map(String::as_str) {
         if argument == "--" {
-            if !rule.paths_allowed {
-                return None;
-            }
             let rest = arguments.get(index + 1..).unwrap_or_default();
+            if !rule.paths_allowed {
+                return Err(PathArgumentError::DisallowedArgument(
+                    rest.first().map_or("--", String::as_str),
+                ));
+            }
             let rest = if rule.pattern_first && !pattern_supplied {
-                let (_, tail) = rest.split_first()?;
+                let (_, tail) = rest
+                    .split_first()
+                    .ok_or(PathArgumentError::MissingArgument)?;
                 tail
             } else {
                 rest
             };
             paths.extend(rest.iter().map(String::as_str));
-            return Some(paths);
+            return Ok(paths);
         }
         if argument.starts_with('-') && argument.len() > 1 {
             let flag = argument.to_ascii_lowercase();
             let flag = flag.as_str();
             if rule.path_value.contains(&flag) {
-                let value = arguments.get(index + 1)?;
+                let value = arguments
+                    .get(index + 1)
+                    .ok_or(PathArgumentError::MissingArgument)?;
                 paths.push(value.as_str());
                 if rule.pattern_flags.contains(&flag) {
                     pattern_supplied = true;
@@ -69,7 +91,9 @@ pub(crate) fn path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
                 continue;
             }
             if rule.value.contains(&flag) {
-                arguments.get(index + 1)?;
+                arguments
+                    .get(index + 1)
+                    .ok_or(PathArgumentError::MissingArgument)?;
                 if rule.pattern_flags.contains(&flag) {
                     pattern_supplied = true;
                 }
@@ -80,10 +104,10 @@ pub(crate) fn path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
                 index += 1;
                 continue;
             }
-            return None;
+            return Err(PathArgumentError::DisallowedArgument(argument));
         }
         if !rule.paths_allowed {
-            return None;
+            return Err(PathArgumentError::DisallowedArgument(argument));
         }
         if rule.pattern_first && !pattern_supplied {
             pattern_supplied = true;
@@ -93,7 +117,7 @@ pub(crate) fn path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
         paths.push(argument);
         index += 1;
     }
-    Some(paths)
+    Ok(paths)
 }
 
 pub(in crate::tools::approval) fn has_rule(tokens: &CommandTokens) -> bool {

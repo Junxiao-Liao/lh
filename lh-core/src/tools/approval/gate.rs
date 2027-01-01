@@ -201,15 +201,15 @@ impl ApprovalGate {
         }
         let mode = self.observe_mode("approval_gate", now);
         let prepared = prepare::prepare(action, &self.workspace_root, self.shell);
-        if let Some(reason_key) = child_policy::denial(self.policy, action, prepared.gate_outcome) {
+        if let Some(reason) = child_policy::denial(
+            self.policy,
+            action,
+            &prepared,
+            &self.workspace_root,
+            self.shell,
+        ) {
             return self
-                .deny(
-                    call_entry,
-                    action,
-                    AuditVerdict::PolicyDenied,
-                    t!(reason_key).to_string(),
-                    now,
-                )
+                .deny(call_entry, action, AuditVerdict::PolicyDenied, reason, now)
                 .await;
         }
         if let PolicyDecision::Allow(basis) = policy::evaluate(prepared.gate_outcome, None, None) {

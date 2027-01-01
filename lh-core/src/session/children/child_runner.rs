@@ -256,7 +256,7 @@ fn assemble_child_runner(
         apply_model: None,
         provider_factory: None,
         native_delegation: NativeDelegation::Enabled,
-        long_commands: LongCommands::move_to_background(),
+        long_commands: LongCommands::StopAtLimit,
     };
     let engine = SessionEngine::assemble_child(
         crate::session::turn_loop::SessionAssembleRequest {

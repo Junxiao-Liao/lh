@@ -4,16 +4,39 @@ use crate::tools::approval::{
     static_gate_rules::{native_search_rule, rule_for},
 };
 
-pub(crate) fn path_arguments_for(shell: ShellKind, tokens: &CommandTokens) -> Option<Vec<&str>> {
+pub(in crate::tools::approval) enum PathArgumentError<'a> {
+    DisallowedArgument(&'a str),
+    MissingArgument,
+}
+
+const BASH_ALLOWED_PROGRAMS: &str = "pwd, ls, cat, head, tail, wc, grep, rg, fd, fdfind";
+
+pub(in crate::tools::approval) fn allowed_programs(shell: ShellKind) -> &'static str {
     match shell {
-        ShellKind::Bash => bash_path_arguments(tokens, false),
-        ShellKind::PowerShell => crate::tools::approval::pwsh_static_gate::path_arguments(tokens),
+        ShellKind::Bash => BASH_ALLOWED_PROGRAMS,
+        ShellKind::PowerShell => crate::tools::approval::pwsh_static_gate::ALLOWED_PROGRAMS,
     }
 }
 
-pub(in crate::tools::approval) fn native_search_path_arguments(
+pub(crate) fn path_arguments_for(shell: ShellKind, tokens: &CommandTokens) -> Option<Vec<&str>> {
+    check_path_arguments_for(shell, tokens).ok()
+}
+
+pub(in crate::tools::approval) fn check_path_arguments_for(
+    shell: ShellKind,
     tokens: &CommandTokens,
-) -> Option<Vec<&str>> {
+) -> Result<Vec<&str>, PathArgumentError<'_>> {
+    match shell {
+        ShellKind::Bash => bash_path_arguments(tokens, false),
+        ShellKind::PowerShell => {
+            crate::tools::approval::pwsh_static_gate::check_path_arguments(tokens)
+        }
+    }
+}
+
+pub(in crate::tools::approval) fn check_native_search_path_arguments(
+    tokens: &CommandTokens,
+) -> Result<Vec<&str>, PathArgumentError<'_>> {
     bash_path_arguments(tokens, true)
 }
 
@@ -24,12 +47,18 @@ pub(in crate::tools::approval) fn has_rule_for(shell: ShellKind, tokens: &Comman
     }
 }
 
-fn bash_path_arguments(tokens: &CommandTokens, search_only: bool) -> Option<Vec<&str>> {
+fn bash_path_arguments(
+    tokens: &CommandTokens,
+    search_only: bool,
+) -> Result<Vec<&str>, PathArgumentError<'_>> {
     let rule = if search_only {
-        native_search_rule(tokens)?
+        native_search_rule(tokens)
     } else {
-        rule_for(tokens)?
-    };
+        rule_for(tokens)
+    }
+    .ok_or(PathArgumentError::DisallowedArgument(
+        tokens.program.as_str(),
+    ))?;
     let arguments = &tokens.arguments;
     let mut paths = Vec::new();
     let mut index = 0;
@@ -48,7 +77,7 @@ fn bash_path_arguments(tokens: &CommandTokens, search_only: bool) -> Option<Vec<
             continue;
         }
         if !rule.paths_allowed {
-            return None;
+            return Err(PathArgumentError::DisallowedArgument(argument));
         }
         if rule.pattern_first && !pattern_supplied {
             pattern_supplied = true;
@@ -58,7 +87,7 @@ fn bash_path_arguments(tokens: &CommandTokens, search_only: bool) -> Option<Vec<
         paths.push(argument);
         index += 1;
     }
-    Some(paths)
+    Ok(paths)
 }
 
 fn collect_after_separator<'a>(
@@ -66,18 +95,22 @@ fn collect_after_separator<'a>(
     rest: &'a [String],
     pattern_supplied: bool,
     mut paths: Vec<&'a str>,
-) -> Option<Vec<&'a str>> {
+) -> Result<Vec<&'a str>, PathArgumentError<'a>> {
     if !rule.paths_allowed {
-        return None;
+        return Err(PathArgumentError::DisallowedArgument(
+            rest.first().map_or("--", String::as_str),
+        ));
     }
     let rest = if rule.pattern_first && !pattern_supplied {
-        let (_, tail) = rest.split_first()?;
+        let (_, tail) = rest
+            .split_first()
+            .ok_or(PathArgumentError::MissingArgument)?;
         tail
     } else {
         rest
     };
     paths.extend(rest.iter().map(String::as_str));
-    Some(paths)
+    Ok(paths)
 }
 
 fn consume_flag<'a>(
@@ -86,25 +119,32 @@ fn consume_flag<'a>(
     index: usize,
     paths: &mut Vec<&'a str>,
     pattern_supplied: &mut bool,
-) -> Option<usize> {
-    let argument = arguments.get(index)?.as_str();
+) -> Result<usize, PathArgumentError<'a>> {
+    let argument = arguments
+        .get(index)
+        .map(String::as_str)
+        .ok_or(PathArgumentError::MissingArgument)?;
     if rule.path_value.contains(&argument) {
-        let value = arguments.get(index + 1)?;
+        let value = arguments
+            .get(index + 1)
+            .ok_or(PathArgumentError::MissingArgument)?;
         paths.push(value.as_str());
         if rule.pattern_flags.contains(&argument) {
             *pattern_supplied = true;
         }
-        return Some(index + 2);
+        return Ok(index + 2);
     }
     if rule.value.contains(&argument) {
-        arguments.get(index + 1)?;
+        arguments
+            .get(index + 1)
+            .ok_or(PathArgumentError::MissingArgument)?;
         if rule.pattern_flags.contains(&argument) {
             *pattern_supplied = true;
         }
-        return Some(index + 2);
+        return Ok(index + 2);
     }
     if rule.bare.contains(&argument) || is_short_bundle(argument, rule.short) {
-        return Some(index + 1);
+        return Ok(index + 1);
     }
     if let Some((flag, value)) = argument.split_once('=') {
         if rule.path_inline.contains(&flag) {
@@ -112,16 +152,16 @@ fn consume_flag<'a>(
             if rule.pattern_flags.contains(&flag) {
                 *pattern_supplied = true;
             }
-            return Some(index + 1);
+            return Ok(index + 1);
         }
         if rule.inline.contains(&flag) {
             if rule.pattern_flags.contains(&flag) {
                 *pattern_supplied = true;
             }
-            return Some(index + 1);
+            return Ok(index + 1);
         }
     }
-    None
+    Err(PathArgumentError::DisallowedArgument(argument))
 }
 
 fn is_flag(argument: &str) -> bool {

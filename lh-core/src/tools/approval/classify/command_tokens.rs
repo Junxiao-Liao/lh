@@ -7,9 +7,25 @@ pub(crate) struct CommandTokens {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SyntaxDetail {
+    Pipe,
+    Chaining,
+    Redirection,
+    Subshell,
+    Substitution,
+    Expansion,
+    Escape,
+    Comment,
+    Newline,
+    EnvAssignment,
+    ControlChar,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TokenError {
     Empty,
-    UnsupportedSyntax,
+    UnsupportedSyntax(SyntaxDetail),
     UnterminatedQuote,
     EmptyToken,
     SeparatorInToken,
@@ -23,12 +39,14 @@ pub(crate) fn parse_for(shell: ShellKind, command: &str) -> Result<CommandTokens
 }
 
 fn parse_bash(command: &str) -> Result<CommandTokens, TokenError> {
+    let chars: Vec<char> = command.chars().collect();
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut token_started = false;
     let mut in_single = false;
     let mut in_double = false;
-    for character in command.chars() {
+    let mut index = 0;
+    while let Some(&character) = chars.get(index) {
         if in_single {
             if character == '\'' {
                 in_single = false;
@@ -36,17 +54,20 @@ fn parse_bash(command: &str) -> Result<CommandTokens, TokenError> {
                 current.push(character);
             }
             token_started = true;
+            index += 1;
             continue;
         }
         if in_double {
             match character {
                 '"' => in_double = false,
-                '$' | '`' | '\\' | '\n' | '\r' | '\0' => {
-                    return Err(TokenError::UnsupportedSyntax);
-                }
+                '$' | '`' => return Err(TokenError::UnsupportedSyntax(SyntaxDetail::Substitution)),
+                '\\' => return Err(TokenError::UnsupportedSyntax(SyntaxDetail::Escape)),
+                '\n' | '\r' => return Err(TokenError::UnsupportedSyntax(SyntaxDetail::Newline)),
+                '\0' => return Err(TokenError::UnsupportedSyntax(SyntaxDetail::ControlChar)),
                 _ => current.push(character),
             }
             token_started = true;
+            index += 1;
             continue;
         }
         match character {
@@ -64,15 +85,31 @@ fn parse_bash(command: &str) -> Result<CommandTokens, TokenError> {
                     token_started = false;
                 }
             }
-            '\n' | '\r' | '\0' | '|' | '&' | ';' | '<' | '>' | '(' | ')' | '$' | '`' | '*'
-            | '?' | '[' | ']' | '{' | '}' | '~' | '\\' | '#' => {
-                return Err(TokenError::UnsupportedSyntax);
+            '|' => {
+                let detail = if chars.get(index + 1) == Some(&'|') {
+                    SyntaxDetail::Chaining
+                } else {
+                    SyntaxDetail::Pipe
+                };
+                return Err(TokenError::UnsupportedSyntax(detail));
             }
+            '&' | ';' => return Err(TokenError::UnsupportedSyntax(SyntaxDetail::Chaining)),
+            '<' | '>' => return Err(TokenError::UnsupportedSyntax(SyntaxDetail::Redirection)),
+            '(' | ')' => return Err(TokenError::UnsupportedSyntax(SyntaxDetail::Subshell)),
+            '$' | '`' => return Err(TokenError::UnsupportedSyntax(SyntaxDetail::Substitution)),
+            '*' | '?' | '[' | ']' | '{' | '}' | '~' => {
+                return Err(TokenError::UnsupportedSyntax(SyntaxDetail::Expansion));
+            }
+            '\\' => return Err(TokenError::UnsupportedSyntax(SyntaxDetail::Escape)),
+            '#' => return Err(TokenError::UnsupportedSyntax(SyntaxDetail::Comment)),
+            '\n' | '\r' => return Err(TokenError::UnsupportedSyntax(SyntaxDetail::Newline)),
+            '\0' => return Err(TokenError::UnsupportedSyntax(SyntaxDetail::ControlChar)),
             _ => {
                 current.push(character);
                 token_started = true;
             }
         }
+        index += 1;
     }
     if in_single || in_double {
         return Err(TokenError::UnterminatedQuote);
@@ -90,7 +127,7 @@ fn parse_bash(command: &str) -> Result<CommandTokens, TokenError> {
         return Err(TokenError::SeparatorInToken);
     }
     if tokens.first().is_some_and(|program| program.contains('=')) {
-        return Err(TokenError::UnsupportedSyntax);
+        return Err(TokenError::UnsupportedSyntax(SyntaxDetail::EnvAssignment));
     }
     let program = tokens.remove(0);
     Ok(CommandTokens {
