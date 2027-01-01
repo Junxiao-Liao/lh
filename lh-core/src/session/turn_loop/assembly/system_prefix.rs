@@ -14,6 +14,7 @@ use crate::{
 #[derive(Clone)]
 pub(super) struct SystemPrefix {
     context_start: Option<EntryOrdinal>,
+    current_date: String,
     sources: PrefixSources,
     sources_checked: bool,
     sections: Arc<Vec<SystemSection>>,
@@ -39,12 +40,21 @@ pub(super) async fn system_sections(
         return Ok(Arc::clone(&prefix.sections));
     }
     let sources = read_sources(engine).await;
-    let sections = match current {
-        Some(prefix) if prefix.sources == sources => prefix.sections,
-        _ => Arc::new(render_sections(engine, &sources).await?),
+    let (current_date, sections) = match current {
+        Some(prefix) if prefix.sources == sources => (prefix.current_date, prefix.sections),
+        Some(prefix) => {
+            let sections = Arc::new(render_sections(engine, &prefix.current_date, &sources).await?);
+            (prefix.current_date, sections)
+        }
+        None => {
+            let current_date = current_local_date();
+            let sections = Arc::new(render_sections(engine, &current_date, &sources).await?);
+            (current_date, sections)
+        }
     };
     engine.context_cache.store_system_prefix(SystemPrefix {
         context_start,
+        current_date,
         sources,
         sources_checked: true,
         sections: Arc::clone(&sections),
@@ -72,6 +82,7 @@ async fn read_sources(engine: &SessionEngine) -> PrefixSources {
 
 async fn render_sections(
     engine: &SessionEngine,
+    current_date: &str,
     sources: &PrefixSources,
 ) -> Result<Vec<SystemSection>, TurnLoopError> {
     let is_child = engine.child_prompt.is_some();
@@ -92,12 +103,17 @@ async fn render_sections(
             .map_err(TurnLoopError::SessionPlan)?
     };
     Ok(render_system_sections(&SystemSources {
+        current_date,
         agent_prompt: engine.child_prompt.as_deref(),
         client_sections: &engine.extra_system_sections,
         skills: sources.skills.as_deref(),
         mcp: mcp.as_deref(),
         plan: &plan,
     }))
+}
+
+fn current_local_date() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
 fn shows_mcp_servers(engine: &SessionEngine) -> bool {
