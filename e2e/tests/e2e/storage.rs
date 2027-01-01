@@ -1,4 +1,9 @@
 mod ignored_settings;
+mod log_contents;
+mod log_database;
+mod log_size;
+mod log_trouble;
+mod log_writes;
 mod migration;
 mod migration_v1_fixture;
 mod migration_v4;

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::state::{AppState, ToastKind};
-use crate::{engine::now_ms, startup::Handles, theme};
+use crate::{startup::Handles, theme};
 
 #[cfg(feature = "bundled")]
 fn is_bundled_variant() -> bool {
@@ -29,10 +29,6 @@ pub(super) fn refresh_theme_from_config(
 pub(super) fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
     handles.sync_shared_configuration();
     let configuration = handles.writer().configuration().clone();
-    let now = now_ms();
-    for bridge in handles.bridges.values() {
-        bridge.runner().observe_mode(now);
-    }
     lh_core::api::tools::ApprovalModeKey::resolve(&configuration)
         .resolved_for_variant(is_bundled_variant())
         .as_str()

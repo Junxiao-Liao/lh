@@ -2,15 +2,15 @@ use std::{sync::Arc, time::Duration};
 
 use crate::{
     compaction::MASK_MIN_CHARS,
+    diagnostics::{Operation, record_named_operation},
     entry_tree::{EntryKind, EntryOrdinal},
     project_state::project_state_paths,
     provider::ToolCall,
     session::turn_loop::{engine::SessionEngine, error::TurnLoopError, hooks},
-    session_debug_log::DebugEventKind,
     session_events::{SessionEvent, ToolProgress},
     store::TimestampMs,
     tools::{
-        EffectOutcome, ExecutionLocation, ExternalOutput, Termination, ToolCallContext, ToolResult,
+        ExecutionOutcome, ExternalOutput, Termination, ToolCallContext, ToolResult,
         interrupted_tool_result, results::tool_images, tool_call_payload, tool_result_payload,
     },
 };
@@ -45,14 +45,6 @@ pub(super) async fn execute_tool_batch(
             operation: call.arguments.clone(),
         });
         let tool_start = now();
-        engine.debug_log.record(
-            tool_start,
-            DebugEventKind::ToolDispatched {
-                entry_ordinal: entry.ordinal.0,
-                call_id: call.call_id.clone(),
-                tool_name: call.tool_name.clone(),
-            },
-        );
         let result = if call.has_json_arguments() {
             dispatch_tool_call(engine, &call, entry.ordinal, now).await
         } else {
@@ -78,7 +70,7 @@ pub(super) async fn execute_tool_batch(
             now(),
         )
         .await?;
-        emit_tool_result(engine, &result, result_entry.ordinal, duration_ms, now()).await;
+        emit_tool_result(engine, &result, result_entry.ordinal, duration_ms).await;
         leaf = result_entry.ordinal;
         if matches!(result.termination, Some(Termination::Interrupted)) {
             return Ok(None);
@@ -174,7 +166,6 @@ async fn emit_tool_result(
     result: &ToolResult,
     ordinal: EntryOrdinal,
     duration_ms: u64,
-    result_ts: TimestampMs,
 ) {
     let project = project_state_paths(&engine.workspace_root);
     let images = tool_images(
@@ -199,43 +190,11 @@ async fn emit_tool_result(
         images,
         duration_ms,
     });
-    engine.debug_log.record(
-        result_ts,
-        DebugEventKind::ToolCompleted {
-            entry_ordinal: ordinal.0,
-            call_id: result.call_id.clone(),
-            tool_name: result.tool_name.clone(),
-            location: match result.execution_location {
-                ExecutionLocation::Host => "host".to_owned(),
-                ExecutionLocation::Sandbox => "sandbox".to_owned(),
-            },
-            outcome: result.outcome().as_str().to_owned(),
-            effect_outcome: effect_outcome_name(result.effect_outcome).to_owned(),
-            exit_code: result.exit_code,
-            termination: result.termination.map(termination_name).map(str::to_owned),
-            output_file_id: result
-                .output_file
-                .as_ref()
-                .map(|file| file.output_file_id.as_str().to_owned()),
-            duration_ms,
-        },
+    record_named_operation(
+        Operation::ToolCall,
+        Some(&result.tool_name),
+        Some(&engine.session_id),
+        Duration::from_millis(duration_ms),
+        result.execution_outcome == ExecutionOutcome::Failed,
     );
-}
-
-fn effect_outcome_name(outcome: EffectOutcome) -> &'static str {
-    match outcome {
-        EffectOutcome::None => "none",
-        EffectOutcome::Committed => "committed",
-        EffectOutcome::Partial => "partial",
-        EffectOutcome::Possible => "possible",
-        EffectOutcome::Unknown => "unknown",
-    }
-}
-
-fn termination_name(termination: Termination) -> &'static str {
-    match termination {
-        Termination::TimedOut { .. } => "timed_out",
-        Termination::Interrupted => "interrupted",
-        Termination::Signaled { .. } => "signaled",
-    }
 }

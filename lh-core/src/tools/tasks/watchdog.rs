@@ -1,6 +1,6 @@
 use std::sync::Weak;
 
-use crate::{session_debug_log::DebugEventKind, session_events::SessionEvent};
+use crate::session_events::SessionEvent;
 
 use super::{registry::TaskRegistry, stall};
 
@@ -22,16 +22,6 @@ pub(super) async fn run(weak: Weak<TaskRegistry>) {
             let now = super::registry::current_timestamp();
             let _ = registry.mark_stall_notified(&task.task_id).await;
             let _ = registry.admit_notification(&text, now).await;
-            registry.debug_log().record(
-                now,
-                DebugEventKind::TaskLifecycle {
-                    task_id: task.task_id.as_str().to_owned(),
-                    disposition: task.disposition.as_str().to_owned(),
-                    phase: "stalled".to_owned(),
-                    exit_code: None,
-                    location: None,
-                },
-            );
             registry.events().emit(SessionEvent::BackgroundTaskStalled {
                 task,
                 notification: text,

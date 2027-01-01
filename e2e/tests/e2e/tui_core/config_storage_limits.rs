@@ -22,8 +22,6 @@ fn a_storage_limit_set_in_config_is_used_by_the_cleanup() {
         ("Sessions", "keep"),
         ("Unused for", "keep"),
         ("Total size", "keep"),
-        ("File size", "1 MB"),
-        ("Older files kept", "4"),
     ] {
         assert!(
             line_containing(&page, label).is_some_and(|line| line.contains(value)),

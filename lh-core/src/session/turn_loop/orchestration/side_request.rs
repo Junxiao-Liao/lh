@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio_util::sync::CancellationToken;
@@ -7,9 +10,9 @@ use crate::{
     entry_tree::EntryOrdinal,
     prompts::{prompt_text, render_template},
     provider::{
-        ModelMessage, ModelStreamEvent, Provider, ProviderErrorKind, RetryPatience, ToolUse, Usage,
+        ModelMessage, ModelRequestRecord, ModelResponse, ModelStreamEvent, Provider, ProviderError,
+        ProviderErrorKind, RetryPatience, ToolUse, Usage,
     },
-    session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::RequestKind,
     store::TimestampMs,
 };
@@ -117,125 +120,29 @@ fn spawn_usage_forwarder(
     (inner_tx, last_usage, forwarder)
 }
 
-struct SideTelemetry {
-    usage: Option<Usage>,
-    protocol: Option<String>,
-    thinking_level: Option<String>,
-    log_outcome: &'static str,
-    error_kind: Option<String>,
-    error_message: Option<String>,
-}
-
 async fn finish_side_request(
     engine: &SessionEngine,
     model: &str,
     duration_ms: u64,
-    result: Result<crate::provider::ModelResponse, crate::provider::ProviderError>,
+    result: Result<ModelResponse, ProviderError>,
     streamed: Option<Usage>,
     recorded_at: TimestampMs,
 ) -> Result<SideAnswer, TurnLoopError> {
-    let (outcome, telemetry) = classify_side_result(result, streamed, duration_ms);
-    log_side_telemetry(engine, model, duration_ms, telemetry, recorded_at).await;
-    outcome
-}
-
-fn classify_side_result(
-    result: Result<crate::provider::ModelResponse, crate::provider::ProviderError>,
-    streamed: Option<Usage>,
-    duration_ms: u64,
-) -> (Result<SideAnswer, TurnLoopError>, SideTelemetry) {
-    match result {
-        Ok(response) => {
-            let usage = response.usage.or(streamed);
-            (
-                Ok(SideAnswer {
-                    text: response.text,
-                    usage,
-                    duration_ms,
-                    cancelled: false,
-                }),
-                SideTelemetry {
-                    usage,
-                    protocol: response.protocol,
-                    thinking_level: response.thinking_level,
-                    log_outcome: "completed",
-                    error_kind: None,
-                    error_message: None,
-                },
-            )
-        }
-        Err(error) if error.kind == ProviderErrorKind::Cancelled => (
-            Ok(SideAnswer {
-                text: None,
-                usage: streamed,
-                duration_ms,
-                cancelled: true,
-            }),
-            SideTelemetry {
-                usage: streamed,
-                protocol: error.protocol,
-                thinking_level: error.thinking_level,
-                log_outcome: "cancelled",
-                error_kind: Some("cancelled".to_owned()),
-                error_message: None,
-            },
-        ),
-        Err(error) => {
-            let error_kind = Some(format!("{:?}", error.kind).to_lowercase());
-            let protocol = error.protocol.clone();
-            let thinking_level = error.thinking_level.clone();
-            let message = error.to_string();
-            (
-                Err(TurnLoopError::Provider(error)),
-                SideTelemetry {
-                    usage: streamed,
-                    protocol,
-                    thinking_level,
-                    log_outcome: "failed",
-                    error_kind,
-                    error_message: Some(message),
-                },
-            )
-        }
+    let record = ModelRequestRecord {
+        purpose: "side",
+        model,
+        session_id: &engine.session_id,
+        duration: Duration::from_millis(duration_ms),
+    };
+    match &result {
+        Ok(_) => record.succeeded(),
+        Err(error) => record.failed(error),
     }
-}
-
-async fn log_side_telemetry(
-    engine: &SessionEngine,
-    model: &str,
-    duration_ms: u64,
-    telemetry: SideTelemetry,
-    recorded_at: TimestampMs,
-) {
-    let usage = telemetry.usage;
-    engine.debug_log.record(
-        recorded_at,
-        DebugEventKind::ProviderRequested {
-            purpose: "side".to_owned(),
-            model: model.to_owned(),
-            protocol: telemetry.protocol,
-            thinking_level: telemetry.thinking_level,
-            duration_ms,
-            outcome: telemetry.log_outcome.to_owned(),
-            uncached_input_tokens: usage.map(|u| u.uncached_input),
-            cache_read_tokens: usage.map(|u| u.cache_read),
-            cache_write_tokens: usage.map(|u| u.cache_write),
-            output_tokens: usage.map(|u| u.output),
-            reasoning_tokens: usage.and_then(|u| u.reasoning),
-            cache_outcome: CacheOutcome::from_counts(usage.is_some(), usage.map(|u| u.cache_read)),
-            error_kind: telemetry.error_kind,
-        },
-    );
-    if let Some(message) = telemetry.error_message {
-        engine.debug_log.record(
-            recorded_at,
-            DebugEventKind::Error {
-                operation: "provider_side".to_owned(),
-                context: Some(model.to_owned()),
-                message,
-            },
-        );
-    }
+    let usage = result
+        .as_ref()
+        .ok()
+        .and_then(|response| response.usage)
+        .or(streamed);
     crate::session::turn_loop::turn_step::record_usage_best_effort(
         engine,
         crate::session::UsageRecord {
@@ -248,4 +155,19 @@ async fn log_side_telemetry(
         },
     )
     .await;
+    match result {
+        Ok(response) => Ok(SideAnswer {
+            text: response.text,
+            usage,
+            duration_ms,
+            cancelled: false,
+        }),
+        Err(error) if error.kind == ProviderErrorKind::Cancelled => Ok(SideAnswer {
+            text: None,
+            usage,
+            duration_ms,
+            cancelled: true,
+        }),
+        Err(error) => Err(TurnLoopError::Provider(error)),
+    }
 }

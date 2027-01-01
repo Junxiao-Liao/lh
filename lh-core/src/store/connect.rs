@@ -11,22 +11,23 @@ use rust_i18n::t;
 use crate::project_state::{database_opening_lock, older_database_opening_lock};
 
 use super::{
-    DatabaseError, DbSchemaKind, LockFile,
-    driver::{BUSY_DATABASE_PATIENCE, SqliteOnOwnThreads},
+    DatabaseError, DbSchemaKind, LockFile, SCHEMA_VERSION,
+    driver::{SqliteOnOwnThreads, patience_with_busy},
     ensure_schema_version,
     error::is_busy,
     older_versions::forget_older_coordination,
-    share_lock_before,
+    private_file::create_private_file,
+    read_user_version, share_lock_before,
     strings::OPERATION_OPEN,
 };
 
-pub(crate) async fn connect(
+pub(crate) async fn connect_session_database(
     path: &Path,
     models: toasty::ModelSet,
 ) -> Result<toasty::Db, DatabaseError> {
     create_parent(path)?;
-    let deadline = Instant::now() + BUSY_DATABASE_PATIENCE;
-    connect_before(deadline, path, models, None).await
+    let deadline = Instant::now() + patience_with_busy(DbSchemaKind::Session);
+    connect_before(deadline, path, models, DbSchemaKind::Session, None).await
 }
 
 pub(crate) async fn open_database(
@@ -35,7 +36,7 @@ pub(crate) async fn open_database(
     kind: DbSchemaKind,
 ) -> Result<toasty::Db, DatabaseError> {
     create_parent(path)?;
-    let deadline = Instant::now() + BUSY_DATABASE_PATIENCE;
+    let deadline = Instant::now() + patience_with_busy(kind);
     let opening_lock = database_opening_lock(path);
     let _opening = LockFile::acquire_before(opening_lock.clone(), deadline)
         .await
@@ -44,8 +45,30 @@ pub(crate) async fn open_database(
     let older_versions_kept_out = share_lock_before(&older_opening_lock, deadline)
         .await
         .map_err(not_locked(older_opening_lock))?;
-    let mut db = connect_before(deadline, path, models, Some(older_versions_kept_out)).await?;
+    let mut db =
+        connect_before(deadline, path, models, kind, Some(older_versions_kept_out)).await?;
     ensure_schema_version(&mut db, path, &t!(OPERATION_OPEN), kind).await?;
+    Ok(db)
+}
+
+pub(crate) async fn open_log_database(
+    path: &Path,
+    models: toasty::ModelSet,
+) -> Result<toasty::Db, DatabaseError> {
+    let kind = DbSchemaKind::Log;
+    create_private_file(path).map_err(|source| DatabaseError::CreateDirectory {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let deadline = Instant::now() + patience_with_busy(kind);
+    let mut db = connect_before(deadline, path, models, kind, None).await?;
+    if read_user_version(&mut db, path, &t!(OPERATION_OPEN)).await? != SCHEMA_VERSION {
+        let opening_lock = database_opening_lock(path);
+        let _opening = LockFile::acquire_before(opening_lock.clone(), deadline)
+            .await
+            .map_err(not_locked(opening_lock))?;
+        ensure_schema_version(&mut db, path, &t!(OPERATION_OPEN), kind).await?;
+    }
     Ok(db)
 }
 
@@ -57,13 +80,14 @@ async fn connect_before(
     deadline: Instant,
     path: &Path,
     models: toasty::ModelSet,
+    kind: DbSchemaKind,
     older_versions_kept_out: Option<File>,
 ) -> Result<toasty::Db, DatabaseError> {
     forget_older_coordination(path)?;
     let older_versions_kept_out = older_versions_kept_out.map(Arc::new);
     let mut attempt = 0u32;
     loop {
-        let driver = SqliteOnOwnThreads::file(path, older_versions_kept_out.clone());
+        let driver = SqliteOnOwnThreads::file(path, kind, older_versions_kept_out.clone());
         match connect_once(driver, models.clone()).await {
             Err(error) if is_busy(&error) && Instant::now() < deadline => {
                 attempt += 1;

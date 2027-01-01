@@ -1,10 +1,10 @@
 use crate::{
+    diagnostics::ErrorRecord,
     entry_tree::EntryOrdinal,
     session::{
         RequestUsages, UsageRecord,
         turn_loop::{compaction_pass::model_window, engine::SessionEngine},
     },
-    session_debug_log::DebugEventKind,
     session_events::{RequestKind, SessionEvent},
     store::TimestampMs,
 };
@@ -30,19 +30,15 @@ async fn record_in(engine: &SessionEngine, usage_store: &RequestUsages, record: 
         model,
         usage,
         duration_ms,
-        now,
         ..
     } = record;
     if let Err(error) = usage_store.record(record).await {
         let message = error.to_string();
-        engine.debug_log.record(
-            now,
-            DebugEventKind::Error {
-                operation: "usage_record".to_owned(),
-                context: Some(format!("{}:{model}", kind.as_str())),
-                message: message.clone(),
-            },
-        );
+        ErrorRecord::new("session", "record_usage", &message)
+            .in_session(&engine.session_id)
+            .with_detail("request", kind.as_str())
+            .with_detail("model", model)
+            .send();
         engine.events.emit(SessionEvent::Diagnostic {
             source: "usage".to_owned(),
             message,

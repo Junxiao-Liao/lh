@@ -1,6 +1,7 @@
 use std::{
     io::{self, IsTerminal, Write},
     path::PathBuf,
+    time::Instant,
 };
 
 use lh_cli::{
@@ -11,6 +12,7 @@ use lh_cli::{
     ext::{run_cli_command, try_run_sync_cli_command},
     login, paths, sandbox_setup, startup, storage_cmd, terminal, update,
 };
+use lh_core::api::diagnostics::{RecordedProgram, start_log_recording};
 use ratatui::{Terminal, backend::CrosstermBackend};
 use tokio::sync::mpsc;
 
@@ -48,6 +50,7 @@ fn finish_text_command(result: Result<String, impl Into<CommandFailure>>) -> i32
 }
 
 fn main() {
+    let started = Instant::now();
     terminal::install_panic_hook();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match parse_args(&args) {
@@ -58,7 +61,7 @@ fn main() {
         }
     };
     let code = match prepare_user_state(&command) {
-        Ok(()) => dispatch_command(command),
+        Ok(()) => dispatch_recorded_command(command, started),
         Err(error) => {
             write_stderr(&format!("lh: {error}"));
             1
@@ -90,6 +93,30 @@ fn move_old_user_state(command: &CliCommand) -> Result<(), String> {
         }
         (_, moved) => moved,
     }
+}
+
+fn dispatch_recorded_command(command: CliCommand, started: Instant) -> i32 {
+    let has_sessions = matches!(
+        command,
+        CliCommand::Exec(_) | CliCommand::Acp | CliCommand::Tui { .. }
+    );
+    let recording = has_sessions
+        .then(|| {
+            start_log_recording(
+                RecordedProgram {
+                    program: env!("CARGO_BIN_NAME"),
+                    version: env!("CARGO_PKG_VERSION"),
+                    started,
+                },
+                &paths::home(),
+            )
+        })
+        .flatten();
+    let code = dispatch_command(command);
+    if let Some(recording) = recording {
+        recording.finish();
+    }
+    code
 }
 
 fn dispatch_command(command: CliCommand) -> i32 {

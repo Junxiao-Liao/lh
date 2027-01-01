@@ -12,8 +12,10 @@ use crate::store::{
 
 use self::{
     migrations::apply_migrations,
-    sql::{execute, table_exists, value_as_i64, value_as_string},
+    sql::{execute, table_exists, value_as_string},
 };
+
+pub(crate) use self::sql::value_as_i64;
 
 pub(crate) const SCHEMA_VERSION: i64 = 7;
 
@@ -27,6 +29,7 @@ pub(crate) enum DbSchemaKind {
     User,
     Auth,
     Session,
+    Log,
 }
 
 pub(crate) async fn read_user_version(

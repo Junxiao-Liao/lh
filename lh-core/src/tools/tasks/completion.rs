@@ -3,10 +3,9 @@ use std::sync::Arc;
 use tokio::sync::oneshot;
 
 use crate::{
-    session_debug_log::DebugEventKind,
     session_events::{SessionEvent, TaskDisposition, TaskId, TaskState},
     tools::{
-        ExecutionLocation, RawExit, RawRun,
+        RawExit, RawRun,
         results::{DEFAULT_OUTPUT_LIMITS, OutputTail},
     },
 };
@@ -107,23 +106,8 @@ pub(super) async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run
         .events()
         .emit(SessionEvent::BackgroundTaskCompleted {
             task: summary,
-            notification: text.clone(),
+            notification: text,
         });
-    let location = match registry.location() {
-        ExecutionLocation::Host => "host",
-        ExecutionLocation::Sandbox => "sandbox",
-    };
-    registry.debug_log().record(
-        now,
-        DebugEventKind::TaskLifecycle {
-            task_id: task_id.as_str().to_owned(),
-            disposition: disposition.as_str().to_owned(),
-            phase: state.as_str().to_owned(),
-            exit_code,
-            location: Some(location.to_owned()),
-        },
-    );
-    registry.debug_log().flush();
     registry.admit_next_queued().await;
 }
 

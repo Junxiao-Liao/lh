@@ -14,7 +14,7 @@
 | Editing | [Editing mode](editing-mode.md) |
 | Extensions | [Extensions](../extensions/extensions.md), their settings and keys, and [MCP servers](../extensions/mcp.md) |
 | Appearance | [Theme](themes.md) |
-| Storage | Limits for the [cleanup](cleanup.md) and the size of the debug log |
+| Storage | Limits for the [cleanup](cleanup.md) |
 
 A change is saved at once. There is no save button.
 

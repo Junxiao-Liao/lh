@@ -32,8 +32,6 @@ const CORE_CONFIG_KEYS: &[&str] = &[
     "bash.foreground.stop_seconds",
     "goal.max_turns",
     "goal.max_turns_without_progress",
-    "debug_log.max_bytes",
-    "debug_log.max_files",
     "storage.max_sessions_per_project",
     "storage.max_session_age_days",
     "storage.max_project_bytes",

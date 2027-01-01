@@ -106,7 +106,7 @@ impl AcpSession {
                 .data(rust_i18n::t!(strings::ERROR_UNKNOWN_MODE, mode = mode_id).to_string()));
         };
         let resolved = mode.resolved_for_variant(cfg!(feature = "bundled"));
-        self.runner.set_approval_mode_override(resolved, now_ms());
+        self.runner.set_approval_mode_override(resolved);
         Ok(resolved)
     }
 

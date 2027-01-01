@@ -7,11 +7,13 @@ pub(crate) mod agents;
 pub mod bootstrap;
 pub(crate) mod compaction;
 pub(crate) mod configuration;
+pub(crate) mod diagnostics;
 pub(crate) mod dynamic_workflows;
 pub(crate) mod entry_tree;
 pub(crate) mod extension_trust;
 pub(crate) mod extensions;
 pub(crate) mod input_admission;
+pub(crate) mod log_database;
 pub(crate) mod lua;
 pub(crate) mod mcp;
 pub(crate) mod project_state;
@@ -21,7 +23,6 @@ pub(crate) mod request_construction;
 #[cfg(feature = "sandbox")]
 pub(crate) mod sandbox;
 pub(crate) mod session;
-pub(crate) mod session_debug_log;
 pub(crate) mod session_events;
 pub(crate) mod session_goal;
 pub(crate) mod session_plan;
@@ -48,6 +49,11 @@ pub mod api {
             Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, FamilyField,
             IgnoredReason, IgnoredSetting, KeyEntry, KeyFamily, SharedConfiguration, WriteScope,
         };
+    }
+
+    pub mod diagnostics {
+        pub use crate::diagnostics::{Operation, record_operation, record_program_ready};
+        pub use crate::log_database::{LogRecording, RecordedProgram, start_log_recording};
     }
 
     pub mod dynamic_workflows {
@@ -164,7 +170,6 @@ pub mod api {
                 SubmitHandle, SubtaskOutcome, SubtaskRequest, TurnLoopError,
             },
         };
-        pub use crate::session_debug_log::{DebugLogMaxBytesKey, DebugLogMaxFilesKey};
         pub use crate::session_events::{
             ChildAccess, ChildDisposition, ChildSummary, EventSink, NullEventSink, RequestKind,
             SessionEvent, SessionNotice, TaskDisposition, TaskId, TaskState, TaskSummary,

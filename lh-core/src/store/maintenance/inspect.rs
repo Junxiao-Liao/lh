@@ -33,7 +33,6 @@ pub struct ProjectStorageStatus {
     pub child_sessions: usize,
     pub session_db_bytes: u64,
     pub spool_bytes: u64,
-    pub debug_log_bytes: u64,
     pub deep_research: ResearchDirectoryUsage,
     pub last_gc_ms: Option<i64>,
 }
@@ -61,6 +60,7 @@ pub struct StorageStatus {
     pub cache_dir: PathBuf,
     pub projects: Vec<ProjectStorageStatus>,
     pub caches: CacheStorageStatus,
+    pub log_database_bytes: u64,
     pub total_bytes: u64,
 }
 
@@ -103,12 +103,19 @@ pub async fn storage_status(home: &Path, workspace_root: Option<&Path>) -> Stora
     let project_total: u64 = projects
         .iter()
         .fold(0u64, |acc, item| acc.saturating_add(item.total_bytes));
-    let total_bytes = project_total.saturating_add(caches.total_bytes());
+    let log_database_bytes = db_sidecar_paths(&roots.log_database())
+        .iter()
+        .map(|path| directory_usage(path).bytes)
+        .sum();
+    let total_bytes = project_total
+        .saturating_add(caches.total_bytes())
+        .saturating_add(log_database_bytes);
     StorageStatus {
         data_dir: roots.data_dir().to_path_buf(),
         cache_dir: roots.cache_dir().to_path_buf(),
         projects,
         caches,
+        log_database_bytes,
         total_bytes,
     }
 }
@@ -118,7 +125,6 @@ async fn inspect_project_dir(workspace_key: String, root: PathBuf) -> ProjectSto
     let session_counts = count_sessions(&sessions_dir).await;
     let mut session_db_bytes = 0u64;
     let mut spool_bytes = 0u64;
-    let mut debug_log_bytes = 0u64;
     if let Ok(entries) = fs::read_dir(&sessions_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -128,9 +134,7 @@ async fn inspect_project_dir(workspace_key: String, root: PathBuf) -> ProjectSto
             if meta.is_file() {
                 session_db_bytes = session_db_bytes.saturating_add(meta.len());
             } else if meta.is_dir() {
-                let (spool, debug) = session_subdir_bytes(&path);
-                spool_bytes = spool_bytes.saturating_add(spool);
-                debug_log_bytes = debug_log_bytes.saturating_add(debug);
+                spool_bytes = spool_bytes.saturating_add(directory_usage(&path).bytes);
             }
         }
     }
@@ -145,7 +149,6 @@ async fn inspect_project_dir(workspace_key: String, root: PathBuf) -> ProjectSto
         child_sessions: session_counts.children,
         session_db_bytes,
         spool_bytes,
-        debug_log_bytes,
         deep_research,
         last_gc_ms,
     }
@@ -170,34 +173,6 @@ async fn count_sessions(sessions_dir: &Path) -> SessionCounts {
         conversations: records.len().saturating_sub(children),
         children,
     }
-}
-
-fn session_subdir_bytes(session_dir: &Path) -> (u64, u64) {
-    let mut spool = 0u64;
-    let mut debug = 0u64;
-    let Ok(entries) = fs::read_dir(session_dir) else {
-        return (0, 0);
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(meta) = fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if meta.is_file() {
-            let name = entry.file_name();
-            let is_debug = name
-                .to_str()
-                .is_some_and(|text| text.starts_with("debug") && text.ends_with(".jsonl"));
-            if is_debug {
-                debug = debug.saturating_add(meta.len());
-            } else {
-                spool = spool.saturating_add(meta.len());
-            }
-        } else if meta.is_dir() {
-            spool = spool.saturating_add(directory_usage(&path).bytes);
-        }
-    }
-    (spool, debug)
 }
 
 pub(super) fn directory_usage(path: &Path) -> AreaUsage {

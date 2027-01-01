@@ -2,6 +2,7 @@ use serde_json::{Value as Json, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    diagnostics::ErrorRecord,
     extensions::{
         LoadedExtension, ScriptedExtension,
         capability::{HookKind, effect::EffectDispatcher},
@@ -11,7 +12,6 @@ use crate::{
         engine::SessionEngine,
         goal::{self, PauseReason},
     },
-    session_debug_log::DebugEventKind,
     session_events::SessionEvent,
     tools::ToolResult,
 };
@@ -96,7 +96,6 @@ pub(in crate::session::turn_loop) async fn turn_end(
     turn_index: usize,
     status: TurnEndStatus,
 ) {
-    engine.debug_log.flush();
     if engine.child_prompt.is_some() {
         return;
     }
@@ -185,7 +184,6 @@ pub(in crate::session::turn_loop) async fn after_tool_result(
 pub(in crate::session::turn_loop) async fn interrupted(engine: &SessionEngine) {
     let now = crate::tools::tasks::current_timestamp();
     engine.tasks.terminate_active_for_interrupt(now).await;
-    engine.debug_log.flush();
     if engine.child_prompt.is_some() {
         return;
     }
@@ -198,7 +196,6 @@ pub(in crate::session::turn_loop) async fn interrupted(engine: &SessionEngine) {
 pub(in crate::session::turn_loop) async fn session_end(engine: &SessionEngine) {
     let now = crate::tools::tasks::current_timestamp();
     engine.tasks.shutdown(now).await;
-    engine.debug_log.flush();
     if engine.child_prompt.is_some() {
         engine.database.checkpoint_wal_truncate().await;
         return;
@@ -254,14 +251,11 @@ async fn dispatch(
                 RuntimeError::Handler(message) => message,
                 other => other.to_string(),
             };
-            engine.debug_log.record(
-                crate::tools::tasks::current_timestamp(),
-                DebugEventKind::Error {
-                    operation: "extension_hook".to_owned(),
-                    context: Some(format!("{extension_name}:{event}")),
-                    message: message.clone(),
-                },
-            );
+            ErrorRecord::new("extension", "hook", &message)
+                .in_session(&engine.session_id)
+                .with_detail("extension", extension_name)
+                .with_detail("hook", event)
+                .send();
             engine.events.emit(SessionEvent::Diagnostic {
                 source: format!("extension:{extension_name}"),
                 message: format!("{event} failed: {message}"),

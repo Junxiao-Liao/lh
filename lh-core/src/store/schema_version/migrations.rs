@@ -71,7 +71,7 @@ async fn apply_v1_migration(
             migrate_configuration_v1(tx).await?;
         }
         DbSchemaKind::User => migrate_configuration_v1(tx).await?,
-        DbSchemaKind::Auth => {}
+        DbSchemaKind::Auth | DbSchemaKind::Log => {}
     }
     toasty::sql::query("PRAGMA user_version = 2")
         .exec(tx)
@@ -102,7 +102,7 @@ async fn apply_v2_migration(
             execute(tx, CREATE_EXTENSION_STATE_SQL).await?;
             execute(tx, CREATE_MCP_SERVERS_SQL).await?;
         }
-        DbSchemaKind::Auth => {}
+        DbSchemaKind::Auth | DbSchemaKind::Log => {}
     }
     execute(tx, "PRAGMA user_version = 3").await?;
     Ok(())

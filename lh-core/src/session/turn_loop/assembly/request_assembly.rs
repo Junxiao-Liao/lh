@@ -1,5 +1,8 @@
+use std::time::Instant;
+
 use crate::{
     compaction::{MaskPlan, plan_mask},
+    diagnostics::{Operation, record_named_operation},
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry},
     project_state::project_state_paths,
     provider::ModelRequest,
@@ -80,8 +83,17 @@ pub(in crate::session::turn_loop) async fn assemble_request(
     engine: &SessionEngine,
     leaf: EntryOrdinal,
 ) -> Result<ModelRequest, TurnLoopError> {
+    let started = Instant::now();
     let entries = context_entries(engine, leaf).await?;
-    assemble_request_from_entries(engine, &entries).await
+    let request = assemble_request_from_entries(engine, &entries).await;
+    record_named_operation(
+        Operation::ContextAssembly,
+        None,
+        Some(&engine.session_id),
+        started.elapsed(),
+        request.is_err(),
+    );
+    request
 }
 
 pub(in crate::session::turn_loop) async fn build_context_report(

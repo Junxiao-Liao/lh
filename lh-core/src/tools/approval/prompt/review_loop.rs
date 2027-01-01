@@ -1,8 +1,6 @@
-use crate::{
-    configuration::SharedConfiguration,
-    session_debug_log::{CacheOutcome, DebugEventKind, SessionDebugLog},
-    store::TimestampMs,
-};
+use std::time::Instant;
+
+use crate::{configuration::SharedConfiguration, provider::ModelRequestRecord};
 
 use crate::tools::approval::{
     reviewer::{ReviewError, ReviewRequest, Reviewer},
@@ -13,9 +11,8 @@ use crate::tools::approval::{
 pub(in crate::tools::approval) async fn review(
     reviewer: &dyn Reviewer,
     configuration: &SharedConfiguration,
-    debug_log: &SessionDebugLog,
+    session_id: &str,
     request: &ReviewRequest<'_>,
-    now: TimestampMs,
 ) -> Result<Verdict, ReviewError> {
     let model = ReviewerModelKey::resolve_with_fallback(&configuration.get()).map_or_else(
         || "unavailable".to_owned(),
@@ -23,69 +20,28 @@ pub(in crate::tools::approval) async fn review(
     );
     let mut asked_again = false;
     loop {
-        let started = std::time::Instant::now();
-        match reviewer.review(request).await {
+        let started = Instant::now();
+        let answer = reviewer.review(request).await;
+        let record = ModelRequestRecord {
+            purpose: "reviewer",
+            model: &model,
+            session_id,
+            duration: started.elapsed(),
+        };
+        match answer {
             Ok(verdict) => {
-                debug_log.record(
-                    now,
-                    DebugEventKind::ProviderRequested {
-                        purpose: "reviewer".to_owned(),
-                        model,
-                        protocol: None,
-                        thinking_level: None,
-                        duration_ms: started.elapsed().as_millis() as u64,
-                        outcome: "completed".to_owned(),
-                        uncached_input_tokens: None,
-                        cache_read_tokens: None,
-                        cache_write_tokens: None,
-                        output_tokens: None,
-                        reasoning_tokens: None,
-                        cache_outcome: CacheOutcome::Unavailable,
-                        error_kind: None,
-                    },
-                );
+                record.succeeded();
                 return Ok(verdict);
             }
-            Err(ReviewError::UnreadableAnswer(message)) if !asked_again => {
-                debug_log.record(
-                    now,
-                    DebugEventKind::Error {
-                        operation: "approval_reviewer_retry".to_owned(),
-                        context: Some(model.clone()),
-                        message,
-                    },
-                );
-                asked_again = true;
-            }
             Err(error) => {
-                let duration_ms = started.elapsed().as_millis() as u64;
-                debug_log.record(
-                    now,
-                    DebugEventKind::ProviderRequested {
-                        purpose: "reviewer".to_owned(),
-                        model: model.clone(),
-                        protocol: None,
-                        thinking_level: None,
-                        duration_ms,
-                        outcome: "failed".to_owned(),
-                        uncached_input_tokens: None,
-                        cache_read_tokens: None,
-                        cache_write_tokens: None,
-                        output_tokens: None,
-                        reasoning_tokens: None,
-                        cache_outcome: CacheOutcome::Unavailable,
-                        error_kind: Some("review_error".to_owned()),
-                    },
-                );
-                debug_log.record(
-                    now,
-                    DebugEventKind::Error {
-                        operation: "approval_reviewer".to_owned(),
-                        context: Some(model),
-                        message: error.to_string(),
-                    },
-                );
-                return Err(error);
+                record.failed_without_kind(match &error {
+                    ReviewError::RequestFailed(message) => message.as_str(),
+                    ReviewError::UnreadableAnswer(_) => "unreadable answer",
+                });
+                if asked_again || !matches!(error, ReviewError::UnreadableAnswer(_)) {
+                    return Err(error);
+                }
+                asked_again = true;
             }
         }
     }

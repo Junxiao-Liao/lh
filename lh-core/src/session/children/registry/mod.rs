@@ -24,7 +24,6 @@ use crate::{
     input_admission::InputAdmission,
     provider::Usage,
     session::turn_loop::InterruptSignal,
-    session_debug_log::{DebugEventKind, SessionDebugLog},
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
     store::{SessionDatabase, SessionId, TimestampMs},
 };
@@ -57,7 +56,6 @@ pub(in crate::session::children) struct Inner {
     pub admission: InputAdmission,
     pub events: Arc<dyn crate::session_events::EventSink>,
     pub assembly: ChildAssembly,
-    pub debug_log: Arc<SessionDebugLog>,
     session_cancel: CancellationToken,
     live: Mutex<HashMap<SessionId, LiveChild>>,
     next_generation: AtomicU64,
@@ -139,11 +137,7 @@ pub(crate) struct ChildRegistry {
 }
 
 impl ChildRegistry {
-    pub(crate) fn with_debug_log(
-        parent_database: &SessionDatabase,
-        assembly: ChildAssembly,
-        debug_log: Arc<SessionDebugLog>,
-    ) -> Self {
+    pub(crate) fn new(parent_database: &SessionDatabase, assembly: ChildAssembly) -> Self {
         let events = Arc::clone(&assembly.events);
         Self {
             inner: Arc::new(Inner {
@@ -151,7 +145,6 @@ impl ChildRegistry {
                 admission: InputAdmission::new(parent_database),
                 events,
                 assembly,
-                debug_log,
                 session_cancel: CancellationToken::new(),
                 live: Mutex::new(HashMap::new()),
                 next_generation: AtomicU64::new(1),
@@ -194,18 +187,6 @@ impl ChildRegistry {
             self.inner.events.emit(SessionEvent::ChildUpdated {
                 child: record.summary(),
             });
-        }
-        if !reconciled.is_empty() {
-            self.inner.debug_log.record(
-                now,
-                DebugEventKind::ChildLifecycle {
-                    child_id: format!("reconciled:{}", reconciled.len()),
-                    agent: "all".to_owned(),
-                    disposition: "background".to_owned(),
-                    phase: "reconciled".to_owned(),
-                    model: None,
-                },
-            );
         }
         Ok(reconciled)
     }

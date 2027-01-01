@@ -90,13 +90,14 @@ fn assert_core_tools_requests_and_audit(
     explore_tools.sort();
     assert_eq!(explore_tools, vec!["bash".to_owned(), "read".to_owned()]);
 
-    assert!(
-        fixture
-            .session_dir(session_id)
-            .join("debug.jsonl")
-            .is_file()
-    );
     let rt = tokio::runtime::Runtime::new().unwrap();
+    let timed = rt.block_on(query_strings(
+        &fixture.roots().log_database(),
+        "SELECT operation FROM hourly_timings",
+    ));
+    for operation in ["tool_call", "model_request", "turn", "session_write"] {
+        assert!(timed.iter().any(|name| name == operation), "{timed:?}");
+    }
     let audits = rt.block_on(query_strings(
         &fixture.sessions_dir().join(format!("{session_id}.db")),
         "SELECT action_kind || '|' || outcome || '|' || verdict || '|' || resource FROM approval_decision WHERE resource LIKE '%read-note.txt'",
@@ -110,7 +111,7 @@ fn assert_core_tools_requests_and_audit(
 }
 
 #[test]
-fn exec_core_tools_edit_bash_skill_subagent_extension_and_debug_log() {
+fn exec_core_tools_edit_bash_skill_subagent_and_extension() {
     let fixture = TestFixture::new("exec-tools");
     fixture.suppress_official_extensions();
     fs::write(fixture.root.join("hello.txt"), "before line\n").unwrap();

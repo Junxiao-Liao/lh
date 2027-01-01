@@ -17,8 +17,6 @@ const SMALLEST_PART: usize = 4000;
 pub(crate) struct SummaryCall {
     pub text: String,
     pub usage: Option<Usage>,
-    pub protocol: Option<String>,
-    pub thinking_level: Option<String>,
     pub duration_ms: u64,
 }
 
@@ -150,8 +148,6 @@ async fn summarize_part(
     Ok(SummaryCall {
         text: response.text.unwrap_or_default(),
         usage: response.usage,
-        protocol: response.protocol,
-        thinking_level: response.thinking_level,
         duration_ms,
     })
 }

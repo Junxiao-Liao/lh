@@ -12,7 +12,6 @@ use crate::{
     },
     provider::{CredentialStore, Provider, ProviderFactory},
     session::ChildRegistry,
-    session_debug_log::SessionDebugLog,
     session_events::{EventSink, SessionEvent},
     session_goal::SessionGoals,
     session_plan::PlanWriter,
@@ -95,7 +94,6 @@ pub(in crate::session::turn_loop) struct WorkspaceToolsRequest<'a> {
     pub apply_model: Option<String>,
     pub thinking: f64,
     pub long_commands: LongCommands,
-    pub debug_log: &'a Arc<SessionDebugLog>,
 }
 
 pub(in crate::session::turn_loop) fn register_workspace_tools(
@@ -116,7 +114,6 @@ pub(in crate::session::turn_loop) fn register_workspace_tools(
         apply_model,
         thinking,
         long_commands,
-        debug_log,
     } = request;
     let allowed = |name: &str| match child {
         Some(child) => child.allowed_tools.contains(&name),
@@ -156,8 +153,7 @@ pub(in crate::session::turn_loop) fn register_workspace_tools(
                 apply_model,
                 file_access: Arc::clone(file_access),
             })
-            .with_thinking(thinking)
-            .with_debug_log(Arc::clone(debug_log)),
+            .with_thinking(thinking),
         ));
     }
     if allowed("write") {
@@ -294,7 +290,6 @@ pub(in crate::session::turn_loop) struct ToolWiringContext<'a> {
     pub apply_model: Option<String>,
     pub thinking: f64,
     pub long_commands: LongCommands,
-    pub debug_log: &'a Arc<SessionDebugLog>,
     pub extensions: &'a LoadedExtensions,
     pub extension_credentials: Option<&'a CredentialStore>,
     pub mcp_manager: Option<&'a Arc<crate::mcp::McpClientManager>>,
@@ -340,7 +335,6 @@ pub(in crate::session::turn_loop) fn wire_tools(
             apply_model: ctx.apply_model,
             thinking: ctx.thinking,
             long_commands: ctx.long_commands,
-            debug_log: ctx.debug_log,
         },
     );
     if ctx.child.is_none() {

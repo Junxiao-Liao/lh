@@ -333,7 +333,7 @@ Options:
 "cli.storage.databases" = "conversations"
 "cli.storage.command_output" = "command output"
 "cli.storage.command_output_files" = "command output files"
-"cli.storage.debug_logs" = "debug logs"
+"cli.storage.log_database" = "log"
 "cli.storage.last_cleanup" = "last cleanup %{age}"
 "cli.storage.prune_nothing" = "nothing to remove"
 "cli.storage.prune_done" = "freed %{freed}: %{removed}"

@@ -1,7 +1,6 @@
 use crate::{
     agents::{ChildEndUpdate, ChildRunResult, ChildSpawnRequest},
     project_state::{project_state_paths, session_output_recorded_path},
-    session_debug_log::DebugEventKind,
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
     store::{SessionDatabase, SessionId, SpoolCap, TimestampMs, write_bounded_file},
     tools::{
@@ -80,16 +79,6 @@ pub(super) async fn finish(
             notification,
         });
     }
-    inner.debug_log.record(
-        now,
-        DebugEventKind::ChildLifecycle {
-            child_id: child_id.as_str().to_owned(),
-            agent: summary.agent.clone(),
-            disposition: summary.disposition.as_str().to_owned(),
-            phase: state.as_str().to_owned(),
-            model: (!summary.model.is_empty()).then(|| summary.model.clone()),
-        },
-    );
     let result = ChildRunResult {
         summary,
         status: state,

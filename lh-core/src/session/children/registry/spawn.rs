@@ -23,7 +23,6 @@ use crate::{
         },
         turn_loop::InterruptSignal,
     },
-    session_debug_log::DebugEventKind,
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
     store::SessionId,
     tools::tasks::current_timestamp,
@@ -158,16 +157,6 @@ async fn mark_child_running(
     inner.events.emit(SessionEvent::ChildUpdated {
         child: summary.clone(),
     });
-    inner.debug_log.record(
-        now,
-        DebugEventKind::ChildLifecycle {
-            child_id: child_id.as_str().to_owned(),
-            agent: summary.agent.clone(),
-            disposition: summary.disposition.as_str().to_owned(),
-            phase: "running".to_owned(),
-            model: (!summary.model.is_empty()).then(|| summary.model.clone()),
-        },
-    );
 }
 
 struct ChildRunContext<'a> {
@@ -301,16 +290,6 @@ pub(super) async fn prepare(
     inner.events.emit(SessionEvent::ChildStarted {
         child: summary.clone(),
     });
-    inner.debug_log.record(
-        current_timestamp(),
-        DebugEventKind::ChildLifecycle {
-            child_id: child_id.as_str().to_owned(),
-            agent: summary.agent.clone(),
-            disposition: summary.disposition.as_str().to_owned(),
-            phase: "queued".to_owned(),
-            model: (!summary.model.is_empty()).then(|| summary.model.clone()),
-        },
-    );
     Ok(PreparedChild {
         child_id,
         summary,

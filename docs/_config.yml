@@ -27,4 +27,4 @@ chapters:
   - title: Outside the terminal app
     pages: [clients/acp, clients/exec]
   - title: Reference
-    pages: [reference/slash-commands, reference/keys, reference/command-line, reference/settings, reference/editing-mode, reference/themes, reference/directories, reference/cleanup, reference/earlier-versions]
+    pages: [reference/slash-commands, reference/keys, reference/command-line, reference/settings, reference/editing-mode, reference/themes, reference/directories, reference/cleanup, reference/log, reference/earlier-versions]

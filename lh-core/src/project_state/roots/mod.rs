@@ -152,6 +152,10 @@ impl UserStateRoots {
         self.logs_dir().join("crash.log")
     }
 
+    pub fn log_database(&self) -> PathBuf {
+        self.logs_dir().join("log.db")
+    }
+
     pub fn project(&self, workspace_root: &Path) -> ProjectStatePaths {
         let key = workspace_key(workspace_root);
         let root = self.projects_dir().join(&key);

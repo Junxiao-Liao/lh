@@ -7,6 +7,7 @@ use std::{
 };
 
 use lh_core::api::agents::render_subtask_report;
+use lh_core::api::diagnostics::record_program_ready;
 use lh_core::api::project_state::ProjectStatePaths;
 use lh_core::api::session::{EntryKind, EntryPayload, MessageEntry, TurnLoopError, decode_entry};
 use lh_core::api::tools::ExecutionOutcome;
@@ -38,6 +39,7 @@ pub async fn run(options: ExecOptions) -> i32 {
         Ok(prepared) => prepared,
         Err(failure) => return failure.emit(&options),
     };
+    record_program_ready();
 
     events.emit_jsonl(&ExecJsonlEvent::Start {
         session_id: session_id.as_str().to_owned(),

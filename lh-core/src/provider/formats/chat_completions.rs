@@ -82,8 +82,6 @@ impl WireFormat for ChatCompletions {
             usage,
             finish_reason,
             reasoning,
-            protocol: None,
-            thinking_level: None,
         })
     }
 
@@ -203,8 +201,6 @@ impl StreamDecoder for ChatCompletionsStreamDecoder {
             usage: self.usage,
             finish_reason: self.finish_reason,
             reasoning,
-            protocol: None,
-            thinking_level: None,
         })
     }
 }

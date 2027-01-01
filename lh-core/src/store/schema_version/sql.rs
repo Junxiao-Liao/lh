@@ -167,7 +167,7 @@ pub(super) fn value_as_string(value: &toasty::stmt::Value) -> Option<String> {
     }
 }
 
-pub(super) fn value_as_i64(value: &toasty::stmt::Value) -> Option<i64> {
+pub(crate) fn value_as_i64(value: &toasty::stmt::Value) -> Option<i64> {
     match value {
         toasty::stmt::Value::I8(v) => Some(i64::from(*v)),
         toasty::stmt::Value::I16(v) => Some(i64::from(*v)),

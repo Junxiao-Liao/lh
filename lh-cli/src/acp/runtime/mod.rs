@@ -11,6 +11,7 @@ use std::{
 };
 
 use agent_client_protocol::{Agent, ConnectTo, Error, Stdio};
+use lh_core::api::diagnostics::record_program_ready;
 
 use super::{strings, v1 as acp_v1, v2 as acp_v2};
 use crate::shutdown_signal::shutdown_requested;
@@ -25,6 +26,7 @@ pub async fn run() -> i32 {
         .protocol_router()
         .with_v1(acp_v1::build_agent(&host))
         .with_v2(acp_v2::build_agent(&host));
+    record_program_ready();
     let result = tokio::select! {
         result = router.connect_to(Stdio::new()) => result,
         () = shutdown_requested() => Ok(()),

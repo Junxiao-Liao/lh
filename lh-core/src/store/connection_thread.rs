@@ -10,6 +10,8 @@ use toasty_driver_sqlite::Sqlite;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 
+use super::session_write_timing::{SessionWriteTiming, WriteStep};
+
 const THREAD_NAME: &str = "database";
 
 type Reply<T> = oneshot::Sender<Result<T>>;
@@ -26,11 +28,13 @@ pub(super) struct ConnectionOnOwnThread {
     requests: Option<mpsc::UnboundedSender<Request>>,
     thread: Option<JoinHandle<()>>,
     reply_expected: bool,
+    write_timing: Option<SessionWriteTiming>,
 }
 
 pub(super) async fn connect_on_own_thread(
     sqlite: Arc<Sqlite>,
     context: ConnectContext,
+    write_timing: Option<SessionWriteTiming>,
 ) -> Result<ConnectionOnOwnThread> {
     let runtime = Handle::current();
     let (requests, received) = mpsc::unbounded_channel();
@@ -51,6 +55,7 @@ pub(super) async fn connect_on_own_thread(
         requests: Some(requests),
         thread: Some(thread),
         reply_expected: false,
+        write_timing,
     })
 }
 
@@ -104,8 +109,17 @@ impl Drop for ConnectionOnOwnThread {
 impl Connection for ConnectionOnOwnThread {
     async fn exec(&mut self, schema: &Arc<Schema>, operation: Operation) -> Result<ExecResponse> {
         let schema = Arc::clone(schema);
-        self.ask(|reply| Request::Execute(schema, Box::new(operation), reply))
-            .await
+        let step = WriteStep::of(&operation);
+        if let Some(timing) = &mut self.write_timing {
+            timing.step_starts(step);
+        }
+        let answer = self
+            .ask(|reply| Request::Execute(schema, Box::new(operation), reply))
+            .await;
+        if let Some(timing) = &mut self.write_timing {
+            timing.step_ends(step, answer.is_ok());
+        }
+        answer
     }
 
     fn is_valid(&self) -> bool {

@@ -4,11 +4,13 @@ use tokio::time::MissedTickBehavior;
 
 use crate::{
     entry_tree::EntryOrdinal,
-    provider::{ModelResponse, ModelStreamEvent, Provider, ProviderError, ProviderErrorKind},
+    provider::{
+        ModelRequestRecord, ModelResponse, ModelStreamEvent, Provider, ProviderError,
+        ProviderErrorKind,
+    },
     session::turn_loop::{
         engine::SessionEngine, error::TurnLoopError, request_assembly::assemble_request,
     },
-    session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::SessionEvent,
     store::TimestampMs,
 };
@@ -74,9 +76,15 @@ async fn request_model_step(
     };
     let mut draft = relay.await.unwrap_or_else(|_| DraftState::new());
     let duration_ms = now().0.saturating_sub(request_start.0).max(0) as u64;
+    let record = ModelRequestRecord {
+        purpose: "turn",
+        model: &request.model,
+        session_id: &engine.session_id,
+        duration: Duration::from_millis(duration_ms),
+    };
     let response = match outcome {
         StreamOutcome::Completed(Ok(response)) => {
-            log_provider_completed(engine, &request.model, &response, duration_ms, now());
+            record.succeeded();
             response
         }
         StreamOutcome::Cancelled => {
@@ -89,7 +97,7 @@ async fn request_model_step(
         }
         StreamOutcome::Completed(Err(error)) => {
             save_interrupted_draft(engine, &mut draft, now()).await;
-            log_provider_failed(engine, &request.model, &error, duration_ms, now());
+            record.failed(&error);
             return Err(TurnLoopError::Provider(error));
         }
     };
@@ -171,67 +179,4 @@ async fn save_interrupted_draft(engine: &SessionEngine, draft: &mut DraftState, 
     if draft.ordinal.is_some() {
         engine.context_cache.forget_entries();
     }
-}
-
-fn log_provider_completed(
-    engine: &SessionEngine,
-    model: &str,
-    response: &ModelResponse,
-    duration_ms: u64,
-    now: TimestampMs,
-) {
-    let usage = response.usage;
-    engine.debug_log.record(
-        now,
-        DebugEventKind::ProviderRequested {
-            purpose: "turn".to_owned(),
-            model: model.to_owned(),
-            protocol: response.protocol.clone(),
-            thinking_level: response.thinking_level.clone(),
-            duration_ms,
-            outcome: "completed".to_owned(),
-            uncached_input_tokens: usage.map(|u| u.uncached_input),
-            cache_read_tokens: usage.map(|u| u.cache_read),
-            cache_write_tokens: usage.map(|u| u.cache_write),
-            output_tokens: usage.map(|u| u.output),
-            reasoning_tokens: usage.and_then(|u| u.reasoning),
-            cache_outcome: CacheOutcome::from_counts(usage.is_some(), usage.map(|u| u.cache_read)),
-            error_kind: None,
-        },
-    );
-}
-
-fn log_provider_failed(
-    engine: &SessionEngine,
-    model: &str,
-    error: &ProviderError,
-    duration_ms: u64,
-    now: TimestampMs,
-) {
-    engine.debug_log.record(
-        now,
-        DebugEventKind::ProviderRequested {
-            purpose: "turn".to_owned(),
-            model: model.to_owned(),
-            protocol: error.protocol.clone(),
-            thinking_level: error.thinking_level.clone(),
-            duration_ms,
-            outcome: "failed".to_owned(),
-            uncached_input_tokens: None,
-            cache_read_tokens: None,
-            cache_write_tokens: None,
-            output_tokens: None,
-            reasoning_tokens: None,
-            cache_outcome: CacheOutcome::Unavailable,
-            error_kind: Some(format!("{:?}", error.kind).to_lowercase()),
-        },
-    );
-    engine.debug_log.record(
-        now,
-        DebugEventKind::Error {
-            operation: "provider_turn".to_owned(),
-            context: Some(model.to_owned()),
-            message: error.to_string(),
-        },
-    );
 }

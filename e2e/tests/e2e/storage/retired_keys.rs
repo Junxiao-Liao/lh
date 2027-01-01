@@ -4,7 +4,9 @@ use lh_e2e::{
     mock_llm::{MockLlmServer, MockTurnReply},
 };
 
-const RETIRED: [(&str, &str); 4] = [
+const RETIRED: [(&str, &str); 6] = [
+    ("debug_log.max_bytes", "65536"),
+    ("debug_log.max_files", "many"),
     ("deep_research.default_depth", "very_deep"),
     ("deep_research.model", "gone/model"),
     ("deep_research.search_tools", "none"),
@@ -19,7 +21,7 @@ fn text_reply(text: &str) -> MockTurnReply {
 }
 
 #[tokio::test]
-async fn settings_of_deep_research_are_ignored_and_stay_stored() {
+async fn retired_settings_are_ignored_and_stay_stored() {
     let fixture = TestFixture::new("retired-keys");
     fixture.suppress_official_extensions();
     let server = MockLlmServer::start_texts(["first", "second"].map(text_reply).into());
@@ -38,7 +40,10 @@ async fn settings_of_deep_research_are_ignored_and_stay_stored() {
 
     let run = fixture.run_exec(&["--json", "use the old settings"]);
     let told = String::from_utf8_lossy(&run.stderr);
-    assert!(!told.contains("deep_research"), "{told}");
+    assert!(
+        !told.contains("deep_research") && !told.contains("debug_log"),
+        "{told}"
+    );
     fixture
         .configure_scoped_async("edit.mode", "patch", WriteScope::Project)
         .await;

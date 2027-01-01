@@ -15,7 +15,7 @@ use crate::{
     },
     store::{
         DatabaseError, LockFile, SessionDatabase, SessionDatabaseShared, SessionId, TimestampMs,
-        connect,
+        connect_session_database,
     },
     tools::{ToolPolicy, approval},
 };
@@ -41,7 +41,7 @@ pub async fn open_shared_session_database(
     if let Some(shared) = open_database.upgrade() {
         return Ok(SessionDatabase::new(shared, path.to_path_buf(), id.clone()));
     }
-    let db = connect(path, session_models()).await?;
+    let db = connect_session_database(path, session_models()).await?;
     let shared = Arc::new(SessionDatabaseShared::new(db));
     *open_database = Arc::downgrade(&shared);
     Ok(SessionDatabase::new(shared, path.to_path_buf(), id.clone()))

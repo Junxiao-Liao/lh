@@ -15,7 +15,6 @@ use crate::{
     input_admission::InputAdmission,
     provider::{CredentialStore, Provider, ProviderFactory, SwappableProvider},
     session::{ChildDatabaseOpeners, ChildRegistry, RequestUsages, Session, SessionOwnership},
-    session_debug_log::SessionDebugLog,
     session_events::EventSink,
     session_plan::{PlanWriter, SessionPlan},
     store::SessionDatabase,
@@ -114,7 +113,6 @@ pub(crate) struct SessionEngine {
     pub(in crate::session::turn_loop) current_dir: Option<PathBuf>,
     pub(in crate::session::turn_loop) extension_home: Option<PathBuf>,
     pub(in crate::session::turn_loop) session_id: String,
-    pub(in crate::session::turn_loop) debug_log: Arc<SessionDebugLog>,
     pub(in crate::session::turn_loop) session_started: AtomicBool,
     pub(in crate::session::turn_loop) context_cache: SessionContextCache,
     pub(in crate::session::turn_loop) extra_system_sections: Vec<String>,
@@ -253,7 +251,6 @@ impl SessionEngine {
             current_dir,
             extension_home,
             session_id: parts.session_id,
-            debug_log: parts.debug_log,
             session_started: AtomicBool::new(false),
             context_cache: SessionContextCache::default(),
             extra_system_sections: Vec::new(),
@@ -273,7 +270,6 @@ fn trust_decider(request: Option<&ExtensionRequest>) -> Arc<dyn TrustDecider> {
 
 struct RuntimeParts {
     session_id: String,
-    debug_log: Arc<SessionDebugLog>,
     plan: SessionPlan,
     plan_writer: Arc<dyn PlanWriter>,
     provider: Arc<SwappableProvider>,
@@ -292,12 +288,7 @@ fn assemble_runtime_parts(
     policy: ToolPolicy,
 ) -> RuntimeParts {
     let session_id = request.database.id().as_str().to_owned();
-    let debug_log = SessionDebugLog::new(
-        &request.workspace_root,
-        &session_id,
-        request.capabilities.configuration.clone(),
-    );
-    debug_log.set_event_sink(Arc::clone(&request.capabilities.events));
+
     let plan = SessionPlan::new(&request.database);
     let plan_writer: Arc<dyn PlanWriter> = Arc::new(PlanUpdates::new(
         plan.clone(),
@@ -313,20 +304,16 @@ fn assemble_runtime_parts(
         database: &request.database,
         project_grants: &request.project_grants,
         configuration: &request.capabilities.configuration,
-        debug_log: &debug_log,
         child,
     });
-    let tasks = Arc::new(
-        TaskRegistry::new(
-            &request.database,
-            &request.workspace_root,
-            &session_id,
-            backend.bash_executor,
-            Arc::clone(&request.capabilities.events),
-            request.capabilities.configuration.clone(),
-        )
-        .with_debug_log(Arc::clone(&debug_log)),
-    );
+    let tasks = Arc::new(TaskRegistry::new(
+        &request.database,
+        &request.workspace_root,
+        &session_id,
+        backend.bash_executor,
+        Arc::clone(&request.capabilities.events),
+        request.capabilities.configuration.clone(),
+    ));
     let usage_store = RequestUsages::new(&request.database);
     let approval = Arc::new(
         ApprovalGate::new(
@@ -337,11 +324,10 @@ fn assemble_runtime_parts(
         .with_reviewer(Arc::clone(&request.capabilities.reviewer))
         .with_answerer(Arc::clone(&request.capabilities.answerer))
         .with_configuration(request.capabilities.configuration.clone())
-        .with_debug_log(Arc::clone(&debug_log))
         .with_events(Arc::clone(&request.capabilities.events))
         .with_policy(policy),
     );
-    let children = assemble_children(request, child, &backend.sandbox, &debug_log);
+    let children = assemble_children(request, child, &backend.sandbox);
     let active_dynamic_workflows = Arc::default();
     assemble_tools(
         request,
@@ -353,14 +339,12 @@ fn assemble_runtime_parts(
             file_access: &backend.file_access,
             provider: &(Arc::clone(&provider) as Arc<dyn Provider>),
             model_lock: &model_lock,
-            debug_log: &debug_log,
             children: children.as_ref(),
             active_dynamic_workflows: &active_dynamic_workflows,
         },
     );
     RuntimeParts {
         session_id,
-        debug_log,
         plan,
         plan_writer,
         provider,
@@ -378,7 +362,6 @@ fn assemble_children(
     request: &mut SessionAssembleRequest,
     child: Option<&ChildContext>,
     sandbox: &SandboxHandle,
-    debug_log: &Arc<SessionDebugLog>,
 ) -> Option<Arc<ChildRegistry>> {
     let caps = &request.capabilities;
     if caps.native_delegation == NativeDelegation::Disabled {
@@ -399,7 +382,6 @@ fn assemble_children(
             events: &caps.events,
             thinking: caps.thinking,
             sandbox,
-            debug_log,
         },
     )
 }
@@ -412,7 +394,6 @@ struct ToolAssemblyInputs<'a> {
     file_access: &'a Arc<dyn crate::tools::FileAccess>,
     provider: &'a Arc<dyn Provider>,
     model_lock: &'a Arc<RwLock<String>>,
-    debug_log: &'a Arc<SessionDebugLog>,
     children: Option<&'a Arc<ChildRegistry>>,
     active_dynamic_workflows: &'a Arc<ActiveDynamicWorkflows>,
 }
@@ -450,7 +431,6 @@ fn assemble_tools(request: &mut SessionAssembleRequest, inputs: &ToolAssemblyInp
             apply_model,
             thinking: caps.thinking,
             long_commands: caps.long_commands,
-            debug_log: inputs.debug_log,
             extensions: &request.extensions,
             extension_credentials: request.extension_credentials.as_ref(),
             mcp_manager: request.mcp_manager.as_ref(),

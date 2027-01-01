@@ -13,7 +13,7 @@ fn config_opens_on_rail_previews_sections_and_handles_boundaries() {
     pty.write("\x1b[B").unwrap();
     assert!(focused_x(&wait_for(&mut pty, "Approval mode")) < 20);
     pty.write("\x1b[F").unwrap();
-    let diagnostics = wait_for(&mut pty, "Debug log of each session");
+    let diagnostics = wait_for(&mut pty, "Kept per project");
     assert!(
         focused_x(&diagnostics) < 20
             && !diagnostics.contains("Custom Keys")

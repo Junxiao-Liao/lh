@@ -1,7 +1,7 @@
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio_util::sync::CancellationToken;
 
-use super::{
+use crate::provider::{
     ModelEntry, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError, RequestPause,
 };
 

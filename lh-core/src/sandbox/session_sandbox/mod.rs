@@ -15,7 +15,6 @@ use crate::{
         access_grants::AccessGrants, error::SandboxError, mount_plan::GuestIdentity,
         private_directories::lh_directories, settings::AccessRange,
     },
-    session_debug_log::SessionDebugLog,
 };
 
 pub(in crate::sandbox) use self::boot::{
@@ -41,7 +40,6 @@ impl SessionSandbox {
         cache_dir: PathBuf,
         configuration: SharedConfiguration,
         grants: Arc<dyn AccessGrants>,
-        debug_log: Arc<SessionDebugLog>,
     ) -> Self {
         let user = std::env::var("USER").unwrap_or_else(|_| "user".to_owned());
         let (uid, gid) = super::host_ids::current_uid_gid();
@@ -68,7 +66,6 @@ impl SessionSandbox {
             guests: Guests::default(),
             once_hosts: Vec::new(),
             range,
-            debug_log,
         };
         tokio::spawn(owner.answer_requests(received));
         Self {

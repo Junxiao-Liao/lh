@@ -5,7 +5,6 @@ use crate::{
     extensions::LoadedExtension,
     provider::ProviderFactory,
     session::{ChildAssembly, ChildDatabaseOpeners, ChildRegistry},
-    session_debug_log::SessionDebugLog,
     session_events::EventSink,
     store::SessionDatabase,
     tools::{Answerer, BashExecutor, FileAccess, ProjectGrantStore, Reviewer},
@@ -73,7 +72,6 @@ pub(in crate::session::turn_loop) struct ExecutionBackendRequest<'a> {
     pub database: &'a SessionDatabase,
     pub project_grants: &'a ProjectGrantStore,
     pub configuration: &'a SharedConfiguration,
-    pub debug_log: &'a Arc<SessionDebugLog>,
     pub child: Option<&'a ChildContext>,
 }
 
@@ -108,7 +106,6 @@ pub(in crate::session::turn_loop) fn build_execution_backend(
         database,
         project_grants,
         configuration,
-        debug_log,
         child,
     } = *request;
     let supervisor = match child {
@@ -127,7 +124,6 @@ pub(in crate::session::turn_loop) fn build_execution_backend(
                 cache_dir,
                 configuration.clone(),
                 grants,
-                Arc::clone(debug_log),
             ))
         }
     };
@@ -150,7 +146,6 @@ pub(in crate::session::turn_loop) fn build_execution_backend(
         request.database,
         request.project_grants,
         request.configuration,
-        request.debug_log,
         request.child,
     );
     ExecutionBackend {
@@ -213,7 +208,6 @@ pub(in crate::session::turn_loop) struct ChildBuildContext<'a> {
     pub events: &'a Arc<dyn EventSink>,
     pub thinking: f64,
     pub sandbox: &'a SandboxHandle,
-    pub debug_log: &'a Arc<SessionDebugLog>,
 }
 
 pub(in crate::session::turn_loop) fn build_children(
@@ -239,9 +233,5 @@ pub(in crate::session::turn_loop) fn build_children(
         openers,
         sandbox: ctx.sandbox,
     });
-    Some(Arc::new(ChildRegistry::with_debug_log(
-        ctx.database,
-        assembly,
-        Arc::clone(ctx.debug_log),
-    )))
+    Some(Arc::new(ChildRegistry::new(ctx.database, assembly)))
 }

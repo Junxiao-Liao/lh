@@ -3,7 +3,6 @@ use std::sync::Arc;
 use tokio::sync::oneshot;
 
 use crate::{
-    session_debug_log::DebugEventKind,
     session_events::{SessionEvent, TaskDisposition, TaskId, TaskState},
     store::TimestampMs,
     tools::{CommandStart, OwnedBashRequest, RawRun, TaskControl, results::OutputFileReference},
@@ -12,7 +11,7 @@ use crate::{
 use super::{
     completion,
     error::BackgroundTaskError,
-    registry::{LiveTask, TaskRegistry, location_name},
+    registry::{LiveTask, TaskRegistry},
     scheduler::BackgroundStart,
     store::TaskRecord,
 };
@@ -161,16 +160,6 @@ impl TaskRegistry {
         self.events.emit(SessionEvent::BackgroundTaskStarted {
             task: record.summary(),
         });
-        self.debug_log.record(
-            now,
-            DebugEventKind::TaskLifecycle {
-                task_id: record.task_id.as_str().to_owned(),
-                disposition: record.disposition.as_str().to_owned(),
-                phase: "detached".to_owned(),
-                exit_code: None,
-                location: Some(location_name(self.location()).to_owned()),
-            },
-        );
         self.ensure_watchdog();
         let registry = Arc::clone(self);
         let task_id = task_id.clone();

@@ -8,8 +8,10 @@ mod lazy_database;
 mod lock_file;
 pub(crate) mod maintenance;
 mod older_versions;
+mod private_file;
 mod schema_version;
 mod session_database;
+mod session_write_timing;
 mod strings;
 mod types;
 mod validation;
@@ -18,7 +20,8 @@ pub(crate) use bounded_spool::write_bounded_file;
 pub use bounded_spool::{BoundedSpool, BoundedWriteSummary, MAX_SAVED_OUTPUT_BYTES, SpoolCap};
 
 pub(crate) use connect::{
-    begin_write_tx, checkpoint_wal_truncate, connect, failure, open_database,
+    begin_write_tx, checkpoint_wal_truncate, connect_session_database, failure, open_database,
+    open_log_database,
 };
 pub use error::DatabaseError;
 pub(crate) use existing_database::with_existing_database;
@@ -35,7 +38,7 @@ pub use maintenance::{
 };
 pub(crate) use schema_version::{
     DbSchemaKind, SCHEMA_VERSION, ensure_initial_schema_tables, ensure_schema_version,
-    read_user_version,
+    read_user_version, value_as_i64,
 };
 pub use session_database::SessionDatabase;
 pub(crate) use session_database::SessionDatabaseShared;

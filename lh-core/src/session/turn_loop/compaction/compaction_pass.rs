@@ -1,14 +1,18 @@
+use std::time::{Duration, Instant};
+
 use crate::{
     compaction::{
         CompactionError, CompactionSummaryPayload, FallbackContextWindowKey, SummarizeRequest,
         asks_for_ultracode, encode_summary, room_for_input, summarize, summarize_input,
         validate_checkpoint,
     },
+    diagnostics::{ErrorRecord, Operation, record_named_operation},
     entry_tree::{EntryKind, EntryOrdinal},
     project_state::project_state_paths,
-    provider::{Provider, ProviderErrorKind, RetryPatience, estimate_request_tokens},
+    provider::{
+        ModelRequestRecord, Provider, ProviderErrorKind, RetryPatience, estimate_request_tokens,
+    },
     request_construction::ContextUsage,
-    session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent},
     store::TimestampMs,
 };
@@ -92,6 +96,27 @@ pub(crate) async fn run_pass(
     running_since: Option<EntryOrdinal>,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<CompactionOutcome, TurnLoopError> {
+    let started = Instant::now();
+    let outcome = Box::pin(compact_context(engine, leaf, trigger, running_since, now)).await;
+    if !matches!(outcome, Ok(CompactionOutcome::NothingToCompact)) {
+        record_named_operation(
+            Operation::Compaction,
+            None,
+            Some(&engine.session_id),
+            started.elapsed(),
+            matches!(outcome, Ok(CompactionOutcome::Failed { .. }) | Err(_)),
+        );
+    }
+    outcome
+}
+
+async fn compact_context(
+    engine: &SessionEngine,
+    leaf: EntryOrdinal,
+    trigger: Trigger,
+    running_since: Option<EntryOrdinal>,
+    now: &mut (dyn FnMut() -> TimestampMs + Send),
+) -> Result<CompactionOutcome, TurnLoopError> {
     let entries = context_entries(engine, leaf).await?;
     let Some(first_entry) = entries.first() else {
         return Ok(CompactionOutcome::NothingToCompact);
@@ -138,14 +163,9 @@ pub(crate) async fn run_pass(
     if let Err(failure) = validate_checkpoint(&call.text, largest_summary, leaf, current_leaf, kept)
     {
         let reason = CompactionError::Checkpoint(failure).to_string();
-        engine.debug_log.record(
-            now(),
-            DebugEventKind::Error {
-                operation: "compaction_checkpoint".to_owned(),
-                context: Some(format!("leaf={} current_leaf={}", leaf.0, current_leaf.0)),
-                message: reason.clone(),
-            },
-        );
+        ErrorRecord::new("compaction", "checkpoint", &reason)
+            .in_session(&engine.session_id)
+            .send();
         return Ok(CompactionOutcome::Failed { reason });
     }
     let payload = CompactionSummaryPayload {
@@ -203,29 +223,15 @@ async fn summarize_span(
         now,
     )
     .await;
+    let record = |duration_ms| ModelRequestRecord {
+        purpose: "summary",
+        model,
+        session_id: &engine.session_id,
+        duration: Duration::from_millis(duration_ms),
+    };
     match call {
         Ok(call) => {
-            engine.debug_log.record(
-                now(),
-                DebugEventKind::ProviderRequested {
-                    purpose: "summary".to_owned(),
-                    model: model.to_owned(),
-                    protocol: call.protocol.clone(),
-                    thinking_level: call.thinking_level.clone(),
-                    duration_ms: call.duration_ms,
-                    outcome: "completed".to_owned(),
-                    uncached_input_tokens: call.usage.map(|u| u.uncached_input),
-                    cache_read_tokens: call.usage.map(|u| u.cache_read),
-                    cache_write_tokens: call.usage.map(|u| u.cache_write),
-                    output_tokens: call.usage.map(|u| u.output),
-                    reasoning_tokens: call.usage.and_then(|u| u.reasoning),
-                    cache_outcome: CacheOutcome::from_counts(
-                        call.usage.is_some(),
-                        call.usage.map(|u| u.cache_read),
-                    ),
-                    error_kind: None,
-                },
-            );
+            record(call.duration_ms).succeeded();
             Ok(SummaryStep::Ready(SummaryResult {
                 text: call.text,
                 usage: call.usage,
@@ -236,32 +242,8 @@ async fn summarize_span(
             let finished = now();
             let duration_ms = finished.0.saturating_sub(summarize_start.0).max(0) as u64;
             let message = error.to_string();
-            engine.debug_log.record(
-                finished,
-                DebugEventKind::ProviderRequested {
-                    purpose: "summary".to_owned(),
-                    model: model.to_owned(),
-                    protocol: error.protocol.clone(),
-                    thinking_level: error.thinking_level.clone(),
-                    duration_ms,
-                    outcome: "failed".to_owned(),
-                    uncached_input_tokens: None,
-                    cache_read_tokens: None,
-                    cache_write_tokens: None,
-                    output_tokens: None,
-                    reasoning_tokens: None,
-                    cache_outcome: CacheOutcome::Unavailable,
-                    error_kind: Some(format!("{:?}", error.kind).to_lowercase()),
-                },
-            );
-            engine.debug_log.record(
-                finished,
-                DebugEventKind::Error {
-                    operation: "compaction_summarize".to_owned(),
-                    context: Some(model.to_owned()),
-                    message: message.clone(),
-                },
-            );
+            record(duration_ms).failed(&error);
+
             Ok(SummaryStep::Failed(match error.kind {
                 ProviderErrorKind::Cancelled => CompactionOutcome::Stopped,
                 _ => CompactionOutcome::Failed { reason: message },

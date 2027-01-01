@@ -8,10 +8,8 @@ use crate::{
     },
     project_state::project_state_paths,
     session::children::child_runner,
-    session_debug_log::DebugEventKind,
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
     store::{SessionDatabase, SessionId, TimestampMs},
-    tools::tasks::current_timestamp,
 };
 
 use super::{ABORT_SETTLE, CLEANUP_GRACE, ChildRegistry, DETACH_POLL, LiveChild, SHUTDOWN_GRACE};
@@ -197,17 +195,6 @@ impl ChildRegistry {
                 self.inner.events.emit(SessionEvent::ChildUpdated {
                     child: entry.summary.clone(),
                 });
-                self.inner.debug_log.record(
-                    current_timestamp(),
-                    DebugEventKind::ChildLifecycle {
-                        child_id: entry.summary.child_id.as_str().to_owned(),
-                        agent: entry.summary.agent.clone(),
-                        disposition: entry.summary.disposition.as_str().to_owned(),
-                        phase: "detached".to_owned(),
-                        model: (!entry.summary.model.is_empty())
-                            .then(|| entry.summary.model.clone()),
-                    },
-                );
                 return true;
             }
         }

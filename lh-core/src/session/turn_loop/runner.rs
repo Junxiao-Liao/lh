@@ -1,6 +1,7 @@
 use std::{
     num::NonZeroU16,
     sync::{Arc, atomic::Ordering},
+    time::{Duration, Instant},
 };
 
 use tokio::sync::mpsc::UnboundedSender;
@@ -8,6 +9,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::{
     agents::ChildSpawner,
     compaction::MaskPlan,
+    diagnostics::{ErrorRecord, Operation, record_named_operation},
     dynamic_workflows::{
         DynamicWorkflowRunDetails, DynamicWorkflowRunOverview, DynamicWorkflowStore,
     },
@@ -17,7 +19,6 @@ use crate::{
     provider::{ModelStreamEvent, Provider},
     request_construction::{ContextReport, ContextUsage},
     session::{SessionMetadata, UsageTotals, usage_totals},
-    session_debug_log::DebugEventKind,
     session_events::{DynamicWorkflowRunId, ToolImage, ToolRole},
     session_plan::PlanEntry,
     store::TimestampMs,
@@ -171,10 +172,8 @@ impl SessionRunner {
         self.engine.approval.mode()
     }
 
-    pub fn set_approval_mode_override(&self, mode: crate::tools::ApprovalMode, now: TimestampMs) {
-        self.engine
-            .approval
-            .set_mode_override(mode, "acp_session", now);
+    pub fn set_approval_mode_override(&self, mode: crate::tools::ApprovalMode) {
+        self.engine.approval.set_mode_override(mode);
     }
 
     pub fn tool_role(&self, tool_name: &str) -> ToolRole {
@@ -256,23 +255,17 @@ impl SessionRunner {
             let earlier_goal = goal::current(&self.engine).await;
             hooks::turn_start(&self.engine, turn_index).await;
             let mut turn_guard = TurnGuard::new(&self.engine, turn_index);
-            self.engine.approval.observe_mode("turn_start", now());
+            let started = Instant::now();
             let turn = match Box::pin(turn_step::run_turn(&self.engine, claimed, now)).await {
                 Ok(turn) => turn,
                 Err(error) => {
                     turn_guard.finish(hooks::TurnEndStatus::Failed).await;
                     goal::pause_with_notice(&self.engine, PauseReason::TurnFailed, now()).await;
-                    self.engine.debug_log.record(
-                        now(),
-                        DebugEventKind::Error {
-                            operation: "run_turn".to_owned(),
-                            context: Some(format!("turn_index={turn_index}")),
-                            message: error.to_string(),
-                        },
-                    );
+                    record_turn(&self.engine, started.elapsed(), Some(&error));
                     return Err(error);
                 }
             };
+            record_turn(&self.engine, started.elapsed(), None);
             match turn {
                 Some(turn) => {
                     let status = if self.engine.interrupt_signal.is_requested() {
@@ -353,10 +346,6 @@ impl SessionRunner {
             .children
             .as_ref()
             .is_some_and(|children| children.detach_foreground())
-    }
-
-    pub fn observe_mode(&self, now: TimestampMs) {
-        self.engine.approval.observe_mode("configuration", now);
     }
 
     pub async fn usage_totals(&self) -> Result<UsageTotals, TurnLoopError> {
@@ -475,5 +464,25 @@ impl SessionRunner {
         };
         compaction_pass::run_pass(&self.engine, leaf, Trigger::Manual(instructions), None, now)
             .await
+    }
+}
+
+fn record_turn(engine: &SessionEngine, duration: Duration, error: Option<&TurnLoopError>) {
+    record_named_operation(
+        Operation::Turn,
+        None,
+        Some(&engine.session_id),
+        duration,
+        error.is_some(),
+    );
+    if let Some(error) = error.filter(|error| {
+        !matches!(
+            error,
+            TurnLoopError::Provider(_) | TurnLoopError::Interrupted
+        )
+    }) {
+        ErrorRecord::new("session", "turn", &error.to_string())
+            .in_session(&engine.session_id)
+            .send();
     }
 }

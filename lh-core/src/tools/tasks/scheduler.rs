@@ -2,7 +2,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 
 use crate::{
     configuration::ConfigurationKey,
-    session_debug_log::DebugEventKind,
+    diagnostics::ErrorRecord,
     session_events::{SessionEvent, TaskDisposition, TaskId, TaskState},
     store::TimestampMs,
     tools::{
@@ -15,7 +15,7 @@ use super::{
     completion,
     error::BackgroundTaskError,
     keys::{BackgroundMaxConcurrentKey, DEFAULT_MAX_CONCURRENT},
-    registry::{LiveTask, TaskRegistry, current_timestamp, location_name},
+    registry::{LiveTask, TaskRegistry, current_timestamp},
     store::TaskRecord,
 };
 
@@ -123,16 +123,6 @@ impl TaskRegistry {
             task: record.summary(),
         });
         if queued {
-            self.debug_log.record(
-                start.now,
-                DebugEventKind::TaskLifecycle {
-                    task_id: start.task_id.as_str().to_owned(),
-                    disposition: start.disposition.as_str().to_owned(),
-                    phase: "queued".to_owned(),
-                    exit_code: None,
-                    location: Some(location_name(self.location()).to_owned()),
-                },
-            );
             if let Some(entry) = self
                 .live
                 .lock()
@@ -215,16 +205,6 @@ impl TaskRegistry {
                 self.events.emit(SessionEvent::BackgroundTaskUpdated {
                     task: summary.clone(),
                 });
-                self.debug_log.record(
-                    current_timestamp(),
-                    DebugEventKind::TaskLifecycle {
-                        task_id: task_id.as_str().to_owned(),
-                        disposition: summary.disposition.as_str().to_owned(),
-                        phase: "running".to_owned(),
-                        exit_code: None,
-                        location: Some(location_name(self.location()).to_owned()),
-                    },
-                );
                 self.ensure_watchdog();
                 let registry = Arc::clone(self);
                 let watch_id = task_id.clone();
@@ -262,26 +242,11 @@ impl TaskRegistry {
                 task: record.summary(),
                 notification: String::new(),
             });
-            self.debug_log.record(
-                current_timestamp(),
-                DebugEventKind::TaskLifecycle {
-                    task_id: task_id.as_str().to_owned(),
-                    disposition: record.disposition.as_str().to_owned(),
-                    phase: state.as_str().to_owned(),
-                    exit_code: None,
-                    location: Some(location_name(self.location()).to_owned()),
-                },
-            );
         }
         if let RawExit::SpawnFailed { source } = exit {
-            self.debug_log.record(
-                current_timestamp(),
-                DebugEventKind::Error {
-                    operation: "task_spawn".to_owned(),
-                    context: Some(task_id.as_str().to_owned()),
-                    message: source.to_string(),
-                },
-            );
+            ErrorRecord::new("background_task", "start", &source.to_string())
+                .in_session(&self.session_id)
+                .send();
         }
         Ok(())
     }

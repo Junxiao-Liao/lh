@@ -4,12 +4,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    sandbox::{
-        error::SandboxError,
-        settings::{AccessRange, GuestConfig},
-    },
-    session_debug_log::{DebugEventKind, SessionDebugLog},
-    tools::tasks::current_timestamp,
+    diagnostics::ErrorRecord,
+    sandbox::{error::SandboxError, settings::AccessRange},
 };
 
 use super::{
@@ -38,7 +34,6 @@ pub(super) struct GuestOwner {
     pub(super) guests: Guests,
     pub(super) once_hosts: Vec<String>,
     pub(super) range: watch::Sender<Option<AccessRange>>,
-    pub(super) debug_log: Arc<SessionDebugLog>,
 }
 
 impl GuestOwner {
@@ -81,16 +76,16 @@ impl GuestOwner {
             Request::HostsAllowedOnce(reply) => drop(reply.send(self.once_hosts.clone())),
             Request::RemoveUnusedGuests => {
                 let unused = self.guests.remove_unused();
-                self.destroy(unused, "stopped").await;
+                self.destroy(unused).await;
             }
             Request::RemoveLostGuest(commands, reply) => {
                 let lost = self.guests.remove(&commands);
-                self.destroy(lost, "invalidated").await;
+                self.destroy(lost).await;
                 let _ = reply.send(());
             }
             Request::Stop(reply) => {
                 let all = self.guests.remove_all();
-                self.destroy(all, "stopped").await;
+                self.destroy(all).await;
                 self.once_hosts.clear();
                 let _ = reply.send(());
             }
@@ -117,7 +112,7 @@ impl GuestOwner {
                 looked = current.look_at_files_anew() => looked,
             };
             if let Err(message) = looked {
-                self.record_error("sandbox_files", &current.full.image, message);
+                self.record_error("look_at_files", &current.full.image, &message);
             }
             return Ok(current.for_a_command(None));
         }
@@ -132,13 +127,8 @@ impl GuestOwner {
         } else {
             full.clone()
         };
-        let phase = match self.guests.current {
-            Some(_) => "recreating",
-            None => "starting",
-        };
-        self.record_lifecycle(phase, Some(&config), Some(config.image.clone()));
         let replaced = self.guests.replace_current(&base);
-        Box::pin(self.destroy(replaced, "stopped")).await;
+        Box::pin(self.destroy(replaced)).await;
         let (sandbox, instance_lock) = match Box::pin(start_guest(
             &self.cache_dir,
             &sandbox_name(&self.session_id, self.guests.number_of_the_next()),
@@ -150,19 +140,13 @@ impl GuestOwner {
         .await
         {
             Ok(started) => started,
-            Err(SandboxError::Interrupted) => {
-                self.record_lifecycle("interrupted", Some(&config), Some(config.image.clone()));
-                return Err(SandboxError::Interrupted);
-            }
+            Err(SandboxError::Interrupted) => return Err(SandboxError::Interrupted),
             Err(error) => {
-                let detail = error.to_string();
-                self.record_lifecycle("boot_failed", Some(&config), Some(detail.clone()));
-                self.record_error("sandbox_boot", &config.image, detail);
+                self.record_error("start", &config.image, &error.to_string());
                 return Err(error);
             }
         };
         self.range.send_replace(Some(self.access.range(&config)));
-        self.record_lifecycle("started", Some(&config), Some(config.image.clone()));
         Ok(self.guests.start_with(RunningGuest {
             sandbox,
             base,
@@ -172,35 +156,16 @@ impl GuestOwner {
         }))
     }
 
-    fn record_error(&self, operation: &str, image: &str, message: String) {
-        self.debug_log.record(
-            current_timestamp(),
-            DebugEventKind::Error {
-                operation: operation.to_owned(),
-                context: Some(image.to_owned()),
-                message,
-            },
-        );
+    fn record_error(&self, event: &'static str, image: &str, message: &str) {
+        ErrorRecord::new("sandbox", event, message)
+            .in_session(&self.session_id)
+            .with_detail("image", image)
+            .send();
     }
 
-    fn record_lifecycle(&self, phase: &str, config: Option<&GuestConfig>, detail: Option<String>) {
-        self.debug_log.record(
-            current_timestamp(),
-            DebugEventKind::SandboxLifecycle {
-                phase: phase.to_owned(),
-                cpus: config.map(|cfg| cfg.cpus),
-                memory_mb: config.map(|cfg| cfg.memory_mb),
-                disk_mb: config.map(|cfg| cfg.disk_mb),
-                open_network: config.map(|cfg| cfg.open_network),
-                detail,
-            },
-        );
-    }
-
-    async fn destroy(&self, guests: Vec<RunningGuest>, phase: &str) {
+    async fn destroy(&self, guests: Vec<RunningGuest>) {
         for guest in guests {
             Box::pin(guest.destroy()).await;
-            self.record_lifecycle(phase, None, None);
         }
     }
 }

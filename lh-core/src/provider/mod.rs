@@ -1,7 +1,6 @@
 mod auth_headers;
 pub(crate) mod catalog;
 mod compatible_service;
-mod complete;
 pub(crate) mod credentials;
 mod decision;
 mod decision_provider;
@@ -17,6 +16,7 @@ pub(crate) mod keys;
 mod learned_models;
 pub(crate) mod login;
 pub(crate) mod protocol;
+mod requests;
 mod resilience;
 mod resolution;
 mod strings;
@@ -29,8 +29,6 @@ pub use catalog::{
     CatalogFetcher, CatalogRead, CatalogReader, CatalogStore, ReaderRegistry, infer_thinking,
 };
 pub use compatible_service::{CompatibleService, FORMATS_OF_COMPATIBLE_SERVICES};
-pub use complete::Provider;
-pub(crate) use complete::complete_answer;
 pub use credentials::{
     Credential, CredentialStore, LoginTokens, Secret, extension_secret_provider_id,
     resolve_credential,
@@ -51,6 +49,8 @@ pub use http::{build_http_client, network_failure_reason};
 pub(crate) use keys::ProtocolKey;
 pub use login::{Endpoints, LoginAttempt, LoginFlow, LoginRegistry, OpenAiLogin};
 pub use protocol::{ModelProtocolOverride, ModelProtocolStore, ProtocolStoreError, WireProtocol};
+pub use requests::Provider;
+pub(crate) use requests::{ModelRequestRecord, complete_answer};
 pub use resolution::ProviderSet;
 pub(crate) use swappable::SwappableProvider;
 pub use thinking::{ThinkingStyle, ThinkingValue, select_level};

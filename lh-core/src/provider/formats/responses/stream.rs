@@ -453,8 +453,6 @@ impl StreamDecoder for ResponsesStreamDecoder {
             usage: self.usage,
             finish_reason: self.finish_reason,
             reasoning: self.reasoning,
-            protocol: None,
-            thinking_level: None,
         })
     }
 }

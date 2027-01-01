@@ -1,4 +1,5 @@
 use crate::{
+    diagnostics::ErrorRecord,
     entry_tree::EntryOrdinal,
     provider::{ProviderError, ProviderErrorKind},
     session::turn_loop::{
@@ -7,7 +8,6 @@ use crate::{
         engine::SessionEngine,
         error::TurnLoopError,
     },
-    session_debug_log::DebugEventKind,
     session_events::SessionEvent,
     store::TimestampMs,
 };
@@ -129,7 +129,7 @@ async fn compact(
         now,
     ))
     .await
-    .unwrap_or_else(|error| failure(engine, leaf, &error, now()));
+    .unwrap_or_else(|error| failure(engine, &error));
     if let CompactionOutcome::Failed { reason } = &outcome {
         engine.events.emit(SessionEvent::CompactionFailed {
             message: reason.clone(),
@@ -138,20 +138,10 @@ async fn compact(
     outcome
 }
 
-fn failure(
-    engine: &SessionEngine,
-    leaf: EntryOrdinal,
-    error: &TurnLoopError,
-    now: TimestampMs,
-) -> CompactionOutcome {
+fn failure(engine: &SessionEngine, error: &TurnLoopError) -> CompactionOutcome {
     let reason = error.to_string();
-    engine.debug_log.record(
-        now,
-        DebugEventKind::Error {
-            operation: "compact_in_turn".to_owned(),
-            context: Some(format!("leaf={}", leaf.0)),
-            message: reason.clone(),
-        },
-    );
+    ErrorRecord::new("compaction", "within_turn", &reason)
+        .in_session(&engine.session_id)
+        .send();
     CompactionOutcome::Failed { reason }
 }

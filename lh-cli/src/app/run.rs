@@ -1,6 +1,7 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::future::join_all;
+use lh_core::api::diagnostics::{Operation, record_operation, record_program_ready};
 use ratatui::{Terminal, backend::Backend};
 use tokio::sync::mpsc;
 
@@ -90,6 +91,7 @@ async fn run_events<B: Backend>(
     while state.running {
         if needs_redraw {
             last_metrics = Some(redraw(terminal, &mut state, &mut cache)?);
+            record_program_ready();
             needs_redraw = false;
         }
         let event = match deferred_event.take() {
@@ -178,13 +180,17 @@ fn redraw<B: Backend>(
     state: &mut AppState,
     cache: &mut RenderCache,
 ) -> Result<RenderMetrics, String> {
+    let started = Instant::now();
     let mut metrics_slot = None;
-    terminal
+    let drawn = terminal
         .draw(|frame| {
             metrics_slot = Some(render::draw(frame, state, cache));
             drop_unwanted_colors(frame.buffer_mut(), &state.theme);
         })
-        .map_err(|error| error.to_string())?;
+        .map(drop)
+        .map_err(|error| error.to_string());
+    record_operation(Operation::ScreenDraw, started.elapsed(), drawn.is_err());
+    drawn?;
     let metrics = metrics_slot.unwrap_or_default();
     state.width = metrics.screen_area.width;
     state.height = metrics.screen_area.height;

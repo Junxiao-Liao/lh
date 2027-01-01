@@ -14,6 +14,7 @@
 "store.unsupported_schema_version" = "database %{path} uses schema version %{found}; this binary supports up to version %{supported}"
 "store.older_version_is_running" = "an older lh is still using %{path}; close every running lh and start again"
 "store.operation.open" = "open the database"
+"log_database.operation_write" = "write the log"
 "entry_tree.operation.set_active_leaf" = "set active leaf %{leaf}"
 "entry_tree.operation.append_entry" = "append %{kind} entry"
 "entry_tree.operation.read_entry" = "read entry %{ordinal}"

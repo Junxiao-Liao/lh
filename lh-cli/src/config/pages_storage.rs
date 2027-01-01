@@ -16,18 +16,10 @@ const LIMITS: [(&str, &str); 3] = [
     ("storage.max_project_bytes", strings::LABEL_MAX_PROJECT_SIZE),
 ];
 
-const DEBUG_LOG: [(&str, &str); 2] = [
-    ("debug_log.max_bytes", strings::LABEL_DEBUG_FILE_SIZE),
-    ("debug_log.max_files", strings::LABEL_DEBUG_OLD_FILES),
-];
-
 pub(super) fn build_storage_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let limits = LIMITS
         .iter()
         .map(|(key, label)| limit_item(snapshot, key, &tr(label)));
-    let debug_log = DEBUG_LOG
-        .iter()
-        .map(|(key, label)| number_item(snapshot, key, &tr(label)));
     let unused: Vec<ConfigItem> = snapshot
         .keys
         .iter()
@@ -54,8 +46,6 @@ pub(super) fn build_storage_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     [ConfigItem::heading(tr(strings::SECTION_KEPT_PER_PROJECT))]
         .into_iter()
         .chain(limits)
-        .chain([ConfigItem::heading(tr(strings::SECTION_DEBUG_LOG))])
-        .chain(debug_log)
         .chain(unused_heading)
         .chain(unused)
         .collect()

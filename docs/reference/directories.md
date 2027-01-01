@@ -6,7 +6,7 @@
 |---|---|
 | `LH_DATA_DIR` | Settings, keys, sessions, extensions, skills, workflows, themes |
 | `LH_CACHE_DIR` | Sandbox and lists of MCP tools; can be deleted |
-| `LH_STATE_DIR` | Crash log, and which commands are running |
+| `LH_STATE_DIR` | [Log](log.md), crash log, and which commands are running |
 
 Set a variable to use another place. Without it, `lh` uses the usual one: the XDG directories on Linux, `~/Library` on macOS, and `%LOCALAPPDATA%\lh` on Windows.
 

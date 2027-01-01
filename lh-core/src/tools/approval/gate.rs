@@ -12,7 +12,6 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     configuration::{Configuration, SharedConfiguration},
     entry_tree::EntryOrdinal,
-    session_debug_log::{DebugEventKind, SessionDebugLog},
     session_events::{EventSink, NullEventSink},
     store::{SessionDatabase, TimestampMs},
 };
@@ -55,9 +54,8 @@ pub(crate) struct ApprovalGate {
     pub(super) events: Arc<dyn EventSink>,
     pub(super) policy: ToolPolicy,
     pub(super) notices: Mutex<Vec<String>>,
-    pub(super) debug_log: Arc<SessionDebugLog>,
+    pub(super) session_id: String,
     mode_override: Mutex<Option<ApprovalMode>>,
-    last_mode: Mutex<ApprovalMode>,
     shell: ShellKind,
     pub(super) user_waits: Mutex<BTreeMap<EntryOrdinal, Duration>>,
 }
@@ -81,9 +79,8 @@ impl ApprovalGate {
             events: Arc::new(NullEventSink),
             policy: ToolPolicy::Normal,
             notices: Mutex::new(Vec::new()),
-            debug_log: SessionDebugLog::noop(),
+            session_id: database.id().as_str().to_owned(),
             mode_override: Mutex::new(None),
-            last_mode: Mutex::new(ApprovalMode::Manual),
             shell: ShellKind::current(),
             user_waits: Mutex::new(BTreeMap::new()),
         }
@@ -101,16 +98,6 @@ impl ApprovalGate {
 
     pub(crate) fn with_configuration(mut self, configuration: SharedConfiguration) -> Self {
         self.configuration = configuration;
-        let current = self.mode();
-        *self
-            .last_mode
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = current;
-        self
-    }
-
-    pub(crate) fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
-        self.debug_log = debug_log;
         self
     }
 
@@ -151,42 +138,12 @@ impl ApprovalGate {
             .resolved_for_variant(cfg!(feature = "sandbox"))
     }
 
-    pub(crate) fn set_mode_override(
-        &self,
-        mode: ApprovalMode,
-        source: &str,
-        now: TimestampMs,
-    ) -> ApprovalMode {
-        let resolved = mode.resolved_for_variant(cfg!(feature = "sandbox"));
+    pub(crate) fn set_mode_override(&self, mode: ApprovalMode) {
         *self
             .mode_override
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(resolved);
-        self.observe_mode(source, now)
-    }
-
-    pub(crate) fn observe_mode(&self, source: &str, now: TimestampMs) -> ApprovalMode {
-        let current = self.mode();
-        let previous = {
-            let mut last = self
-                .last_mode
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let prev = *last;
-            *last = current;
-            prev
-        };
-        if current != previous {
-            self.debug_log.record(
-                now,
-                DebugEventKind::ModeChanged {
-                    from: previous.as_str().to_owned(),
-                    to: current.as_str().to_owned(),
-                    source: source.to_owned(),
-                },
-            );
-        }
-        current
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(mode.resolved_for_variant(cfg!(feature = "sandbox")));
     }
 
     pub(crate) async fn authorize(
@@ -199,7 +156,7 @@ impl ApprovalGate {
         if cancel.is_cancelled() {
             return self.deny_unavailable(call_entry, action, now).await;
         }
-        let mode = self.observe_mode("approval_gate", now);
+        let mode = self.mode();
         let prepared = prepare::prepare(action, &self.workspace_root, self.shell);
         if let Some(reason) = child_policy::denial(
             self.policy,

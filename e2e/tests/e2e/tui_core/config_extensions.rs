@@ -52,7 +52,7 @@ fn config_extensions_are_inline_and_diagnostics_only_show_orphans_when_present()
         "sidebar active",
     );
     pty.write("\x1b[F").unwrap();
-    let diagnostics = wait_for(&mut pty, "Debug log of each session");
+    let diagnostics = wait_for(&mut pty, "Kept per project");
     assert!(diagnostics.contains("Unused settings") && diagnostics.contains("ext.ghost.flag"));
     assert!(!diagnostics.contains("Custom Keys"));
 }
@@ -95,10 +95,10 @@ fn config_diagnostics_orphaned_extension_keys_appear_only_when_present() {
     }
     let cleaned = wait_for_screen(
         &mut pty,
-        |s| s.contains("Debug log of each session") && !s.contains("Unused settings"),
+        |s| s.contains("Kept per project") && !s.contains("Unused settings"),
         "orphan section hidden",
     );
-    assert!(cleaned.contains("Older files kept"));
+    assert!(cleaned.contains("Total size"));
 }
 
 #[test]

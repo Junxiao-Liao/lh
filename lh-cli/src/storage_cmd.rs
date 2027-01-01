@@ -47,6 +47,7 @@ pub async fn run_storage_status(
         ),
         (strings::STORAGE_STAGING, status.caches.staging_bytes),
         (strings::STORAGE_EXPORTS, status.caches.exports_bytes),
+        (strings::STORAGE_LOG_DATABASE, status.log_database_bytes),
     ]);
     let heading = |text: &str| cli_ui::format_heading(text, styled);
     let user_lines = [
@@ -143,7 +144,6 @@ fn project_details(project: &ProjectStorageStatus) -> impl Iterator<Item = Strin
     let sizes = amounts([
         (strings::STORAGE_DATABASES, project.session_db_bytes),
         (strings::STORAGE_COMMAND_OUTPUT, project.spool_bytes),
-        (strings::STORAGE_DEBUG_LOGS, project.debug_log_bytes),
     ]);
     let last_cleanup = project.last_gc_ms.map(|cleaned_at_ms| {
         t!(

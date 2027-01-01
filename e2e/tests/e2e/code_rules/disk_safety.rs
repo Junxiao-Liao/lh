@@ -7,9 +7,9 @@ const APPROVED_FS_WRITE_FILES: &[&str] = &[
     "lh-core/src/project_state/staging.rs",
     "lh-core/src/project_state/upgrade_lock.rs",
     "lh-core/src/sandbox/prepare.rs",
-    "lh-core/src/session_debug_log/log_writer.rs",
     "lh-core/src/store/bounded_spool.rs",
     "lh-core/src/store/lock_file.rs",
+    "lh-core/src/store/private_file.rs",
     "lh-core/src/tools/host_processes/process_record.rs",
     "lh-cli/src/ext/official/mod.rs",
     "lh-cli/src/terminal/crash_log.rs",
@@ -19,7 +19,6 @@ const APPROVED_FS_WRITE_FILES: &[&str] = &[
 
 const APPROVED_FILE_FLUSH_FILES: &[&str] = &[
     "lh-core/src/project_state/atomic_write.rs",
-    "lh-core/src/session_debug_log/log_writer.rs",
     "lh-core/src/store/bounded_spool.rs",
     "lh-core/src/store/connect.rs",
     "lh-cli/src/terminal/crash_log.rs",

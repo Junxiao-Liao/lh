@@ -6,7 +6,6 @@ use std::{
 use crate::{
     configuration::SharedConfiguration,
     provider::{Provider, ToolCall},
-    session_debug_log::SessionDebugLog,
     tools::{
         ExecutionLocation, Tool, ToolCallContext,
         array_argument::array_argument,
@@ -34,7 +33,6 @@ pub(crate) struct EditTool {
     pub(super) apply_model: Arc<RwLock<String>>,
     pub(super) thinking: f64,
     pub(super) file_access: Arc<dyn FileAccess>,
-    pub(super) debug_log: Arc<SessionDebugLog>,
 }
 
 pub(crate) struct EditToolSpec<'a> {
@@ -62,17 +60,11 @@ impl EditTool {
             apply_model: spec.apply_model,
             thinking: 0.0,
             file_access: spec.file_access,
-            debug_log: SessionDebugLog::noop(),
         }
     }
 
     pub(crate) fn with_thinking(mut self, thinking: f64) -> Self {
         self.thinking = thinking;
-        self
-    }
-
-    pub(crate) fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
-        self.debug_log = debug_log;
         self
     }
 

@@ -339,12 +339,10 @@ impl DeclaredProvider {
         let mut response = self
             .send_within_output_limit(&call, capabilities.clone(), control)
             .await
-            .map_err(|error| error.with_request_metadata(format_name, thinking_level.clone()))?;
+            .map_err(|error| error.with_request_metadata(format_name, thinking_level))?;
         for block in &mut response.reasoning {
             block.source_model = Some(source_model.clone());
         }
-        response.protocol = Some(format_name.to_owned());
-        response.thinking_level = thinking_level;
         Ok(response)
     }
 

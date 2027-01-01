@@ -3,6 +3,7 @@ use std::time::Duration;
 use rust_i18n::t;
 
 use crate::{
+    diagnostics::ErrorRecord,
     entry_tree::EntryKind,
     prompts::{prompt_text, render_template},
     session::{
@@ -19,7 +20,6 @@ use crate::{
             submit::admit_input,
         },
     },
-    session_debug_log::DebugEventKind,
     session_events::{RequestKind, SessionEvent},
     session_goal::{Goal, GoalStatus, GoalStop, SessionGoals, goal_limits, limits_text},
     store::{DatabaseError, TimestampMs},
@@ -141,14 +141,9 @@ pub(in crate::session::turn_loop) async fn pause_with_notice(
             .to_string(),
         ),
         Ok(false) => {}
-        Err(error) => engine.debug_log.record(
-            now,
-            DebugEventKind::Error {
-                operation: "pause_goal".to_owned(),
-                context: None,
-                message: error.to_string(),
-            },
-        ),
+        Err(error) => ErrorRecord::new("session", "pause_goal", &error.to_string())
+            .in_session(&engine.session_id)
+            .send(),
     }
 }
 

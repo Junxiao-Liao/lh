@@ -1,6 +1,6 @@
 use std::{
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use rust_i18n::t;
@@ -8,11 +8,9 @@ use rust_i18n::t;
 use crate::{
     configuration::ConfigurationKey,
     provider::{
-        ModelResponse, ProviderError, ProviderErrorKind, ThinkingValue, ToolCall, complete_answer,
+        ModelRequestRecord, ProviderErrorKind, ThinkingValue, ToolCall, complete_answer,
         keys::ThinkingKey,
     },
-    session_debug_log::{CacheOutcome, DebugEventKind},
-    store::TimestampMs,
     tools::{
         PathWriteKind, ToolCallContext,
         edit::{
@@ -305,19 +303,21 @@ impl EditTool {
             context.cancel.clone(),
         )
         .await;
-        self.record_apply_request(&apply_model, &answer, started.elapsed(), context.now);
+        let record = ModelRequestRecord {
+            purpose: "apply",
+            model: &apply_model,
+            session_id: &self.session_id,
+            duration: started.elapsed(),
+        };
+        match &answer {
+            Ok(_) => record.succeeded(),
+            Err(error) => record.failed(error),
+        }
         let response = answer.map_err(|error| {
             if error.kind == ProviderErrorKind::Cancelled {
                 return Box::new(interrupted_tool_result(call, self.file_access.location()));
             }
-            self.debug_log.record(
-                context.now,
-                DebugEventKind::Error {
-                    operation: "edit_apply".to_owned(),
-                    context: Some(target.display.clone()),
-                    message: error.to_string(),
-                },
-            );
+
             Box::new(edit_result::failed(
                 call,
                 target.display.clone(),
@@ -333,49 +333,6 @@ impl EditTool {
                 t!(EDIT_APPLY_EMPTY).to_string(),
             ))),
         }
-    }
-
-    fn record_apply_request(
-        &self,
-        model: &str,
-        answer: &Result<ModelResponse, ProviderError>,
-        duration: Duration,
-        now: TimestampMs,
-    ) {
-        let usage = answer.as_ref().ok().and_then(|response| response.usage);
-        let (protocol, thinking_level) = match answer {
-            Ok(response) => (&response.protocol, &response.thinking_level),
-            Err(error) => (&error.protocol, &error.thinking_level),
-        };
-        self.debug_log.record(
-            now,
-            DebugEventKind::ProviderRequested {
-                purpose: "apply".to_owned(),
-                model: model.to_owned(),
-                protocol: protocol.clone(),
-                thinking_level: thinking_level.clone(),
-                duration_ms: duration.as_millis() as u64,
-                outcome: if answer.is_ok() {
-                    "completed"
-                } else {
-                    "failed"
-                }
-                .to_owned(),
-                uncached_input_tokens: usage.map(|u| u.uncached_input),
-                cache_read_tokens: usage.map(|u| u.cache_read),
-                cache_write_tokens: usage.map(|u| u.cache_write),
-                output_tokens: usage.map(|u| u.output),
-                reasoning_tokens: usage.and_then(|u| u.reasoning),
-                cache_outcome: CacheOutcome::from_counts(
-                    usage.is_some(),
-                    usage.map(|u| u.cache_read),
-                ),
-                error_kind: answer
-                    .as_ref()
-                    .err()
-                    .map(|error| format!("{:?}", error.kind).to_lowercase()),
-            },
-        );
     }
 
     fn rejection(&self, call: &ToolCall, target: &Target, message: String) -> Box<ToolResult> {

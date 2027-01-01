@@ -14,7 +14,6 @@ use crate::{
     configuration::{ConfigurationKey, SharedConfiguration},
     input_admission::InputAdmission,
     project_state::{project_state_paths, session_output_file, session_output_recorded_path},
-    session_debug_log::{DebugEventKind, SessionDebugLog},
     session_events::{EventSink, TaskDisposition, TaskId, TaskState, TaskSummary},
     store::{SessionDatabase, TimestampMs},
     tools::{
@@ -89,14 +88,13 @@ pub struct TaskRegistry {
     pub(super) events: Arc<dyn EventSink>,
     pub(super) configuration: SharedConfiguration,
     pub(super) workspace_root: PathBuf,
-    session_id: String,
+    pub(super) session_id: String,
     pub(super) live: Mutex<HashMap<TaskId, LiveTask>>,
     pub(super) queue: Mutex<VecDeque<TaskId>>,
     watchdog_running: AtomicBool,
     shutting_down: AtomicBool,
     session_interrupt: Arc<AtomicBool>,
     session_cancel: CancellationToken,
-    pub(super) debug_log: Arc<SessionDebugLog>,
 }
 
 impl TaskRegistry {
@@ -124,17 +122,7 @@ impl TaskRegistry {
             shutting_down: AtomicBool::new(false),
             session_interrupt: Arc::new(AtomicBool::new(false)),
             session_cancel: CancellationToken::new(),
-            debug_log: SessionDebugLog::noop(),
         }
-    }
-
-    pub fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
-        self.debug_log = debug_log;
-        self
-    }
-
-    pub(crate) fn debug_log(&self) -> &SessionDebugLog {
-        &self.debug_log
     }
 
     pub fn location(&self) -> ExecutionLocation {
@@ -149,20 +137,7 @@ impl TaskRegistry {
         &self,
         now: TimestampMs,
     ) -> Result<usize, BackgroundTaskError> {
-        let count = self.store.reconcile_interrupted(now).await?;
-        if count > 0 {
-            self.debug_log.record(
-                now,
-                DebugEventKind::TaskLifecycle {
-                    task_id: format!("reconciled:{count}"),
-                    disposition: "background".to_owned(),
-                    phase: "reconciled".to_owned(),
-                    exit_code: None,
-                    location: Some(location_name(self.location()).to_owned()),
-                },
-            );
-        }
-        Ok(count)
+        self.store.reconcile_interrupted(now).await
     }
 
     pub async fn active(&self) -> Result<Vec<TaskSummary>, BackgroundTaskError> {
@@ -422,13 +397,6 @@ impl TaskRegistry {
         task_id: &TaskId,
     ) -> Result<(), BackgroundTaskError> {
         self.store.mark_stall_notified(task_id).await
-    }
-}
-
-pub(super) fn location_name(location: ExecutionLocation) -> &'static str {
-    match location {
-        ExecutionLocation::Host => "host",
-        ExecutionLocation::Sandbox => "sandbox",
     }
 }
 

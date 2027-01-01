@@ -1,9 +1,9 @@
 use rust_i18n::t;
 
-use crate::{entry_tree::EntryOrdinal, session_debug_log::DebugEventKind, store::TimestampMs};
+use crate::{entry_tree::EntryOrdinal, store::TimestampMs};
 
 use super::{
-    action::{Action, ExecutionLocation},
+    action::Action,
     child_policy::ToolPolicy,
     decisions::NewApprovalDecision,
     gate::ApprovalGate,
@@ -33,7 +33,7 @@ impl ApprovalGate {
             outcome: AuditOutcome::Allowed.as_str().to_owned(),
             grant_scope: basis.grant_scope().map(|scope| scope.as_str().to_owned()),
         };
-        let decision = match self.decisions.record(&record, now).await {
+        match self.decisions.record(&record, now).await {
             Ok(_) => Decision::Allowed { basis },
             Err(_)
                 if mode == ApprovalMode::Yolo
@@ -48,9 +48,7 @@ impl ApprovalGate {
             Err(_) => Decision::Denied {
                 reason: t!(AUDIT_UNAVAILABLE).to_string(),
             },
-        };
-        self.log_decision(action, mode, &record, &decision, now);
-        decision
+        }
     }
 
     pub(super) async fn deny(
@@ -61,7 +59,6 @@ impl ApprovalGate {
         reason: String,
         now: TimestampMs,
     ) -> Decision {
-        let mode = self.mode();
         let record = NewApprovalDecision {
             call_entry,
             action_kind: action.kind().to_owned(),
@@ -71,46 +68,12 @@ impl ApprovalGate {
             outcome: AuditOutcome::Denied.as_str().to_owned(),
             grant_scope: None,
         };
-        let decision = match self.decisions.record(&record, now).await {
+        match self.decisions.record(&record, now).await {
             Ok(_) => Decision::Denied { reason },
             Err(_) => Decision::Denied {
                 reason: t!(AUDIT_UNAVAILABLE).to_string(),
             },
-        };
-        self.log_decision(action, mode, &record, &decision, now);
-        decision
-    }
-
-    fn log_decision(
-        &self,
-        action: &Action,
-        mode: ApprovalMode,
-        record: &NewApprovalDecision,
-        decision: &Decision,
-        now: TimestampMs,
-    ) {
-        let outcome = match decision {
-            Decision::Allowed { .. } => "allowed",
-            Decision::Denied { .. } => "denied",
-        };
-        let location = match action.location() {
-            ExecutionLocation::Host => "host",
-            ExecutionLocation::Sandbox => "sandbox",
-        };
-        self.debug_log.record(
-            now,
-            DebugEventKind::ApprovalDecided {
-                call_entry: record.call_entry.0,
-                action_kind: record.action_kind.clone(),
-                resource: record.resource.clone(),
-                location: location.to_owned(),
-                mode: mode.as_str().to_owned(),
-                verdict: record.verdict.clone(),
-                outcome: outcome.to_owned(),
-                grant_scope: record.grant_scope.clone(),
-                reason: record.reason.clone(),
-            },
-        );
+        }
     }
 }
 

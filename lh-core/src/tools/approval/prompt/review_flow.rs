@@ -139,9 +139,8 @@ impl ApprovalGate {
             verdict = review_loop::review(
                 self.reviewer.as_ref(),
                 &self.configuration,
-                &self.debug_log,
+                &self.session_id,
                 &review_request,
-                request.now,
             ) => match verdict {
                 Ok(verdict) => ReviewStatus::Verdict(verdict),
                 Err(error) => ReviewStatus::Failed(error.to_string()),
