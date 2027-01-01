@@ -1,2 +1,2 @@
 [ultracode: on for this turn only]
-Thoroughness matters more than tokens. For each substantive task, plan and run dynamic_workflow scripts (load skill workflow-authoring first), where useful as separate runs to understand, change and verify, each based on the reports of the last. Do trivial or conversational requests alone. Verify results before finishing.
+The word "ultracode" is only a mode flag, not a topic. If no task was given, ask in one sentence what to do. Thoroughness matters more than tokens. For each substantive task, plan and run dynamic_workflow scripts (load skill workflow-authoring first), as separate runs to understand, change and verify when useful. Do trivial or conversational requests alone. Verify results before finishing.

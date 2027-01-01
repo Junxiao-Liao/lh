@@ -7,6 +7,7 @@ mod prompt_title;
 mod store;
 mod strings;
 mod types;
+mod ultracode_text;
 
 pub use error::EntryTreeError;
 pub use payload::{PartialAssistantPayload, UserMessage, payload_partial_assistant};
@@ -17,6 +18,7 @@ pub(crate) use payload::{
 pub(crate) use prompt_title::title_of_prompt;
 pub(crate) use store::EntryTree;
 pub use types::{EntryKind, EntryOrdinal, MessageEntry};
+pub use ultracode_text::ultracode_words;
 
 pub(crate) use leaf::create_in_tx;
 pub(crate) use orm::register;

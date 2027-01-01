@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::error::EntryTreeError;
 use super::types::{EntryKind, MessageEntry};
+use super::ultracode_text::strip_ultracode_words;
 use crate::prompts::prompt_text;
 
 const ULTRACODE: &str = include_str!("../../prompts/sections/ultracode.md");
@@ -72,7 +73,7 @@ pub(crate) fn entry_text(entry: &MessageEntry) -> Result<String, EntryTreeError>
 pub(crate) fn entry_text_for_model(entry: &MessageEntry) -> Result<String, EntryTreeError> {
     stored_message(entry).map(|message| {
         if message.ultracode {
-            with_ultracode_instruction(&message.text)
+            with_ultracode_instruction(&strip_ultracode_words(&message.text))
         } else {
             message.text
         }
@@ -80,7 +81,12 @@ pub(crate) fn entry_text_for_model(entry: &MessageEntry) -> Result<String, Entry
 }
 
 pub(crate) fn with_ultracode_instruction(text: &str) -> String {
-    format!("{text}\n\n{}", prompt_text(ULTRACODE))
+    let instruction = prompt_text(ULTRACODE);
+    if text.is_empty() {
+        instruction.to_owned()
+    } else {
+        format!("{text}\n\n{instruction}")
+    }
 }
 
 pub(crate) fn is_ultracode_message(entry: &MessageEntry) -> bool {

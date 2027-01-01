@@ -97,7 +97,7 @@ fn ultracode_adds_its_instruction_to_one_message_and_leaves_the_rest_of_the_requ
     assert_eq!(last_user_message(&requests[0]), "say hello");
     let marked = last_user_message(&requests[1]);
     assert!(
-        marked.starts_with(&format!("ultracode the parser\n\n{INSTRUCTION}\n"))
+        marked.starts_with(&format!("the parser\n\n{INSTRUCTION}\n"))
             && marked.contains("dynamic_workflow"),
         "{marked}"
     );
@@ -207,12 +207,19 @@ async fn ultracode_through_acp(native_delegation: bool) {
         request_tool_names(&requests[0]).contains(&"dynamic_workflow".to_owned()),
         native_delegation
     );
-    for (request, typed) in requests
-        .iter()
-        .zip(["ultracode the parser", "ultracode the lexer too"])
-    {
+    for (request, typed, stripped) in [
+        (&requests[0], "ultracode the parser", "the parser"),
+        (&requests[1], "ultracode the lexer too", "the lexer too"),
+    ] {
         let sent = last_user_message(request);
-        assert!(sent.starts_with(typed), "{sent}");
+        if native_delegation {
+            assert!(
+                sent.starts_with(&format!("{stripped}\n\n{INSTRUCTION}\n")),
+                "{sent}"
+            );
+        } else {
+            assert_eq!(sent, typed, "{sent}");
+        }
         assert_eq!(sent.contains(INSTRUCTION), native_delegation, "{sent}");
     }
     assert_eq!(last_user_message(&requests[2]), "thanks");
@@ -236,4 +243,142 @@ fn ultracode_is_an_ordinary_word_in_scripts() {
     let output = fixture.run_exec(&["ultracode the parser"]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(latest_user_message(&server), "ultracode the parser");
+}
+
+#[test]
+fn ultracode_trigger_is_stripped_from_model_requests_and_kept_in_history() {
+    let server = MockLlmServer::start_texts(vec![
+        text("news reply"),
+        text("bare reply"),
+        text("colon reply"),
+        text("code reply"),
+        text("dismissed reply"),
+    ]);
+    let fixture = tui_fixture("ultracode-stripped", &server, "manual");
+    let mut pty = fixture.spawn_tui(100, 30);
+    wait_for(&mut pty, "Quick Start");
+    for (prompt, answer) in [
+        ("ultracode news today", "news reply"),
+        ("ultracode", "bare reply"),
+        ("ultracode: fix X", "colon reply"),
+        ("ultracode explain `ultracode` handling", "code reply"),
+    ] {
+        pty.write(&format!("{prompt}\r")).unwrap();
+        wait_for_screen(
+            &mut pty,
+            |screen| screen.contains(answer) && !status_line(screen).contains("running"),
+            answer,
+        );
+    }
+    pty.write("ultracode").unwrap();
+    wait_for(&mut pty, "backspace turns it off");
+    pty.write("\x7f").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("backspace turns it off"),
+        "ultracode dismissed",
+    );
+    pty.write("\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("dismissed reply") && !status_line(screen).contains("running"),
+        "dismissed reply",
+    );
+
+    let screen = pty.screen_text();
+    for shown in [
+        "▶ ultracode news today",
+        "▶ ultracode",
+        "▶ ultracode: fix X",
+        "▶ ultracode explain `ultracode` handling",
+    ] {
+        assert!(screen.contains(shown), "missing {shown:?} in\n{screen}");
+    }
+    pty.write("/tree\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("lh › tree") && screen.contains("ultracode news today"),
+        "history preserves ultracode news today",
+    );
+
+    let requests = server.captured_json_requests();
+    assert_eq!(requests.len(), 5);
+    let news = last_user_message(&requests[0]);
+    assert!(
+        news.starts_with(&format!("news today\n\n{INSTRUCTION}\n")),
+        "{news:?}"
+    );
+    let bare = last_user_message(&requests[1]);
+    assert!(
+        bare.starts_with(INSTRUCTION) && !bare.starts_with('\n'),
+        "{bare:?}"
+    );
+    let colon = last_user_message(&requests[2]);
+    assert!(
+        colon.starts_with(&format!("fix X\n\n{INSTRUCTION}\n")),
+        "{colon:?}"
+    );
+    let with_code = last_user_message(&requests[3]);
+    assert!(
+        with_code.starts_with(&format!("explain `ultracode` handling\n\n{INSTRUCTION}\n")),
+        "{with_code:?}"
+    );
+    let dismissed = last_user_message(&requests[4]);
+    assert_eq!(dismissed, "ultracode");
+}
+
+#[tokio::test]
+async fn ultracode_preserves_fenced_code_and_cleans_separators_and_lines() {
+    let fixture = TestFixture::new("ultracode-multiline-strip");
+    fixture.suppress_official_extensions();
+    let cases = [
+        ("ultracode, fix the bug", "fix the bug"),
+        ("fix the bug ultracode", "fix the bug"),
+        ("use ultracode to fix X", "use to fix X"),
+        (
+            "first paragraph\n\nultracode\n\nsecond paragraph",
+            "first paragraph\n\nsecond paragraph",
+        ),
+        (
+            "ultracode explain this:\n```\nultracode\n```",
+            "explain this:\n```\nultracode\n```",
+        ),
+    ];
+    let server = MockLlmServer::start_texts(vec![text("ok"); cases.len()]);
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+    let mut client = fixture.spawn_acp().await;
+    client.initialize_v1().await;
+    let opened = client
+        .call(
+            "session/new",
+            json!({
+                "cwd": fixture.root,
+                "mcpServers": [],
+                "_meta": { "acpc/nativeDelegation": true }
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session = opened["result"]["sessionId"].as_str().expect("session id");
+    for (typed, _) in cases {
+        client
+            .call(
+                "session/prompt",
+                json!({ "sessionId": session, "prompt": [{ "type": "text", "text": typed }] }),
+                |_, _| json!({}),
+            )
+            .await;
+    }
+
+    let requests = server.captured_json_requests();
+    assert_eq!(requests.len(), cases.len());
+    for (request, (_, expected_body)) in requests.iter().zip(cases) {
+        let sent = last_user_message(request);
+        assert!(
+            sent.starts_with(&format!("{expected_body}\n\n{INSTRUCTION}\n")),
+            "expected {expected_body:?}, got {sent:?}"
+        );
+    }
+    let _ = client.child.kill().await;
 }

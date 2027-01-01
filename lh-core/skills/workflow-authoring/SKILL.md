@@ -10,12 +10,14 @@ The description of the `dynamic_workflow` tool lists the functions. This guide i
 ## Before the script
 
 - Find the list of work yourself first (files, modules, questions) with ordinary tools, and pass it in `arguments`. A script cannot look anything up, and an agent asked to "find everything" finds something different each time.
+- Child agents only have workspace tools (`read`, `bash`, and `edit`/`write` for `general`), never web search/fetch or MCP — gather any web or MCP data yourself first and pass it in `arguments`.
 - Match the number of agents to the task: a handful for a question, one per real unit for a survey. An agent that only reads one small file costs more than it brings. Set `budget_tokens` when the list is long.
 - Begin with a comment line that says what the script does. The user sees it when approving.
 
 ## Writing prompts
 
 - An agent knows nothing but its prompt. Name the goal, the exact files, what counts as a result, and what to leave alone.
+- Build prompts in Lua with string concatenation (`..`), not template placeholders like `${var}` (Lua strings have no interpolation).
 - Use `schema` when the script reads the answer, and plain text when only a person or another agent does.
 - Give every agent a `label` that tells it apart from the others.
 

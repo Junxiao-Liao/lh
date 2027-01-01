@@ -20,6 +20,8 @@ To use it as an ordinary word, press `Backspace` directly after it. The underlin
 
 Ultracode holds only for that message and the work that answers it. The next message is an ordinary one again. The model still does small tasks alone, without subagents.
 
+Your message stays unchanged in the transcript, while the copy sent to the model drops each `ultracode` trigger word, its orphaned separator punctuation, and any line that becomes empty after removing it. If you send `ultracode` by itself with no task, the model receives only the ultracode instruction and asks what you want done.
+
 ## What stays the same
 
 - The [effort](../models/effort.md) and the model do not change.
