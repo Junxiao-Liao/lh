@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use lh_e2e::fixtures::TestFixture;
-use lh_e2e::pty::{mouse_click, status_line, wait_for, wait_for_screen, wait_for_visible};
+use lh_e2e::pty::{Pty, mouse_click, status_line, wait_for, wait_for_screen, wait_for_visible};
 
 use super::{configured_fixture, dismiss_setup, spawn_reply_session};
 
@@ -448,6 +448,15 @@ fn a_long_message_wraps_between_words() {
     typed_mark_lands_at(&mut pty, "", "  abcXdefghijklmn end");
 }
 
+fn wait_for_cursor_column(pty: &mut Pty, column: u16, description: &str) {
+    pty.wait_for_condition(
+        |pty| pty.cursor_position().1 == column,
+        description,
+        Duration::from_secs(6),
+    )
+    .unwrap();
+}
+
 #[test]
 fn eol_character_and_overlong_token_stay_visible_without_clipping() {
     let fixture = configured_fixture("composer-eol-clip");
@@ -457,10 +466,10 @@ fn eol_character_and_overlong_token_stay_visible_without_clipping() {
     let exact_row = "a".repeat(37);
     pty.write(&exact_row).unwrap();
     let full = wait_for(&mut pty, &format!("▶ {exact_row}"));
-    let (_, cursor_col) = pty.cursor_position();
-    assert_eq!(
-        cursor_col, 39,
-        "EOL cursor must sit after the 37th char without overlapping it: {full:?}"
+    wait_for_cursor_column(
+        &mut pty,
+        39,
+        &format!("EOL cursor must sit after the 37th char without overlapping it: {full:?}"),
     );
 
     pty.write("b").unwrap();
@@ -469,7 +478,7 @@ fn eol_character_and_overlong_token_stay_visible_without_clipping() {
         |s| s.contains(&format!("▶ {exact_row}")) && s.contains("  b"),
         "overlong non-space token wraps cleanly after EOL",
     );
-    assert_eq!(pty.cursor_position().1, 3, "{wrapped:?}");
+    wait_for_cursor_column(&mut pty, 3, "the cursor follows the wrapped character");
 
     mouse_click(
         &mut pty,
@@ -499,7 +508,7 @@ fn eol_character_and_overlong_token_stay_visible_without_clipping() {
     let space_row = "c".repeat(37);
     let space_edge = format!("{space_row} ");
     pty.write(&space_edge).unwrap();
-    let after_space = wait_for_screen(
+    wait_for_screen(
         &mut pty,
         |s| {
             let lines: Vec<&str> = s.lines().collect();
@@ -515,7 +524,11 @@ fn eol_character_and_overlong_token_stay_visible_without_clipping() {
         },
         "space at exact EOL wraps cleanly onto a second row",
     );
-    assert_eq!(pty.cursor_position().1, 3, "{after_space:?}");
+    wait_for_cursor_column(
+        &mut pty,
+        3,
+        "the cursor follows the space onto the second row",
+    );
 }
 
 #[test]
