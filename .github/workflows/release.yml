@@ -104,26 +104,34 @@ jobs:
           - name: Build (Linux slim)
             runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+            build_target: x86_64-unknown-linux-musl
             variant: slim
+            start_images: alpine:3 debian:11 ubuntu:20.04 rockylinux:8
             archive: tar.gz
           - name: Build (Linux bundled)
             runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+            build_target: x86_64-unknown-linux-gnu
             variant: bundled
+            start_images: debian:11 ubuntu:20.04 rockylinux:8
             archive: tar.gz
           - name: Build (Linux ARM slim)
             runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+            build_target: aarch64-unknown-linux-musl
             variant: slim
+            start_images: alpine:3 debian:11 ubuntu:20.04 rockylinux:8
             archive: tar.gz
           - name: Build (macOS slim)
             runner: macos-latest
             target: aarch64-apple-darwin
+            build_target: aarch64-apple-darwin
             variant: slim
             archive: tar.gz
           - name: Build (Windows slim)
             runner: windows-latest
             target: x86_64-pc-windows-msvc
+            build_target: x86_64-pc-windows-msvc
             variant: slim
             archive: zip
     steps:
@@ -131,6 +139,11 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.release_sha }}
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: ${{ matrix.build_target }}
+      - name: Install the C compiler for static builds
+        if: endsWith(matrix.build_target, '-musl')
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends musl-tools
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: matrix.variant == 'bundled'
         with:
@@ -167,26 +180,33 @@ jobs:
           fi
           echo "LH_RELEASE_VERSION=$tag" >> "$GITHUB_ENV"
       - name: Build release binary
-        run: cargo build --locked --release -p lh-cli --no-default-features --features ${{ matrix.variant }}
+        if: matrix.variant != 'bundled'
+        run: cargo build --locked --release -p lh-cli --no-default-features --features ${{ matrix.variant }} --target ${{ matrix.build_target }}
+      - name: Build release binary for glibc 2.28
+        if: matrix.variant == 'bundled'
+        run: scripts/ci/build_bundled_for_glibc_2_28.sh
       - name: Check the built version
         shell: bash
         run: |
           set -euo pipefail
-          output="$(target/release/lh --version)"
+          output="$(target/${{ matrix.build_target }}/release/lh --version)"
           echo "$output"
           [ "$output" = "lh $LH_RELEASE_VERSION (${{ matrix.variant }})" ]
+      - name: Start the release binary on other Linux systems
+        if: matrix.start_images
+        run: scripts/ci/check_start_in_containers.sh target/${{ matrix.build_target }}/release/lh ${{ matrix.variant }} ${{ matrix.start_images }}
       - name: Package tar.gz
         if: matrix.archive == 'tar.gz'
         shell: bash
         run: |
           mkdir -p dist
-          tar -czf "dist/lh-${{ matrix.variant }}-${{ matrix.target }}.tar.gz" -C target/release lh
+          tar -czf "dist/lh-${{ matrix.variant }}-${{ matrix.target }}.tar.gz" -C target/${{ matrix.build_target }}/release lh
       - name: Package zip
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path target/release/lh.exe -DestinationPath "dist/lh-${{ matrix.variant }}-${{ matrix.target }}.zip" -Force
+          Compress-Archive -Path target/${{ matrix.build_target }}/release/lh.exe -DestinationPath "dist/lh-${{ matrix.variant }}-${{ matrix.target }}.zip" -Force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lh-${{ matrix.variant }}-${{ matrix.target }}
