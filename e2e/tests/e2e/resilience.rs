@@ -8,6 +8,7 @@ mod graceful_stop;
 mod missing_certificates;
 #[cfg(unix)]
 mod orphan_cleanup;
+mod outside_readers;
 mod partial_stream;
 mod provider_outage;
 mod session_locks;

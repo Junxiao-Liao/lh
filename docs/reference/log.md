@@ -2,25 +2,27 @@
 
 `lh` keeps a small log of errors and timings in `logs/log.db` in the [state directory](directories.md). It helps to find out why something failed or was slow. The log stays on your computer.
 
-It is an SQLite database. Open it with any SQLite program:
-
-```sh
-sqlite3 ~/.local/state/lh/logs/log.db "SELECT component, event, message, times FROM errors ORDER BY last_at_ms DESC LIMIT 20"
-```
-
-| Table | Contents |
-|---|---|
-| `program_runs` | Each start of `lh` with its version. `ended_at_ms` is empty while it runs and after a crash |
-| `errors` | Error messages. The same error in one run is one row, and `times` counts it |
-| `hourly_timings` | How often each operation ran in an hour, how long it took in total and at most, in microseconds |
-| `slow_operations` | Single operations that took unusually long |
-| `cpu_profiles` | Recorded [CPU profiles](#cpu-profiles) |
-
 Your messages, commands, file contents and the output of tools are not stored. Keys and passwords in error messages are replaced with `[REDACTED]`. An error message of a model service is stored as the service sent it, up to 512 characters.
 
-The log grows to at most 32 MiB, and recent entries wait in `log.db-wal` beside it. When it is full, the oldest rows are removed. Rows older than 30 days are removed too. You can delete these files at any time.
+## Reading it
 
-Earlier versions wrote a file `debug.jsonl` for each session. Such a file is removed together with its session.
+It is an SQLite database, and any SQLite program can [read it while `lh` runs](directories.md#reading-the-databases):
+
+```sh
+sqlite3 -readonly ~/.local/state/lh/logs/log.db "SELECT component, event, message, times FROM errors ORDER BY last_at_ms DESC LIMIT 20"
+```
+
+Times ending in `_at_ms` and `hour_start_ms` are milliseconds since 1970 in UTC. `run_id` is the `id` in `program_runs`. New errors appear within about two seconds, everything else within a minute.
+
+| Table | One row for |
+|---|---|
+| `program_runs` | Each start of `lh`: version, system, process number, start and end. `ended_at_ms` is empty while it runs and after a crash. `dropped_records` counts what could not be recorded |
+| `errors` | Each different error of a run: `component` and `event` say where it happened, `details` holds more facts as JSON. `times` counts it, from `first_at_ms` to `last_at_ms` |
+| `hourly_timings` | Each operation in an hour of a run: how often it ran (`times`), how often it failed (`failures`), and how long it took in total and at most, in microseconds |
+| `slow_operations` | A single operation that took unusually long. `subject` is the tool or model |
+| `cpu_profiles` | Each [CPU profile](#cpu-profiles) |
+
+The operations are `program_start`, `turn`, `model_request`, `tool_call`, `context_assembly`, `compaction`, `session_write` and `screen_draw`.
 
 ## CPU profiles
 
@@ -33,3 +35,9 @@ sqlite3 -readonly ~/.local/state/lh/logs/log.db "SELECT stacks FROM cpu_profiles
 ```
 
 It contains names of functions in `lh`, never your data. Samples are taken 99 times for each second of CPU time, so a profile without samples means that `lh` was idle. Commands that `lh` starts are not included. Time in the operating system can show as `no stack`, and the innermost function counts for the one that called it. The last 10 profiles are kept, each up to 1 MiB; rare stacks beyond that are added up as `other`.
+
+## Size
+
+The log grows to at most 32 MiB, and recent entries wait in `log.db-wal` beside it. When it is full, the oldest rows are removed. Rows older than 30 days are removed too. You can delete these files at any time.
+
+Earlier versions wrote a file `debug.jsonl` for each session. Such a file is removed together with its session.
