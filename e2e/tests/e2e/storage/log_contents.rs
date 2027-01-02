@@ -132,6 +132,39 @@ async fn an_error_of_an_extension_keeps_its_place_and_not_its_text() {
 }
 
 #[tokio::test]
+async fn a_cancelled_turn_is_not_a_failure() {
+    let (fixture, server) = fixture_with_replies("log-cancelled", vec![MockTurnReply::Hold]).await;
+    let (mut client, session_id) = open_session(&fixture).await;
+    let asked = client
+        .begin_call(
+            "session/prompt",
+            json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "go" }] }),
+        )
+        .await;
+    server
+        .wait_for_requests_async(1, Duration::from_secs(10))
+        .await;
+    client
+        .notify("session/cancel", json!({ "sessionId": session_id }))
+        .await;
+    let answer = client
+        .wait_response(asked, Duration::from_secs(10), |_, _| json!({}))
+        .await;
+    assert_eq!(answer["result"]["stopReason"], "cancelled", "{answer}");
+    stop(client).await;
+    let log = log_path(&fixture);
+    assert_eq!(
+        query_strings(
+            &log,
+            "SELECT times || '|' || failures FROM hourly_timings WHERE operation = 'turn'",
+        )
+        .await,
+        ["1|0"]
+    );
+    assert_eq!(query_strings(&log, ERRORS).await, Vec::<String>::new());
+}
+
+#[tokio::test]
 async fn a_slow_write_of_the_session_is_kept_with_its_session() {
     let (fixture, server) =
         fixture_with_replies("log-slow", vec![text_reply("slow answer", 700)]).await;
