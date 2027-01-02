@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use serde_json::{Value as Json, json};
 use tokio_util::sync::CancellationToken;
 
@@ -247,11 +249,15 @@ async fn dispatch(
         Ok(value) => Some(value),
         Err(RuntimeError::Cancelled) => None,
         Err(error) => {
-            let message = match error {
-                RuntimeError::Handler(message) => message,
-                other => other.to_string(),
+            let (message, loggable_message) = match error {
+                RuntimeError::Handler(message) => {
+                    let place = place_in_handler(&message).unwrap_or_default();
+                    let loggable = format!("handler failed {place}");
+                    (message, loggable)
+                }
+                other => (other.to_string(), other.to_string()),
             };
-            ErrorRecord::new("extension", "hook", &message)
+            ErrorRecord::new("extension", "hook", loggable_message.trim_end())
                 .in_session(&engine.session_id)
                 .with_detail("extension", extension_name)
                 .with_detail("hook", event)
@@ -263,6 +269,13 @@ async fn dispatch(
             None
         }
     }
+}
+
+fn place_in_handler(message: &str) -> Option<&str> {
+    let (place, _) = message.split_once(": ")?;
+    let file_and_line = Path::new(place).file_name()?.to_str()?;
+    let (_, line) = file_and_line.rsplit_once(':')?;
+    line.parse::<u32>().is_ok().then_some(file_and_line)
 }
 
 fn turn_payload(engine: &SessionEngine, turn_index: usize, status: Option<TurnEndStatus>) -> Json {

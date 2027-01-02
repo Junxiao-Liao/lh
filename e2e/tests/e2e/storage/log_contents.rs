@@ -113,6 +113,25 @@ async fn repeated_errors_are_one_row_without_secrets_or_private_text() {
 }
 
 #[tokio::test]
+async fn an_error_of_an_extension_keeps_its_place_and_not_its_text() {
+    let (fixture, _server) =
+        fixture_with_replies("log-extension", vec![text_reply("done", 0)]).await;
+    let extension = fixture.write_extension(
+        "failing-hook",
+        "name = \"failing\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"hook\"]\n",
+        "register_hook(\"turn-start\", function()\n    error(\"private text\")\nend)\n",
+    );
+    fixture.run_exec(&["--json", "--ext", extension.to_str().unwrap(), "go"]);
+    let log = log_path(&fixture);
+    assert_eq!(
+        query_strings(&log, ERRORS).await,
+        ["extension|hook|handler failed main.lua:2|1"]
+    );
+    let stored = text_of_log_files(&log);
+    assert!(!stored.contains("private"), "the log holds private text");
+}
+
+#[tokio::test]
 async fn a_slow_write_of_the_session_is_kept_with_its_session() {
     let (fixture, server) =
         fixture_with_replies("log-slow", vec![text_reply("slow answer", 700)]).await;
