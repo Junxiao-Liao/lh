@@ -22,7 +22,7 @@ Times ending in `_at_ms` and `hour_start_ms` are milliseconds since 1970 in UTC.
 | `slow_operations` | A single operation that took unusually long. `subject` is the tool or model |
 | `cpu_profiles` | Each [CPU profile](#cpu-profiles) |
 
-The operations are `program_start`, `turn`, `model_request`, `tool_call`, `context_assembly`, `compaction`, `session_write` and `screen_draw`.
+The operations are `program_start`, `turn`, `model_request`, `tool_call`, `context_assembly`, `compaction`, `session_write` and `draw_screen`.
 
 ## CPU profiles
 

@@ -17,7 +17,7 @@ pub enum Operation {
     ContextAssembly,
     Compaction,
     SessionWrite,
-    ScreenDraw,
+    DrawScreen,
 }
 
 impl Operation {
@@ -29,7 +29,7 @@ impl Operation {
         Self::ContextAssembly,
         Self::Compaction,
         Self::SessionWrite,
-        Self::ScreenDraw,
+        Self::DrawScreen,
     ];
 
     pub(crate) fn as_str(self) -> &'static str {
@@ -41,7 +41,7 @@ impl Operation {
             Self::ContextAssembly => "context_assembly",
             Self::Compaction => "compaction",
             Self::SessionWrite => "session_write",
-            Self::ScreenDraw => "screen_draw",
+            Self::DrawScreen => "draw_screen",
         }
     }
 
@@ -52,7 +52,7 @@ impl Operation {
             Self::ModelRequest | Self::Compaction => Duration::from_secs(300),
             Self::ToolCall => Duration::from_secs(600),
             Self::ContextAssembly | Self::SessionWrite => Duration::from_millis(500),
-            Self::ScreenDraw => Duration::from_millis(100),
+            Self::DrawScreen => Duration::from_millis(100),
         }
     }
 }

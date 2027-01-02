@@ -189,7 +189,7 @@ fn redraw<B: Backend>(
         })
         .map(drop)
         .map_err(|error| error.to_string());
-    record_operation(Operation::ScreenDraw, started.elapsed(), drawn.is_err());
+    record_operation(Operation::DrawScreen, started.elapsed(), drawn.is_err());
     drawn?;
     let metrics = metrics_slot.unwrap_or_default();
     state.width = metrics.screen_area.width;
