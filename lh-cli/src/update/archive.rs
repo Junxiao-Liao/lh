@@ -73,8 +73,12 @@ fn extract_zip_to_file(
         let mut entry = archive
             .by_index(index)
             .map_err(|error| UpdateError::Archive(error.to_string()))?;
-        let normalized = entry.name().trim_start_matches("./");
-        if normalized == binary_name {
+        let is_binary = entry
+            .name()
+            .map_err(|error| UpdateError::Archive(error.to_string()))?
+            .trim_start_matches("./")
+            == binary_name;
+        if is_binary {
             if !entry.is_file() || entry.is_symlink() {
                 return Err(UpdateError::Archive(
                     t!(ERR_ARCHIVE_NOT_FILE, name = binary_name).to_string(),

@@ -36,7 +36,7 @@ toml = "1.2"
 unicode-width = "0.2"
 uuid = { version = "1", features = ["v4"] }
 windows = { version = "0.62", features = ["Win32_System_Threading"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
