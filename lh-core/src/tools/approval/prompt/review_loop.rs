@@ -34,10 +34,13 @@ pub(in crate::tools::approval) async fn review(
                 return Ok(verdict);
             }
             Err(error) => {
-                record.failed_without_kind(match &error {
-                    ReviewError::RequestFailed(message) => message.as_str(),
-                    ReviewError::UnreadableAnswer(_) => "unreadable answer",
-                });
+                match &error {
+                    ReviewError::NotConfigured => record.failed_without_kind("no reviewer"),
+                    ReviewError::RequestFailed(error) => record.failed(error),
+                    ReviewError::UnreadableAnswer(_) => {
+                        record.failed_without_kind("unreadable answer");
+                    }
+                }
                 if asked_again || !matches!(error, ReviewError::UnreadableAnswer(_)) {
                     return Err(error);
                 }

@@ -29,11 +29,12 @@ pub(super) async fn fixture_with_replies(
     (fixture, server)
 }
 
-pub(super) fn refusal(message: &str) -> MockTurnReply {
+pub(super) fn refusal(code: &str) -> MockTurnReply {
     MockTurnReply::Status {
         status: 400,
         content_type: "application/json",
-        body: json!({ "error": { "message": message } }).to_string(),
+        body: json!({ "error": { "message": format!("private text about {code}"), "code": code } })
+            .to_string(),
     }
 }
 

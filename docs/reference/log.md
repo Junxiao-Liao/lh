@@ -2,7 +2,7 @@
 
 `lh` keeps a small log of errors and timings in `logs/log.db` in the [state directory](directories.md). It helps to find out why something failed or was slow. The log stays on your computer.
 
-Your messages, commands, file contents and the output of tools are not stored. Keys and passwords in error messages are replaced with `[REDACTED]`. An error message of a model service is stored as the service sent it, up to 512 characters.
+Your messages, commands, file contents and the output of tools are not stored. Keys and passwords in error messages are replaced with `[REDACTED]`. Of an error of a model service, only the kind, the HTTP status and the error code are stored, not its text, because services can quote your messages in it.
 
 ## Reading it
 

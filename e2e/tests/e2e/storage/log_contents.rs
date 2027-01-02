@@ -1,4 +1,4 @@
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
 use lh_e2e::{
     fixtures::{TestFixture, query_strings},
@@ -71,16 +71,11 @@ fn text_of_log_files(log: &Path) -> String {
 }
 
 #[tokio::test]
-async fn repeated_errors_are_one_row_without_secrets() {
+async fn repeated_errors_are_one_row_without_secrets_or_private_text() {
     let secret = "sk-ant-api03-abcdefghijklmnop";
-    let message = format!("refused for {secret} {}", "long ".repeat(400));
     let (fixture, _server) = fixture_with_replies(
         "log-errors",
-        vec![
-            refusal(&message),
-            refusal(&message),
-            refusal("something else"),
-        ],
+        vec![refusal(secret), refusal(secret), refusal("something_else")],
     )
     .await;
     let (mut client, session_id) = open_session(&fixture).await;
@@ -93,11 +88,10 @@ async fn repeated_errors_are_one_row_without_secrets() {
         "{rows:?}"
     );
     assert!(
-        rows[1].contains("something else") && rows[1].ends_with("|1"),
+        rows[1].ends_with("invalid request: HTTP 400 something_else|1"),
         "{rows:?}"
     );
     assert!(rows[0].contains("[REDACTED]"), "{rows:?}");
-    assert!(rows[0].chars().count() < 600, "{rows:?}");
 
     let log = log_path(&fixture);
     let origins = query_strings(
@@ -114,6 +108,7 @@ async fn repeated_errors_are_one_row_without_secrets() {
     }
     let stored = text_of_log_files(&log);
     assert!(!stored.contains(secret), "the log holds the secret");
+    assert!(!stored.contains("private"), "the log holds private text");
     stop(client).await;
 }
 
@@ -125,11 +120,11 @@ async fn a_slow_write_of_the_session_is_kept_with_its_session() {
     let database = fixture.session_db(&session_id);
     let holder = tokio::spawn(async move {
         server
-            .wait_for_requests_async(1, std::time::Duration::from_secs(10))
+            .wait_for_requests_async(1, Duration::from_secs(10))
             .await;
         let connection = rusqlite::Connection::open(&database).unwrap();
         connection.execute_batch("BEGIN IMMEDIATE").unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        tokio::time::sleep(Duration::from_millis(2500)).await;
         connection.execute_batch("ROLLBACK").unwrap();
     });
     let answer = prompt(&mut client, &session_id, "go").await;

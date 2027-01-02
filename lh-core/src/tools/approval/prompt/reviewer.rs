@@ -6,21 +6,24 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::provider::{RequestPause, RetryPatience};
+use crate::provider::{ProviderError, RequestPause, RetryPatience};
 use crate::tools::approval::{action::Action, grant_key::GrantRecord, verdict::Verdict};
 
 #[derive(Debug)]
 pub enum ReviewError {
-    RequestFailed(String),
+    NotConfigured,
+    RequestFailed(ProviderError),
     UnreadableAnswer(String),
 }
 
 impl fmt::Display for ReviewError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::RequestFailed(message) | Self::UnreadableAnswer(message) => {
-                write!(formatter, "{message}")
+            Self::NotConfigured => {
+                formatter.write_str(&t!(crate::tools::approval::strings::NO_REVIEWER_CONFIGURED))
             }
+            Self::RequestFailed(error) => write!(formatter, "{error}"),
+            Self::UnreadableAnswer(message) => formatter.write_str(message),
         }
     }
 }
@@ -48,8 +51,6 @@ pub struct FailClosedReviewer;
 #[async_trait::async_trait]
 impl Reviewer for FailClosedReviewer {
     async fn review(&self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
-        Err(ReviewError::RequestFailed(
-            t!(crate::tools::approval::strings::NO_REVIEWER_CONFIGURED).to_string(),
-        ))
+        Err(ReviewError::NotConfigured)
     }
 }

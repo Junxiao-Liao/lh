@@ -25,7 +25,9 @@ pub(crate) async fn drive_stream(
     let response = decoder.finish()?;
     if response.finish_reason.is_none() {
         let cut_off = t!(ANSWER_CUT_OFF).to_string();
-        return Err(ProviderError::network(provider, cut_off));
+        return Err(
+            ProviderError::network(provider, cut_off.as_str()).with_loggable_reason(cut_off)
+        );
     }
     Ok(response)
 }

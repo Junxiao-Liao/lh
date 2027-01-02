@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::{
     named_errors::{
         error_names, is_general, names_context_overflow, names_long_quota, names_missing_credit,
-        status_in_body, status_of_names,
+        status_and_name, status_in_body, status_of_names,
     },
     response_meta::{ResponseMeta, wait_named_in_body},
 };
@@ -42,10 +42,12 @@ pub(crate) fn classify_response(provider: &str, meta: &ResponseMeta, body: &str)
         Some(id) => t!(REQUEST_ID, detail = detail, id = id).to_string(),
         None => detail,
     };
-    ProviderError::of_kind(kind, provider, detail).with_retry_after(
-        meta.retry_after
-            .or_else(|| wait_named_in_body(&value, Utc::now())),
-    )
+    ProviderError::of_kind(kind, provider, detail)
+        .with_loggable_reason(status_and_name(Some(status), &names))
+        .with_retry_after(
+            meta.retry_after
+                .or_else(|| wait_named_in_body(&value, Utc::now())),
+        )
 }
 
 pub(crate) fn read_frame(provider: &str, data: &str) -> Result<Value, ProviderError> {
@@ -103,6 +105,7 @@ fn classify_embedded_error(provider: &str, value: &Value) -> ProviderError {
         .or(named)
         .unwrap_or(STATUS_OF_UNNAMED_FAILURE);
     ProviderError::of_kind(kind_of(status, &names, &said), provider, said)
+        .with_loggable_reason(status_and_name(status_in_body(value), &names))
         .with_retry_after(wait_named_in_body(value, Utc::now()))
 }
 

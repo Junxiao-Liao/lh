@@ -52,7 +52,7 @@ impl Reviewer for DecisionReviewer {
             .decision
             .decide(&decision_request)
             .await
-            .map_err(|error| ReviewError::RequestFailed(error.to_string()))?;
+            .map_err(ReviewError::RequestFailed)?;
         match response {
             DecisionResponse::Refusal => Ok(Verdict::ask("")),
             DecisionResponse::Choice(answer) => {

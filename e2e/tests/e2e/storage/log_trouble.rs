@@ -65,7 +65,7 @@ async fn a_locked_log_is_written_after_the_lock_is_gone() {
         "log-locked",
         vec![
             text_reply("one", 0),
-            refusal("while locked"),
+            refusal("while_locked"),
             text_reply("two", 0),
         ],
     )
@@ -85,7 +85,7 @@ async fn a_locked_log_is_written_after_the_lock_is_gone() {
     );
     let rows = wait_for_rows(&fixture, ERRORS, |rows| rows.len() == 1).await;
     assert!(
-        rows[0].contains("while locked") && rows[0].ends_with("|1"),
+        rows[0].contains("while_locked") && rows[0].ends_with("|1"),
         "{rows:?}"
     );
     stop(client).await;

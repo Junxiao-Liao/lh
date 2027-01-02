@@ -87,14 +87,13 @@ pub enum HttpError {
 
 impl HttpError {
     pub(crate) fn of_provider(self, provider: &str) -> ProviderError {
-        match self {
-            Self::Cancelled => ProviderError::cancelled(provider),
-            Self::Transport(detail) => ProviderError::network(provider, detail),
-            Self::Untrusted(detail) => {
-                ProviderError::of_kind(ProviderErrorKind::Untrusted, provider, detail)
-            }
-            Self::InvalidRequest(detail) => ProviderError::invalid_request(provider, detail),
-        }
+        let (kind, detail) = match self {
+            Self::Cancelled => return ProviderError::cancelled(provider),
+            Self::Transport(detail) => (ProviderErrorKind::Network, detail),
+            Self::Untrusted(detail) => (ProviderErrorKind::Untrusted, detail),
+            Self::InvalidRequest(detail) => (ProviderErrorKind::InvalidRequest, detail),
+        };
+        ProviderError::of_kind(kind, provider, detail.as_str()).with_loggable_reason(detail)
     }
 }
 

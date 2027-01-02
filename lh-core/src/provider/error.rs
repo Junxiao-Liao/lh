@@ -34,12 +34,18 @@ pub enum ProviderErrorKind {
     Failed,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct FactsBesideMessage {
+    retry_after: Option<Duration>,
+    loggable_reason: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderError {
     pub kind: ProviderErrorKind,
     pub provider: Option<String>,
     pub message: String,
-    pub(super) retry_after: Option<Box<Duration>>,
+    pub(super) facts_beside_message: Box<FactsBesideMessage>,
     pub protocol: Option<String>,
     pub thinking_level: Option<String>,
 }
@@ -50,7 +56,7 @@ impl ProviderError {
             kind: ProviderErrorKind::Failed,
             provider: None,
             message: message.into(),
-            retry_after: None,
+            facts_beside_message: Box::default(),
             protocol: None,
             thinking_level: None,
         }
@@ -65,7 +71,7 @@ impl ProviderError {
             kind,
             provider: Some(provider.into()),
             message: detail.into(),
-            retry_after: None,
+            facts_beside_message: Box::default(),
             protocol: None,
             thinking_level: None,
         }
@@ -120,7 +126,7 @@ impl ProviderError {
             kind: ProviderErrorKind::Resolution,
             provider: None,
             message: detail.into(),
-            retry_after: None,
+            facts_beside_message: Box::default(),
             protocol: None,
             thinking_level: None,
         }
@@ -141,12 +147,32 @@ impl ProviderError {
     }
 
     pub fn with_retry_after(mut self, retry_after: Option<Duration>) -> Self {
-        self.retry_after = retry_after.map(Box::new);
+        self.facts_beside_message.retry_after = retry_after;
         self
     }
 
+    pub(super) fn with_loggable_reason(mut self, reason: impl Into<String>) -> Self {
+        self.facts_beside_message.loggable_reason = reason.into();
+        self
+    }
+
+    pub(crate) fn loggable_text(&self) -> String {
+        self.text_with(&self.facts_beside_message.loggable_reason)
+            .trim_end_matches([':', ' '])
+            .to_owned()
+    }
+
+    fn text_with(&self, detail: &str) -> String {
+        t!(
+            message_key(self.kind),
+            provider = self.provider.as_deref().unwrap_or_default(),
+            detail = detail
+        )
+        .into_owned()
+    }
+
     pub fn retry_after(&self) -> Option<Duration> {
-        self.retry_after.as_deref().copied()
+        self.facts_beside_message.retry_after
     }
 
     pub(super) fn may_be_unsupported_format(&self) -> bool {
@@ -164,7 +190,7 @@ impl ProviderError {
             | ProviderErrorKind::Overloaded
             | ProviderErrorKind::Outage
             | ProviderErrorKind::Network => true,
-            ProviderErrorKind::Quota => self.retry_after.is_some(),
+            ProviderErrorKind::Quota => self.facts_beside_message.retry_after.is_some(),
             _ => false,
         }
     }
@@ -198,11 +224,7 @@ fn message_key(kind: ProviderErrorKind) -> &'static str {
 
 impl fmt::Display for ProviderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&t!(
-            message_key(self.kind),
-            provider = self.provider.as_deref().unwrap_or_default(),
-            detail = self.message.as_str()
-        ))
+        f.write_str(&self.text_with(&self.message))
     }
 }
 

@@ -92,8 +92,8 @@ async fn a_deleted_log_is_made_again() {
         "log-deleted",
         vec![
             text_reply("one", 0),
-            refusal("before deletion"),
-            refusal("after deletion"),
+            refusal("before_deletion"),
+            refusal("after_deletion"),
         ],
     )
     .await;
@@ -109,7 +109,7 @@ async fn a_deleted_log_is_made_again() {
     remove_log(&log_path(&fixture));
     prompt(&mut client, &session_id, "go").await;
     let rows = wait_for_rows(&fixture, ERRORS, |rows| rows.len() == 1).await;
-    assert!(rows[0].contains("after deletion"), "{rows:?}");
+    assert!(rows[0].contains("after_deletion"), "{rows:?}");
     stop(client).await;
 }
 

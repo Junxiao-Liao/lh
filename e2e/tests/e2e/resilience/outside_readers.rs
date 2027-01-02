@@ -22,7 +22,7 @@ enum Access {
 
 #[tokio::test]
 async fn outside_programs_read_the_databases_of_a_running_lh() {
-    let refusals = ["first refusal", "second refusal", "third refusal"];
+    let refusals = ["first_refusal", "second_refusal", "third_refusal"];
     let server = MockLlmServer::start_texts(
         refusals
             .into_iter()
@@ -112,11 +112,11 @@ fn answer() -> MockTurnReply {
     }
 }
 
-fn refuse(message: &str) -> MockTurnReply {
+fn refuse(code: &str) -> MockTurnReply {
     MockTurnReply::Status {
         status: 400,
         content_type: "application/json",
-        body: json!({ "error": { "message": message } }).to_string(),
+        body: json!({ "error": { "message": "refused", "code": code } }).to_string(),
     }
 }
 

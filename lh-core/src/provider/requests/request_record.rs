@@ -22,14 +22,14 @@ impl ModelRequestRecord<'_> {
         }
         self.record_duration(true);
         let kind = format!("{:?}", error.kind).to_lowercase();
-        self.error(&error.to_string())
+        self.error(&error.loggable_text())
             .with_detail("error_kind", kind)
             .with_known_detail("protocol", error.protocol.as_deref())
             .with_known_detail("thinking_level", error.thinking_level.as_deref())
             .send();
     }
 
-    pub(crate) fn failed_without_kind(&self, message: &str) {
+    pub(crate) fn failed_without_kind(&self, message: &'static str) {
         self.record_duration(true);
         self.error(message).send();
     }

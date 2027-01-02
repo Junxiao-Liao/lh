@@ -1,5 +1,6 @@
 use serde_json::Value;
 
+const LONGEST_ERROR_NAME: usize = 64;
 const CREDIT_WORDING: [&str; 4] = [
     "credit balance is too low",
     "insufficient balance",
@@ -57,6 +58,23 @@ pub(super) fn error_names(body: &Value) -> Vec<String> {
     .filter_map(Value::as_str)
     .map(str::to_ascii_lowercase)
     .collect()
+}
+
+pub(super) fn status_and_name(status: Option<u16>, names: &[String]) -> String {
+    let status = status.map(|status| format!("HTTP {status}"));
+    let name = names.iter().find(|name| is_plain_name(name)).cloned();
+    [status, name]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn is_plain_name(name: &str) -> bool {
+    (1..=LONGEST_ERROR_NAME).contains(&name.len())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
 }
 
 pub(super) fn status_in_body(body: &Value) -> Option<u16> {
