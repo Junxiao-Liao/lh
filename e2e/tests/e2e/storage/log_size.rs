@@ -18,7 +18,7 @@ async fn the_oldest_rows_make_room_in_a_full_log() {
     let first_ms = days_ago_ms(2);
     let fill = format!(
         "INSERT INTO errors (run_id, component, event, message, first_at_ms, last_at_ms, times)
-         WITH RECURSIVE number(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM number WHERE value < 54000)
+         WITH RECURSIVE number(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM number WHERE value < 50000)
          SELECT (SELECT id FROM program_runs), 'old', 'filler', printf('%0500d', value), {first_ms} + value, {first_ms} + value, 1 FROM number"
     );
     execute_statements(&log, &[&fill]).await;
@@ -41,7 +41,7 @@ async fn the_oldest_rows_make_room_in_a_full_log() {
     let bounds = query_strings(
         &log,
         &format!(
-            "SELECT (count(*) BETWEEN 30000 AND 53000) || '|' || (min(last_at_ms) > {first_ms} + 1) || '|' || (max(last_at_ms) = {first_ms} + 54000) FROM errors WHERE component = 'old'"
+            "SELECT (count(*) BETWEEN 30000 AND 49000) || '|' || (min(last_at_ms) > {first_ms} + 1) || '|' || (max(last_at_ms) = {first_ms} + 50000) FROM errors WHERE component = 'old'"
         ),
     )
     .await;

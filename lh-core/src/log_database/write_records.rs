@@ -24,7 +24,8 @@ pub(super) struct LogDatabase {
     path: PathBuf,
     program: RecordedProgram,
     started_at_ms: i64,
-    run_id: Option<i64>,
+    run_id: String,
+    has_written: bool,
     expired_removed_on_day: Option<i64>,
 }
 
@@ -38,13 +39,14 @@ impl LogDatabase {
             path,
             program,
             started_at_ms: stored_millis(since_epoch),
-            run_id: None,
+            run_id: uuid::Uuid::new_v4().to_string(),
+            has_written: false,
             expired_removed_on_day: None,
         }
     }
 
     pub(super) fn has_written(&self) -> bool {
-        self.run_id.is_some()
+        self.has_written
     }
 
     pub(super) async fn write(
@@ -60,21 +62,22 @@ impl LogDatabase {
         let cleaned_day = remove_expired_once_a_day(&mut tx, now_ms, self.expired_removed_on_day)
             .await
             .map_err(failed())?;
-        let run_id = self.write_run(&mut tx, pending, ended_at_ms).await;
-        let run_id = run_id.map_err(failed())?;
-        write_rows(&mut tx, run_id, pending)
+        self.write_run(&mut tx, pending, ended_at_ms)
+            .await
+            .map_err(failed())?;
+        write_rows(&mut tx, &self.run_id, pending)
             .await
             .map_err(failed())?;
         let cpu_profile_id = match &pending.cpu_profile {
             Some(profile) => Some(
-                write_cpu_profile(&mut tx, run_id, profile)
+                write_cpu_profile(&mut tx, &self.run_id, profile)
                     .await
                     .map_err(failed())?,
             ),
             None => None,
         };
         tx.commit().await.map_err(failed())?;
-        self.run_id = Some(run_id);
+        self.has_written = true;
         self.expired_removed_on_day = Some(cleaned_day);
         if ended_at_ms.is_none() {
             checkpoint_wal_truncate(&mut db).await;
@@ -87,19 +90,13 @@ impl LogDatabase {
         tx: &mut toasty::Transaction<'_>,
         pending: &PendingRecords,
         ended_at_ms: Option<i64>,
-    ) -> toasty::Result<i64> {
-        let process_id = i64::from(std::process::id());
+    ) -> toasty::Result<()> {
         let dropped = stored(pending.dropped);
-        let stored_run = match self.run_id {
-            Some(run_id) => ProgramRunRow::filter_by_id(run_id)
-                .exec(tx)
-                .await?
-                .into_iter()
-                .find(|run| {
-                    run.process_id == process_id && run.started_at_ms == self.started_at_ms
-                }),
-            None => None,
-        };
+        let stored_run = ProgramRunRow::filter_by_id(self.run_id.as_str())
+            .exec(tx)
+            .await?
+            .into_iter()
+            .next();
         if let Some(run) = stored_run {
             if dropped > 0 || ended_at_ms.is_some() {
                 ProgramRunRow::filter_by_id(run.id)
@@ -109,26 +106,27 @@ impl LogDatabase {
                     .exec(tx)
                     .await?;
             }
-            return Ok(run.id);
+            return Ok(());
         }
-        let run = toasty::create!(ProgramRunRow {
+        toasty::create!(ProgramRunRow {
+            id: self.run_id.as_str(),
             program: self.program.program,
             version: self.program.version,
             platform: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
-            process_id: process_id,
+            process_id: i64::from(std::process::id()),
             started_at_ms: self.started_at_ms,
             ended_at_ms: ended_at_ms,
             dropped_records: dropped,
         })
         .exec(tx)
         .await?;
-        Ok(run.id)
+        Ok(())
     }
 }
 
 async fn write_rows(
     tx: &mut toasty::Transaction<'_>,
-    run_id: i64,
+    run_id: &str,
     pending: &PendingRecords,
 ) -> toasty::Result<()> {
     for error in &pending.errors {
@@ -145,7 +143,7 @@ async fn write_rows(
 
 async fn write_error(
     tx: &mut toasty::Transaction<'_>,
-    run_id: i64,
+    run_id: &str,
     error: &PendingError,
 ) -> toasty::Result<()> {
     let PendingError {
@@ -189,7 +187,7 @@ async fn write_error(
 
 async fn write_timing(
     tx: &mut toasty::Transaction<'_>,
-    run_id: i64,
+    run_id: &str,
     hour_start_ms: i64,
     operation: &'static str,
     totals: OperationTotals,
@@ -228,7 +226,7 @@ async fn write_timing(
 
 async fn write_slow_operation(
     tx: &mut toasty::Transaction<'_>,
-    run_id: i64,
+    run_id: &str,
     slow: &SlowOperation,
 ) -> toasty::Result<()> {
     let subject: Option<String> = slow
@@ -251,7 +249,7 @@ async fn write_slow_operation(
 
 async fn write_cpu_profile(
     tx: &mut toasty::Transaction<'_>,
-    run_id: i64,
+    run_id: &str,
     profile: &CpuProfileRecord,
 ) -> toasty::Result<i64> {
     let row = toasty::create!(CpuProfileRow {

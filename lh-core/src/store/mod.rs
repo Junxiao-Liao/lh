@@ -38,7 +38,7 @@ pub use maintenance::{
 };
 pub(crate) use schema_version::{
     DbSchemaKind, SCHEMA_VERSION, ensure_initial_schema_tables, ensure_schema_version,
-    read_user_version, value_as_i64,
+    read_user_version, value_as_i64, value_as_string,
 };
 pub use session_database::SessionDatabase;
 pub(crate) use session_database::SessionDatabaseShared;

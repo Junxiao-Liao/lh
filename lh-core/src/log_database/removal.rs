@@ -1,6 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::store::value_as_i64;
+use toasty::stmt::in_list;
+
+use crate::store::{value_as_i64, value_as_string};
+
+use super::orm::ProgramRunRow;
 
 const DAY_MS: i64 = 86_400_000;
 const KEPT_DAYS: i64 = 30;
@@ -54,7 +58,7 @@ pub(super) async fn remove_expired_once_a_day(
     }
     let newest_run = integer_rows(
         tx,
-        "SELECT started_at_ms FROM program_runs ORDER BY id DESC LIMIT 1",
+        "SELECT started_at_ms FROM program_runs ORDER BY started_at_ms DESC LIMIT 1",
     )
     .await?;
     let a_run_of_today_did_it = newest_run
@@ -124,25 +128,19 @@ fn last_row_of_each_table(rows: &[StoredRow]) -> BTreeMap<&'static str, i64> {
 async fn remove_runs_without_rows(tx: &mut toasty::Transaction<'_>) -> toasty::Result<()> {
     let mut runs_with_rows = BTreeSet::new();
     for (table, _) in DATED_TABLES {
-        let run_ids = integer_rows(tx, &format!("SELECT DISTINCT run_id FROM {table}")).await?;
-        runs_with_rows.extend(run_ids.into_iter().flatten());
+        runs_with_rows
+            .extend(first_texts(tx, &format!("SELECT DISTINCT run_id FROM {table}")).await?);
     }
-    let without_rows: Vec<String> = integer_rows(tx, "SELECT id FROM program_runs")
+    let without_rows: Vec<String> = first_texts(tx, "SELECT id FROM program_runs")
         .await?
         .into_iter()
-        .flatten()
         .filter(|run_id| !runs_with_rows.contains(run_id))
-        .map(|run_id| run_id.to_string())
         .collect();
     for run_ids in without_rows.chunks(RUNS_REMOVED_AT_ONCE) {
-        execute(
-            tx,
-            &format!(
-                "DELETE FROM program_runs WHERE id IN ({})",
-                run_ids.join(",")
-            ),
-        )
-        .await?;
+        ProgramRunRow::filter(in_list(ProgramRunRow::fields().id(), run_ids.to_vec()))
+            .delete()
+            .exec(tx)
+            .await?;
     }
     Ok(())
 }
@@ -169,6 +167,15 @@ async fn integer_rows(
         .iter()
         .filter_map(|row| row.as_record())
         .map(|record| record.fields.iter().filter_map(value_as_i64).collect())
+        .collect())
+}
+
+async fn first_texts(tx: &mut toasty::Transaction<'_>, query: &str) -> toasty::Result<Vec<String>> {
+    let rows = toasty::sql::query(query).exec(tx).await?;
+    Ok(rows
+        .iter()
+        .filter_map(|row| row.as_record())
+        .filter_map(|record| record.fields.first().and_then(value_as_string))
         .collect())
 }
 

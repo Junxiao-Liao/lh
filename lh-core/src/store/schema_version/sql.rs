@@ -160,7 +160,7 @@ pub(super) async fn execute(
     Ok(())
 }
 
-pub(super) fn value_as_string(value: &toasty::stmt::Value) -> Option<String> {
+pub(crate) fn value_as_string(value: &toasty::stmt::Value) -> Option<String> {
     match value {
         toasty::stmt::Value::String(value) => Some(value.clone()),
         _ => None,

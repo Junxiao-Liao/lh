@@ -5,8 +5,7 @@ use toasty::schema::Model as _;
 #[table = "program_runs"]
 pub(super) struct ProgramRunRow {
     #[key]
-    #[auto]
-    pub(super) id: i64,
+    pub(super) id: String,
     pub(super) program: String,
     pub(super) version: String,
     pub(super) platform: String,
@@ -23,7 +22,7 @@ pub(super) struct ErrorRow {
     #[auto]
     pub(super) id: i64,
     #[index]
-    pub(super) run_id: i64,
+    pub(super) run_id: String,
     pub(super) component: String,
     pub(super) event: String,
     pub(super) message: String,
@@ -38,7 +37,7 @@ pub(super) struct ErrorRow {
 #[table = "hourly_timings"]
 pub(super) struct HourlyTimingRow {
     #[key]
-    pub(super) run_id: i64,
+    pub(super) run_id: String,
     #[key]
     pub(super) hour_start_ms: i64,
     #[key]
@@ -55,7 +54,7 @@ pub(super) struct SlowOperationRow {
     #[key]
     #[auto]
     pub(super) id: i64,
-    pub(super) run_id: i64,
+    pub(super) run_id: String,
     pub(super) operation: String,
     pub(super) subject: Option<String>,
     pub(super) session_id: Option<String>,
@@ -70,7 +69,7 @@ pub(super) struct CpuProfileRow {
     #[key]
     #[auto]
     pub(super) id: i64,
-    pub(super) run_id: i64,
+    pub(super) run_id: String,
     pub(super) started_at_ms: i64,
     pub(super) duration_ms: i64,
     pub(super) samples_per_second: i64,
