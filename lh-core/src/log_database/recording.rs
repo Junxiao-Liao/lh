@@ -20,7 +20,7 @@ use super::{
 };
 
 const THREAD_NAME: &str = "log-database";
-const LONGEST_WAIT_AT_EXIT: Duration = Duration::from_millis(250);
+const LONGEST_WAIT_AT_EXIT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug)]
 pub struct RecordedProgram {

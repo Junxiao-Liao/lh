@@ -92,6 +92,29 @@ async fn a_locked_log_is_written_after_the_lock_is_gone() {
 }
 
 #[tokio::test]
+async fn the_end_is_stored_after_a_short_wait_for_another_program() {
+    let (fixture, _server) = fixture_with_replies("log-end-waits", vec![refusal("no")]).await;
+    let (mut client, session_id) = open_session(&fixture).await;
+    prompt(&mut client, &session_id, "go").await;
+    wait_for_rows(&fixture, ERRORS, |rows| rows.len() == 1).await;
+    let connection = rusqlite::Connection::open(log_path(&fixture)).unwrap();
+    connection
+        .busy_timeout(Duration::from_secs(5))
+        .and_then(|()| connection.execute_batch("BEGIN IMMEDIATE"))
+        .unwrap();
+    client.close_stdin();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    connection.execute_batch("ROLLBACK").unwrap();
+    stop(client).await;
+    let without_end = query_strings(
+        &log_path(&fixture),
+        "SELECT id FROM program_runs WHERE ended_at_ms IS NULL",
+    )
+    .await;
+    assert_eq!(without_end, Vec::<String>::new(), "the program has ended");
+}
+
+#[tokio::test]
 async fn a_damaged_or_newer_log_is_left_alone() {
     let (fixture, _server) = fixture_with_replies(
         "log-unknown",
