@@ -3,7 +3,7 @@ resolver = "3"
 members = ["lh-core", "lh-cli", "e2e"]
 
 [workspace.package]
-version = "0.11.3"
+version = "0.12.0"
 edition = "2024"
 
 [workspace.dependencies]
