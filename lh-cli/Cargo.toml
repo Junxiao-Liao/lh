@@ -47,7 +47,7 @@ bundled = ["lh-core/sandbox"]
 slim = []
 
 [target.'cfg(target_env = "musl")'.dependencies]
-mimalloc = { version = "0.1", default-features = false }
+mimalloc = { version = "0.1", default-features = false, features = ["no_thp", "override"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 nix = { workspace = true, features = ["fs", "poll", "signal", "term"] }
