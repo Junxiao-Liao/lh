@@ -146,6 +146,9 @@ fn execute_background_or_ui(effect: Effect, state: &mut AppState, handles: &mut 
         Effect::ExportTranscript { session, path } => {
             spawn_export_transcript(state, handles, session, path);
         }
+        Effect::RecordCpuProfile { duration } => {
+            crate::cpu_profile::record(duration, state, &handles.engine_tx);
+        }
         Effect::LoadAgents { direct_args } => {
             let agents =
                 lh_core::api::agents::catalog_entries(&handles.shared_configuration().get());

@@ -1,4 +1,5 @@
 mod approvals;
+mod cpu_profiles;
 mod delegation;
 mod exec;
 mod full_output_path;

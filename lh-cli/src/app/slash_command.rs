@@ -111,6 +111,7 @@ pub(super) fn execute_command_with_typed(
                 direct_args,
             }]
         }
+        "profile" => command_profile(state, args),
         "reload" => vec![Effect::ReloadExtensions],
         _ => Vec::new(),
     }
@@ -216,6 +217,17 @@ fn command_effort(state: &mut AppState, args: &str) -> Vec<Effect> {
         let reason = t!("models.effort_invalid", value = trimmed);
         refuse_command(state, &session, "effort", &reason);
         Vec::new()
+    }
+}
+
+fn command_profile(state: &mut AppState, args: &str) -> Vec<Effect> {
+    match crate::cpu_profile::parse_seconds(args) {
+        Ok(duration) => vec![Effect::RecordCpuProfile { duration }],
+        Err(reason) => {
+            let session = state.active_id.clone();
+            refuse_command(state, &session, "profile", &reason);
+            Vec::new()
+        }
     }
 }
 

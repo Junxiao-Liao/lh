@@ -109,27 +109,37 @@ impl Recorder {
     }
 
     fn receive(&mut self, record: QueuedRecord) {
-        if matches!(record, QueuedRecord::Error(_)) {
-            self.schedule.error_arrived(Instant::now());
+        match record {
+            QueuedRecord::Error(_) => self.schedule.error_arrived(Instant::now()),
+            QueuedRecord::CpuProfile(_) => self.schedule.write_now(Instant::now()),
+            QueuedRecord::SlowOperation(_) => {}
         }
         self.pending.add(record);
     }
 
     async fn write_when_new(&mut self) {
         self.pending.collect_counters(now_ms());
+        self.pending.forget_abandoned_cpu_profile();
         if self.pending.is_empty() {
             self.schedule.succeeded(Instant::now());
             return;
         }
         let written = self.database.write(&self.pending, now_ms(), None).await;
         match written {
-            Ok(()) => {
-                self.pending = PendingRecords::default();
+            Ok(cpu_profile_id) => {
+                self.forget_written(cpu_profile_id);
                 self.schedule.succeeded(Instant::now());
             }
             Err(_) => self
                 .schedule
-                .failed(Instant::now(), self.pending.has_errors()),
+                .failed(Instant::now(), self.pending.is_urgent()),
+        }
+    }
+
+    fn forget_written(&mut self, cpu_profile_id: Option<i64>) {
+        let written = std::mem::take(&mut self.pending);
+        if let (Some(profile), Some(id)) = (written.cpu_profile, cpu_profile_id) {
+            let _ = profile.saved_as.send(id);
         }
     }
 

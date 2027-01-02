@@ -8,7 +8,7 @@ fn lh_core_tier(module: &str) -> Option<u8> {
     match module {
         "prompts" | "project_state" | "store" | "configuration" | "lua" | "skills"
         | "extension_trust" | "session_goal" | "session_plan" | "entry_tree"
-        | "input_admission" | "diagnostics" | "log_database" => Some(0),
+        | "input_admission" | "diagnostics" | "log_database" | "cpu_profile" => Some(0),
         "provider" | "session_events" => Some(1),
         "tools"
         | "sandbox"

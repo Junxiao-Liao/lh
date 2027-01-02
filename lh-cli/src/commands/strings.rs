@@ -21,4 +21,5 @@ pub(super) const DEEP_RESEARCH_IS_IN_ACPC: &str = "command.deep_research_is_in_a
 pub const USAGE: &str = "command.usage";
 pub const SUBTASK: &str = "command.subtask";
 pub const DYNAMIC_WORKFLOW: &str = "command.dynamic_workflow";
+pub const PROFILE: &str = "command.profile";
 pub const RELOAD: &str = "command.reload";

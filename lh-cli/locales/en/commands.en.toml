@@ -21,4 +21,5 @@
 "command.usage" = "usage: /%{name} %{args}"
 "command.subtask" = "give a task to a subagent"
 "command.dynamic_workflow" = "run a workflow script"
+"command.profile" = "record where lh spends CPU time"
 "command.reload" = "load changed extensions, skills"

@@ -155,6 +155,12 @@ const COMMANDS: &[Command] = &[
         args: ArgShape::ChoiceThenText,
     },
     Command {
+        name: "profile",
+        aliases: &[],
+        description_key: strings::PROFILE,
+        args: ArgShape::OptionalText,
+    },
+    Command {
         name: "reload",
         aliases: &[],
         description_key: strings::RELOAD,

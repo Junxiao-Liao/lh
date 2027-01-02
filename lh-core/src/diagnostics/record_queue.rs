@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use super::{error_record::ErrorRecord, operation::Operation};
 
@@ -19,6 +19,17 @@ static DROPPED_RECORDS: AtomicU64 = AtomicU64::new(0);
 pub(crate) enum QueuedRecord {
     Error(ErrorRecord),
     SlowOperation(SlowOperation),
+    CpuProfile(CpuProfileRecord),
+}
+
+#[derive(Debug)]
+pub(crate) struct CpuProfileRecord {
+    pub started_at_ms: i64,
+    pub duration: Duration,
+    pub samples_per_second: i64,
+    pub samples: u64,
+    pub stacks: String,
+    pub saved_as: oneshot::Sender<i64>,
 }
 
 #[derive(Debug)]
@@ -37,7 +48,7 @@ pub(crate) fn open_record_queue() -> Option<mpsc::Receiver<QueuedRecord>> {
     Some(receiver)
 }
 
-pub(super) fn send_record(record: QueuedRecord) {
+pub(crate) fn send_record(record: QueuedRecord) {
     if let Some(queue) = QUEUE.get()
         && queue.try_send(record).is_err()
     {

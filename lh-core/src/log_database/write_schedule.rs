@@ -27,6 +27,10 @@ impl WriteSchedule {
         self.error_waits_since.get_or_insert(now);
     }
 
+    pub(super) fn write_now(&mut self, now: Instant) {
+        self.ordinary_from = now;
+    }
+
     pub(super) fn next_write(&self) -> Instant {
         let Some(since) = self.error_waits_since else {
             return self.ordinary_from;
@@ -51,10 +55,10 @@ impl WriteSchedule {
         };
     }
 
-    pub(super) fn failed(&mut self, now: Instant, errors_wait: bool) {
+    pub(super) fn failed(&mut self, now: Instant, is_urgent: bool) {
         *self = Self {
             last_attempt: Some(now),
-            error_waits_since: errors_wait.then_some(now),
+            error_waits_since: is_urgent.then_some(now),
             failed_attempts: self.failed_attempts.saturating_add(1),
             ..Self::starting_at(now)
         };

@@ -8,10 +8,12 @@ use lh_cli::{
     acp, app,
     cli::{CliCommand, ResumeTarget, format_help, format_usage_error, parse_args},
     command_failure::CommandFailure,
+    cpu_profile::describe_saved,
     exec,
     ext::{run_cli_command, try_run_sync_cli_command},
     login, paths, sandbox_setup, startup, storage_cmd, terminal, update,
 };
+use lh_core::api::cpu_profile::finish_cpu_profile;
 use lh_core::api::diagnostics::{RecordedProgram, start_log_recording};
 use ratatui::{Terminal, backend::CrosstermBackend};
 use tokio::sync::mpsc;
@@ -113,10 +115,24 @@ fn dispatch_recorded_command(command: CliCommand, started: Instant) -> i32 {
         })
         .flatten();
     let code = dispatch_command(command);
+    if has_sessions {
+        report_unfinished_cpu_profile();
+    }
     if let Some(recording) = recording {
         recording.finish();
     }
     code
+}
+
+fn report_unfinished_cpu_profile() {
+    match finish_cpu_profile() {
+        Some(Ok(profile)) => {
+            let path = profile.database.display().to_string();
+            write_stderr(&format!("lh: {}", describe_saved(&profile, &path)));
+        }
+        Some(Err(error)) => write_stderr(&format!("lh: {error}")),
+        None => {}
+    }
 }
 
 fn dispatch_command(command: CliCommand) -> i32 {

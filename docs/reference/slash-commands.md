@@ -21,6 +21,7 @@
 | `/dynamic-workflow` | Run a [workflow](../work/workflows.md) |
 | `/copy` | [Copy](../sessions/export.md) the last answer |
 | `/export` | [Save](../sessions/export.md) the session as Markdown |
+| `/profile [seconds]` | Record a [CPU profile](log.md#cpu-profiles) of `lh` |
 | `/reload` | Load changed extensions and skills, once nothing is running |
 | `/help` | Show commands and keys |
 

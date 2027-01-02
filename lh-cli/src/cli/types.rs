@@ -148,6 +148,10 @@ pub enum CliParseError {
     MissingValue(String),
     UnexpectedArgument(String),
     ConflictingOptions(String),
+    InvalidValue {
+        option: &'static str,
+        reason: String,
+    },
 }
 
 impl std::fmt::Display for CliParseError {
@@ -163,6 +167,7 @@ impl std::fmt::Display for CliParseError {
             Self::MissingValue(item) => t!(MISSING_VALUE, item = item.as_str()).to_string(),
             Self::UnexpectedArgument(arg) => t!(UNEXPECTED_ARG, arg = arg.as_str()).to_string(),
             Self::ConflictingOptions(detail) => detail.clone(),
+            Self::InvalidValue { option, reason } => format!("{option}: {reason}"),
         };
         formatter.write_str(&text)
     }

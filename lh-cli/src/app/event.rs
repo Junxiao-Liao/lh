@@ -197,6 +197,7 @@ pub enum EngineMessage {
         error: String,
     },
     ExportFinished(Result<std::path::PathBuf, String>),
+    CpuProfileFinished(lh_core::api::cpu_profile::CpuProfileOutcome),
 }
 
 pub struct ExtensionsReloaded {

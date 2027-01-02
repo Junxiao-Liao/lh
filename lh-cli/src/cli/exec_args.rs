@@ -4,6 +4,7 @@ use clap::Args;
 use rust_i18n::t;
 
 use super::types::{CliCommand, CliParseError};
+use crate::cpu_profile::parse_seconds;
 use crate::exec::{ExecOptions, ExecOutputMode};
 
 #[derive(Debug, Args)]
@@ -20,6 +21,8 @@ pub(super) struct ExecArgs {
     session: Option<String>,
     #[arg(long)]
     model: Option<String>,
+    #[arg(long = "cpu-profile", value_name = "seconds")]
+    cpu_profile: Option<String>,
     prompt: Option<String>,
 }
 
@@ -40,6 +43,15 @@ impl ExecArgs {
         } else {
             ExecOutputMode::Text
         };
+        let cpu_profile = self
+            .cpu_profile
+            .as_deref()
+            .map(parse_seconds)
+            .transpose()
+            .map_err(|reason| CliParseError::InvalidValue {
+                option: "--cpu-profile",
+                reason,
+            })?;
         Ok(CliCommand::Exec(ExecOptions {
             output,
             session: self.session,
@@ -48,6 +60,7 @@ impl ExecArgs {
             model: self.model,
             explicit_extensions,
             quiet: self.quiet,
+            cpu_profile,
         }))
     }
 }

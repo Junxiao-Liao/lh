@@ -6,15 +6,15 @@ use std::{
 use rust_i18n::t;
 
 use crate::{
-    diagnostics::{OperationTotals, SlowOperation},
+    diagnostics::{CpuProfileRecord, OperationTotals, SlowOperation},
     store::{DatabaseError, begin_write_tx, checkpoint_wal_truncate, failure, open_log_database},
 };
 
 use super::{
-    orm::{ErrorRow, HourlyTimingRow, ProgramRunRow, SlowOperationRow, models},
+    orm::{CpuProfileRow, ErrorRow, HourlyTimingRow, ProgramRunRow, SlowOperationRow, models},
     pending_records::{PendingError, PendingRecords},
     recording::RecordedProgram,
-    removal::{make_room, remove_expired_once_a_day},
+    removal::{make_room, remove_expired_once_a_day, remove_older_cpu_profiles},
     strings::OPERATION_WRITE,
 };
 
@@ -52,7 +52,7 @@ impl LogDatabase {
         pending: &PendingRecords,
         now_ms: i64,
         ended_at_ms: Option<i64>,
-    ) -> Result<(), DatabaseError> {
+    ) -> Result<Option<i64>, DatabaseError> {
         let mut db = open_log_database(&self.path, models()).await?;
         let failed = || failure::<DatabaseError>(&self.path, t!(OPERATION_WRITE));
         let mut tx = begin_write_tx(&mut db).await.map_err(failed())?;
@@ -65,13 +65,21 @@ impl LogDatabase {
         write_rows(&mut tx, run_id, pending)
             .await
             .map_err(failed())?;
+        let cpu_profile_id = match &pending.cpu_profile {
+            Some(profile) => Some(
+                write_cpu_profile(&mut tx, run_id, profile)
+                    .await
+                    .map_err(failed())?,
+            ),
+            None => None,
+        };
         tx.commit().await.map_err(failed())?;
         self.run_id = Some(run_id);
         self.expired_removed_on_day = Some(cleaned_day);
         if ended_at_ms.is_none() {
             checkpoint_wal_truncate(&mut db).await;
         }
-        Ok(())
+        Ok(cpu_profile_id)
     }
 
     async fn write_run(
@@ -239,6 +247,25 @@ async fn write_slow_operation(
     .exec(tx)
     .await?;
     Ok(())
+}
+
+async fn write_cpu_profile(
+    tx: &mut toasty::Transaction<'_>,
+    run_id: i64,
+    profile: &CpuProfileRecord,
+) -> toasty::Result<i64> {
+    let row = toasty::create!(CpuProfileRow {
+        run_id: run_id,
+        started_at_ms: profile.started_at_ms,
+        duration_ms: stored_millis(profile.duration),
+        samples_per_second: profile.samples_per_second,
+        samples: stored(profile.samples),
+        stacks: profile.stacks.clone(),
+    })
+    .exec(tx)
+    .await?;
+    remove_older_cpu_profiles(tx).await?;
+    Ok(row.id)
 }
 
 fn stored(number: u64) -> i64 {

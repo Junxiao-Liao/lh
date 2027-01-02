@@ -20,6 +20,7 @@ pub mod commands;
 pub mod composer;
 pub mod config;
 pub mod context;
+pub mod cpu_profile;
 pub mod diff;
 pub mod dynamic_workflows;
 pub mod engine;

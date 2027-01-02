@@ -7,6 +7,7 @@ use std::{
 };
 
 use lh_core::api::agents::render_subtask_report;
+use lh_core::api::cpu_profile::start_cpu_profile;
 use lh_core::api::diagnostics::record_program_ready;
 use lh_core::api::project_state::ProjectStatePaths;
 use lh_core::api::session::{EntryKind, EntryPayload, MessageEntry, TurnLoopError, decode_entry};
@@ -26,6 +27,15 @@ use super::{
 };
 
 pub async fn run(options: ExecOptions) -> i32 {
+    if let Some(duration) = options.cpu_profile
+        && let Err(error) = start_cpu_profile(duration)
+    {
+        return ExecFailure::invalid(error.to_string()).emit(&options);
+    }
+    Box::pin(run_prompt(options)).await
+}
+
+async fn run_prompt(options: ExecOptions) -> i32 {
     let PreparedExec {
         prompt,
         session_id,

@@ -138,6 +138,7 @@ Options:
   -e, --ext, --extension <path>  Also load the extension in this directory, for this run only (repeatable)
   --allow-mutations              Let this run change files and run commands in the project, and call MCP tools
   -q, --quiet                    Do not report tool calls on stderr
+  --cpu-profile <seconds>        Record where lh spends CPU time, for at most 300 s (not on Windows)
   -h, --help                     Show this help
 
 lh exec never asks. An action that needs your approval is denied.

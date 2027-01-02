@@ -45,6 +45,10 @@ rustix.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 webpki-root-certs = "1"
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+pprof.workspace = true
+tempfile.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true
 

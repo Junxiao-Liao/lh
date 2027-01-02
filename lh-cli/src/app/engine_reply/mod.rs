@@ -37,6 +37,10 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         | EngineMessage::CompactionRequested { .. }
         | EngineMessage::GoalAnswered { .. }
         | EngineMessage::FilesLoaded { .. } => session_reply::handle(state, message),
+        EngineMessage::CpuProfileFinished(outcome) => {
+            crate::cpu_profile::show_outcome(state, outcome);
+            Vec::new()
+        }
         EngineMessage::Approval { .. }
         | EngineMessage::Question { .. }
         | EngineMessage::TrustPrompt { .. }

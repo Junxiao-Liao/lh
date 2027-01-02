@@ -17,6 +17,7 @@ hex = "0.4"
 lh-core = { path = "lh-core" }
 nix = { version = "0.31", default-features = false }
 nucleo-matcher = "0.3"
+pprof = { version = "0.15", default-features = false, features = ["frame-pointer"] }
 process-wrap = { version = "10", default-features = false, features = ["std", "process-group", "job-object", "creation-flags"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "stream", "system-proxy"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
@@ -28,6 +29,7 @@ sha2 = "0.10"
 strip-ansi-escapes = "0.2"
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 tar = "0.4"
+tempfile = "3"
 tokio = "1"
 tokio-util = "0.7"
 toml = "1.2"

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::diagnostics::{
-    ErrorRecord, OperationTotals, QueuedRecord, SlowOperation, count_dropped_record,
-    take_dropped_records, take_totals,
+    CpuProfileRecord, ErrorRecord, OperationTotals, QueuedRecord, SlowOperation,
+    count_dropped_record, take_dropped_records, take_totals,
 };
 
 const HOUR_MS: i64 = 3_600_000;
@@ -21,6 +21,7 @@ pub(super) struct PendingRecords {
     pub(super) errors: Vec<PendingError>,
     pub(super) slow_operations: Vec<SlowOperation>,
     pub(super) timings: BTreeMap<(i64, &'static str), OperationTotals>,
+    pub(super) cpu_profile: Option<CpuProfileRecord>,
     pub(super) dropped: u64,
 }
 
@@ -29,11 +30,17 @@ impl PendingRecords {
         self.errors.is_empty()
             && self.slow_operations.is_empty()
             && self.timings.is_empty()
+            && self.cpu_profile.is_none()
             && self.dropped == 0
     }
 
-    pub(super) fn has_errors(&self) -> bool {
-        !self.errors.is_empty()
+    pub(super) fn is_urgent(&self) -> bool {
+        !self.errors.is_empty() || self.cpu_profile.is_some()
+    }
+
+    pub(super) fn forget_abandoned_cpu_profile(&mut self) {
+        self.cpu_profile
+            .take_if(|profile| profile.saved_as.is_closed());
     }
 
     pub(super) fn add(&mut self, record: QueuedRecord) {
@@ -46,6 +53,7 @@ impl PendingRecords {
                     count_dropped_record();
                 }
             }
+            QueuedRecord::CpuProfile(profile) => self.cpu_profile = Some(profile),
         }
     }
 

@@ -16,6 +16,7 @@ pub struct ExecOptions {
     pub model: Option<String>,
     pub explicit_extensions: Vec<PathBuf>,
     pub quiet: bool,
+    pub cpu_profile: Option<std::time::Duration>,
 }
 
 pub mod exit_code {

@@ -206,6 +206,9 @@ pub enum Effect {
         session: String,
         child_id: lh_core::api::storage::SessionId,
     },
+    RecordCpuProfile {
+        duration: std::time::Duration,
+    },
     ReloadExtensions,
     Quit,
 }

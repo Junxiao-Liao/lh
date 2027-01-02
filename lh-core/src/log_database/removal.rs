@@ -5,6 +5,7 @@ use crate::store::value_as_i64;
 const DAY_MS: i64 = 86_400_000;
 const KEPT_DAYS: i64 = 30;
 const ROWS_REMOVED_AT_ONCE: usize = 2000;
+const KEPT_CPU_PROFILES: usize = 10;
 const RUNS_REMOVED_AT_ONCE: usize = 500;
 
 const DATED_TABLES: [(&str, &str); 4] = [
@@ -73,6 +74,20 @@ pub(super) async fn remove_expired_once_a_day(
     }
     remove_runs_without_rows(tx).await?;
     Ok(today)
+}
+
+pub(super) async fn remove_older_cpu_profiles(
+    tx: &mut toasty::Transaction<'_>,
+) -> toasty::Result<()> {
+    let newest = integer_rows(tx, "SELECT id FROM cpu_profiles ORDER BY id DESC").await?;
+    let Some(newest_removed) = newest.get(KEPT_CPU_PROFILES).and_then(|row| row.first()) else {
+        return Ok(());
+    };
+    execute(
+        tx,
+        &format!("DELETE FROM cpu_profiles WHERE id <= {newest_removed}"),
+    )
+    .await
 }
 
 async fn oldest_rows(tx: &mut toasty::Transaction<'_>) -> toasty::Result<Vec<StoredRow>> {

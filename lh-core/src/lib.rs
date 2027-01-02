@@ -7,6 +7,7 @@ pub(crate) mod agents;
 pub mod bootstrap;
 pub(crate) mod compaction;
 pub(crate) mod configuration;
+pub(crate) mod cpu_profile;
 pub(crate) mod diagnostics;
 pub(crate) mod dynamic_workflows;
 pub(crate) mod entry_tree;
@@ -48,6 +49,14 @@ pub mod api {
         pub use crate::configuration::{
             Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, FamilyField,
             IgnoredReason, IgnoredSetting, KeyEntry, KeyFamily, SharedConfiguration, WriteScope,
+        };
+    }
+
+    pub mod cpu_profile {
+        pub use crate::cpu_profile::{
+            CpuProfileError, CpuProfileOutcome, DEFAULT_CPU_PROFILE_SECONDS,
+            LONGEST_CPU_PROFILE_SECONDS, SavedCpuProfile, cpu_profile_outcome, finish_cpu_profile,
+            start_cpu_profile,
         };
     }
 
